@@ -34,7 +34,11 @@ export const DEFAULT_SETTINGS = Object.freeze({
   midiInputId: '',
   simTempo: 1,             // Faktor auf das Partiturtempo
   simErrors: 0,            // 0..1 Fehlerrate im Simulator
+  simSound: true,          // Simulator hörbar abspielen
+  simVolume: 0.6,
+  audioOutputId: '',       // Lautsprecher/Kopfhörer für den Simulator ('' = Standard)
   xmlZoom: 1,
+  pdfZoom: 1,              // Faktor auf die eingepasste PDF-Seite
   xmlMeasuresPerSystem: 0, // 0 = automatisch
   autoTurn: true,
   showHighlight: true,

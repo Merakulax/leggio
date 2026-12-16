@@ -1,4 +1,10 @@
-# Werkstatt: aus PDF und MIDI werden prüfbare Noten
+# Noten einlesen (früher „Werkstatt“): aus einer PDF werden prüfbare Noten
+
+> Seit Dezember 2026 heißt die Seite **„Noten einlesen“** (`einlesen.html`; `werkstatt.html` leitet weiter).
+> Code und Speicher behalten intern den alten Namen (`studio.js`, `werkstatt.css`, IndexedDB `leggio-omr`).
+> Ablauf in der Oberfläche: 1. PDF laden → 2. **Noten erkennen (Audiveris)** → 3. Abgleichen → 4. KI-Prüfung → 5. Übernehmen.
+> Eigene MusicXML/MIDI und die KI-Abschrift für Handschrift stehen unter „Andere Wege …“, weil sie nur in
+> Sonderfällen passen. Stammt die PDF aus dem Noten-Ordner, wird die MusicXML beim Übernehmen daneben gelegt.
 
 Leggio braucht für das automatische Blättern die Noten als Daten (MusicXML): Welche Töne kommen in
 welchem Takt, und welcher Takt steht auf welcher Seite? Die meisten Noten liegen aber nur als PDF vor.
@@ -50,6 +56,14 @@ lassen (unten).
 gruppiert Zeilen über den Akkoladenstrich zu Systemen und findet Taktstriche (Spalten, die über die
 volle Zeilenhöhe schwarz sind und keinen Notenkopf daneben haben – sonst wäre es ein Hals). Am
 Demo-PDF dauert das ~10–30 ms pro Seite.
+
+**Hälse statt Taktstriche:** In Klaviersystemen können zwei übereinanderliegende Hälse (Köpfe auf
+Hilfslinien unter den Zeilen) über alle fünf Linien reichen und wie ein Taktstrich aussehen. Darum wird je
+Strich geprüft, ob er durch den Zwischenraum zwischen den Zeilen läuft (`through`). Zeichnet die Ausgabe
+mindestens zwei solche durchgehenden Striche im System, gelten nicht durchgehende als Hals. Bei Strichen,
+die nicht durchlaufen, sucht der Hals-Test zusätzlich Köpfe bis drei Linienabstände über/unter der Zeile.
+Bleiben trotzdem mehr Kästen als Takte im System, wählt `chooseBoxes` (geometry.js) die Striche, deren
+Abstände am besten zu den Taktbreiten der Quelle (`<measure width>`) passen.
 
 ### 2. Noten beschaffen
 - **Audiveris** (Open Source, Java, aktuell 5.11) wird lokal im Stapelbetrieb aufgerufen:

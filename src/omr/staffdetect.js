@@ -159,6 +159,11 @@ function groupSystems(img, staves) {
 /**
  * Taktstriche: Spalten, die in *jeder* Zeile des Systems über die volle Höhe dunkel sind und
  * links/rechts davon keinen Notenkopf haben (sonst wäre es ein Hals).
+ *
+ * Klaviersysteme: Taktstriche laufen meist auch durch den Zwischenraum zwischen den Zeilen
+ * (`through`). Hälse tun das nicht – zwei übereinanderliegende Hälse (oben und unten je über alle
+ * fünf Linien, Köpfe unter den Zeilen) sehen sonst wie ein Taktstrich aus. Zeichnet eine Ausgabe
+ * ihre Taktstriche durchgehend (mindestens zwei im System), werden nicht durchgehende verworfen.
  */
 function findBarlines(img, sys, staves) {
   const { data, width } = img;
@@ -169,10 +174,6 @@ function findBarlines(img, sys, staves) {
     let ok = true;
     for (const st of sts) {
       if (columnDark(data, width, x, st.top, st.bottom) < 0.95) { ok = false; break; }
-    }
-    if (ok && sts.length > 1) {
-      // zwischen den Zeilen eines Klaviersystems laufen Taktstriche meist durch; nicht zwingend
-      // (manche Ausgaben trennen sie), daher nur als Bonus, nicht als Bedingung
     }
     if (ok) cand.push(x);
   }
@@ -187,25 +188,55 @@ function findBarlines(img, sys, staves) {
     const w = g.x1 - g.x0 + 1;
     if (w > s * 1.2) continue; // zu breit: Balken o.ä.
     const cx = (g.x0 + g.x1) / 2;
+    const through = sts.length > 1 && throughGap(data, width, g, sts);
     // Hals-Test: Notenkopf-artige Schwärzung direkt neben der Linie, oberhalb/unterhalb der Mitte
     let headLike = false;
     for (const st of sts) {
       for (const side of [-1, 1]) {
         const xa = Math.round(cx + side * (w / 2 + s * 0.15)), xb = Math.round(cx + side * (w / 2 + s * 0.9));
+        const lo = Math.min(xa, xb), hi = Math.max(xa, xb);
         for (const [ya, yb] of [[st.top, st.top + 1.5 * s], [st.bottom - 1.5 * s, st.bottom]]) {
-          if (blockDarkExcludingLines(data, width, Math.min(xa, xb), Math.max(xa, xb), ya, yb, st) > 0.45) headLike = true;
+          if (blockDarkExcludingLines(data, width, lo, hi, ya, yb, st) > 0.45) headLike = true;
         }
+        // Köpfe auf Hilfslinien über/unter der Zeile (Hals reicht dann über alle fünf Linien).
+        // Nur für nicht durchgehende Striche: ein echter Taktstrich läuft durch den Zwischenraum.
+        if (!through && !headLike) headLike = headOutside(data, width, lo, hi, st);
       }
     }
-    if (!headLike) bars.push({ x: cx, x0: g.x0, x1: g.x1 });
+    if (!headLike) bars.push({ x: cx, x0: g.x0, x1: g.x1, through });
   }
   // Doppelstriche / Wiederholungszeichen zu einem Taktstrich zusammenfassen
-  const merged = [];
+  let merged = [];
   for (const b of bars) {
     const m = merged[merged.length - 1];
-    if (m && b.x0 - m.x1 < s * 1.1) { m.x1 = b.x1; m.x = (m.x0 + m.x1) / 2; m.double = true; } else merged.push({ ...b });
+    if (m && b.x0 - m.x1 < s * 1.1) { m.x1 = b.x1; m.x = (m.x0 + m.x1) / 2; m.double = true; m.through = m.through || b.through; } else merged.push({ ...b });
   }
+  if (sts.length > 1 && merged.filter((b) => b.through).length >= 2) merged = merged.filter((b) => b.through || b.double);
   return merged;
+}
+
+/** Läuft die Spaltengruppe (±1 px) durch mindestens einen Zwischenraum zwischen zwei Zeilen? */
+function throughGap(data, width, g, sts) {
+  for (let k = 0; k + 1 < sts.length; k++) {
+    const ya = sts[k].bottom + 2, yb = sts[k + 1].top - 2;
+    if (yb - ya < 3) continue;
+    for (let x = Math.max(0, g.x0 - 1); x <= Math.min(width - 1, g.x1 + 1); x++) {
+      if (columnDark(data, width, x, ya, yb) > 0.9) return true;
+    }
+  }
+  return false;
+}
+
+/** Notenkopf-artiger Fleck (1 Linienabstand hoch) bis 3 Linienabstände über oder unter der Zeile? */
+function headOutside(data, width, xa, xb, st) {
+  const s = st.spacing;
+  const h = s; // Fensterhöhe ≈ Kopfhöhe
+  for (const [from, to] of [[st.top - 3 * s, st.top - 0.4 * s], [st.bottom + 0.4 * s, st.bottom + 3 * s]]) {
+    for (let y = from; y + h <= to + 0.01; y += s / 4) {
+      if (blockDarkExcludingLines(data, width, xa, xb, y, y + h, st) > 0.5) return true;
+    }
+  }
+  return false;
 }
 
 /** Schwärzung eines Rechtecks, ohne die Notenlinien selbst mitzuzählen. */
@@ -228,9 +259,11 @@ function measuresFromBarlines(sys, staves) {
   const bounds = [sys.x0, ...xs];
   if (bounds[bounds.length - 1] < sys.x1 - s * 1.5) bounds.push(sys.x1); // fehlender Schlussstrich
   const measures = [];
+  const barAt = (x) => sys.barlines.find((b) => b.x === x) || null;
   for (let k = 0; k + 1 < bounds.length; k++) {
     if (bounds[k + 1] - bounds[k] < s * 1.5) continue;
-    measures.push({ x0: bounds[k], x1: bounds[k + 1], first: measures.length === 0 });
+    const b = barAt(bounds[k + 1]); // Strich am rechten Ende (null = Systemende ohne Strich)
+    measures.push({ x0: bounds[k], x1: bounds[k + 1], first: measures.length === 0, endThrough: !!b?.through, endDouble: !!b?.double });
   }
   void staves;
   return measures;

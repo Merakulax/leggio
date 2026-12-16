@@ -4,7 +4,7 @@ Lokaler Noten-Viewer für Windows mit **automatischem Blattwender**: Die App hö
 das **Mikrofon** (oder per **MIDI**) zu, verfolgt die Stelle in den Noten (Score Following) und blättert
 kurz vor Seitenende selbst um. Fingersätze (1–5) und Notizen lassen sich direkt auf die Noten setzen.
 
-Prototyp, entstanden in einer Nacht. Läuft komplett offline im Browser. Nur für die optionale KI-Prüfung in der Werkstatt wird ein npm-Paket installiert (`start.bat` erledigt das).
+Prototyp, entstanden in einer Nacht. Läuft komplett offline im Browser. Nur für die optionale KI-Prüfung beim Noten-Einlesen wird ein npm-Paket installiert (`start.bat` erledigt das).
 
 ![MusicXML-Modus mit Simulator](docs/screenshots/05-simulator-musicxml-umgeblaettert.png)
 
@@ -14,7 +14,11 @@ Prototyp, entstanden in einer Nacht. Läuft komplett offline im Browser. Nur fü
 2. `start.bat` doppelklicken. Braucht **Node.js** *oder* **Python** (eins von beiden reicht).
 3. Der Browser öffnet `http://localhost:8765/`. **Chrome oder Edge** verwenden (Web MIDI gibt es nur dort).
 
-Ohne Klavier ausprobieren: „Demo laden“ → unten Eingabe **Simulator** → **Zuhören** (Enter).
+Ohne Klavier ausprobieren: „Demo laden“ → unten Eingabe **Simulator** → **Zuhören** (Enter). Der Simulator spielt hörbar
+(Lautsprecher-Knopf daneben, Ausgabegerät unter Einstellungen); das Tempo stellt der Regler in der Statusleiste.
+
+**Noten-Ordner:** Die Startseite zeigt „Zuletzt geöffnet“ und alle PDFs/MusicXML/MIDI aus `Dokumente\Leggio`
+(änderbar unter Einstellungen). Eingelesene Noten landen als `.musicxml` neben der PDF.
 
 ## Was geht
 
@@ -32,14 +36,14 @@ Ohne Klavier ausprobieren: „Demo laden“ → unten Eingabe **Simulator** → 
 | PDF: Seite ↔ Takt-Zuordnung von Hand oder per **Lernmodus** (einmal spielen und selbst blättern) | ✅ |
 | Hell / Sepia / Dunkel, Bedienleisten verschwinden beim Spielen | ✅ |
 | **MIDI-Dateien** (.mid) laden: werden in MusicXML umgewandelt (Tonart geschätzt, 16tel-Raster) | ✅ |
-| **Werkstatt**: PDF → MusicXML per Audiveris, durchsichtiges Overlay über der PDF-Seite, Pixel-Abgleich, optional Prüfung durch Claude (eigener API-Key), Korrektur per Tastatur | ✅ gebaut, Audiveris und Claude-API live ungetestet, siehe [docs/WERKSTATT.md](docs/WERKSTATT.md) |
+| **Noten einlesen** (`einlesen.html`, früher „Werkstatt“): PDF → MusicXML per Audiveris, durchsichtiges Overlay über der PDF-Seite, Pixel-Abgleich, optional Prüfung durch Claude (eigener API-Key), Korrektur per Tastatur | ✅ gebaut, Audiveris und Claude-API live ungetestet, siehe [docs/WERKSTATT.md](docs/WERKSTATT.md) |
 | Taktweises Weiterschieben statt Seitenblättern | ❌ später (Logik `lineTurnTarget` ist vorbereitet) |
 
 ### Wichtig für den PDF-Modus
 
 Die App kann Noten **nur verfolgen, wenn eine MusicXML- oder MIDI-Datei des Stücks vorliegt**. Aus einem PDF
-macht die **Werkstatt** (Menü → „Werkstatt: Noten aus PDF erkennen …“) eine geprüfte MusicXML samt
-Seitenzuordnung. Ohne Werkstatt: PDF und MusicXML zusammen ins Fenster ziehen → „Seiten ↔ Takte“ öffnen → für
+macht **Noten einlesen** (Menü → „Noten einlesen (PDF erkennen) …“ oder auf der Startseite „einlesen“ neben einer PDF) eine geprüfte MusicXML samt
+Seitenzuordnung. Ohne Einlesen: PDF und MusicXML zusammen ins Fenster ziehen → „Seiten ↔ Takte“ öffnen → für
 jede Seite den ersten Takt eintragen, *oder* Lernmodus: einmal durchspielen und im letzten Takt jeder Seite
 selbst umblättern. Die Zuordnung wird mit den Annotationen gespeichert.
 
@@ -114,7 +118,7 @@ Test entscheidet, wo nachgeschärft werden muss. Regler „Empfindlichkeit“ in
 node tools/serve.mjs          # Server auf :8765
 npm test                      # Tests (node --test)
 node tools/omr-batch.mjs <ordner> [--jazz]  # PDFs stapelweise mit Audiveris erkennen
-node tools/pruefstand.mjs holen|regeln|selbsttest|vergleich  # Werkstatt an geprüften Referenznoten messen
+node tools/pruefstand.mjs holen|regeln|selbsttest|vergleich  # Noten-Einlesen an geprüften Referenznoten messen
 node tools/eval-follower.mjs  # Follower-Metriken
 node tools/eval-detector.mjs  # Detektor-Metriken
 node tools/make-samples.mjs   # Demo-Stücke neu erzeugen
@@ -125,7 +129,7 @@ Dazu serverseitig `@anthropic-ai/sdk` (nur für die optionale KI-Prüfung; `star
 
 ## Bekannte Grenzen
 
-- Ohne MusicXML/MIDI keine Verfolgung. Aus PDFs kommt MusicXML über die Werkstatt (Audiveris lokal installiert nötig).
+- Ohne MusicXML/MIDI keine Verfolgung. Aus PDFs kommt MusicXML über „Noten einlesen“ (Audiveris lokal installiert nötig).
 - Im PDF-Modus keine Takt-Markierung auf der Seite, nur ein Balken; Takt-Positionen im PDF sind unbekannt.
 - Notengleiche Passagen sind nicht unterscheidbar, bis die Musik abweicht.
 - Verzierungen, Triller, Vorschläge werden nicht ausgeschrieben (gelten als Zusatztöne).

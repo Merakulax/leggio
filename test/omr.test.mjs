@@ -195,3 +195,48 @@ test('Bearbeiten: Pause räumt Balken/Bögen auf, Vorzeichen berücksichtigt fr�
   const second = r2.split('<note').slice(2, 3)[0];
   assert.match(second, /<accidental>sharp<\/accidental>/);
 });
+
+// --- Taktstriche gegen übereinanderliegende Hälse (Klaviersatz, Köpfe auf Hilfslinien) --------
+for (const gapBars of [true, false]) test(`Übereinanderliegende Hälse sind kein Taktstrich (Striche ${gapBars ? 'durchgehend' : 'je Zeile'})`, () => {
+  const img = blank();
+  const top = 150, s = SP;
+  const staves = [top, top + 7 * s];
+  for (const t of staves) for (let k = 0; k < 5; k++) rect(img, X0, t + k * s, X1, t + k * s + 1);
+  for (const bx of [X0, 500, 900, X1]) {
+    if (gapBars) rect(img, bx, top, bx + 1, top + 11 * s + 1); // durchgehend
+    else for (const t of staves) rect(img, bx, t, bx + 1, t + 4 * s + 1);
+  }
+  if (!gapBars) rect(img, X0, top, X0 + 1, top + 11 * s + 1); // Akkoladenstrich verbindet die Zeilen
+  // drei Halspaare mitten in Takt 2: Hälse über alle fünf Linien, Köpfe unterhalb der Zeilen (Hilfslinien)
+  for (const x of [600, 680, 760]) {
+    for (const t of staves) {
+      rect(img, x, t - 0.5 * s, x + 1, t + 6 * s);              // Hals bis unter die Zeile
+      const cy = t + 6 * s, cx = x - 0.6 * s;                   // Kopf links unten am Hals
+      for (let y = -s * 0.45; y <= s * 0.45; y++) for (let dx = -s * 0.65; dx <= s * 0.65; dx++) {
+        if ((dx / (s * 0.65)) ** 2 + (y / (s * 0.45)) ** 2 <= 1) img.data[Math.round(cy + y) * W + Math.round(cx + dx)] = 0;
+      }
+      rect(img, cx - s, t + 5 * s, cx + s, t + 5 * s + 1);      // Hilfslinie
+    }
+  }
+  const page = analyzePage(img);
+  assert.equal(page.systems.length, 1);
+  const sys = page.systems[0];
+  assert.deepEqual(sys.measures.map((m) => [Math.round(m.x0), Math.round(m.x1)]).map(([a, b]) => b > a), [true, true, true]);
+  assert.equal(sys.measures.length, 3, `Kästen: ${sys.measures.map((m) => `${m.x0}-${m.x1}`).join(' ')}`);
+  if (gapBars) assert.ok(sys.barlines.every((b) => b.through));
+});
+
+test('Überzählige Kästen: Auswahl nach Taktbreiten', async () => {
+  const { chooseBoxes } = await import('../src/omr/geometry.js');
+  // echte Takte 0–300, 300–500, 500–800; dazu falsche Striche bei 100, 150, 200 (nicht durchgehend)
+  const cuts = [0, 100, 150, 200, 300, 500, 800];
+  const through = new Set([300, 500, 800]);
+  const bx = cuts.slice(0, -1).map((x, i) => ({ x0: x, x1: cuts[i + 1], endThrough: through.has(cuts[i + 1]) }));
+  const ms = [{ widthTenths: 300, lenBeats: 3 }, { widthTenths: 200, lenBeats: 3 }, { widthTenths: 300, lenBeats: 3 }];
+  assert.deepEqual(chooseBoxes(bx, ms).map((b) => [b.x0, b.x1]), [[0, 300], [300, 500], [500, 800]]);
+  // ohne Durchgangs-Info allein nach Breiten
+  const plain = bx.map(({ x0, x1 }) => ({ x0, x1 }));
+  assert.deepEqual(chooseBoxes(plain, ms).map((b) => [b.x0, b.x1]), [[0, 300], [300, 500], [500, 800]]);
+  // weniger oder gleich viele Kästen: unverändert
+  assert.equal(chooseBoxes(bx.slice(0, 2), ms).length, 2);
+});
