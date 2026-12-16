@@ -2,7 +2,7 @@
 <!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 3.1 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">
 <score-partwise version="3.1">
   <work><work-title>Kleines Menuett in G</work-title></work>
-  <identification><creator type="composer">PSheetHero (Demo)</creator><rights>Für PSheetHero geschrieben, gemeinfrei (CC0)</rights><encoding><software>PSheetHero tools/make-samples.mjs</software></encoding></identification>
+  <identification><creator type="composer">Leggio (Demo)</creator><rights>Für Leggio geschrieben, gemeinfrei (CC0)</rights><encoding><software>Leggio tools/make-samples.mjs</software></encoding></identification>
   <part-list><score-part id="P1"><part-name>Klavier</part-name></score-part></part-list>
   <part id="P1">
     <measure number="1">

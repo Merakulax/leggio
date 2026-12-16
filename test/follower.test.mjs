@@ -1,5 +1,5 @@
 /**
- * PSheetHero – Tests für den ScoreFollower mit simulierten Aufführungen (tools/simperf.mjs).
+ * Leggio – Tests für den ScoreFollower mit simulierten Aufführungen (tools/simperf.mjs).
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';

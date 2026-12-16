@@ -90,3 +90,32 @@ test('Tonartschätzung und Schreibweise', () => {
   assert.deepEqual(spellPitch(70, -1), { step: 'B', alter: -1, octave: 4 });
   assert.deepEqual(spellPitch(66, 2), { step: 'F', alter: 1, octave: 4 });
 });
+
+test('kaputte MIDI-Dateien: abgeschnittene Spur, Tempo 0, Taktart-Nenner 2^255, UTF-8-Name', () => {
+  const name = [...new TextEncoder().encode('Etüde')];
+  const meta = track([[0, [0xff, 0x03, name.length, ...name]], [0, [0xff, 0x51, 3, 0, 0, 0]], [0, [0xff, 0x58, 4, 3, 255, 24, 8]]]);
+  const notes = track([on(0, 60), off(480, 60)]);
+  // Spur 2 abschneiden: Längenfeld bleibt, Daten fehlen → darf nicht in den nächsten Chunk lesen
+  const cut = notes.slice(0, notes.length - 6);
+  const bytes = smf(480, [meta, cut, track([on(0, 64), off(480, 64)])]);
+  const m = parseMidi(bytes);
+  assert.equal(m.title, 'Etüde');
+  assert.equal(m.tempos.length, 0);
+  assert.equal(m.timeSigs.length, 0);
+  const pitches = m.tracks.flatMap((t) => t.notes.map((n) => n.pitch));
+  assert.ok(pitches.every((p) => p === 60 || p === 64), `Phantomnoten: ${pitches}`);
+  const xml = midiToMusicXML(bytes);
+  assert.ok(!/NaN|Infinity/.test(xml));
+  // SMPTE-Zeitbasis mit 0 Ticks pro Frame
+  const smpte = smf(480, [track([on(0, 60), off(480, 60)])]);
+  smpte[12] = 0xe7; smpte[13] = 0;
+  assert.ok(!/NaN|Infinity/.test(midiToMusicXML(smpte)));
+});
+
+test('Akkordsymbole: mehrere über einer Note bekommen <offset>, N.C. ohne sichtbaren Grundton, Steuerzeichen raus', () => {
+  const xml = neutralToMusicXML({ title: 'a\u0000b', keyFifths: 0, timeSigs: [{ beat: 0, num: 4, den: 4 }], staves: [{ clef: 'G', notes: [{ onset: 0, dur: 4, midi: 60 }] }], harmonies: [{ beat: 0, symbol: 'C' }, { beat: 2, symbol: 'G7' }, { beat: 4, symbol: 'N.C.' }], totalBeats: 8 });
+  assert.match(xml, /<kind text="7">dominant<\/kind><offset>8<\/offset>/);
+  assert.match(xml, /<root-step text="">C<\/root-step><\/root><kind text="N.C.">none<\/kind>/);
+  assert.ok(!xml.includes('\u0000'));
+  assert.equal(parseMusicXML(xml).measures.length, 2);
+});

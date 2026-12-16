@@ -1,4 +1,4 @@
-// PSheetHero – Verdrahtung der Oberfläche:
+// Leggio – Verdrahtung der Oberfläche:
 // Dateien laden → Ansicht (PDF | MusicXML) → NoteBus → ScoreFollower → PageTurner → Ansicht.
 
 import {
@@ -64,7 +64,7 @@ const S = {
   heardNote: false,
   pending: null,         // Lade-Token gegen Rennbedingungen
 };
-window.psh = S; // für Fehlersuche in der Konsole
+window.leggio = S; // für Fehlersuche in der Konsole
 
 const annots = new AnnotationManager({
   getView: () => S.view,
@@ -129,7 +129,7 @@ async function openFiles(fileList, { attachXml = false } = {}) {
       toast(`MIDI „${it.name}“ umgewandelt – Notenwerte sind aus den Zeiten geschätzt.`, { ms: 4500 });
     } catch (e) {
       toast(`MIDI konnte nicht gelesen werden: ${e.message}`, { error: true });
-      it.kind = null;
+      it.kind = 'failed'; // eigene Meldung kam schon, nicht zusätzlich „Unbekanntes Format“
     }
   }
   const unknown = items.filter((i) => !i.kind);
@@ -209,14 +209,16 @@ async function loadScore({ pdf, xml, xmlKeep = false, pageMapDefault = null }) {
       S.doc = loadAnnotationDoc(pdfFile.hash, pdfFile.name);
       // In der Werkstatt erkannte und geprüfte Noten zu genau dieser PDF? Dann gleich verbinden.
       if (!score && omrStore?.getEntry) {
-        const saved = await omrStore.getEntry(pdfFile.hash);
-        if (saved?.xml && token === S.pending) {
+        const saved = await omrStore.getEntry(pdfFile.hash).catch(() => null);
+        if (token !== S.pending) return;
+        if (saved?.xml) {
           const sc = parseScore(saved.xml, saved.name);
           if (sc) {
             score = sc; xmlText = saved.xml;
             xmlFile = { name: `${saved.name.replace(/\.[^.]+$/, '')} (Werkstatt).musicxml`, hash: 'werkstatt:' + pdfFile.hash };
             S.score = score; S.xmlText = xmlText; S.files.xml = xmlFile;
-            if (validPageMap(saved.pageMap, view.pageCount) && (S.doc.pageMapAuto !== false || !validPageMap(S.doc.pageMap, view.pageCount))) {
+            // Nur eine automatisch erzeugte Seitenzuordnung ersetzen – eine von Hand gesetzte oder gelernte bleibt.
+            if (validPageMap(saved.pageMap, view.pageCount) && (S.doc.pageMapAuto === true || !validPageMap(S.doc.pageMap, view.pageCount))) {
               S.doc.pageMap = saved.pageMap.map((p) => ({ ...p }));
               S.doc.pageMapAuto = false;
             }
@@ -313,7 +315,7 @@ function showEmpty() {
 function updateTitle() {
   const t = S.score?.title || (S.files.pdf || S.files.xml)?.name?.replace(/\.[^.]+$/, '') || '–';
   $('#pieceTitle').textContent = t;
-  document.title = `${t} – PSheetHero`;
+  document.title = `${t} – Leggio`;
   let mode = '';
   if (S.kind === 'pdf') mode = S.score ? 'PDF-Modus mit Partitur' : 'PDF-Modus (ohne Partitur)';
   else if (S.kind === 'xml') mode = 'MusicXML-Modus';
@@ -1130,4 +1132,4 @@ fetch(DEMO.pdf, { method: 'HEAD' }).then((r) => { if (r.ok) $('#btnDemoPdf').hid
 }
 
 // Für automatisierte Tests
-window.pshApi = { openFiles, loadDemo, jumpToMeasure, manualTurn, setTool, startListening, stopListening, get state() { return S; } };
+window.leggioApi = { openFiles, loadDemo, jumpToMeasure, manualTurn, setTool, startListening, stopListening, get state() { return S; } };

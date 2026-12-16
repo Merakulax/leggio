@@ -1,5 +1,5 @@
 /**
- * PSheetHero – Auswertung des ScoreFollowers mit simulierten Aufführungen.
+ * Leggio – Auswertung des ScoreFollowers mit simulierten Aufführungen.
  * Aufruf: node tools/eval-follower.mjs [datei.musicxml ...] [--seeds 5]
  * Gibt je Szenario eine Zeile aus (Mittel über mehrere Zufalls-Seeds, Maxima über alle).
  */

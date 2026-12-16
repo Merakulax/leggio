@@ -1,10 +1,10 @@
-# PSheetHero 🎹
+# Leggio 🎹
 
 Lokaler Noten-Viewer für Windows mit **automatischem Blattwender**: Die App hört beim Klavierspielen über
 das **Mikrofon** (oder per **MIDI**) zu, verfolgt die Stelle in den Noten (Score Following) und blättert
 kurz vor Seitenende selbst um. Fingersätze (1–5) und Notizen lassen sich direkt auf die Noten setzen.
 
-Prototyp, entstanden in einer Nacht. Läuft komplett offline im Browser, ohne Installation von Paketen.
+Prototyp, entstanden in einer Nacht. Läuft komplett offline im Browser. Nur für die optionale KI-Prüfung in der Werkstatt wird ein npm-Paket installiert (`start.bat` erledigt das).
 
 ![MusicXML-Modus mit Simulator](docs/screenshots/05-simulator-musicxml-umgeblaettert.png)
 
@@ -37,8 +37,9 @@ Ohne Klavier ausprobieren: „Demo laden“ → unten Eingabe **Simulator** → 
 
 ### Wichtig für den PDF-Modus
 
-Die App kann Noten **nur verfolgen, wenn eine MusicXML-Datei des Stücks vorliegt** (Notenerkennung aus
-PDF kommt später). Ablauf: PDF und MusicXML zusammen ins Fenster ziehen → „Seiten ↔ Takte“ öffnen → für
+Die App kann Noten **nur verfolgen, wenn eine MusicXML- oder MIDI-Datei des Stücks vorliegt**. Aus einem PDF
+macht die **Werkstatt** (Menü → „Werkstatt: Noten aus PDF erkennen …“) eine geprüfte MusicXML samt
+Seitenzuordnung. Ohne Werkstatt: PDF und MusicXML zusammen ins Fenster ziehen → „Seiten ↔ Takte“ öffnen → für
 jede Seite den ersten Takt eintragen, *oder* Lernmodus: einmal durchspielen und im letzten Takt jeder Seite
 selbst umblättern. Die Zuordnung wird mit den Annotationen gespeichert.
 

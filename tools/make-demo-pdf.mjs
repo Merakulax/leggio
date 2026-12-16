@@ -1,5 +1,5 @@
 /**
- * PSheetHero – erzeugt aus einer MusicXML-Datei ein A4-PDF (mit OSMD in Headless-Chrome gesetzt)
+ * Leggio – erzeugt aus einer MusicXML-Datei ein A4-PDF (mit OSMD in Headless-Chrome gesetzt)
  * und die passende Seitenzuordnung <name>.pagemap.json – für Demos des PDF-Modus.
  *
  * Aufruf (Entwicklungswerkzeug, braucht Playwright + Chrome):

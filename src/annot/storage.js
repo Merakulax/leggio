@@ -1,7 +1,27 @@
 // Speicherung: Einstellungen und Annotationen (localStorage), Datei-Hash, Export/Import.
 
-const SETTINGS_KEY = 'psheethero.settings.v1';
-const ANNOT_PREFIX = 'psheethero.annot.v1.';
+const SETTINGS_KEY = 'leggio.settings.v1';
+const ANNOT_PREFIX = 'leggio.annot.v1.';
+// Schlüssel aus der Zeit vor der Umbenennung in Leggio (ehemals PSheetHero): werden weiter gelesen,
+// damit nichts verloren geht, und beim nächsten erfolgreichen Speichern entfernt.
+const LEGACY_SETTINGS_KEY = 'psheethero.settings.v1';
+const LEGACY_ANNOT_PREFIX = 'psheethero.annot.v1.';
+
+/**
+ * Schreibt unter dem neuen Schlüssel und entfernt danach den Legacy-Schlüssel, damit alte
+ * (evtl. inzwischen gelöschte) Daten nicht doppelt liegen bleiben oder beim Laden zurückkehren.
+ * Ist der Speicher voll, wird zuerst der Legacy-Schlüssel freigegeben und einmal erneut geschrieben.
+ */
+function writeMigrating(key, legacyKey, value) {
+  try {
+    localStorage.setItem(key, value);
+  } catch (e) {
+    if (localStorage.getItem(legacyKey) === null) throw e;
+    localStorage.removeItem(legacyKey);
+    localStorage.setItem(key, value);
+  }
+  localStorage.removeItem(legacyKey);
+}
 
 export const DEFAULT_SETTINGS = Object.freeze({
   theme: 'light',          // 'light' | 'dark' | 'sepia'
@@ -23,7 +43,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
 
 export function loadSettings() {
   try {
-    const raw = localStorage.getItem(SETTINGS_KEY);
+    const raw = (localStorage.getItem(SETTINGS_KEY) ?? localStorage.getItem(LEGACY_SETTINGS_KEY));
     if (!raw) return { ...DEFAULT_SETTINGS };
     return { ...DEFAULT_SETTINGS, ...JSON.parse(raw) };
   } catch {
@@ -32,7 +52,7 @@ export function loadSettings() {
 }
 
 export function saveSettings(settings) {
-  try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch { /* voll/gesperrt */ }
+  try { writeMigrating(SETTINGS_KEY, LEGACY_SETTINGS_KEY, JSON.stringify(settings)); } catch { /* voll/gesperrt */ }
 }
 
 /** SHA-256 der Dateibytes als Hex-String. */
@@ -59,7 +79,7 @@ export function emptyAnnotationDoc(file) {
 export function loadAnnotationDoc(hash, name = '') {
   if (!hash) return emptyAnnotationDoc({ name, hash });
   try {
-    const raw = localStorage.getItem(ANNOT_PREFIX + hash);
+    const raw = (localStorage.getItem(ANNOT_PREFIX + hash) ?? localStorage.getItem(LEGACY_ANNOT_PREFIX + hash));
     if (!raw) return emptyAnnotationDoc({ name, hash });
     return normalizeDoc(JSON.parse(raw), { name, hash });
   } catch {
@@ -69,7 +89,7 @@ export function loadAnnotationDoc(hash, name = '') {
 
 export function saveAnnotationDoc(doc) {
   if (!doc?.file?.hash) return;
-  try { localStorage.setItem(ANNOT_PREFIX + doc.file.hash, JSON.stringify(doc)); } catch (e) {
+  try { writeMigrating(ANNOT_PREFIX + doc.file.hash, LEGACY_ANNOT_PREFIX + doc.file.hash, JSON.stringify(doc)); } catch (e) {
     console.warn('Annotationen konnten nicht gespeichert werden', e);
   }
 }

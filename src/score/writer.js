@@ -94,16 +94,20 @@ export function parseChordSymbol(sym) {
   return { step: m[1].toUpperCase(), alter: alt(m[2]), kind, text: rest, bass: m[4] ? { step: m[4].toUpperCase(), alter: alt(m[5]) } : null };
 }
 
-function harmonyXml(sym) {
+/** offset: Abstand in Divisions vom Ereignis, vor dem das Symbol steht (für mehrere Akkorde über einer Note). */
+function harmonyXml(sym, offset = 0) {
+  const off = offset ? `<offset>${offset}</offset>` : '';
   const c = parseChordSymbol(sym);
-  if (!c) return `<harmony print-frame="no"><root><root-step>C</root-step></root><kind text="${esc(sym)}">none</kind></harmony>`;
+  // N.C. und Unlesbares: MusicXML verlangt einen Grundton; text="" blendet ihn aus
+  if (!c) return `<harmony print-frame="no"><root><root-step text="">C</root-step></root><kind text="${esc(sym)}">none</kind>${off}</harmony>`;
   let x = `<harmony print-frame="no"><root><root-step>${c.step}</root-step>${c.alter ? `<root-alter>${c.alter}</root-alter>` : ''}</root>`;
   x += `<kind text="${esc(c.text)}">${c.kind}</kind>`;
   if (c.bass) x += `<bass><bass-step>${c.bass.step}</bass-step>${c.bass.alter ? `<bass-alter>${c.bass.alter}</bass-alter>` : ''}</bass>`;
-  return x + '</harmony>';
+  return x + off + '</harmony>';
 }
 
-function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+// XML 1.0 verbietet die meisten Steuerzeichen – sie würden DOMParser/OSMD zum Abbruch bringen.
+function esc(s) { return String(s).replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\uFFFE\uFFFF]/g, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
 
 /** Länge in Sechzehnteln in darstellbare Stücke zerlegen (größte zuerst). */
 function splitLength(len) {
@@ -118,7 +122,7 @@ function splitLength(len) {
 
 /**
  * @param {{title?:string, timeSigs?:Array<{beat:number,num:number,den:number}>, keyFifths?:number|null,
- *          tempoBpm?:number|null, staves:Array<{clef:'G'|'F', notes:Array<{onset:number, dur:number, midi:number}>}>,
+ *          tempoBpm?:number|null, pickupBeats?:number, staves:Array<{clef:'G'|'F'|'C', notes:Array<{onset:number, dur:number, midi:number}>}>,
  *          harmonies?:Array<{beat:number, symbol:string}>, totalBeats?:number,
  *          software?:string, measureNumbers?:string[]}} input
  * @returns {string} MusicXML 3.1 partwise
@@ -135,11 +139,13 @@ export function neutralToMusicXML(input) {
   if (Number.isFinite(input.totalBeats)) lastEnd = Math.max(lastEnd, q(input.totalBeats));
   const measures = []; // { start, len, num, den }
   let pos = 0, si = 0;
+  const pickup = Number.isFinite(input.pickupBeats) && input.pickupBeats > 0 ? q(input.pickupBeats) : 0;
   while (pos < Math.max(lastEnd, 1) || measures.length === 0) {
     while (si + 1 < sigs.length && q(sigs[si + 1].beat) <= pos) si++;
     const s = sigs[si];
-    const len = Math.max(1, Math.round((s.num * 4 * DIV) / s.den));
-    measures.push({ start: pos, len, num: s.num, den: s.den });
+    const full = Math.max(1, Math.round((s.num * 4 * DIV) / s.den));
+    const len = measures.length === 0 && pickup > 0 && pickup < full ? pickup : full;
+    measures.push({ start: pos, len, num: s.num, den: s.den, implicit: len < full });
     pos += len;
     if (measures.length > 5000) break;
   }
@@ -175,8 +181,8 @@ export function neutralToMusicXML(input) {
   out.push('  <part id="P1">');
   let prevSig = '';
   measures.forEach((m, mi) => {
-    const number = input.measureNumbers?.[mi] ?? String(mi + 1);
-    out.push(`    <measure number="${esc(number)}">`);
+    const number = input.measureNumbers?.[mi] ?? String(measures[0].implicit ? mi : mi + 1);
+    out.push(`    <measure number="${esc(number)}"${m.implicit ? ' implicit="yes"' : ''}>`);
     const sig = `${m.num}/${m.den}`;
     if (mi === 0 || sig !== prevSig) {
       let attr = '      <attributes>';
@@ -184,7 +190,7 @@ export function neutralToMusicXML(input) {
       attr += `<time><beats>${m.num}</beats><beat-type>${m.den}</beat-type></time>`;
       if (mi === 0) {
         attr += `<staves>${staves.length}</staves>`;
-        staves.forEach((st, k) => { attr += st.clef === 'F' ? `<clef number="${k + 1}"><sign>F</sign><line>4</line></clef>` : `<clef number="${k + 1}"><sign>G</sign><line>2</line></clef>`; });
+        staves.forEach((st, k) => { const [sign, line] = st.clef === 'F' ? ['F', 4] : st.clef === 'C' ? ['C', 3] : ['G', 2]; attr += `<clef number="${k + 1}"><sign>${sign}</sign><line>${line}</line></clef>`; });
       }
       attr += '</attributes>';
       out.push(attr);
@@ -206,18 +212,19 @@ export function neutralToMusicXML(input) {
         items.push({ s, e, pitches: g.pitches, tieIn: g.on < m.start, tieOut: gEnd > mEnd });
       }
       if (!items.length) {
-        if (k === 0) for (const h of harmonies) if (h.pos >= m.start && h.pos < mEnd) out.push(`      ${harmonyXml(h.symbol)}`);
+        if (k === 0) for (const h of harmonies) if (h.pos >= m.start && h.pos < mEnd) out.push(`      ${harmonyXml(h.symbol, h.pos - m.start)}`);
         out.push(`      <note><rest measure="yes"/><duration>${m.len}</duration><voice>${staff}</voice><staff>${staff}</staff></note>`);
         return;
       }
       let cursor = m.start;
       // Akkordsymbole hängen am ersten Ereignis (Note/Pause) ab ihrem Schlag
       const pendingH = k === 0 ? harmonies.filter((h) => h.pos >= m.start && h.pos < mEnd) : [];
-      const flushH = (upTo) => { while (pendingH.length && pendingH[0].pos <= upTo) out.push(`      ${harmonyXml(pendingH.shift().symbol)}`); };
-      const emitRest = (len) => { for (const [l, type, dots] of splitLength(len)) { flushH(cursor); out.push(`      <note><rest/><duration>${l}</duration><voice>${staff}</voice><type>${type}</type>${'<dot/>'.repeat(dots)}<staff>${staff}</staff></note>`); cursor += l; } };
+      // Alle Symbole bis upTo vor das Ereignis bei „at“ setzen; spätere bekommen einen <offset>
+      const flushH = (upTo, at) => { while (pendingH.length && pendingH[0].pos <= upTo) { const h = pendingH.shift(); out.push(`      ${harmonyXml(h.symbol, Math.max(0, h.pos - at))}`); } };
+      const emitRest = (len) => { for (const [l, type, dots] of splitLength(len)) { flushH(cursor + l - 1, cursor); out.push(`      <note><rest/><duration>${l}</duration><voice>${staff}</voice><type>${type}</type>${'<dot/>'.repeat(dots)}<staff>${staff}</staff></note>`); cursor += l; } };
       for (const it of items) {
         if (it.s > cursor) emitRest(it.s - cursor);
-        flushH(it.s);
+        flushH(it.e - 1, it.s);
         const pieces = splitLength(it.e - it.s);
         pieces.forEach(([l, type, dots], pi) => {
           const tieStart = pi < pieces.length - 1 || it.tieOut;
@@ -239,7 +246,6 @@ export function neutralToMusicXML(input) {
         cursor = it.e;
       }
       if (cursor < mEnd) emitRest(mEnd - cursor);
-      flushH(Infinity);
     });
     out.push('    </measure>');
   });

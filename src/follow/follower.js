@@ -1,5 +1,5 @@
 /**
- * PSheetHero – ScoreFollower (Partiturverfolgung in Echtzeit).
+ * Leggio – ScoreFollower (Partiturverfolgung in Echtzeit).
  *
  * Online-Alignment der eingehenden NoteEvents gegen die aufgefaltete Spielreihenfolge
  * (`score.performance`). Verfahren: Viterbi-Strahlsuche über Positionen; jede Hypothese merkt sich,

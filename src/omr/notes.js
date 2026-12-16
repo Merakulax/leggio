@@ -57,6 +57,9 @@ export function extractNotes(text) {
     const notes = [];
     let number = String(mi + 1), widthTenths = null, newSystem = mi === 0, newPage = mi === 0, lenBeats = 0;
     const clefsAtStart = [];
+    const harmonies = [];
+    const prevKey = state[0]?.fifths, prevTime = state[0]?.time.join('/');
+    const prevClefs = JSON.stringify(state.map((st) => st.clefs));
     for (let pi = 0; pi < parts.length; pi++) {
       const m = partMeasures[pi][mi];
       const st = state[pi];
@@ -129,6 +132,9 @@ export function extractNotes(text) {
           }
           if (rest && child(el, 'rest').attrs.measure === 'yes') n.measureRest = true;
           notes.push(n);
+        } else if (el.name === 'harmony') {
+          const off = num(el, 'offset', 0) / st.divisions;
+          harmonies.push({ onset: cursor + (Number.isFinite(off) ? off : 0), text: chordText(el) });
         } else if (el.name === 'backup') {
           cursor = Math.max(0, cursor - num(el, 'duration', 0) / st.divisions);
         } else if (el.name === 'forward') {
@@ -143,7 +149,12 @@ export function extractNotes(text) {
     const nominal = (st0.time[0] * 4) / st0.time[1];
     measures.push({
       index: mi, number, widthTenths, lenBeats: lenBeats > 1e-9 ? lenBeats : nominal, nominalBeats: nominal,
-      newSystem, newPage, timeSig: st0.time.slice(), keyFifths: st0.fifths, clefs: clefsAtStart, notes,
+      newSystem, newPage, timeSig: st0.time.slice(), keyFifths: st0.fifths, clefs: clefsAtStart, notes, harmonies,
+      changes: {
+        key: mi === 0 || st0.fifths !== prevKey,
+        time: mi === 0 || st0.time.join('/') !== prevTime,
+        clef: mi === 0 || JSON.stringify(state.map((st) => st.clefs)) !== prevClefs,
+      },
     });
   }
   return { staffCount, parts: partInfo, measures };
@@ -167,6 +178,25 @@ export function noteLabel(n) {
 }
 
 /** Wissenschaftliche Schreibweise für Prompts: "F#5", "Bb3". */
+const KIND_TEXT = { major: '', minor: 'm', augmented: '+', diminished: 'dim', dominant: '7', 'major-seventh': 'maj7', 'minor-seventh': 'm7', 'diminished-seventh': 'dim7', 'augmented-seventh': '+7', 'half-diminished': 'm7b5', 'major-minor': 'm(maj7)', 'major-sixth': '6', 'minor-sixth': 'm6', 'dominant-ninth': '9', 'major-ninth': 'maj9', 'minor-ninth': 'm9', 'dominant-11th': '11', 'dominant-13th': '13', 'suspended-second': 'sus2', 'suspended-fourth': 'sus4', power: '5', none: 'N.C.' };
+
+/** <harmony> → „F#m7b5/C“ */
+function chordText(el) {
+  const kindEl = child(el, 'kind');
+  const kind = kindEl?.text?.trim() || 'major';
+  const kt = kindEl?.attrs?.text;
+  if (kind === 'none') return kt || 'N.C.';
+  const root = child(el, 'root');
+  const acc = (a) => (a > 0 ? '#'.repeat(a) : 'b'.repeat(-a));
+  let s = root ? txt(root, 'root-step') + acc(num(root, 'root-alter', 0)) : '';
+  s += kt !== undefined ? kt : (KIND_TEXT[kind] ?? kind);
+  const bass = child(el, 'bass');
+  if (bass) s += '/' + txt(bass, 'bass-step') + acc(num(bass, 'bass-alter', 0));
+  return s;
+}
+
+const CLEF_TEXT = (c) => (c.sign === 'G' ? 'Violinschlüssel' : c.sign === 'F' ? 'Bassschlüssel' : c.sign === 'C' ? `C-Schlüssel (Linie ${c.line})` : c.sign) + (c.octaveChange ? ` ${c.octaveChange > 0 ? '+' : ''}${c.octaveChange * 8}` : '');
+
 export function noteSci(n) {
   if (n.rest) return 'rest';
   const acc = n.alter === 1 ? '#' : n.alter === 2 ? '##' : n.alter === -1 ? 'b' : n.alter === -2 ? 'bb' : '';
@@ -202,5 +232,11 @@ export function measureToText(m, staffNames) {
     const label = staffNames?.[staff] || `Zeile ${staff + 1}`;
     parts.push(`${label}: ${tokens.join(' ')}`);
   }
-  return `T. ${m.number} | ${parts.join(' | ') || 'leer'}`;
+  // Wechsel von Schlüssel/Tonart/Taktart und Akkordsymbole mitgeben, damit Claude sie prüfen kann
+  const head = [];
+  if (m.changes?.clef && m.clefs?.length) head.push(`Schlüssel: ${m.clefs.map((c, k) => `${staffNames?.[k] || `Zeile ${k + 1}`} ${CLEF_TEXT(c)}`).join(', ')}`);
+  if (m.changes?.key) head.push(`Tonart: ${m.keyFifths > 0 ? `${m.keyFifths}#` : m.keyFifths < 0 ? `${-m.keyFifths}b` : 'keine Vorzeichen'}`);
+  if (m.changes?.time) head.push(`Takt: ${m.timeSig.join('/')}`);
+  if (m.harmonies?.length) head.push(`Akkorde: ${m.harmonies.map((h) => `${h.text}@${+h.onset.toFixed(2)}`).join(' ')}`);
+  return `T. ${m.number}${head.length ? ` [${head.join('; ')}]` : ''} | ${parts.join(' | ') || 'leer'}`;
 }

@@ -113,7 +113,7 @@ test('extractNotes und Textfassung für den Validator', () => {
   assert.equal(xml.staffCount, 1);
   const n = xml.measures[0].notes[0];
   assert.equal(noteLabel(n), "c'");
-  assert.equal(measureToText(xml.measures[0]), 'T. 1 | Zeile 1: C4/4 D4/4 E4/4 F4/4');
+  assert.equal(measureToText(xml.measures[0]), 'T. 1 [Schlüssel: Zeile 1 Violinschlüssel; Tonart: keine Vorzeichen; Takt: 4/4] | Zeile 1: C4/4 D4/4 E4/4 F4/4');
   assert.equal(noteLabel({ step: 'B', alter: -1, octave: 3 }), 'b');
   assert.equal(noteLabel({ step: 'F', alter: 1, octave: 5 }), "fis''");
 });
@@ -154,4 +154,44 @@ test('KI-Transkription (JSON) → MusicXML mit Akkordsymbolen', () => {
   const sc = parseMusicXML(out.xml);
   assert.deepEqual(sc.events.map((e) => e.pitches[0]), [69, 65, 71, 72]);
   assert.deepEqual(out.uncertain, ['System 1: Takt 2: Bogen unklar']);
+});
+
+test('KI-Abschrift: Auftakt, Haltebögen, übervolle Takte, Akkorde im Validator-Text', () => {
+  const sys = {
+    clefs: ['G'], keyFifths: 0, timeNum: 4, timeDen: 4, uncertain: [],
+    measures: [
+      { x0: 0, x1: 0.2, chordSymbols: [], staves: [{ staff: 1, notes: [{ pitch: 'G4', duration: 'quarter', dots: 0, triplet: false, chordWithPrevious: false, tieToNext: false }] }] },
+      { x0: 0.2, x1: 0.6, chordSymbols: [{ symbol: 'Cmaj7', beat: 0 }, { symbol: 'A-7', beat: 2 }], staves: [{ staff: 1, notes: [
+        { pitch: 'C5', duration: 'half', dots: 0, triplet: false, chordWithPrevious: false, tieToNext: false },
+        { pitch: 'E5', duration: 'half', dots: 0, triplet: false, chordWithPrevious: false, tieToNext: true }] }] },
+      { x0: 0.6, x1: 1, chordSymbols: [], staves: [{ staff: 1, notes: [
+        { pitch: 'E5', duration: 'half', dots: 0, triplet: false, chordWithPrevious: false, tieToNext: false },
+        { pitch: 'D5', duration: 'whole', dots: 99, triplet: false, chordWithPrevious: false, tieToNext: false }] }] },
+    ],
+  };
+  const { xml, measureCount, uncertain } = transcriptionToMusicXML([sys]);
+  assert.equal(measureCount, 3);
+  assert.match(xml, /<measure number="0" implicit="yes">/);
+  const score = parseMusicXML(xml);
+  // Anschläge: G4, C5, E5 (gebunden, nur einmal), D5 (auf 2 Schläge gekürzt)
+  assert.deepEqual(score.events.map((e) => e.pitches[0]), [67, 72, 76, 74]);
+  assert.ok(uncertain.some((u) => /Überhang/.test(u)));
+  const x = extractNotes(xml);
+  assert.match(measureToText(x.measures[1]), /^T\. 1 \[Akkorde: Cmaj7@0 A-7@2\]/);
+});
+
+test('Bearbeiten: Pause räumt Balken/Bögen auf, Vorzeichen berücksichtigt frühere im Takt', () => {
+  const xml = `<?xml version="1.0"?><score-partwise><part-list><score-part id="P1"/></part-list><part id="P1"><measure number="1">
+    <attributes><divisions>2</divisions><key><fifths>1</fifths></key><time><beats>2</beats><beat-type>4</beat-type></time></attributes>
+    <note><pitch><step>F</step><octave>5</octave></pitch><duration>1</duration><type>eighth</type><accidental>natural</accidental><beam number="1">begin</beam><beam number="2">begin</beam><notations><tied type="start"/><tied type="start"/></notations></note>
+    <note><pitch><step>F</step><alter>1</alter><octave>5</octave></pitch><duration>1</duration><type>eighth</type></note>
+    <note><pitch><step>G</step><octave>5</octave></pitch><duration>2</duration><type>quarter</type></note>
+  </measure></part></score-partwise>`;
+  const r = applyEdits(xml, [{ id: '0:0:0', op: 'rest' }]);
+  const first = r.slice(r.indexOf('<note'), r.indexOf('</note>'));
+  assert.ok(!/beam|tied|notations|accidental/.test(first), first);
+  // F natural vorher im Takt → F# (Tonart) braucht jetzt ein sichtbares Kreuz
+  const r2 = applyEdits(xml, [{ id: '0:0:1', op: 'pitch', step: 'F', alter: 1, octave: 5 }]);
+  const second = r2.split('<note').slice(2, 3)[0];
+  assert.match(second, /<accidental>sharp<\/accidental>/);
 });

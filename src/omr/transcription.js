@@ -20,7 +20,8 @@ export function sciToMidi(p) {
 function durOf(n) {
   let d = DUR[n.duration] ?? 1;
   let add = d / 2;
-  for (let k = 0; k < (n.dots || 0); k++) { d += add; add /= 2; }
+  const dots = Math.max(0, Math.min(3, Math.floor(Number(n.dots) || 0))); // Schutz vor Unsinn
+  for (let k = 0; k < dots; k++) { d += add; add /= 2; }
   if (n.triplet) d *= 2 / 3;
   return d;
 }
@@ -32,11 +33,13 @@ function durOf(n) {
  */
 export function transcriptionToMusicXML(systems, opts = {}) {
   const staffCount = Math.max(1, ...systems.map((s) => s.clefs?.length || 1));
-  const staves = Array.from({ length: staffCount }, (_, k) => ({ clef: systems[0]?.clefs?.[k] === 'F' ? 'F' : 'G', notes: [] }));
+  const staves = Array.from({ length: staffCount }, (_, k) => ({ clef: ['F', 'C'].includes(systems[0]?.clefs?.[k]) ? systems[0].clefs[k] : 'G', notes: [] }));
+  // offene Haltebögen je Zeile: Tonhöhe → Note, die verlängert wird
+  const ties = Array.from({ length: staffCount }, () => new Map());
   const timeSigs = [];
   const harmonies = [];
   const uncertain = [];
-  let pos = 0, measureCount = 0, lastSig = '';
+  let pos = 0, measureCount = 0, lastSig = '', pickupBeats = 0;
   let keyFifths = null;
   systems.forEach((sys, si) => {
     if (keyFifths === null && Number.isFinite(sys.keyFifths)) keyFifths = sys.keyFifths;
@@ -48,28 +51,43 @@ export function transcriptionToMusicXML(systems, opts = {}) {
       const nominal = (num * 4) / den;
       let len = 0;
       for (const st of m.staves || []) {
+        let t = 0;
+        for (const n of st.notes || []) if (!n.chordWithPrevious) t += durOf(n);
+        len = Math.max(len, t);
+      }
+      // Taktlänge: Nennwert; ein kürzerer erster Takt ist ein Auftakt
+      const isPickup = measureCount === 0 && len > 1e-6 && len < nominal - 1e-6;
+      const mlen = isPickup ? len : nominal;
+      if (isPickup) pickupBeats = len;
+      else if (Math.abs(len - nominal) > 1e-6 && len > 0) uncertain.push(`Takt ${measureCount + 1}: Dauern ergeben ${+len.toFixed(2)} statt ${nominal} Viertel${len > nominal ? ' (Überhang abgeschnitten)' : ''}`);
+      for (const st of m.staves || []) {
         const k = Math.min(staffCount - 1, Math.max(0, (st.staff || 1) - 1));
         let t = 0, prevOnset = 0, prevDur = 0;
+        const tieNext = new Map();
         for (const n of st.notes || []) {
           const d = durOf(n);
           const onset = n.chordWithPrevious ? prevOnset : t;
           if (!n.chordWithPrevious) { prevOnset = t; prevDur = d; t += d; }
+          const dur = Math.min(n.chordWithPrevious ? prevDur : d, mlen - onset);
+          if (dur <= 1e-6) continue; // übervoller Takt: nicht in den nächsten hineinlaufen lassen
           const midi = sciToMidi(n.pitch);
-          if (midi !== null) staves[k].notes.push({ onset: pos + onset, dur: n.chordWithPrevious ? prevDur : d, midi });
+          if (midi === null) continue;
+          const held = ties[k].get(midi);
+          let note;
+          if (held && Math.abs(held.onset + held.dur - (pos + onset)) < 1e-6) { held.dur += dur; note = held; } // Haltebogen: verlängern
+          else { note = { onset: pos + onset, dur, midi }; staves[k].notes.push(note); }
+          if (n.tieToNext) tieNext.set(midi, note);
         }
-        len = Math.max(len, t);
+        ties[k] = tieNext;
       }
-      for (const h of m.chordSymbols || []) if (h.symbol) harmonies.push({ beat: pos + (Number(h.beat) || 0), symbol: h.symbol });
-      // Taktlänge: Nennwert, außer bei offensichtlichem Auftakt im ersten Takt
-      const mlen = measureCount === 0 && len > 0 && len < nominal ? nominal : nominal;
-      if (Math.abs(len - nominal) > 1e-6 && len > 0) uncertain.push(`Takt ${measureCount + 1}: Dauern ergeben ${+len.toFixed(2)} statt ${nominal} Viertel`);
+      for (const h of m.chordSymbols || []) if (h.symbol) harmonies.push({ beat: pos + Math.max(0, Math.min(mlen - 1e-6, Number(h.beat) || 0)), symbol: h.symbol });
       pos += mlen;
       measureCount++;
     }
   });
   const xml = neutralToMusicXML({
     title: opts.title || '', timeSigs: timeSigs.length ? timeSigs : [{ beat: 0, num: 4, den: 4 }],
-    keyFifths: keyFifths ?? 0, staves, harmonies, totalBeats: pos,
+    keyFifths: keyFifths ?? 0, staves, harmonies, totalBeats: pos, pickupBeats,
     software: 'Leggio KI-Transkription (experimentell)',
   });
   return { xml, measureCount, uncertain };

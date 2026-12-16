@@ -1,4 +1,4 @@
-# PSheetHero – Architektur & Schnittstellen
+# Leggio – Architektur & Schnittstellen
 
 Reine Browser-App (ES-Module, kein Build-Schritt), lokal ausgeliefert über einen Mini-Server
 (`start.bat` / `start.sh`). Mikrofon und Web MIDI brauchen einen *secure context*; `http://localhost`

@@ -114,7 +114,8 @@ export function layoutNotes(xml, pages, images, assignment) {
     const staves = sys.staffIdx.map((k) => pg.staves[k]);
     const img = images?.[box.page - 1] || null;
     const s = sys.spacing;
-    const firstInSystem = sys.measures[0] && Math.abs(sys.measures[0].x0 - box.x0) < 2;
+    // Kopf (Schlüssel/Tonart) nur, wenn der Kasten wirklich am Systemanfang beginnt – nicht nach einem ignorierten Kasten
+    const firstInSystem = Math.abs(box.x0 - sys.x0) < 2 * s;
     const left = box.x0 + (firstInSystem ? headerSpaces(m, timeChanged || mi === 0) : 1.2) * s;
     const right = box.x1 - 1.0 * s;
     const len = m.lenBeats || m.nominalBeats || 4;
