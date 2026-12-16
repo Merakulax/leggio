@@ -1,0 +1,129 @@
+# PSheetHero 🎹
+
+Lokaler Noten-Viewer für Windows mit **automatischem Blattwender**: Die App hört beim Klavierspielen über
+das **Mikrofon** (oder per **MIDI**) zu, verfolgt die Stelle in den Noten (Score Following) und blättert
+kurz vor Seitenende selbst um. Fingersätze (1–5) und Notizen lassen sich direkt auf die Noten setzen.
+
+Prototyp, entstanden in einer Nacht. Läuft komplett offline im Browser, ohne Installation von Paketen.
+
+![MusicXML-Modus mit Simulator](docs/screenshots/05-simulator-musicxml-umgeblaettert.png)
+
+## Starten (Windows)
+
+1. Ordner herunterladen/entpacken.
+2. `start.bat` doppelklicken. Braucht **Node.js** *oder* **Python** (eins von beiden reicht).
+3. Der Browser öffnet `http://localhost:8765/`. **Chrome oder Edge** verwenden (Web MIDI gibt es nur dort).
+
+Ohne Klavier ausprobieren: „Demo laden“ → unten Eingabe **Simulator** → **Zuhören** (Enter).
+
+## Was geht
+
+| Funktion | Stand |
+|---|---|
+| PDF per Drag & Drop oder Öffnen-Dialog, Einzel-/Doppelseite, auf Höhe/Breite | ✅ |
+| MusicXML / .mxl, neu gesetzt mit OpenSheetMusicDisplay, **Takt-Zoom** (1–8 Takte pro Zeile + Zoom) | ✅ |
+| PDF **und** MusicXML zusammen laden: PDF wird angezeigt, MusicXML steuert die Verfolgung | ✅ |
+| Eingang **Mikrofon** → eigene polyphone Noten-Erkennung → MIDI-artige Note-Events | ✅ (nur mit synthetischem Klang getestet) |
+| Eingang **MIDI** (Web MIDI, Hot-Plug, Sustain-Pedal) | ✅ (gebaut, mangels Gerät nicht live getestet) |
+| Score Following: Tempo, Verspieler, Pausen, Wiederholungen/Volten/D.C., Neuanfang an beliebiger Stelle | ✅ |
+| Blättern ~2 Schläge vor Seitenende (einstellbar), hält bei Unsicherheit, auch Rückwärts-Blättern bei Wiederholungen | ✅ |
+| Manuell blättern: Pfeiltasten, Bild↑↓, Leertaste, Klick, **Bluetooth-Pedal** | ✅ |
+| Fingersätze 1–5 und Textnotizen setzen, ziehen, bearbeiten, löschen; Autosave + JSON-Export | ✅ |
+| PDF: Seite ↔ Takt-Zuordnung von Hand oder per **Lernmodus** (einmal spielen und selbst blättern) | ✅ |
+| Hell / Sepia / Dunkel, Bedienleisten verschwinden beim Spielen | ✅ |
+| PDF → MusicXML per Notenerkennung (Audiveris) | ❌ später |
+| Taktweises Weiterschieben statt Seitenblättern | ❌ später (Logik `lineTurnTarget` ist vorbereitet) |
+
+### Wichtig für den PDF-Modus
+
+Die App kann Noten **nur verfolgen, wenn eine MusicXML-Datei des Stücks vorliegt** (Notenerkennung aus
+PDF kommt später). Ablauf: PDF und MusicXML zusammen ins Fenster ziehen → „Seiten ↔ Takte“ öffnen → für
+jede Seite den ersten Takt eintragen, *oder* Lernmodus: einmal durchspielen und im letzten Takt jeder Seite
+selbst umblättern. Die Zuordnung wird mit den Annotationen gespeichert.
+
+## Tastenkürzel
+
+| Taste | Aktion |
+|---|---|
+| → Bild↓ Leertaste | weiterblättern (auch Bluetooth-Pedal) |
+| ← Bild↑ | zurückblättern |
+| Enter | Zuhören starten/stoppen |
+| H | „Hier bin ich“: Takt anklicken, Verfolgung springt dorthin |
+| G, dann 1–5 | Fingersatz setzen |
+| N | Notiz setzen |
+| Entf / Rechtsklick | Annotation löschen |
+| + / − | Zoom (MusicXML) |
+| V / E / O / ? | Vollbild / Einstellungen / Öffnen / Hilfe |
+
+## Wie es funktioniert
+
+```
+Mikrofon ─► AudioNoteDetector ─┐
+MIDI ──────► MidiInput ────────┼─► NoteBus ─► ScoreFollower ─► PageTurner ─► Ansicht (PDF | MusicXML)
+Simulator ─────────────────────┘                  ▲
+                                      MusicXML-Parser (Wiederholungen aufgefaltet)
+```
+
+- **Audio wird auf MIDI-artige Note-Events abgebildet.** Der Follower sieht nur Events mit Tonhöhe, Zeit und
+  `confidence` und weiß nicht, ob sie vom Mikrofon oder vom MIDI-Kabel kommen.
+- **Noten-Erkennung** (`src/input/detector.js`): eigene FFT, Halbton-Filterbank, Anschlagserkennung über
+  spektralen Fluss, Tonhöhen über harmonische Summen mit Unterdrückung von Obertönen. Der Follower meldet
+  die als Nächstes erwarteten Töne zurück (informierte Erkennung), das verbessert Akkorde und Bass deutlich.
+  Latenz ~110 ms (Bass ~200 ms), CPU ~2–3 % eines Kerns.
+- **Score Following** (`src/follow/follower.js`): Viterbi-Strahlsuche über die gespielte Reihenfolge der
+  Anschlagsgruppen, toleriert falsche, fehlende und zusätzliche Töne sowie Oktavfehler; Neuorientierung
+  (Sprung) nur nach mehreren passenden Tönen. Tempo wird laufend geschätzt.
+- **Blätterlogik** (`src/turn/pageturner.js`): blättert, wenn die nächste gespielte Stelle auf einer anderen
+  Seite liegt und weniger als *Vorlauf* Schläge fehlen; nie bei geringer Sicherheit; nach manuellem
+  Blättern 4 s Sperre.
+
+Details und Schnittstellen: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Open-Source-Vergleich:
+[docs/RECHERCHE.md](docs/RECHERCHE.md).
+
+## Messwerte (synthetisch!)
+
+Score Following, simulierte Aufführungen (`node tools/eval-follower.mjs`), Anteil der Zeitpunkte mit
+richtigem Takt (±1):
+
+| Szenario | Menuett / Rondo |
+|---|---|
+| sauber gespielt, Rubato, Tempo 0,6–1,6× | 100 % / 100 % |
+| 10 % falsche + fehlende + zusätzliche Töne | 100 % / 100 % |
+| audio-ähnlich (Oktavfehler, Akkordlücken) | 99,8 % / 100 % |
+| 5 s Pause | 100 % / 100 % |
+| 8 Takte zurück springen (Üben) | 97,6 % / 98,6 % |
+| Einstieg mitten im Stück (Takt 17) | 98,8 % / 82,6 %* |
+
+\* Im Rondo ist Takt 17 notengleich mit Takt 1; die App bleibt dort, bis sich die Musik unterscheidet.
+Bei 140 simulierten Seitenwechseln pro Szenario: kein Blättern verpasst, keins zu viel, keins zu früh.
+
+Noten-Erkennung aus Audio (`node tools/eval-detector.mjs`, eigener Klavier-Synth): Demo-Menuett
+88 % Präzision / 90 % Trefferquote, mit Rückmeldung des Followers 92 % / 96 %. Im Browser End-to-End
+getestet: synthetisches Menuett über ein virtuelles Mikrofon, Follower folgt mit 92–100 % Sicherheit,
+blättert korrekt um.
+
+**Ehrlich:** Alles Audio ist bisher synthetisch. Ein echtes E-Piano über ein Laptop-Mikrofon im Zimmer
+wird schlechter abschneiden (Raum, Lautsprecher, Lüfter, Sprache erzeugt falsche Töne). Der erste echte
+Test entscheidet, wo nachgeschärft werden muss. Regler „Empfindlichkeit“ in den Einstellungen.
+
+## Entwicklung
+
+```sh
+node tools/serve.mjs          # Server auf :8765
+npm test                      # 57 Tests (node --test)
+node tools/eval-follower.mjs  # Follower-Metriken
+node tools/eval-detector.mjs  # Detektor-Metriken
+node tools/make-samples.mjs   # Demo-Stücke neu erzeugen
+```
+
+Keine Laufzeit-Abhängigkeiten außer `vendor/` (pdf.js, Apache-2.0; OpenSheetMusicDisplay, BSD-3-Clause).
+Demo-Stücke in `samples/` sind eigene Kompositionen.
+
+## Bekannte Grenzen
+
+- Ohne MusicXML keine Verfolgung (PDF-Notenerkennung fehlt noch).
+- Im PDF-Modus keine Takt-Markierung auf der Seite, nur ein Balken; Takt-Positionen im PDF sind unbekannt.
+- Notengleiche Passagen sind nicht unterscheidbar, bis die Musik abweicht.
+- Verzierungen, Triller, Vorschläge werden nicht ausgeschrieben (gelten als Zusatztöne).
+- Verschachtelte Wiederholungen nicht unterstützt; D.C./D.S. nur an Taktgrenzen.
+- Sprache im Raum erzeugt falsche Töne.
