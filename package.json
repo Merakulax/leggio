@@ -8,5 +8,8 @@
     "start": "node tools/serve.mjs",
     "test": "node --test test/*.test.mjs"
   },
-  "license": "MIT"
+  "license": "MIT",
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.21.0"
+  }
 }

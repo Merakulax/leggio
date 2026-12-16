@@ -1,0 +1,884 @@
+// Leggio – Werkstatt: PDF → Noten erkennen → Overlay + Pixelprüfung → KI-Prüfung → korrigieren → übernehmen.
+
+import { hashBytes } from '../annot/storage.js';
+import { extractMxl } from '../score/musicxml.js';
+import { isMidi } from '../score/midifile.js';
+import { midiToMusicXML } from '../score/writer.js';
+import { analyzePage, toGray } from './staffdetect.js';
+import { extractNotes, measureToText, noteLabel } from './notes.js';
+import { assignMeasures, layoutNotes } from './geometry.js';
+import { drawOverlay, hitTest } from './overlay.js';
+import { applyEdits, shiftStep } from './edit.js';
+import { transcriptionToMusicXML } from './transcription.js';
+import { getEntry, putEntry } from './store.js';
+
+const $ = (s) => document.querySelector(s);
+const $$ = (s) => [...document.querySelectorAll(s)];
+const ANALYSIS_WIDTH = 1800;   // Pixelbreite, in der jede Seite analysiert und gezeigt wird
+const PRICES = { 'claude-sonnet-5-5': [2, 10], 'claude-haiku-5-5': [0.1, 0.5], 'claude-opus-5-5': [4, 20] }; // $ pro 1 Mio. Token (Ein-/Ausgabe)
+
+const S = {
+  status: null,
+  pdf: null,            // { name, hash, bytes, doc }
+  pages: [],            // { num, canvas, gray, analysis }
+  page: 1,
+  zoom: 1,
+  xmlText: null, source: null, sourceName: '',
+  extracted: null, assignment: null, placed: [],
+  issues: [],           // siehe makeIssue
+  issueState: new Map(),// key → 'open' | 'done' | 'ignored'
+  claudeIssues: [],
+  edited: new Set(),
+  reviewed: new Set(),  // Takt-Indizes, die von Hand als passend markiert wurden
+  boxEdits: { ignore: new Set(), merge: new Set() },
+  undo: [],
+  selected: null,       // { noteId?, measureIndex }
+  selIssue: null,
+  filter: 'open',
+  usage: { in: 0, out: 0, cost: 0 },
+  busy: false,
+};
+window.leggioWerkstatt = S;
+
+// ---------------------------------------------------------------------------------------------
+// Hilfen
+
+function toast(msg, { error = false, ms = 3600 } = {}) {
+  const el = document.createElement('div');
+  el.className = 'toast' + (error ? ' error' : '');
+  el.textContent = msg;
+  $('#toasts').appendChild(el);
+  setTimeout(() => el.remove(), ms);
+}
+
+async function api(path, { method = 'GET', json, body, headers = {} } = {}) {
+  const opts = { method, headers: { 'X-Leggio': '1', ...headers } };
+  if (json !== undefined) { opts.body = JSON.stringify(json); opts.headers['Content-Type'] = 'application/json'; }
+  else if (body !== undefined) { opts.body = body; opts.headers['Content-Type'] = 'application/octet-stream'; }
+  let res;
+  try { res = await fetch(path, opts); } catch { throw new Error('Der lokale Leggio-Server antwortet nicht. Mit start.bat (Node.js) starten.'); }
+  let data = null;
+  try { data = await res.json(); } catch { /* kein JSON */ }
+  if (!res.ok) {
+    if (res.status === 404 && !data) throw new Error('Die Werkstatt braucht den Node-Server (start.bat mit Node.js), nicht den Python-Notbehelf.');
+    throw new Error(data?.error || `HTTP ${res.status}`);
+  }
+  return data;
+}
+
+function setStep(n, state) { $(`#step${n}`).dataset.state = state; }
+function stem(name) { return String(name || 'Noten').replace(/\.[^.]+$/, ''); }
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+function esc(s) { return String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+function euro(usd) { return usd < 0.01 ? '< 1 ct' : usd < 1 ? `≈ ${Math.round(usd * 100)} ct` : `≈ ${usd.toFixed(2)} $`; }
+
+// ---------------------------------------------------------------------------------------------
+// Status & Einstellungen
+
+async function refreshStatus() {
+  try {
+    S.status = await api('/api/status');
+  } catch (e) {
+    S.status = null;
+    $('#pillAudiveris').className = 'pill off'; $('#pillAudiveris').textContent = 'Server fehlt';
+    $('#pillClaude').className = 'pill off'; $('#pillClaude').textContent = 'Server fehlt';
+    $('#pillAudiveris').title = e.message;
+    fillSelects();
+    updateButtons();
+    return;
+  }
+  const st = S.status;
+  $('#pillAudiveris').className = 'pill ' + (st.audiveris.found ? 'on' : 'off');
+  $('#pillAudiveris').textContent = st.audiveris.found ? 'Audiveris bereit' : 'Audiveris fehlt';
+  $('#pillAudiveris').title = st.audiveris.path || 'Nicht gefunden – Pfad in den Einstellungen eintragen';
+  $('#pillClaude').className = 'pill ' + (st.claude.configured && st.claude.sdk ? 'on' : 'off');
+  $('#pillClaude').textContent = !st.claude.sdk ? 'Claude: npm install fehlt' : st.claude.configured ? 'Claude bereit' : 'Claude: Schlüssel fehlt';
+  $('#pillClaude').title = st.claude.source ? `Zugang über ${st.claude.source}` : 'API-Schlüssel in den Einstellungen eintragen';
+  $('#audiverisHint').textContent = st.audiveris.found ? `Gefunden: ${st.audiveris.path}` : 'Nicht gefunden. Audiveris 5.x installieren (github.com/Audiveris/audiveris/releases) oder den Pfad zur Audiveris.exe eintragen.';
+  fillSelects();
+  updateButtons();
+}
+
+function fillSelects() {
+  const styles = S.status?.styles || { engraved: 'Gestochener Notensatz', scan: 'Älterer Scan', jazz: 'Real-Book-/Handschrift-Stil' };
+  const models = S.status?.models || { 'claude-sonnet-5-5': 'Sonnet 5.5' };
+  const ss = $('#selStyle'), sm = $('#selModel');
+  const keepS = ss.value || localStorage.getItem('leggio.ws.style') || 'engraved';
+  const keepM = sm.value || localStorage.getItem('leggio.ws.model') || S.status?.claude.model || 'claude-sonnet-5-5';
+  ss.innerHTML = Object.entries(styles).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('');
+  sm.innerHTML = Object.entries(models).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('');
+  ss.value = styles[keepS] ? keepS : 'engraved';
+  sm.value = models[keepM] ? keepM : Object.keys(models)[0];
+}
+
+$('#selStyle').addEventListener('change', (e) => { localStorage.setItem('leggio.ws.style', e.target.value); updateButtons(); });
+$('#selModel').addEventListener('change', (e) => localStorage.setItem('leggio.ws.model', e.target.value));
+$('#btnSettings').onclick = () => { $('#dlgSettings').hidden = false; $('#inpKey').focus(); };
+$$('[data-close]').forEach((b) => (b.onclick = () => (b.closest('.modal').hidden = true)));
+$('#dlgSettings').addEventListener('click', (e) => { if (e.target.id === 'dlgSettings') e.target.hidden = true; });
+$('#btnSaveSettings').onclick = async () => {
+  const body = { audiverisPath: $('#inpAudiveris').value };
+  if ($('#inpKey').value.trim()) body.apiKey = $('#inpKey').value.trim();
+  try {
+    await api('/api/config', { method: 'POST', json: body });
+    $('#inpKey').value = '';
+    $('#dlgSettings').hidden = true;
+    toast('Gespeichert.');
+    refreshStatus();
+  } catch (e) { toast(e.message, { error: true }); }
+};
+
+function updateButtons() {
+  const hasPdf = !!S.pages.length;
+  const hasXml = !!S.extracted;
+  const busy = S.busy;
+  $('#btnOmr').disabled = !hasPdf || busy || !S.status?.audiveris.found;
+  $('#btnOmr').title = !S.status?.audiveris.found ? 'Audiveris nicht gefunden (siehe Einstellungen)' : 'PDF mit Audiveris in MusicXML umwandeln';
+  $('#btnLoadXml').disabled = !hasPdf || busy;
+  const claudeOk = !!(S.status?.claude.sdk);
+  $('#btnTranscribe').disabled = !hasPdf || busy || !claudeOk;
+  $('#btnCheckPage').disabled = !hasXml || busy || !claudeOk;
+  $('#btnCheckAll').disabled = !hasXml || busy || !claudeOk;
+  for (const id of ['#btnOpenLeggio', '#btnDownload', '#btnReport']) $(id).disabled = !hasXml || busy;
+  // Für Handschrift ist die KI-Abschrift der empfohlene Weg
+  const jazz = $('#selStyle').value === 'jazz';
+  $('#btnTranscribe').classList.toggle('primary', jazz);
+  $('#btnOmr').classList.toggle('primary', !jazz);
+}
+
+// ---------------------------------------------------------------------------------------------
+// PDF laden und analysieren
+
+let pdfjs = null;
+async function loadPdfjs() {
+  if (!pdfjs) {
+    pdfjs = await import(new URL('../../vendor/pdfjs/pdf.min.mjs', import.meta.url).href);
+    pdfjs.GlobalWorkerOptions.workerSrc = new URL('../../vendor/pdfjs/pdf.worker.min.mjs', import.meta.url).href;
+  }
+  return pdfjs;
+}
+
+async function openPdf(file) {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  if (!(bytes[0] === 0x25 && bytes[1] === 0x50)) { toast('Das ist keine PDF-Datei.', { error: true }); return; }
+  resetScore();
+  S.busy = true; updateButtons();
+  try {
+    const lib = await loadPdfjs();
+    const doc = await lib.getDocument({ data: bytes.slice(), isEvalSupported: false }).promise;
+    S.pdf = { name: file.name, hash: await hashBytes(bytes), bytes, doc };
+    S.pages = [];
+    $('#wsFile').textContent = file.name;
+    document.body.dataset.stage = 'pdf';
+    const meta = $('#pdfMeta');
+    meta.innerHTML = '<div class="progress"><i></i></div>';
+    for (let p = 1; p <= doc.numPages; p++) {
+      const page = await doc.getPage(p);
+      const vp1 = page.getViewport({ scale: 1 });
+      const scale = ANALYSIS_WIDTH / vp1.width;
+      const vp = page.getViewport({ scale });
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.round(vp.width); canvas.height = Math.round(vp.height);
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      await page.render({ canvas, canvasContext: ctx, viewport: vp, background: 'rgb(255,255,255)' }).promise;
+      const id = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      const gray = { data: toGray(id.data, canvas.width, canvas.height), width: canvas.width, height: canvas.height };
+      const analysis = analyzePage(gray);
+      S.pages.push({ num: p, canvas, gray, analysis });
+      meta.querySelector('i').style.width = `${(100 * p) / doc.numPages}%`;
+      if (p === 1) showPage(1);
+    }
+    const sys = S.pages.reduce((a, p) => a + p.analysis.systems.length, 0);
+    const meas = S.pages.reduce((a, p) => a + p.analysis.systems.reduce((b, s) => b + s.measures.length, 0), 0);
+    meta.innerHTML = `<b>${doc.numPages}</b> Seiten, <b>${sys}</b> Systeme, <b>${meas}</b> Taktkästen gefunden.` + (sys === 0 ? '<br><span class="bad">Keine Notenlinien gefunden – ist das ein Notenblatt? Sehr schiefe Scans erst begradigen.</span>' : '');
+    setStep(1, 'done'); setStep(2, 'active');
+    showPage(1);
+    // Gibt es schon einen geprüften Stand zu genau dieser PDF?
+    const saved = await getEntry(S.pdf.hash);
+    if (saved?.xml) {
+      S.reviewed = new Set(saved.review?.reviewed || []);
+      S.edited = new Set(saved.review?.edited || []);
+      S.boxEdits = { ignore: new Set(saved.review?.boxEdits?.ignore || []), merge: new Set(saved.review?.boxEdits?.merge || []) };
+      S.claudeIssues = saved.review?.claudeIssues || [];
+      for (const [k, v] of saved.review?.issueState || []) S.issueState.set(k, v);
+      setXml(saved.xml, saved.source || 'gespeichert', saved.sourceName || '', { keepReview: true });
+      toast(`Gespeicherter Stand vom ${new Date(saved.updated).toLocaleString('de-DE')} geladen.`, { ms: 5000 });
+    }
+  } catch (e) {
+    console.error(e);
+    toast(`PDF konnte nicht geladen werden: ${e.message}`, { error: true });
+  } finally {
+    S.busy = false; updateButtons();
+  }
+}
+
+function resetScore() {
+  S.xmlText = null; S.extracted = null; S.assignment = null; S.placed = [];
+  S.issues = []; S.claudeIssues = []; S.issueState = new Map(); S.edited = new Set(); S.reviewed = new Set();
+  S.boxEdits = { ignore: new Set(), merge: new Set() }; S.undo = []; S.selected = null; S.selIssue = null;
+  S.usage = { in: 0, out: 0, cost: 0 };
+  for (const id of ['#srcMeta', '#alignMeta', '#checkMeta']) $(id).innerHTML = '';
+  $('#omrLog').hidden = true;
+  [2, 3, 4, 5].forEach((n) => setStep(n, 'todo'));
+  renderIssues();
+}
+
+// ---------------------------------------------------------------------------------------------
+// Noten beschaffen
+
+$('#btnPdf').onclick = () => { $('#filePdf').value = ''; $('#filePdf').click(); };
+$('#filePdf').onchange = (e) => e.target.files[0] && openPdf(e.target.files[0]);
+$('#btnLoadXml').onclick = () => { $('#fileXml').value = ''; $('#fileXml').click(); };
+$('#fileXml').onchange = (e) => e.target.files[0] && openScoreFile(e.target.files[0]);
+
+async function openScoreFile(file) {
+  try {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    let text, source;
+    if (isMidi(bytes)) { text = midiToMusicXML(bytes, { title: stem(file.name) }); source = 'midi'; }
+    else if (bytes[0] === 0x50 && bytes[1] === 0x4b) { text = await extractMxl(bytes); source = 'datei'; }
+    else { text = new TextDecoder().decode(bytes); source = 'datei'; }
+    setXml(text, source, file.name);
+    if (source === 'midi') toast('MIDI umgewandelt (quantisiert). Rhythmen und Schreibweise sind geschätzt – die Tonhöhen-Prüfung ist aussagekräftig, die Rhythmen weniger.', { ms: 7000 });
+  } catch (e) {
+    toast(`Datei konnte nicht gelesen werden: ${e.message}`, { error: true });
+  }
+}
+
+$('#btnOmr').onclick = async () => {
+  if (!S.pdf) return;
+  S.busy = true; updateButtons();
+  const log = $('#omrLog');
+  log.hidden = false; log.textContent = 'Starte Audiveris …';
+  $('#srcMeta').innerHTML = 'Audiveris läuft (ca. 10–60 s pro Seite) …';
+  try {
+    const style = $('#selStyle').value;
+    const { job } = await api(`/api/omr?name=${encodeURIComponent(S.pdf.name)}&style=${style}`, { method: 'POST', body: S.pdf.bytes });
+    for (;;) {
+      await sleep(1500);
+      const st = await api(`/api/omr/${job}`);
+      log.textContent = st.log.join('\n');
+      log.scrollTop = log.scrollHeight;
+      $('#srcMeta').innerHTML = `Audiveris läuft … ${st.seconds} s${st.sheet ? `, Seite ${st.sheet} von ${S.pages.length}` : ''}`;
+      if (st.state === 'done') { setXml(st.results[0].musicxml, 'audiveris', st.results[0].name); break; }
+      if (st.state === 'error') throw new Error(st.error);
+    }
+  } catch (e) {
+    $('#srcMeta').innerHTML = `<span class="bad">${esc(e.message)}</span>`;
+    toast(e.message, { error: true, ms: 7000 });
+  } finally {
+    S.busy = false; updateButtons();
+  }
+};
+
+$('#btnTranscribe').onclick = async () => {
+  if (!S.pages.length) return;
+  const systems = [];
+  S.pages.forEach((p, pi) => p.analysis.systems.forEach((sys, si) => systems.push({ page: pi + 1, si, sys })));
+  if (!systems.length) { toast('Keine Systeme gefunden – nichts zum Abschreiben.', { error: true }); return; }
+  const model = $('#selModel').value;
+  const est = systems.length * (1800 * PRICES[model][0] + 2500 * PRICES[model][1]) / 1e6;
+  if (!confirmCost(`KI-Abschrift von ${systems.length} Systemen mit ${model}: geschätzt ${euro(est)}. Fortfahren?`)) return;
+  S.busy = true; updateButtons();
+  const results = [];
+  let hints = {};
+  try {
+    for (let k = 0; k < systems.length; k++) {
+      const { page, sys } = systems[k];
+      $('#srcMeta').innerHTML = `KI schreibt ab … System ${k + 1} von ${systems.length}`;
+      const crop = cropSystem(S.pages[page - 1], sys, { overlay: false });
+      const r = await api('/api/transcribe', { method: 'POST', json: { image: crop.dataUrl, style: $('#selStyle').value, model, hints } });
+      addUsage(r);
+      results.push(r.data);
+      hints = { clefs: r.data.clefs, keyFifths: r.data.keyFifths, time: `${r.data.timeNum}/${r.data.timeDen}` };
+    }
+    const out = transcriptionToMusicXML(results, { title: stem(S.pdf.name) });
+    setXml(out.xml, 'ki', 'KI-Abschrift');
+    S.claudeIssues = out.uncertain.map((u, i) => ({ key: `ki:${i}`, source: 'claude', kind: 'unsicher', severity: 'medium', title: 'KI unsicher', description: u, page: null, measureIndex: null }));
+    rebuildIssues();
+    toast(`Abgeschrieben: ${out.measureCount} Takte. Bitte mit dem Overlay prüfen – die KI irrt sich vor allem bei Rhythmen.`, { ms: 6000 });
+  } catch (e) {
+    $('#srcMeta').innerHTML = `<span class="bad">${esc(e.message)}</span>`;
+    toast(e.message, { error: true, ms: 7000 });
+  } finally {
+    S.busy = false; updateButtons();
+  }
+};
+
+function confirmCost(text) { return window.confirm(text); }
+
+// ---------------------------------------------------------------------------------------------
+// MusicXML übernehmen → abgleichen
+
+function setXml(text, source, name = '', { keepReview = false } = {}) {
+  try {
+    extractNotes(text); // früh scheitern, bevor der alte Stand verloren geht
+  } catch (e) {
+    toast(`MusicXML unbrauchbar: ${e.message}`, { error: true });
+    return;
+  }
+  S.xmlText = text; S.source = source; S.sourceName = name;
+  if (!keepReview) {
+    S.undo = []; S.edited = new Set(); S.reviewed = new Set(); S.issueState = new Map();
+    if (source !== 'ki') S.claudeIssues = [];
+  }
+  const label = { audiveris: 'Audiveris', midi: 'MIDI-Import', datei: 'MusicXML-Datei', ki: 'KI-Abschrift', gespeichert: 'gespeicherter Stand' }[source] || source;
+  $('#srcMeta').innerHTML = `Quelle: <b>${esc(label)}</b>${name ? ` (${esc(name)})` : ''}`;
+  setStep(2, 'done'); setStep(3, 'done'); setStep(4, 'active'); setStep(5, 'active');
+  recompute();
+  updateButtons();
+}
+
+/** Kasten-Korrekturen (ignorieren/verbinden) auf eine Kopie der Seitenanalyse anwenden. */
+function adjustedPages() {
+  return S.pages.map((p, pi) => {
+    const a = p.analysis;
+    return {
+      ...a,
+      systems: a.systems.map((sys, si) => {
+        const ms = [];
+        sys.measures.forEach((m, mi) => {
+          const key = `${pi + 1}:${si}:${mi}`;
+          if (S.boxEdits.ignore.has(key)) return;
+          const prev = ms[ms.length - 1];
+          if (prev && prev.mergeNext) { prev.x1 = m.x1; prev.mergeNext = S.boxEdits.merge.has(key); prev.keys.push(key); return; }
+          ms.push({ ...m, mergeNext: S.boxEdits.merge.has(key), keys: [key] });
+        });
+        return { ...sys, measures: ms };
+      }),
+    };
+  });
+}
+
+function recompute() {
+  if (!S.xmlText) return;
+  const t0 = performance.now();
+  S.extracted = extractNotes(S.xmlText);
+  S.adjPages = adjustedPages();
+  S.assignment = assignMeasures(S.adjPages, S.extracted);
+  S.placed = layoutNotes(S.extracted, S.adjPages, S.pages.map((p) => p.gray), S.assignment);
+  const counts = { ok: 0, weak: 0, suspect: 0, missing: 0 };
+  let notesOk = 0, notesAll = 0;
+  for (const pm of S.placed) {
+    counts[pm.status === 'staves' ? 'suspect' : pm.status] = (counts[pm.status === 'staves' ? 'suspect' : pm.status] || 0) + 1;
+    for (const n of pm.notes) if (!n.rest) { notesAll++; if (n.check === 'ok') notesOk++; }
+  }
+  const M = S.extracted.measures.length;
+  $('#alignMeta').innerHTML = [
+    `<b>${M}</b> Takte, <b>${notesAll}</b> Noten in der Partitur.`,
+    `Pixelprüfung: <b>${notesAll ? Math.round((100 * notesOk) / notesAll) : 0} %</b> der Köpfe gefunden; ${counts.suspect || 0} Takte verdächtig, ${counts.weak || 0} unsicher${counts.missing ? `, <span class="bad">${counts.missing} ohne Platz auf der Seite</span>` : ''}.`,
+    ...S.assignment.log.map((l) => `<span class="warn">${esc(l)}</span>`),
+    `Seitenzuordnung: ${S.assignment.pageMap.map((p) => `S.${p.page} ab T.${S.extracted.measures[p.firstMeasureIndex]?.number ?? p.firstMeasureIndex + 1}`).join(', ')}`,
+  ].join('<br>');
+  rebuildIssues();
+  draw();
+  console.debug(`Abgleich in ${Math.round(performance.now() - t0)} ms`);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Prüfliste
+
+function makeIssue(o) { return { severity: 'medium', state: 'open', ...o }; }
+
+function pitchObj(str, fifths = 0) {
+  const m = /([A-Ga-g])\s*(##|#|♯|bb|b|♭)?\s*(-?\d)/.exec(String(str || ''));
+  if (!m) return null;
+  const alter = { '#': 1, '♯': 1, '##': 2, b: -1, '♭': -1, bb: -2 }[m[2] || ''];
+  const step = m[1].toUpperCase();
+  return { step, octave: Number(m[3]), alter: alter ?? shiftStep({ step, octave: 4 }, 0, fifths).alter };
+}
+
+function rebuildIssues() {
+  const list = [];
+  if (S.extracted && S.assignment) {
+    const fifthsOf = (mi) => S.extracted.measures[mi]?.keyFifths || 0;
+    for (const pm of S.placed) {
+      if (pm.status === 'missing') {
+        list.push(makeIssue({ key: `align:${pm.measureIndex}`, source: 'abgleich', kind: 'Zuordnung', severity: 'high', measureIndex: pm.measureIndex, number: S.extracted.measures[pm.measureIndex].number, page: null, title: `Takt ${S.extracted.measures[pm.measureIndex].number}: kein Platz auf der Seite`, description: 'Für diesen Takt wurde kein Taktkasten gefunden (mehr Takte in der Partitur als auf den Seiten erkannt). Überzählige Kästen ignorieren oder getrennte verbinden.' }));
+        continue;
+      }
+      if (pm.status === 'staves') {
+        list.push(makeIssue({ key: `staves:${pm.measureIndex}`, source: 'abgleich', kind: 'Systeme', severity: 'medium', measureIndex: pm.measureIndex, number: pm.number, page: pm.page, title: `Takt ${pm.number}: Zahl der Notenzeilen passt nicht`, description: `Partitur hat ${S.extracted.staffCount} Notenzeilen, im Bild wurden ${pm.staves.length} gefunden. Höhen können daneben liegen.` }));
+      }
+      for (const n of pm.notes) {
+        if (n.check !== 'offstep' && n.check !== 'nohead') continue;
+        const sug = n.suggest ? pitchObj(n.suggest, fifthsOf(pm.measureIndex)) : null;
+        const sugNote = sug ? { ...n.note, ...sug } : null;
+        list.push(makeIssue({
+          key: `px:${n.id}:${n.note.step}${n.note.alter}${n.note.octave}`, source: 'pixel', kind: n.check === 'offstep' ? 'Tonhöhe' : 'Kein Kopf',
+          severity: n.check === 'offstep' ? 'high' : 'medium', measureIndex: pm.measureIndex, number: pm.number, page: pm.page, noteId: n.id, x: n.x, y: n.y,
+          title: `Takt ${pm.number}, Zeile ${n.staff + 1}: ${noteLabel(n.note)}`,
+          description: n.check === 'offstep' ? `Der gedruckte Kopf sitzt eher eine Stufe ${sug && sug.octave * 7 + 'CDEFGAB'.indexOf(sug.step) > n.note.octave * 7 + 'CDEFGAB'.indexOf(n.note.step) ? 'höher' : 'tiefer'}.` : 'An der erwarteten Stelle ist kein Notenkopf zu sehen (falsche Tonhöhe, Oktave oder Stelle?).',
+          fix: sugNote ? `Vorschlag: ${noteLabel(sugNote)}` : '', suggest: sug,
+        }));
+      }
+    }
+  }
+  // KI-Meldungen zur selben Note wie eine Pixel-Meldung zusammenführen (zwei Quellen, ein Eintrag)
+  for (const ci of S.claudeIssues) {
+    const twin = ci.noteId && list.find((i) => i.source === 'pixel' && i.noteId === ci.noteId);
+    if (twin) {
+      twin.confirmed = true;
+      twin.description = `${twin.description} KI bestätigt: ${ci.description}`;
+      if (!twin.suggest && ci.suggest) { twin.suggest = ci.suggest; twin.fix = ci.fix; }
+      continue;
+    }
+    list.push(makeIssue({ ...ci }));
+  }
+  for (const it of list) {
+    if (S.issueState.has(it.key)) it.state = S.issueState.get(it.key);
+    if (it.measureIndex !== null && it.measureIndex !== undefined && S.reviewed.has(it.measureIndex) && it.state === 'open') it.state = 'done';
+  }
+  list.sort((a, b) => (a.page ?? 999) - (b.page ?? 999) || (a.measureIndex ?? 0) - (b.measureIndex ?? 0) || (a.x ?? 0) - (b.x ?? 0));
+  S.issues = list;
+  renderIssues();
+}
+
+function renderIssues() {
+  const ul = $('#issueList');
+  const open = S.issues.filter((i) => i.state === 'open');
+  $('#cntOpen').textContent = open.length;
+  $('#cntAll').textContent = S.issues.length;
+  const shown = S.filter === 'open' ? open : S.issues;
+  $('#issuesEmpty').hidden = shown.length > 0;
+  $('#issuesEmpty').textContent = !S.extracted ? 'Noch nichts zu prüfen.' : S.issues.length ? 'Alles erledigt.' : 'Keine Auffälligkeiten. Trotzdem stichprobenartig mit „Blinken“ vergleichen – die Pixelprüfung sieht keine Rhythmen.';
+  let lastPage = undefined;
+  const html = [];
+  for (const it of shown) {
+    if (it.page !== lastPage) { html.push(`<li class="issue-group">${it.page ? `Seite ${it.page}` : 'Allgemein'}</li>`); lastPage = it.page; }
+    const cls = ['issue', it.severity, `src-${it.source}`, `state-${it.state}`, S.selIssue === it.key ? 'sel' : ''].join(' ');
+    const srcLabel = it.confirmed ? 'Pixel + KI' : { pixel: 'Pixel', claude: 'KI', abgleich: 'Abgleich' }[it.source] || it.source;
+    const canApply = it.suggest && it.noteId && it.state === 'open';
+    html.push(`<li class="${cls}" data-key="${esc(it.key)}">
+      <div class="ihead"><b>${esc(it.title)}</b><span class="src">${esc(srcLabel)} · ${esc(it.kind)}</span></div>
+      ${it.description ? `<p class="idesc">${esc(it.description)}</p>` : ''}
+      ${it.fix ? `<div class="ifix">${esc(it.fix)}</div>` : ''}
+      ${it.state === 'open' ? `<div class="iact">${canApply ? '<button class="btn" data-act="apply">Übernehmen</button>' : ''}<button class="btn" data-act="done">Erledigt</button><button class="btn" data-act="ignore">Kein Fehler</button></div>` : `<div class="iact"><button class="btn" data-act="reopen">wieder öffnen</button></div>`}
+    </li>`);
+  }
+  ul.innerHTML = html.join('');
+}
+
+$('#issueList').addEventListener('click', (e) => {
+  const li = e.target.closest('.issue');
+  if (!li) return;
+  const it = S.issues.find((i) => i.key === li.dataset.key);
+  if (!it) return;
+  const act = e.target.closest('[data-act]')?.dataset.act;
+  if (act === 'done' || act === 'ignore' || act === 'reopen') {
+    S.issueState.set(it.key, act === 'reopen' ? 'open' : act === 'done' ? 'done' : 'ignored');
+    rebuildIssues(); draw();
+    return;
+  }
+  if (act === 'apply') {
+    applyPitch(it.noteId, it.suggest);
+    S.issueState.set(it.key, 'done');
+    rebuildIssues();
+    return;
+  }
+  focusIssue(it);
+});
+
+function focusIssue(it) {
+  S.selIssue = it.key;
+  if (it.page) showPage(it.page);
+  S.selected = it.measureIndex !== null && it.measureIndex !== undefined ? { measureIndex: it.measureIndex, noteId: it.noteId || null } : null;
+  renderIssues();
+  updateInspector();
+  draw();
+  scrollToMeasure(it);
+}
+
+$$('[data-filter]').forEach((b) => (b.onclick = () => {
+  S.filter = b.dataset.filter;
+  $$('[data-filter]').forEach((x) => x.classList.toggle('active', x === b));
+  renderIssues();
+}));
+
+// ---------------------------------------------------------------------------------------------
+// Anzeige
+
+function showPage(n) {
+  if (!S.pages.length) return;
+  S.page = Math.max(1, Math.min(S.pages.length, n));
+  const pg = S.pages[S.page - 1];
+  const cv = $('#cvPage'), ov = $('#cvOverlay');
+  cv.width = ov.width = pg.canvas.width;
+  cv.height = ov.height = pg.canvas.height;
+  cv.getContext('2d').drawImage(pg.canvas, 0, 0);
+  $('#pageInfo').textContent = `Seite ${S.page} / ${S.pages.length}`;
+  layoutPage();
+  draw();
+}
+
+function layoutPage() {
+  const pg = S.pages[S.page - 1];
+  if (!pg) return;
+  const wrap = $('#canvasWrap');
+  const availW = wrap.clientWidth - 28, availH = wrap.clientHeight - 28;
+  const aspect = pg.canvas.width / pg.canvas.height;
+  let w = Math.min(availW, availH * aspect);
+  if (S.zoom !== 1) w = availW * S.zoom;
+  $('#pageBox').style.width = `${Math.round(w)}px`;
+  $('#pageBox').style.height = `${Math.round(w / aspect)}px`;
+}
+new ResizeObserver(() => layoutPage()).observe($('#canvasWrap'));
+
+function draw() {
+  const ov = $('#cvOverlay');
+  const ctx = ov.getContext('2d');
+  ctx.clearRect(0, 0, ov.width, ov.height);
+  if (!S.placed.length) return;
+  const flagged = new Map();
+  for (const it of S.issues) if (it.state === 'open' && it.measureIndex !== null && it.measureIndex !== undefined) {
+    if (it.source === 'claude' || !flagged.has(it.measureIndex)) flagged.set(it.measureIndex, it.source === 'claude' ? 'claude' : 'pixel');
+  }
+  for (const mi of S.reviewed) flagged.delete(mi);
+  drawOverlay(ctx, S.placed.filter((p) => p.page === S.page), {
+    opacity: +$('#rngOpacity').value / 100,
+    labels: $('#chkLabels').checked,
+    boxes: $('#chkBoxes').checked,
+    selected: S.selected?.noteId || null,
+    focusMeasure: S.selected?.measureIndex ?? null,
+    flagged,
+    edited: S.edited,
+  });
+  // Von der KI gemeldete Stellen markieren
+  for (const it of S.issues) {
+    if (it.source !== 'claude' || it.page !== S.page || it.state !== 'open' || it.x === undefined) continue;
+    ctx.save();
+    ctx.strokeStyle = 'rgba(150,60,190,0.9)'; ctx.lineWidth = 4; ctx.setLineDash([10, 6]);
+    ctx.beginPath(); ctx.arc(it.x, it.y, 34, 0, Math.PI * 2); ctx.stroke();
+    ctx.restore();
+  }
+}
+
+function scrollToMeasure(it) {
+  const pm = S.placed.find((p) => p.measureIndex === it.measureIndex && p.page === S.page);
+  if (!pm || S.zoom === 1) return;
+  const box = $('#pageBox'), wrap = $('#canvasWrap');
+  const k = box.clientWidth / $('#cvOverlay').width;
+  wrap.scrollTo({ top: pm.box.top * k - 60, left: pm.box.x0 * k - 60, behavior: 'smooth' });
+}
+
+['#rngOpacity', '#chkLabels', '#chkBoxes'].forEach((id) => $(id).addEventListener('input', draw));
+$('#btnPrev').onclick = () => showPage(S.page - 1);
+$('#btnNext').onclick = () => showPage(S.page + 1);
+$('#btnZoomFit').onclick = () => { S.zoom = 1; layoutPage(); };
+$('#btnZoomIn').onclick = () => { S.zoom = S.zoom === 1 ? 1.6 : Math.min(4, S.zoom * 1.4); layoutPage(); };
+let blinkTimer = null;
+$('#btnBlink').onclick = () => toggleBlink();
+function toggleBlink() {
+  if (blinkTimer) { clearInterval(blinkTimer); blinkTimer = null; document.body.classList.remove('blink-orig', 'blink-xml'); $('#btnBlink').classList.remove('active'); return; }
+  $('#btnBlink').classList.add('active');
+  let k = 0;
+  blinkTimer = setInterval(() => { k ^= 1; document.body.classList.toggle('blink-orig', k === 0); document.body.classList.toggle('blink-xml', k === 1); }, 650);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Auswahl, Inspektor, Korrekturen
+
+$('#cvOverlay').addEventListener('click', (e) => {
+  if (!S.placed.length) return;
+  const r = e.target.getBoundingClientRect();
+  const x = ((e.clientX - r.left) / r.width) * e.target.width;
+  const y = ((e.clientY - r.top) / r.height) * e.target.height;
+  const hit = hitTest(S.placed.filter((p) => p.page === S.page), x, y);
+  S.selected = hit ? { measureIndex: hit.measure.measureIndex, noteId: hit.note?.id || null } : null;
+  S.selIssue = null;
+  updateInspector();
+  renderIssues();
+  draw();
+});
+
+function selectedNote() {
+  if (!S.selected?.noteId) return null;
+  const pm = S.placed.find((p) => p.measureIndex === S.selected.measureIndex);
+  return pm?.notes.find((n) => n.id === S.selected.noteId) || null;
+}
+
+function updateInspector() {
+  const insp = $('#inspector');
+  if (!S.selected || !S.extracted) { insp.hidden = true; return; }
+  insp.hidden = false;
+  const m = S.extracted.measures[S.selected.measureIndex];
+  const n = selectedNote();
+  const pm = S.placed.find((p) => p.measureIndex === S.selected.measureIndex);
+  $('#inspTitle').textContent = n ? `${noteLabel(n.note)} (${n.note.step}${n.note.alter > 0 ? '♯'.repeat(n.note.alter) : '♭'.repeat(-n.note.alter || 0)}${n.note.octave})` : `Takt ${m?.number}`;
+  const checkTxt = { ok: 'Kopf gefunden', weak: 'unsicher', offstep: 'eine Stufe daneben?', nohead: 'kein Kopf gefunden' }[n?.check] || '';
+  $('#inspInfo').textContent = n ? `Takt ${m.number}, Zeile ${n.staff + 1}, ${n.note.type || ''}${checkTxt ? ' · ' + checkTxt : ''}` : `${measureToText(m)}${S.reviewed.has(S.selected.measureIndex) ? ' · geprüft' : ''}`;
+  for (const b of $$('[data-edit]')) b.disabled = b.dataset.edit !== 'ok' && !n;
+  for (const b of $$('[data-box]')) b.disabled = !pm?.box;
+  $('#btnUndo').disabled = !S.undo.length;
+}
+
+function pushUndo() { S.undo.push({ xml: S.xmlText, edited: new Set(S.edited), reviewed: new Set(S.reviewed), boxEdits: { ignore: new Set(S.boxEdits.ignore), merge: new Set(S.boxEdits.merge) } }); if (S.undo.length > 100) S.undo.shift(); }
+
+function applyPitch(noteId, p) {
+  try {
+    pushUndo();
+    S.xmlText = applyEdits(S.xmlText, [{ id: noteId, op: 'pitch', step: p.step, alter: p.alter, octave: p.octave }]);
+    S.edited.add(noteId);
+    recompute(); updateInspector();
+  } catch (e) { toast(e.message, { error: true }); }
+}
+
+function editSelected(kind) {
+  const n = selectedNote();
+  const mi = S.selected?.measureIndex;
+  if (kind === 'ok') {
+    if (mi === undefined) return;
+    pushUndo();
+    if (S.reviewed.has(mi)) S.reviewed.delete(mi); else S.reviewed.add(mi);
+    rebuildIssues(); draw(); updateInspector();
+    return;
+  }
+  if (!n) return;
+  const fifths = S.extracted.measures[mi]?.keyFifths || 0;
+  const cur = n.note;
+  if (kind === 'up' || kind === 'down') applyPitch(n.id, shiftStep(cur, kind === 'up' ? 1 : -1, fifths));
+  else if (kind === 'sharp' || kind === 'flat') {
+    const alter = Math.max(-2, Math.min(2, (cur.alter || 0) + (kind === 'sharp' ? 1 : -1)));
+    applyPitch(n.id, { step: cur.step, octave: cur.octave, alter });
+  } else if (kind === 'delete') {
+    pushUndo();
+    S.xmlText = applyEdits(S.xmlText, [{ id: n.id, op: 'delete' }]);
+    S.selected = { measureIndex: mi, noteId: null };
+    recompute(); updateInspector();
+  }
+}
+
+$$('[data-edit]').forEach((b) => (b.onclick = () => editSelected(b.dataset.edit)));
+$$('[data-box]').forEach((b) => (b.onclick = () => {
+  const pm = S.placed.find((p) => p.measureIndex === S.selected?.measureIndex);
+  if (!pm?.box) return;
+  const sys = S.adjPages[pm.page - 1].systems[pm.system];
+  const box = sys.measures.find((m) => Math.abs(m.x0 - pm.box.x0) < 2);
+  if (!box) return;
+  pushUndo();
+  if (b.dataset.box === 'ignore') for (const k of box.keys) S.boxEdits.ignore.add(k);
+  else S.boxEdits.merge.add(box.keys[box.keys.length - 1]);
+  recompute(); updateInspector();
+  toast(b.dataset.box === 'ignore' ? 'Kasten wird übersprungen – Takte rücken nach.' : 'Kästen verbunden.');
+}));
+$('#btnUndo').onclick = undo;
+function undo() {
+  const u = S.undo.pop();
+  if (!u) return;
+  S.xmlText = u.xml; S.edited = u.edited; S.reviewed = u.reviewed; S.boxEdits = u.boxEdits;
+  recompute(); updateInspector();
+}
+
+window.addEventListener('keydown', (e) => {
+  if (e.target.matches('input, select, textarea')) return;
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); return; }
+  const n = selectedNote();
+  switch (e.key) {
+    case 'ArrowUp': if (n) { e.preventDefault(); editSelected(e.shiftKey ? 'sharp' : 'up'); } break;
+    case 'ArrowDown': if (n) { e.preventDefault(); editSelected(e.shiftKey ? 'flat' : 'down'); } break;
+    case 'ArrowLeft': case 'PageUp': showPage(S.page - 1); break;
+    case 'ArrowRight': case 'PageDown': showPage(S.page + 1); break;
+    case 'Delete': case 'Backspace': if (n) { e.preventDefault(); editSelected('delete'); } break;
+    case 'Enter': if (S.selected) editSelected('ok'); break;
+    case 'Escape': S.selected = null; S.selIssue = null; updateInspector(); renderIssues(); draw(); break;
+    case 'b': case 'B': toggleBlink(); break;
+    case 'l': case 'L': $('#chkLabels').checked = !$('#chkLabels').checked; draw(); break;
+    case '0': S.zoom = 1; layoutPage(); break;
+    case '+': S.zoom = Math.min(4, (S.zoom === 1 ? 1.15 : S.zoom) * 1.4); layoutPage(); break;
+    case '-': S.zoom = Math.max(1, S.zoom / 1.4); layoutPage(); break;
+    case 'n': case 'N': { // nächste offene Stelle
+      const open = S.issues.filter((i) => i.state === 'open');
+      if (!open.length) break;
+      const k = open.findIndex((i) => i.key === S.selIssue);
+      focusIssue(open[(k + 1) % open.length]);
+      break;
+    }
+    default: break;
+  }
+});
+
+// ---------------------------------------------------------------------------------------------
+// KI-Prüfung
+
+/** Ausschnitt eines Systems als PNG (optional mit Overlay). */
+function cropSystem(pg, sys, { overlay = false, placed = [] } = {}) {
+  const s = sys.spacing;
+  const x0 = Math.max(0, Math.round(sys.x0 - 2 * s)), x1 = Math.min(pg.canvas.width, Math.round(sys.x1 + 1.5 * s));
+  const y0 = Math.max(0, Math.round(sys.top - 4.5 * s)), y1 = Math.min(pg.canvas.height, Math.round(sys.bottom + 4 * s));
+  const w = x1 - x0, h = y1 - y0;
+  const scale = Math.min(1, 1500 / w);
+  const c = document.createElement('canvas');
+  c.width = Math.round(w * scale); c.height = Math.round(h * scale);
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
+  ctx.drawImage(pg.canvas, x0, y0, w, h, 0, 0, c.width, c.height);
+  if (overlay) {
+    ctx.save();
+    ctx.scale(scale, scale);
+    ctx.translate(-x0, -y0);
+    drawOverlay(ctx, placed, { opacity: 0.8, labels: false, boxes: true });
+    ctx.restore();
+  }
+  return { dataUrl: c.toDataURL('image/png'), x0, y0, w, h };
+}
+
+function addUsage(r) {
+  const u = r.usage || {};
+  const [pi, po] = PRICES[r.model] || PRICES['claude-sonnet-5-5'];
+  S.usage.in += u.input_tokens || 0;
+  S.usage.out += u.output_tokens || 0;
+  S.usage.cost += ((u.input_tokens || 0) * pi + (u.output_tokens || 0) * po) / 1e6;
+  $('#checkMeta').innerHTML = `Bisher: ${S.usage.in.toLocaleString('de-DE')} Token rein, ${S.usage.out.toLocaleString('de-DE')} raus, ${euro(S.usage.cost)}.`;
+}
+
+$('#btnCheckPage').onclick = () => runCheck([S.page]);
+$('#btnCheckAll').onclick = () => runCheck(S.pages.map((p) => p.num));
+
+async function runCheck(pageNums) {
+  if (!S.extracted) return;
+  const onlySuspect = $('#chkOnlySuspect').checked;
+  const jobs = [];
+  for (const pn of pageNums) {
+    const pg = S.pages[pn - 1];
+    S.adjPages[pn - 1].systems.forEach((sys, si) => {
+      const placed = S.placed.filter((p) => p.page === pn && p.system === si);
+      if (!placed.length) return;
+      if (onlySuspect && !placed.some((p) => p.status !== 'ok')) return;
+      jobs.push({ pn, pg, sys, si, placed });
+    });
+  }
+  if (!jobs.length) { toast('Nichts zu prüfen.'); return; }
+  const model = $('#selModel').value;
+  const est = jobs.length * (2600 * PRICES[model][0] + 900 * PRICES[model][1]) / 1e6;
+  if (jobs.length > 3 && !confirmCost(`${jobs.length} Systeme mit ${model} prüfen: geschätzt ${euro(est)}. Fortfahren?`)) return;
+  S.busy = true; updateButtons();
+  const staffNames = Array.from({ length: S.extracted.staffCount }, (_, k) => `Zeile ${k + 1}`);
+  let done = 0, failed = 0;
+  // vorhandene KI-Meldungen dieser Systeme ersetzen
+  const sysKey = (j) => `${j.pn}:${j.si}`;
+  const keys = new Set(jobs.map(sysKey));
+  S.claudeIssues = S.claudeIssues.filter((i) => !keys.has(i.sysKey));
+  const worker = async () => {
+    while (jobs.length) {
+      const j = jobs.shift();
+      const orig = cropSystem(j.pg, j.sys);
+      const over = cropSystem(j.pg, j.sys, { overlay: true, placed: j.placed });
+      const text = j.placed.map((p) => measureToText(S.extracted.measures[p.measureIndex], staffNames)).join('\n');
+      try {
+        const r = await api('/api/validate', { method: 'POST', json: { image: orig.dataUrl, overlay: over.dataUrl, text, style: $('#selStyle').value, model, pageInfo: `page ${j.pn}, system ${j.si + 1}` } });
+        addUsage(r);
+        ingestClaude(j, orig, r.data);
+      } catch (e) {
+        failed++;
+        toast(`Seite ${j.pn}, System ${j.si + 1}: ${e.message}`, { error: true, ms: 6000 });
+        if (/Schlüssel|Zugang|401/.test(e.message)) { jobs.length = 0; }
+      }
+      done++;
+      $('#checkMeta').innerHTML += `<br>Geprüft: ${done}${failed ? `, ${failed} fehlgeschlagen` : ''}`;
+      rebuildIssues(); draw();
+    }
+  };
+  try { await Promise.all([worker(), worker()]); } finally {
+    S.busy = false; updateButtons();
+    addUsage({ usage: {}, model });
+    $('#checkMeta').innerHTML += `<br>Fertig: ${done} Systeme geprüft.`;
+  }
+}
+
+function ingestClaude(job, crop, data) {
+  const byNumber = new Map(job.placed.map((p) => [String(p.number), p]));
+  const base = `${job.pn}:${job.si}`;
+  (data.issues || []).forEach((iss, k) => {
+    const pm = byNumber.get(String(iss.measure)) || null;
+    const x = iss.position >= 0 ? crop.x0 + iss.position * crop.w : pm ? (pm.box.x0 + pm.box.x1) / 2 : crop.x0 + crop.w / 2;
+    const staff = pm?.staves[Math.max(0, (iss.staff || 1) - 1)] || pm?.staves[0];
+    const y = staff ? (staff.top + staff.bottom) / 2 : crop.y0 + crop.h / 2;
+    // passende Note suchen (für „Übernehmen“): gleiche Zeile, erkannte Tonhöhe passt zu „found“, nächstgelegen
+    let noteId = null, suggest = null;
+    if (pm && ['pitch', 'accidental', 'octave'].includes(iss.kind)) {
+      const found = pitchObj(iss.found);
+      const cands = pm.notes.filter((n) => !n.rest && (!iss.staff || n.staff === iss.staff - 1));
+      const match = cands.filter((n) => found && n.note.step === found.step && n.note.octave === found.octave);
+      const pool = match.length ? match : cands;
+      const best = pool.sort((a, b) => Math.abs(a.x - x) - Math.abs(b.x - x))[0];
+      if (best) noteId = best.id;
+      const exp = pitchObj(iss.expected, S.extracted.measures[pm.measureIndex]?.keyFifths || 0);
+      if (exp && noteId) suggest = exp;
+    }
+    const kindDe = { pitch: 'Tonhöhe', accidental: 'Vorzeichen', octave: 'Oktave', rhythm: 'Rhythmus', missing_note: 'fehlt', extra_note: 'zu viel', rest: 'Pause', tie: 'Bindung', clef: 'Schlüssel', key: 'Tonart', time: 'Taktart', barline: 'Taktstrich', measure_alignment: 'Zuordnung', chord_symbol: 'Akkord', other: 'Sonstiges' }[iss.kind] || iss.kind;
+    S.claudeIssues.push({
+      key: `ai:${base}:${iss.measure}:${iss.kind}:${k}:${iss.found}`, sysKey: base, source: 'claude', kind: kindDe, severity: iss.severity,
+      measureIndex: pm ? pm.measureIndex : null, number: iss.measure, page: job.pn, x, y, noteId, suggest,
+      title: `Takt ${iss.measure}${iss.staff ? `, Zeile ${iss.staff}` : ''}`,
+      description: iss.description,
+      fix: [iss.found && `erkannt: ${iss.found}`, iss.expected && `im Bild: ${iss.expected}`].filter(Boolean).join(' · '),
+    });
+  });
+  if ((!data.issues || !data.issues.length) && data.overall === 'ok') {
+    for (const p of job.placed) if (p.status === 'ok') S.reviewed.add(p.measureIndex);
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Übernehmen
+
+async function save() {
+  const entry = {
+    hash: S.pdf.hash, name: S.pdf.name, pdf: new Blob([S.pdf.bytes], { type: 'application/pdf' }),
+    xml: S.xmlText, source: S.source, sourceName: S.sourceName,
+    pageMap: S.assignment.pageMap,
+    review: {
+      reviewed: [...S.reviewed], edited: [...S.edited], issueState: [...S.issueState],
+      boxEdits: { ignore: [...S.boxEdits.ignore], merge: [...S.boxEdits.merge] }, claudeIssues: S.claudeIssues,
+      open: S.issues.filter((i) => i.state === 'open').length,
+    },
+  };
+  await putEntry(entry);
+}
+
+$('#btnOpenLeggio').onclick = async () => {
+  try {
+    await save();
+    location.href = `index.html?werkstatt=${encodeURIComponent(S.pdf.hash)}`;
+  } catch (e) { toast(`Speichern fehlgeschlagen: ${e.message}`, { error: true }); }
+};
+$('#btnDownload').onclick = async () => {
+  try { await save(); } catch { /* Download geht trotzdem */ }
+  download(new Blob([S.xmlText], { type: 'application/vnd.recordare.musicxml+xml' }), `${stem(S.pdf.name)}.musicxml`);
+};
+$('#btnReport').onclick = () => {
+  const rep = {
+    pdf: S.pdf.name, source: S.source, created: new Date().toISOString(), pageMap: S.assignment.pageMap,
+    measures: S.extracted.measures.length, alignment: S.assignment.log, usage: S.usage,
+    issues: S.issues.map(({ key, source, kind, severity, number, page, title, description, fix, state }) => ({ key, source, kind, severity, measure: number, page, title, description, fix, state })),
+  };
+  download(new Blob([JSON.stringify(rep, null, 2)], { type: 'application/json' }), `${stem(S.pdf.name)}.pruefbericht.json`);
+};
+function download(blob, name) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Drag & Drop
+
+let dragDepth = 0;
+const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes('Files');
+window.addEventListener('dragenter', (e) => { if (!hasFiles(e)) return; e.preventDefault(); dragDepth++; $('#dropOverlay').hidden = false; });
+window.addEventListener('dragover', (e) => { if (hasFiles(e)) e.preventDefault(); });
+window.addEventListener('dragleave', (e) => { if (!hasFiles(e)) return; dragDepth = Math.max(0, dragDepth - 1); if (!dragDepth) $('#dropOverlay').hidden = true; });
+window.addEventListener('drop', async (e) => {
+  if (!hasFiles(e)) return;
+  e.preventDefault(); dragDepth = 0; $('#dropOverlay').hidden = true;
+  const files = [...e.dataTransfer.files];
+  const pdf = files.find((f) => /\.pdf$/i.test(f.name) || f.type === 'application/pdf');
+  const other = files.find((f) => f !== pdf);
+  if (pdf) await openPdf(pdf);
+  if (other && S.pages.length) await openScoreFile(other);
+});
+
+refreshStatus();
+updateButtons();

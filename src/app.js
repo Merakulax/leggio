@@ -15,7 +15,7 @@ import { XmlView } from './view/xmlview.js';
 async function tryImport(path) {
   try { return await import(path); } catch (e) { console.warn(`Modul ${path} nicht verfügbar:`, e.message); return null; }
 }
-const [busMod, xmlMod, followMod, turnMod, simMod, audioMod, midiMod] = await Promise.all([
+const [busMod, xmlMod, followMod, turnMod, simMod, audioMod, midiMod, writerMod, omrStore] = await Promise.all([
   tryImport('./core/bus.js'),
   tryImport('./score/musicxml.js'),
   tryImport('./follow/follower.js'),
@@ -23,6 +23,8 @@ const [busMod, xmlMod, followMod, turnMod, simMod, audioMod, midiMod] = await Pr
   tryImport('./input/simulator.js'),
   tryImport('./input/audio.js'),
   tryImport('./input/midi.js'),
+  tryImport('./score/writer.js'),   // MIDI-Datei → MusicXML
+  tryImport('./omr/store.js'),      // Ergebnisse der Werkstatt (IndexedDB)
 ]);
 
 /** Minimaler Ersatz-Bus, falls src/core/bus.js fehlt (gleiche Schnittstelle). */
@@ -104,6 +106,7 @@ async function readFileItem(file) {
   const head = String.fromCharCode(...buf.subarray(0, 5));
   let kind = null;
   if (head.startsWith('%PDF') || /\.pdf$/i.test(name)) kind = 'pdf';
+  else if (head.startsWith('MThd') || /\.midi?$/i.test(name)) kind = 'midi';
   else if (head.startsWith('PK') || /\.mxl$/i.test(name)) kind = 'mxl';
   else if (/\.(musicxml|xml)$/i.test(name) || head.startsWith('<')) kind = 'xml';
   else if (buf[0] === 0xef || buf[0] === 0xfe || buf[0] === 0xff) kind = 'xml';
@@ -115,6 +118,20 @@ async function openFiles(fileList, { attachXml = false } = {}) {
   if (!files.length) return;
   let items;
   try { items = await Promise.all(files.map(readFileItem)); } catch (e) { toast(`Datei konnte nicht gelesen werden: ${e.message}`, { error: true }); return; }
+  // MIDI-Dateien in (quantisierte) MusicXML umwandeln; danach wie MusicXML behandeln
+  for (const it of items) {
+    if (it.kind !== 'midi') continue;
+    try {
+      if (!writerMod?.midiToMusicXML) throw new Error('MIDI-Import nicht verfügbar');
+      const xml = writerMod.midiToMusicXML(it.bytes, { title: it.name.replace(/\.[^.]+$/, '') });
+      it.bytes = new TextEncoder().encode(xml);
+      it.kind = 'xml';
+      toast(`MIDI „${it.name}“ umgewandelt – Notenwerte sind aus den Zeiten geschätzt.`, { ms: 4500 });
+    } catch (e) {
+      toast(`MIDI konnte nicht gelesen werden: ${e.message}`, { error: true });
+      it.kind = null;
+    }
+  }
   const unknown = items.filter((i) => !i.kind);
   if (unknown.length) toast(`Unbekanntes Format: ${unknown.map((u) => u.name).join(', ')}`, { error: true });
   const pdf = items.find((i) => i.kind === 'pdf');
@@ -190,6 +207,24 @@ async function loadScore({ pdf, xml, xmlKeep = false, pageMapDefault = null }) {
       await view.load(pdf.bytes);
       if (token !== S.pending) return;
       S.doc = loadAnnotationDoc(pdfFile.hash, pdfFile.name);
+      // In der Werkstatt erkannte und geprüfte Noten zu genau dieser PDF? Dann gleich verbinden.
+      if (!score && omrStore?.getEntry) {
+        const saved = await omrStore.getEntry(pdfFile.hash);
+        if (saved?.xml && token === S.pending) {
+          const sc = parseScore(saved.xml, saved.name);
+          if (sc) {
+            score = sc; xmlText = saved.xml;
+            xmlFile = { name: `${saved.name.replace(/\.[^.]+$/, '')} (Werkstatt).musicxml`, hash: 'werkstatt:' + pdfFile.hash };
+            S.score = score; S.xmlText = xmlText; S.files.xml = xmlFile;
+            if (validPageMap(saved.pageMap, view.pageCount) && (S.doc.pageMapAuto !== false || !validPageMap(S.doc.pageMap, view.pageCount))) {
+              S.doc.pageMap = saved.pageMap.map((p) => ({ ...p }));
+              S.doc.pageMapAuto = false;
+            }
+            const open = saved.review?.open || 0;
+            toast(`Noten aus der Werkstatt verbunden${open ? ` (${open} Stellen noch ungeprüft)` : ''}.`, { ms: 4500 });
+          }
+        }
+      }
       if (!validPageMap(S.doc.pageMap, view.pageCount)) {
         S.doc.pageMap = validPageMap(pageMapDefault, view.pageCount) ? pageMapDefault : evenPageMap(view.pageCount);
         S.doc.pageMapAuto = !validPageMap(pageMapDefault, view.pageCount);
@@ -895,6 +930,7 @@ $('#menu').addEventListener('click', (e) => {
   ({
     open: () => openDialog(),
     attachXml: () => openDialog(true),
+    werkstatt: () => { location.href = 'werkstatt.html'; },
     export: exportAnnotations,
     import: () => { $('#importInput').value = ''; $('#importInput').click(); },
     clearAnnot: () => { if (S.doc && S.doc.items.length && confirm(`Alle ${S.doc.items.length} Annotationen dieser Noten löschen?`)) annots.clearAll(); },
@@ -1079,6 +1115,19 @@ updateStatus();
 navigator.mediaDevices?.addEventListener?.('devicechange', () => settings.input === 'audio' && refreshDevices());
 // PDF-Demo anbieten, wenn vorhanden (HEAD-Anfrage, still)
 fetch(DEMO.pdf, { method: 'HEAD' }).then((r) => { if (r.ok) $('#btnDemoPdf').hidden = false; }).catch(() => {});
+
+// Aus der Werkstatt kommend: PDF + geprüfte Noten aus IndexedDB öffnen
+{
+  const wsHash = new URLSearchParams(location.search).get('werkstatt');
+  if (wsHash && omrStore?.getEntry) {
+    omrStore.getEntry(wsHash).then(async (e) => {
+      history.replaceState(null, '', location.pathname);
+      if (!e?.pdf) { toast('Werkstatt-Eintrag nicht gefunden.', { error: true }); return; }
+      const bytes = new Uint8Array(await e.pdf.arrayBuffer());
+      await loadScore({ pdf: { kind: 'pdf', name: e.name, bytes } });
+    }).catch((err) => toast(`Werkstatt-Eintrag konnte nicht geladen werden: ${err.message}`, { error: true }));
+  }
+}
 
 // Für automatisierte Tests
 window.pshApi = { openFiles, loadDemo, jumpToMeasure, manualTurn, setTool, startListening, stopListening, get state() { return S; } };

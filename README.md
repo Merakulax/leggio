@@ -31,7 +31,8 @@ Ohne Klavier ausprobieren: „Demo laden“ → unten Eingabe **Simulator** → 
 | Fingersätze 1–5 und Textnotizen setzen, ziehen, bearbeiten, löschen; Autosave + JSON-Export | ✅ |
 | PDF: Seite ↔ Takt-Zuordnung von Hand oder per **Lernmodus** (einmal spielen und selbst blättern) | ✅ |
 | Hell / Sepia / Dunkel, Bedienleisten verschwinden beim Spielen | ✅ |
-| PDF → MusicXML per Notenerkennung (Audiveris) | ❌ später |
+| **MIDI-Dateien** (.mid) laden: werden in MusicXML umgewandelt (Tonart geschätzt, 16tel-Raster) | ✅ |
+| **Werkstatt**: PDF → MusicXML per Audiveris, durchsichtiges Overlay über der PDF-Seite, Pixel-Abgleich, optional Prüfung durch Claude (eigener API-Key), Korrektur per Tastatur | ✅ gebaut, Audiveris und Claude-API live ungetestet, siehe [docs/WERKSTATT.md](docs/WERKSTATT.md) |
 | Taktweises Weiterschieben statt Seitenblättern | ❌ später (Logik `lineTurnTarget` ist vorbereitet) |
 
 ### Wichtig für den PDF-Modus
@@ -110,18 +111,19 @@ Test entscheidet, wo nachgeschärft werden muss. Regler „Empfindlichkeit“ in
 
 ```sh
 node tools/serve.mjs          # Server auf :8765
-npm test                      # 57 Tests (node --test)
+npm test                      # Tests (node --test)
+node tools/omr-batch.mjs <ordner> [--jazz]  # PDFs stapelweise mit Audiveris erkennen
 node tools/eval-follower.mjs  # Follower-Metriken
 node tools/eval-detector.mjs  # Detektor-Metriken
 node tools/make-samples.mjs   # Demo-Stücke neu erzeugen
 ```
 
-Keine Laufzeit-Abhängigkeiten außer `vendor/` (pdf.js, Apache-2.0; OpenSheetMusicDisplay, BSD-3-Clause).
-Demo-Stücke in `samples/` sind eigene Kompositionen.
+Laufzeit-Abhängigkeiten: `vendor/` (pdf.js, Apache-2.0; OpenSheetMusicDisplay, BSD-3-Clause).
+Dazu serverseitig `@anthropic-ai/sdk` (nur für die optionale KI-Prüfung; `start.bat` installiert es). Demo-Stücke in `samples/` sind eigene Kompositionen.
 
 ## Bekannte Grenzen
 
-- Ohne MusicXML keine Verfolgung (PDF-Notenerkennung fehlt noch).
+- Ohne MusicXML/MIDI keine Verfolgung. Aus PDFs kommt MusicXML über die Werkstatt (Audiveris lokal installiert nötig).
 - Im PDF-Modus keine Takt-Markierung auf der Seite, nur ein Balken; Takt-Positionen im PDF sind unbekannt.
 - Notengleiche Passagen sind nicht unterscheidbar, bis die Musik abweicht.
 - Verzierungen, Triller, Vorschläge werden nicht ausgeschrieben (gelten als Zusatztöne).
