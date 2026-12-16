@@ -14,6 +14,8 @@ Prototyp, entstanden in einer Nacht. Läuft komplett offline im Browser. Nur fü
 2. `start.bat` doppelklicken. Braucht **Node.js** *oder* **Python** (eins von beiden reicht).
 3. Der Browser öffnet `http://localhost:8765/`. **Chrome oder Edge** verwenden (Web MIDI gibt es nur dort).
 
+Ausführlicher Testplan (Installation, Klavier, MIDI, Noten einlesen): [docs/TESTEN.md](docs/TESTEN.md)
+
 Ohne Klavier ausprobieren: „Demo laden“ → unten Eingabe **Simulator** → **Zuhören** (Enter). Der Simulator spielt hörbar
 (Lautsprecher-Knopf daneben, Ausgabegerät unter Einstellungen); das Tempo stellt der Regler in der Statusleiste.
 

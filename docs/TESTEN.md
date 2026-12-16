@@ -1,0 +1,105 @@
+# Leggio testen (Windows)
+
+Kurzanleitung für den ersten echten Test am eigenen Rechner und Klavier. Bisher ist vieles nur
+synthetisch oder mit Attrappen getestet. Genau das soll dieser Test ändern.
+
+## 1. Installation (einmalig)
+
+| Was | Wofür | Wie |
+|---|---|---|
+| **Node.js LTS** | Pflicht für „Noten einlesen“ (Audiveris, KI) und den Noten-Ordner. Python reicht nur für den Blattwender. | nodejs.org oder `winget install OpenJS.NodeJS.LTS` |
+| **Chrome oder Edge** | Web MIDI und Mikrofon | meist vorhanden |
+| **Audiveris 5.x** (64 Bit) | PDF → MusicXML | Installer von github.com/Audiveris/audiveris/releases oder `winget install audiveris.org.Audiveris`. Neuere Installer bringen ihr eigenes Java mit. Falls Audiveris beim Start über Java klagt: Java 21 (z. B. Temurin) nachinstallieren. |
+| **Claude-API-Schlüssel** (optional) | KI-Prüfung und KI-Abschrift | console.anthropic.com → API Keys. Etwas Guthaben aufladen. Der Schlüssel wird später in „Noten einlesen“ unter „Einstellungen“ eingetragen und liegt dann in `%APPDATA%\Leggio\config.json`. |
+
+Danach: Repo als ZIP laden oder klonen, `start.bat` doppelklicken. Beim ersten Start mit Node wird
+das Claude-Paket installiert (braucht Internet, dauert kurz). Der Browser öffnet
+`http://localhost:8765/`. Die Startseite zeigt „Zuletzt geöffnet“ und den **Noten-Ordner**
+(Standard `Dokumente\Leggio`, änderbar unter Einstellungen → Noten-Ordner). Am besten ein paar eigene
+PDFs (und .mid) dort hineinkopieren.
+
+## 2. Testplan
+
+Bitte bei jedem Teil notieren: **was gemacht, was erwartet, was passiert**, plus Screenshot und
+bei Fehlern die Browser-Konsole (F12 → Konsole) bzw. das Fenster von `start.bat`.
+
+### A. Blattwender mit Demo und Simulator (5 Min, ohne Klavier)
+„Demo laden“ → Eingabe **Simulator** → Enter. Erwartung: Der Simulator spielt hörbar, die Markierung
+läuft mit und blättert kurz vor Seitenende. Darauf achten:
+- **Ton:** Lautsprecher-Knopf neben dem Tempo-Regler schaltet den Ton ohne Neustart. Lautstärke und
+  Ausgabegerät (z. B. Kopfhörer) stehen unter Einstellungen → Simulator. Knackt oder stottert es?
+- **Tempo:** Regler in der Statusleiste ziehen. Folgt die Markierung, blättert sie trotzdem rechtzeitig?
+Wenn das nicht geht, liegt es nicht am Klavier.
+
+### A2. Noten-Ordner und PDF-Ansicht
+Startseite: Erscheinen die Dateien aus dem Noten-Ordner? Neben jeder PDF steht „einlesen“ (noch
+ohne Noten) oder „nachbessern“ (es liegt schon eine gleichnamige .musicxml daneben). Eine PDF
+öffnen und zoomen: Strg+Mausrad, Bild↓/Leertaste (scrollt erst, blättert dann). Darauf achten:
+Bleibt die Stelle beim Zoomen erhalten? Ist der Text bei starkem Zoom scharf, bleibt die Seite
+nie leer? Wird es auf einem großen Monitor träge?
+
+### B. Blattwender mit Mikrofon am Klavier
+Demo-Stück (oder eigenes Stück mit MusicXML) laden, Eingabe **Mikrofon**, Mikro erlauben, Enter,
+spielen. Darauf achten:
+- Bewegt sich der Pegel? Folgt die Markierung? Ab wann verliert sie dich (schnelle Läufe, Pedal, leise Stellen)?
+- Blättert sie zu früh, zu spät oder gar nicht? Einstellungen (E): **Vorlauf** und **Empfindlichkeit** ausprobieren.
+- Fängt sie sich nach einem Verspieler oder wenn du mittendrin neu anfängst? Wenn nicht: **H** und den Takt anklicken.
+- Stört Sprechen oder ein Metronom im Raum?
+Zurückmelden: Instrument (E-Piano über Lautsprecher oder Flügel), Mikro (Laptop oder extern),
+Stück, und wo es hakt (Taktnummer).
+
+### C. Blattwender mit MIDI (E-Piano per USB)
+E-Piano per USB anschließen, **vor** dem Browser einschalten, Eingabe **MIDI**. Darauf achten:
+Wird das Gerät erkannt? Kommen Töne an? Funktioniert das Haltepedal? Was passiert beim Aus- und
+Einstecken während der Sitzung? Sollte deutlich stabiler folgen als das Mikrofon.
+
+### D. Eigene MIDI-Datei
+PDF **und** passende .mid zusammen ins Fenster ziehen (oder nur die .mid). Darauf achten: Stimmen
+Tonart und Taktart? Sind rechte und linke Hand sinnvoll getrennt? Notenwerte sind geschätzt, daher
+ist eine krumme Notation okay. Entscheidend ist, ob das Mitlesen beim Spielen funktioniert.
+
+### E. Noten einlesen mit eigenem PDF (das Wichtigste)
+Auf der Startseite neben einer PDF „einlesen“ klicken (oder Menü → „Noten einlesen (PDF erkennen) …“).
+Oben rechts sollte „Audiveris bereit“ stehen.
+Falls nicht: Einstellungen → Pfad zur `Audiveris.exe` (meist `C:\Program Files\Audiveris\Audiveris.exe`).
+
+Bitte **drei Sorten** PDF testen, je eins:
+1. sauberer Verlagsdruck oder Notensatzprogramm,
+2. Scan (IMSLP oder Kopie),
+3. Real-Book- bzw. Handschrift-Stil („Notenbild“ auf Real-Book stellen, notfalls „Handschrift: von Claude abschreiben lassen“).
+
+Ablauf: „Noten erkennen (Audiveris)“ (10–60 s pro Seite) → Overlay ansehen (Blinken mit **B**,
+Zoom mit „Seite“/„Breite“/−/+ bzw. Tasten W und 0) → Taktgerüst prüfen (Takte, Wiederholungen,
+Volten) → Prüfliste mit **N** durchgehen → optional KI-Prüfung „Diese Seite“ → korrigieren →
+„Speichern und in Leggio öffnen“ → spielen. Danach liegt `<name>.musicxml` neben der PDF im
+Noten-Ordner, und auf der Startseite steht jetzt „nachbessern“.
+
+Darauf achten:
+- Sitzen die Taktkästen richtig (Seite ↔ Takt)? Achtung bei Klaviersatz mit langen Notenhälsen:
+  Hälse können als falsche Taktstriche erkannt werden (bekanntes Problem, siehe Screenshot-Review). Wie viele Fehler stehen in der Prüfliste, und sind es echte?
+- Fehler, die **nicht** gemeldet werden (Stichprobe mit Blinken).
+- KI-Prüfung: Sind die Meldungen richtig? Wie stimmen die angezeigten Kosten?
+- Wie lange brauchst du pro Seite bis „passt“?
+
+Zurückmelden: pro PDF Seitenzahl, Audiveris-Laufzeit, Prüfliste (offen, echt, falsch), was
+nicht erkannt wurde, gern den Prüfbericht (Knopf „Prüfbericht ↓“) und das Audiveris-Protokoll bei Fehlern.
+
+### F. Prüfstand (optional, Kommandozeile)
+Misst Audiveris an 137 geprüften Klavierstücken (Details in `docs/WERKSTATT.md`). In einem Terminal
+im Leggio-Ordner:
+```
+node tools/pruefstand.mjs holen --max 10
+node tools/pruefstand.mjs regeln
+node tools/pruefstand.mjs selbsttest
+```
+Für den echten OMR-Vergleich die PDFs laut `.leggio/pruefstand/quellen.csv` von IMSLP laden, als
+`.leggio/pruefstand/pdf/<slug>.pdf` ablegen, dann
+`node tools/omr-batch.mjs .leggio/pruefstand/pdf` und `node tools/pruefstand.mjs vergleich`.
+Zurückmelden: die Ausgabe von `vergleich`.
+
+## 3. Bekannte Stolpersteine
+- Gestartet mit Python statt Node: „Noten einlesen“ zeigt dann „Server fehlt“, und der Noten-Ordner bleibt leer. Node installieren und `start.bat` neu starten.
+- Firefox: kein Web MIDI. Chrome oder Edge nehmen.
+- Mikro-Erlaubnis gilt nur für `localhost`. Bei „blockiert“: Schloss-Symbol in der Adressleiste.
+- Audiveris-Ordner oder PDF-Pfade mit `%`, `!` oder `"` werden aus Sicherheitsgründen abgelehnt.
+- Schiefe Scans (über etwa 0,5°) lassen die Pixelprüfung viele Fehlalarme melden. Vorher begradigen.
