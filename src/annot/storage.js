@@ -1,7 +1,10 @@
 // Speicherung: Einstellungen und Annotationen (localStorage), Datei-Hash, Export/Import.
 
-const SETTINGS_KEY = 'psheethero.settings.v1';
-const ANNOT_PREFIX = 'psheethero.annot.v1.';
+const SETTINGS_KEY = 'leggio.settings.v1';
+const ANNOT_PREFIX = 'leggio.annot.v1.';
+// Schlüssel aus der Zeit vor der Umbenennung (Leggio): werden weiter gelesen, damit nichts verloren geht.
+const LEGACY_SETTINGS_KEY = 'psheethero.settings.v1';
+const LEGACY_ANNOT_PREFIX = 'psheethero.annot.v1.';
 
 export const DEFAULT_SETTINGS = Object.freeze({
   theme: 'light',          // 'light' | 'dark' | 'sepia'
@@ -23,7 +26,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
 
 export function loadSettings() {
   try {
-    const raw = localStorage.getItem(SETTINGS_KEY);
+    const raw = (localStorage.getItem(SETTINGS_KEY) ?? localStorage.getItem(LEGACY_SETTINGS_KEY));
     if (!raw) return { ...DEFAULT_SETTINGS };
     return { ...DEFAULT_SETTINGS, ...JSON.parse(raw) };
   } catch {
@@ -59,7 +62,7 @@ export function emptyAnnotationDoc(file) {
 export function loadAnnotationDoc(hash, name = '') {
   if (!hash) return emptyAnnotationDoc({ name, hash });
   try {
-    const raw = localStorage.getItem(ANNOT_PREFIX + hash);
+    const raw = (localStorage.getItem(ANNOT_PREFIX + hash) ?? localStorage.getItem(LEGACY_ANNOT_PREFIX + hash));
     if (!raw) return emptyAnnotationDoc({ name, hash });
     return normalizeDoc(JSON.parse(raw), { name, hash });
   } catch {

@@ -1,5 +1,5 @@
 /**
- * PSheetHero – MusicXML-Parser.
+ * Leggio – MusicXML-Parser.
  *
  * Wandelt MusicXML-Text (partwise oder timewise, auch komprimiertes .mxl) in das Score-Modell aus
  * docs/ARCHITECTURE.md um: Takte, Anschlagsgruppen (alle Stimmen/Systeme zusammengeführt) und die

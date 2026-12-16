@@ -1,5 +1,5 @@
 /**
- * PSheetHero – Tests für den MusicXML-Parser (XML-Grundlagen, Anschläge, Wiederholungen, .mxl).
+ * Leggio – Tests für den MusicXML-Parser (XML-Grundlagen, Anschläge, Wiederholungen, .mxl).
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';

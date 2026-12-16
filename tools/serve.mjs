@@ -24,4 +24,4 @@ http.createServer(async (req, res) => {
     res.writeHead(200, { 'Content-Type': types[extname(file).toLowerCase()] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
     res.end(await readFile(file));
   } catch { res.writeHead(404).end('not found'); }
-}).listen(port, '127.0.0.1', () => console.log(`PSheetHero läuft: http://localhost:${port}/`));
+}).listen(port, '127.0.0.1', () => console.log(`Leggio läuft: http://localhost:${port}/`));

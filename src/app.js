@@ -1,4 +1,4 @@
-// PSheetHero – Verdrahtung der Oberfläche:
+// Leggio – Verdrahtung der Oberfläche:
 // Dateien laden → Ansicht (PDF | MusicXML) → NoteBus → ScoreFollower → PageTurner → Ansicht.
 
 import {
@@ -278,7 +278,7 @@ function showEmpty() {
 function updateTitle() {
   const t = S.score?.title || (S.files.pdf || S.files.xml)?.name?.replace(/\.[^.]+$/, '') || '–';
   $('#pieceTitle').textContent = t;
-  document.title = `${t} – PSheetHero`;
+  document.title = `${t} – Leggio`;
   let mode = '';
   if (S.kind === 'pdf') mode = S.score ? 'PDF-Modus mit Partitur' : 'PDF-Modus (ohne Partitur)';
   else if (S.kind === 'xml') mode = 'MusicXML-Modus';
