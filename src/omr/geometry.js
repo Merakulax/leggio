@@ -55,7 +55,11 @@ export function assignMeasures(pages, xml) {
       let bx = s.boxes;
       const want = xmlSystems[k].length;
       if (bx.length === want + 1 && isHeader(s)) bx = bx.slice(1);
-      if (bx.length !== want) log.push(`Seite ${s.page}, System ${s.system + 1}: ${bx.length} Kästen für ${want} Takte.`);
+      if (bx.length > want) {
+        const before = bx.length;
+        bx = chooseBoxes(bx, xmlSystems[k].map((mi) => xml.measures[mi]), s.sys.spacing);
+        log.push(`Seite ${s.page}, System ${s.system + 1}: ${before} Kästen für ${want} Takte – überzählige Striche (vermutlich Hälse) nach Taktbreiten übergangen.`);
+      } else if (bx.length !== want) log.push(`Seite ${s.page}, System ${s.system + 1}: ${bx.length} Kästen für ${want} Takte.`);
       xmlSystems[k].forEach((mi, j) => { const b = bx[j]; if (b) boxes[mi] = { page: s.page, system: s.system, x0: b.x0, x1: b.x1 }; });
     });
   } else {
@@ -86,6 +90,57 @@ export function assignMeasures(pages, xml) {
     pageMap.unshift({ page: p, firstMeasureIndex: next });
   }
   return { boxes, pageMap, log };
+}
+
+/**
+ * Mehr Kästen als Takte in einem System: wähle die Taktstriche (je want−1 aus den inneren Grenzen),
+ * deren Abstände am besten zu den erwarteten Taktbreiten passen. Erwartet wird die Breite aus der
+ * Quelle (`<measure width>` von Audiveris/Notensatz), sonst die Taktlänge in Schlägen (gedämpft).
+ * Durchgehende Striche und Doppelstriche sind wahrscheinlicher echte Taktstriche.
+ * Kleine dynamische Programmierung: dp[j][k] = beste Kosten, die ersten j Kästen auf k Takte zu verteilen.
+ * @param {Array<{x0:number,x1:number,endThrough?:boolean,endDouble?:boolean}>} bx
+ * @param {Array<{widthTenths:number|null,lenBeats:number}>} measures
+ */
+export function chooseBoxes(bx, measures, spacing = 10) {
+  const n = bx.length, want = measures.length;
+  if (want === 0 || n <= want) return bx;
+  const useWidth = measures.every((m) => Number.isFinite(m.widthTenths) && m.widthTenths > 0);
+  const exp = measures.map((m) => (useWidth ? m.widthTenths : Math.pow(Math.max(0.25, m.lenBeats || 4), 0.7)));
+  // Kopf (Schlüssel/Vorzeichen) steckt im ersten Kasten, aber nicht immer in der Quellbreite: etwas Spiel
+  const expTotal = exp.reduce((a, b) => a + b, 0);
+  const total = bx[n - 1].x1 - bx[0].x0;
+  const anyThrough = bx.some((b) => b.endThrough);
+  const cutCost = (j) => { // Grenze nach Kasten j−1 (rechter Strich von bx[j−1]) wird ein Taktstrich
+    const b = bx[j - 1];
+    if (b.endDouble) return -0.3;
+    if (anyThrough && !b.endThrough) return 1.5;
+    return 0;
+  };
+  const segCost = (i, j, k) => { // Kästen i..j−1 bilden Takt k
+    const w = Math.max(spacing, bx[j - 1].x1 - bx[i].x0);
+    const d = Math.log(w / total) - Math.log(exp[k] / expTotal);
+    return d * d * 4;
+  };
+  const INF = Infinity;
+  const dp = Array.from({ length: n + 1 }, () => new Array(want + 1).fill(INF));
+  const from = Array.from({ length: n + 1 }, () => new Array(want + 1).fill(-1));
+  dp[0][0] = 0;
+  for (let k = 1; k <= want; k++) {
+    for (let j = k; j <= n - (want - k); j++) {
+      for (let i = k - 1; i < j; i++) {
+        if (dp[i][k - 1] === INF) continue;
+        const c = dp[i][k - 1] + segCost(i, j, k - 1) + (j < n ? cutCost(j) : 0);
+        if (c < dp[j][k]) { dp[j][k] = c; from[j][k] = i; }
+      }
+    }
+  }
+  const out = [];
+  for (let j = n, k = want; k > 0; k--) {
+    const i = from[j][k];
+    out.unshift({ ...bx[i], x1: bx[j - 1].x1, endThrough: bx[j - 1].endThrough, endDouble: bx[j - 1].endDouble, merged: j - i });
+    j = i;
+  }
+  return out;
 }
 
 /** Grobe Breite des Systemkopfs (Schlüssel, Vorzeichen, ggf. Taktart) in Linienabständen. */
