@@ -180,7 +180,8 @@ async function openPdf(file) {
   S.busy = true; updateButtons();
   try {
     const lib = await loadPdfjs();
-    const doc = await lib.getDocument({ data: bytes.slice(), isEvalSupported: false }).promise;
+    const task = lib.getDocument({ data: bytes.slice(), isEvalSupported: false });
+    const doc = await task.promise;
     S.pdf = { name: file.name, hash: await hashBytes(bytes), bytes, doc };
     S.pages = [];
     $('#wsFile').textContent = file.name;
@@ -206,10 +207,10 @@ async function openPdf(file) {
       meta.querySelector('i').style.width = `${(100 * p) / doc.numPages}%`;
       if (p === 1) showPage(1);
     }
-    doc.destroy(); // alles Nötige steckt jetzt in S.pages
+    task.destroy(); // alles Nötige steckt jetzt in S.pages
     const sys = S.pages.reduce((a, p) => a + p.analysis.systems.length, 0);
     const meas = S.pages.reduce((a, p) => a + p.analysis.systems.reduce((b, s) => b + s.measures.length, 0), 0);
-    meta.innerHTML = `<b>${doc.numPages}</b> Seiten, <b>${sys}</b> Systeme, <b>${meas}</b> Taktkästen gefunden.` + (sys === 0 ? '<br><span class="bad">Keine Notenlinien gefunden – ist das ein Notenblatt? Sehr schiefe Scans erst begradigen.</span>' : '');
+    meta.innerHTML = `<b>${S.pages.length}</b> Seiten, <b>${sys}</b> Systeme, <b>${meas}</b> Taktkästen gefunden.` + (sys === 0 ? '<br><span class="bad">Keine Notenlinien gefunden – ist das ein Notenblatt? Sehr schiefe Scans erst begradigen.</span>' : '');
     setStep(1, 'done'); setStep(2, 'active');
     showPage(1);
     // Gibt es schon einen geprüften Stand zu genau dieser PDF?
