@@ -305,3 +305,4 @@ body[data-stage="empty"] .ws-foot { display: none; }
 .skeleton .btn { width: 100%; white-space: normal; justify-content: center; }
 .skeleton a { color: var(--accent); text-decoration: none; }
 .skeleton a:hover { text-decoration: underline; }
+.skeleton .btn.quiet { border-color: transparent; background: transparent; color: var(--ws-muted); }

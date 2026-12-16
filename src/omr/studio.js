@@ -35,6 +35,9 @@ const S = {
   claudeIssues: [],
   edited: new Set(),
   reviewed: new Set(),  // Takt-Indizes, die von Hand als passend markiert wurden
+  kiReviewed: new Set(), // Takt-Indizes, die die KI-Prüfung ohne Befund gesehen hat (schließt keine Regel-Befunde)
+  skeletonError: '',    // Fehlertext, falls das Taktgerüst nicht bestimmt werden konnte
+  skSystemsOpen: false, // „Takte je System“ aufgeklappt
   boxEdits: { ignore: new Set(), merge: new Set() },
   undo: [],
   selected: null,       // { noteId?, measureIndex }
@@ -226,6 +229,7 @@ async function openPdf(file) {
       S.boxEdits = { ignore: new Set(saved.review?.boxEdits?.ignore || []), merge: new Set(saved.review?.boxEdits?.merge || []) };
       S.claudeIssues = saved.review?.claudeIssues || [];
       S.skeletonConfirmed = saved.review?.skeleton || null;
+      S.kiReviewed = new Set(saved.review?.kiReviewed || []);
       for (const [k, v] of saved.review?.issueState || []) S.issueState.set(k, v);
       setXml(saved.xml, saved.source || 'gespeichert', saved.sourceName || '', { keepReview: true });
       toast(`Gespeicherter Stand vom ${new Date(saved.updated).toLocaleString('de-DE')} geladen.`, { ms: 5000 });
@@ -240,11 +244,12 @@ async function openPdf(file) {
 
 function resetScore() {
   S.xmlText = null; S.extracted = null; S.assignment = null; S.placed = [];
-  S.rhythm = null; S.skeleton = null; S.skeletonConfirmed = null;
+  S.rhythm = null; S.skeleton = null; S.skeletonConfirmed = null; S.skeletonError = ''; S.kiReviewed = new Set();
   S.issues = []; S.claudeIssues = []; S.issueState = new Map(); S.edited = new Set(); S.reviewed = new Set();
   S.boxEdits = { ignore: new Set(), merge: new Set() }; S.undo = []; S.selected = null; S.selIssue = null;
   S.usage = { in: 0, out: 0, cost: 0 };
   for (const id of ['#srcMeta', '#alignMeta', '#checkMeta', '#skeleton']) $(id).innerHTML = '';
+  delete $('#skeleton').dataset.html;
   $('#omrLog').hidden = true;
   [2, 3, 4, 5].forEach((n) => setStep(n, 'todo'));
   renderIssues();
@@ -354,6 +359,7 @@ function setXml(text, source, name = '', { keepReview = false } = {}) {
   S.xmlText = text; S.source = source; S.sourceName = name;
   if (!keepReview) {
     S.undo = []; S.edited = new Set(); S.reviewed = new Set(); S.issueState = new Map();
+    S.kiReviewed = new Set(); S.skeletonConfirmed = null;
     if (source !== 'ki') S.claudeIssues = [];
   }
   const label = { audiveris: 'Audiveris', midi: 'MIDI-Import', datei: 'MusicXML-Datei', ki: 'KI-Abschrift', gespeichert: 'gespeicherter Stand' }[source] || source;
@@ -392,7 +398,7 @@ function recompute() {
   S.assignment = assignMeasures(S.adjPages, S.extracted);
   S.placed = layoutNotes(S.extracted, S.adjPages, S.pages.map((p) => p.gray), S.assignment);
   try { S.rhythm = checkRhythm(S.xmlText); } catch (e) { S.rhythm = null; console.warn('Taktlängen-Prüfung:', e); }
-  try { S.skeleton = buildSkeleton(parseMusicXML(S.xmlText), S.extracted, S.assignment, { rhythm: S.rhythm }); } catch (e) { S.skeleton = null; console.warn('Taktgerüst:', e); }
+  try { S.skeleton = buildSkeleton(parseMusicXML(S.xmlText), S.extracted, S.assignment, { rhythm: S.rhythm }); S.skeletonError = ''; } catch (e) { S.skeleton = null; S.skeletonError = e.message || String(e); console.warn('Taktgerüst:', e); }
   const counts = { ok: 0, weak: 0, suspect: 0, missing: 0 };
   let notesOk = 0, notesAll = 0;
   for (const pm of S.placed) {
@@ -431,7 +437,12 @@ function rhythmLine() {
 function renderSkeleton() {
   const el = $('#skeleton');
   const sk = S.skeleton;
-  if (!sk) { el.innerHTML = ''; return; }
+  if (!sk) {
+    if (!S.xmlText) { setHtml(el, ''); return; }
+    setStep(3, 'active');
+    setHtml(el, `<div class="sk-head"><b>Taktgerüst</b> <span class="sk-stale">nicht bestimmbar</span></div><p class="hint bad">${esc(S.skeletonError || 'Unbekannter Fehler')}</p>`);
+    return;
+  }
   const conf = S.skeletonConfirmed;
   const state = !conf ? 'open' : conf.signature === sk.signature ? 'ok' : 'stale';
   // Schritt 3 bleibt offen, bis das Gerüst bestätigt ist
@@ -444,14 +455,20 @@ function renderSkeleton() {
   rows.push(li(sk.marks.length ? `Wiederholungen/Sprünge:<ul>${sk.marks.map((m) => `<li><a href="#" data-mi="${m.measureIndex}">${esc(m.text)}</a></li>`).join('')}</ul>` : 'Keine Wiederholungen oder Sprünge. <span class="muted">Stimmt das mit dem Druck überein?</span>'));
   rows.push(li(`Spielreihenfolge (${sk.order.performed} Takte): <span class="sk-order">${esc(sk.order.text)}</span>`));
   if (sk.systems) {
-    rows.push(li(`<details><summary>Takte je System (${sk.systems.length} Systeme)</summary><ul class="sk-systems">${sk.systems.map((s) => `<li><a href="#" data-mi="${s.firstIndex}">S. ${s.page}, System ${s.system + 1}</a>: T. ${esc(s.from)}${s.to !== s.from ? `–${esc(s.to)}` : ''} <span class="muted">(${s.count})</span></li>`).join('')}</ul></details>`));
+    rows.push(li(`<details class="sk-sys"${S.skSystemsOpen ? ' open' : ''}><summary>Takte je System (${sk.systems.length} Systeme)</summary><ul class="sk-systems">${sk.systems.map((s) => `<li><a href="#" data-mi="${s.firstIndex}">S. ${s.page}, System ${s.system + 1}</a>: T. ${esc(s.from)}${s.to !== s.from ? `–${esc(s.to)}` : ''} <span class="muted">(${s.count})</span></li>`).join('')}</ul></details>`));
   }
-  el.innerHTML = `<div class="sk-head"><b>Taktgerüst</b> ${state === 'ok' ? `<span class="sk-ok">bestätigt</span>` : state === 'stale' ? '<span class="sk-stale">geändert – neu prüfen</span>' : '<span class="sk-open">noch nicht bestätigt</span>'}</div>
+  if (sk.gaps.length) rows.push(li(`<span class="bad">Ohne Platz im PDF: ${sk.gaps.map((g) => `<a href="#" data-mi="${g.firstIndex}">T. ${esc(g.from)}${g.to !== g.from ? `–${esc(g.to)}` : ''}</a>`).join(', ')}</span>`));
+  setHtml(el, `<div class="sk-head"><b>Taktgerüst</b> ${state === 'ok' ? `<span class="sk-ok">bestätigt</span>` : state === 'stale' ? '<span class="sk-stale">geändert – neu prüfen</span>' : '<span class="sk-open">noch nicht bestätigt</span>'}</div>
     <ul class="sk-list">${rows.join('')}</ul>
     ${state === 'ok'
     ? '<button class="btn quiet" data-sk="reset">Bestätigung zurücknehmen</button>'
-    : '<p class="hint">Mit dem Druck vergleichen: Taktzahl je System, Wiederholungszeichen, Volten, D.C./D.S. Davon hängt ab, wohin Leggio blättert.</p><button class="btn" data-sk="confirm">Stimmt mit dem Druck überein</button>'}`;
+    : '<p class="hint">Mit dem Druck vergleichen: Taktzahl je System, Wiederholungszeichen, Volten, D.C./D.S. Davon hängt ab, wohin Leggio blättert.</p><button class="btn" data-sk="confirm">Stimmt mit dem Druck überein</button>'}`);
 }
+
+/** innerHTML nur ersetzen, wenn sich etwas ändert (Fokus und Scrollstand bleiben sonst erhalten). */
+function setHtml(el, html) { if (el.dataset.html !== html) { el.innerHTML = html; el.dataset.html = html; } }
+
+$('#skeleton').addEventListener('toggle', (e) => { if (e.target.matches?.('details.sk-sys')) S.skSystemsOpen = e.target.open; }, true);
 
 $('#skeleton').addEventListener('click', (e) => {
   const a = e.target.closest('[data-mi]');
@@ -516,7 +533,7 @@ function rebuildIssues() {
   if (S.rhythm) {
     const pageOf = (mi) => S.placed.find((p) => p.measureIndex === mi)?.page ?? null;
     for (const r of S.rhythm.issues) {
-      list.push(makeIssue({ key: `rh:${r.measureIndex}:${r.kind}`, source: 'regel', kind: r.kind, severity: r.severity, measureIndex: r.measureIndex, number: r.number, page: pageOf(r.measureIndex), title: r.title, description: r.description }));
+      list.push(makeIssue({ key: `rh:${r.measureIndex}:${r.code}`, source: 'regel', kind: r.kind, severity: r.severity, measureIndex: r.measureIndex, number: r.number, page: pageOf(r.measureIndex), title: r.title, description: r.description }));
     }
   }
   // KI-Meldungen zur selben Note wie eine Pixel-Meldung zusammenführen (zwei Quellen, ein Eintrag)
@@ -531,8 +548,11 @@ function rebuildIssues() {
     list.push(makeIssue({ ...ci }));
   }
   for (const it of list) {
+    // ausdrücklich gesetzter Zustand (auch „wieder öffnen“) geht vor; sonst schließt „Takt passt“ alle
+    // Befunde des Takts, eine befundlose KI-Prüfung aber nur Pixel-Befunde, keine Regel-Befunde
+    const hasMi = it.measureIndex !== null && it.measureIndex !== undefined;
     if (S.issueState.has(it.key)) it.state = S.issueState.get(it.key);
-    if (it.measureIndex !== null && it.measureIndex !== undefined && S.reviewed.has(it.measureIndex) && it.state === 'open') it.state = 'done';
+    else if (hasMi && (S.reviewed.has(it.measureIndex) || (S.kiReviewed.has(it.measureIndex) && it.source === 'pixel'))) it.state = 'done';
   }
   list.sort((a, b) => (a.page ?? 999) - (b.page ?? 999) || (a.measureIndex ?? 0) - (b.measureIndex ?? 0) || (a.x ?? 0) - (b.x ?? 0));
   S.issues = list;
@@ -654,7 +674,10 @@ function draw() {
   if (!S.placed.length) return;
   const flagged = new Map();
   for (const it of S.issues) if (it.state === 'open' && it.measureIndex !== null && it.measureIndex !== undefined) {
-    if (it.source === 'claude' || !flagged.has(it.measureIndex)) flagged.set(it.measureIndex, it.source === 'claude' ? 'claude' : 'pixel');
+    // Vorrang: KI > Regel (hoch) > Pixel
+    const kind = it.source === 'claude' ? 'claude' : it.source === 'regel' && it.severity === 'high' ? 'regel' : 'pixel';
+    const rank = { pixel: 0, regel: 1, claude: 2 };
+    if (!flagged.has(it.measureIndex) || rank[kind] > rank[flagged.get(it.measureIndex)]) flagged.set(it.measureIndex, kind);
   }
   for (const mi of S.reviewed) flagged.delete(mi);
   drawOverlay(ctx, S.placed.filter((p) => p.page === S.page), {
@@ -792,7 +815,12 @@ function editSelected(kind) {
   if (kind === 'ok') {
     if (mi === undefined) return;
     pushUndo();
-    if (S.reviewed.has(mi)) S.reviewed.delete(mi); else S.reviewed.add(mi);
+    if (S.reviewed.has(mi)) S.reviewed.delete(mi);
+    else {
+      S.reviewed.add(mi);
+      // „Takt passt“ schließt auch Befunde, die vorher ausdrücklich wieder geöffnet wurden
+      for (const it of S.issues) if (it.measureIndex === mi && S.issueState.get(it.key) === 'open') S.issueState.delete(it.key);
+    }
     rebuildIssues(); draw(); updateInspector();
     return;
   }
@@ -840,7 +868,7 @@ window.addEventListener('keydown', (e) => {
   if (e.target.matches('input, select, textarea')) return;
   if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); return; }
   if (e.ctrlKey || e.metaKey || e.altKey) return; // Browser-Kürzel nicht abfangen
-  if (e.key === 'Enter' && e.target.closest('button, a, [role="button"]')) return; // Enter gehört dem Knopf
+  if (e.key === 'Enter' && e.target.closest('button, a, summary, details, [role="button"], [tabindex]')) return; // Enter gehört dem Element
   const n = selectedNote();
   switch (e.key) {
     case 'ArrowUp': if (n) { e.preventDefault(); editSelected(e.shiftKey ? 'sharp' : 'up'); } break;
@@ -914,7 +942,8 @@ async function runCheck(pageNums) {
     S.adjPages[pn - 1].systems.forEach((sys, si) => {
       const placed = S.placed.filter((p) => p.page === pn && p.system === si);
       if (!placed.length) return;
-      if (onlySuspect && !placed.some((p) => p.status !== 'ok')) return;
+      const ruleOpen = (mi) => S.issues.some((i) => i.source === 'regel' && i.state === 'open' && i.measureIndex === mi);
+      if (onlySuspect && !placed.some((p) => p.status !== 'ok' || ruleOpen(p.measureIndex))) return;
       jobs.push({ pn, pg, sys, si, placed });
     });
   }
@@ -992,7 +1021,7 @@ function ingestClaude(job, crop, data) {
     });
   });
   if ((!data.issues || !data.issues.length) && data.overall === 'ok') {
-    for (const p of job.placed) if (p.status === 'ok') S.reviewed.add(p.measureIndex);
+    for (const p of job.placed) S.kiReviewed.add(p.measureIndex);
   }
 }
 
@@ -1009,6 +1038,7 @@ async function save() {
       boxEdits: { ignore: [...S.boxEdits.ignore], merge: [...S.boxEdits.merge] }, claudeIssues: S.claudeIssues,
       open: S.issues.filter((i) => i.state === 'open').length,
       skeleton: S.skeletonConfirmed,
+      kiReviewed: [...S.kiReviewed],
       rhythm: S.rhythm ? S.rhythm.summary : null,
     },
   };

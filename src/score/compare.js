@@ -18,36 +18,49 @@ import { parseMusicXML } from './musicxml.js';
 function measureNotes(score) {
   const per = score.measures.map(() => []);
   for (const ev of score.events) for (const p of ev.pitches) per[ev.measureIndex].push({ midi: p, beat: ev.beatInMeasure });
+  for (const list of per) list.sort((x, y) => x.beat - y.beat || x.midi - y.midi);
   return per;
 }
 
+/** Tonhöhen eines Takts sortiert (für den schnellen Mengenvergleich in der Taktzuordnung). */
+function sortedPitches(list) {
+  return Uint8Array.from(list.map((n) => n.midi)).sort();
+}
+
+/** F1 der Tonhöhen-Multimengen zweier Takte (Zwei-Zeiger-Schnitt). Leere Takte gelten als gleich. */
 function pitchF1(a, b) {
   if (!a.length && !b.length) return 1;
   if (!a.length || !b.length) return 0;
-  const cnt = new Map();
-  for (const n of a) cnt.set(n.midi, (cnt.get(n.midi) || 0) + 1);
-  let hit = 0;
-  for (const n of b) { const c = cnt.get(n.midi) || 0; if (c > 0) { hit++; cnt.set(n.midi, c - 1); } }
+  let i = 0, j = 0, hit = 0;
+  while (i < a.length && j < b.length) {
+    if (a[i] === b[j]) { hit++; i++; j++; } else if (a[i] < b[j]) i++; else j++;
+  }
   return (2 * hit) / (a.length + b.length);
 }
 
-/** Takte zuordnen: liefert Paare [refIndex|null, candIndex|null] in Reihenfolge. */
-function alignMeasures(ref, cand, gap = -0.4) {
+/**
+ * Takte zuordnen (Needleman-Wunsch): liefert Paare [refIndex|null, candIndex|null] in Reihenfolge.
+ * Diagonale bringt pitchF1·2 − 1 ∈ [−1, 1]; eine Lücke kostet GAP. Da 2·GAP < −1, ist es nie
+ * günstiger, einen Takt in „fehlt“ + „zusätzlich“ aufzuspalten, als ihn schlecht zuzuordnen.
+ */
+const GAP = -0.6;
+function alignMeasures(ref, cand) {
   const R = ref.length, C = cand.length;
   const W = C + 1;
-  const score = new Float64Array((R + 1) * W);
-  const move = new Uint8Array((R + 1) * W); // 1 diag, 2 up (ref ohne Partner), 3 left (cand extra)
-  for (let i = 1; i <= R; i++) { score[i * W] = i * gap; move[i * W] = 2; }
-  for (let j = 1; j <= C; j++) { score[j] = j * gap; move[j] = 3; }
+  const move = new Uint8Array((R + 1) * W); // 1 diag, 2 up (Referenz ohne Partner), 3 left (zusätzlich)
+  let prev = new Float64Array(W), cur = new Float64Array(W);
+  for (let j = 1; j <= C; j++) { prev[j] = j * GAP; move[j] = 3; }
   for (let i = 1; i <= R; i++) {
+    cur[0] = i * GAP; move[i * W] = 2;
     for (let j = 1; j <= C; j++) {
-      const d = score[(i - 1) * W + j - 1] + (pitchF1(ref[i - 1], cand[j - 1]) * 2 - 1);
-      const u = score[(i - 1) * W + j] + gap;
-      const l = score[i * W + j - 1] + gap;
-      if (d >= u && d >= l) { score[i * W + j] = d; move[i * W + j] = 1; }
-      else if (u >= l) { score[i * W + j] = u; move[i * W + j] = 2; }
-      else { score[i * W + j] = l; move[i * W + j] = 3; }
+      const d = prev[j - 1] + (pitchF1(ref[i - 1], cand[j - 1]) * 2 - 1);
+      const u = prev[j] + GAP;
+      const l = cur[j - 1] + GAP;
+      if (d >= u && d >= l) { cur[j] = d; move[i * W + j] = 1; }
+      else if (u >= l) { cur[j] = u; move[i * W + j] = 2; }
+      else { cur[j] = l; move[i * W + j] = 3; }
     }
+    [prev, cur] = [cur, prev];
   }
   const pairs = [];
   let i = R, j = C;
@@ -60,24 +73,28 @@ function alignMeasures(ref, cand, gap = -0.4) {
   return pairs.reverse();
 }
 
+/**
+ * Noten zweier Takte paaren. Je Tonhöhe beide Listen nach Einsatz durchlaufen und jede Referenznote
+ * mit der frühesten noch freien Kandidatennote im Fenster ±tol paaren (bei gleich breiten Fenstern
+ * nachweislich maximal und symmetrisch). Übrige Noten gleicher Tonhöhe zählen als „nur Tonhöhe“.
+ */
 function matchNotes(a, b, tol) {
-  const usedB = new Array(b.length).fill(false);
-  let exact = 0;
-  const restA = [];
-  for (const n of a) {
-    let best = -1, bd = Infinity;
-    b.forEach((m, k) => {
-      if (usedB[k] || m.midi !== n.midi) return;
-      const d = Math.abs(m.beat - n.beat);
-      if (d <= tol + 1e-9 && d < bd) { bd = d; best = k; }
-    });
-    if (best >= 0) { usedB[best] = true; exact++; } else restA.push(n);
-  }
-  // gleiche Tonhöhe, anderer Einsatz (Rhythmusfehler)
-  let pitchOnly = 0;
-  for (const n of restA) {
-    const k = b.findIndex((m, kk) => !usedB[kk] && m.midi === n.midi);
-    if (k >= 0) { usedB[k] = true; pitchOnly++; }
+  const byPitch = (list) => {
+    const m = new Map();
+    for (const n of list) { if (!m.has(n.midi)) m.set(n.midi, []); m.get(n.midi).push(n.beat); }
+    return m;
+  };
+  const A = byPitch(a), B = byPitch(b);
+  let exact = 0, pitchOnly = 0;
+  for (const [midi, xs] of A) {
+    const ys = B.get(midi) || [];
+    let j = 0, hit = 0;
+    for (const x of xs) {
+      while (j < ys.length && ys[j] < x - tol - 1e-9) j++;
+      if (j < ys.length && ys[j] <= x + tol + 1e-9) { hit++; j++; }
+    }
+    exact += hit;
+    pitchOnly += Math.min(xs.length, ys.length) - hit;
   }
   return { exact, pitchOnly };
 }
@@ -92,7 +109,7 @@ export function compareScores(refText, candText, opts = {}) {
   const ref = parseMusicXML(refText);
   const cand = parseMusicXML(candText);
   const rn = measureNotes(ref), cn = measureNotes(cand);
-  const pairs = alignMeasures(rn, cn);
+  const pairs = alignMeasures(rn.map(sortedPitches), cn.map(sortedPitches));
   let refNotes = 0, candNotes = 0, exact = 0, pitchOnly = 0, matched = 0, missing = 0, extra = 0;
   const perMeasure = [];
   for (const [ri, ci] of pairs) {
@@ -107,10 +124,11 @@ export function compareScores(refText, candText, opts = {}) {
     const f1 = a.length + b.length ? (2 * m.exact) / (a.length + b.length) : 1;
     perMeasure.push({ ref: ref.measures[ri].number, cand: cand.measures[ci].number, f1, exact: m.exact, pitchOnly: m.pitchOnly, refNotes: a.length, candNotes: b.length });
   }
-  const precision = candNotes ? exact / candNotes : 0;
-  const recall = refNotes ? exact / refNotes : 0;
+  // ohne Noten auf beiden Seiten (z. B. nur Pausen) gilt das als Übereinstimmung
+  const precision = candNotes ? exact / candNotes : refNotes ? 0 : 1;
+  const recall = refNotes ? exact / refNotes : candNotes ? 0 : 1;
   const f1 = precision + recall ? (2 * precision * recall) / (precision + recall) : 0;
-  const pitchRecall = refNotes ? (exact + pitchOnly) / refNotes : 0;
+  const pitchRecall = refNotes ? (exact + pitchOnly) / refNotes : candNotes ? 0 : 1;
   const worst = perMeasure.filter((m) => m.f1 < 0.999).sort((x, y) => x.f1 - y.f1).slice(0, 10);
   return {
     measures: { ref: ref.measures.length, cand: cand.measures.length, matched, missing, extra },

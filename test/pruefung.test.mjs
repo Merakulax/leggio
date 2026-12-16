@@ -5,9 +5,10 @@ import { buildSkeleton, compressRanges, keyLabel } from '../src/score/skeleton.j
 import { compareScores } from '../src/score/compare.js';
 import { parseMusicXML } from '../src/score/musicxml.js';
 import { extractNotes } from '../src/omr/notes.js';
+import { parseXML } from '../src/score/musicxml.js';
+import { safeTarget, safeUrlPath, csvCell, parseArgs, mutate } from '../tools/pruefstand.mjs';
 
 // --- kleine MusicXML-Bausteine ----------------------------------------------------------------
-const STEPS = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
 /** "C4:1" = Viertel c', "R:2" = halbe Pause, "E4:1.5" = punktierte Viertel; divisions = 12 */
 function notes(spec, { voice = 1, staff = 1 } = {}) {
   return spec.trim().split(/\s+/).map((tok) => {
@@ -23,8 +24,11 @@ function measure(n, body, { attrs = '', implicit = false, barline = '', print = 
   return `<measure number="${n}"${implicit ? ' implicit="yes"' : ''}>${print}${attrs ? `<attributes>${attrs}</attributes>` : ''}${body}${barline}</measure>`;
 }
 const head = (beats = 4, type = 4, fifths = 0) => `<divisions>12</divisions><key><fifths>${fifths}</fifths></key><time><beats>${beats}</beats><beat-type>${type}</beat-type></time>`;
-function score(measures) {
-  return `<?xml version="1.0"?><score-partwise version="4.0"><part-list><score-part id="P1"><part-name>Klavier</part-name></score-part></part-list><part id="P1">${measures.join('')}</part></score-partwise>`;
+function score(measures, more = []) {
+  const ids = ['P1', ...more.map((_, i) => `P${i + 2}`)];
+  const list = ids.map((id) => `<score-part id="${id}"><part-name>${id}</part-name></score-part>`).join('');
+  const parts = [measures, ...more].map((ms, i) => `<part id="${ids[i]}">${ms.join('')}</part>`).join('');
+  return `<?xml version="1.0"?><score-partwise version="4.0"><part-list>${list}</part-list>${parts}</score-partwise>`;
 }
 const backup = (q) => `<backup><duration>${Math.round(q * 12)}</duration></backup>`;
 const repeatEnd = '<barline location="right"><bar-style>light-heavy</bar-style><repeat direction="backward"/></barline>';
@@ -153,4 +157,134 @@ test('Vergleich: identisch = 1, falsche Tonhöhe, Rhythmusfehler und fehlender T
   assert.equal(c.notes.pitchOnly, 2);
   assert.ok(c.notes.recall < 0.6 && c.notes.precision > 0.7);
   assert.equal(c.worst[0].note, 'Takt fehlt');
+});
+
+// --- Regressionen aus dem Review --------------------------------------------------------------
+const fwd = (q, voice) => `<forward><duration>${Math.round(q * 12)}</duration>${voice ? `<voice>${voice}</voice>` : ''}</forward>`;
+const leftRepeat = '<barline location="left"><bar-style>heavy-light</bar-style><repeat direction="forward"/></barline>';
+
+test('Taktart: Vorankündigung am Taktende gilt erst ab dem nächsten Takt, auch nach <clef>', () => {
+  const xml = score([
+    measure(1, notes('C4:4'), { attrs: head() }),
+    // Schlüsselwechsel vorne, Vorankündigung 3/4 hinten
+    measure(2, '<attributes><clef><sign>G</sign><line>2</line></clef></attributes>' + notes('C4:4') + '<attributes><time><beats>3</beats><beat-type>4</beat-type></time></attributes>'),
+    measure(3, notes('C4:3')),
+    // <backup> auf 0 darf die laufende Taktart nicht überschreiben
+    measure(4, notes('C4:3') + backup(3) + '<attributes><time><beats>2</beats><beat-type>4</beat-type></time></attributes>' + notes('C3:3', { voice: 2 })),
+    measure(5, notes('C4:2')),
+  ]);
+  const r = checkRhythm(xml);
+  assert.deepEqual(r.measures.map((m) => m.capacity), [4, 4, 3, 3, 2]);
+  assert.deepEqual(r.issues, []);
+});
+
+test('forward ohne Stimme: gültiger Takt ohne Meldung, überlanger Takt wird gemeldet', () => {
+  const full = (n) => measure(n, notes('C4:4'), n === 1 ? { attrs: head() } : {});
+  const ok = score([full(1), full(2), full(3), measure(4, notes('C4:1') + fwd(1) + notes('D4:2')), full(5), full(6), full(7)]);
+  assert.deepEqual(checkRhythm(ok).issues, []);
+  const over = score([full(1), measure(2, notes('C4:4') + fwd(2)), full(3)]);
+  const r = checkRhythm(over);
+  assert.equal(r.measures[1].status, 'over');
+  assert.match(r.issues[0].description, /3\/2/);
+});
+
+test('Wiederholung links am Vortakt entschuldigt keinen kurzen Takt; Paare nur einmal, nicht mit Auftakt', () => {
+  const xml = score([
+    measure(1, notes('C4:4'), { attrs: head() }),
+    measure(2, notes('C4:4'), { barline: leftRepeat }),
+    measure(3, notes('C4:3')), // zu kurz, Vortakt hat nur ‖: links
+    measure(4, notes('C4:4')),
+  ]);
+  assert.equal(checkRhythm(xml).measures[2].status, 'short');
+  const chain = score([
+    measure(0, notes('G4:1'), { attrs: head(4, 4), implicit: true }), // Auftakt 1/4
+    measure(1, notes('C5:3')), // kaputt: 3/4 statt 4/4, ergäbe mit dem Auftakt einen Takt
+    measure(2, notes('C5:4')),
+    measure(3, notes('C5:2')), measure(4, notes('C5:2')), measure(5, notes('C5:2')), // drei Hälften
+    measure(6, notes('C5:4')),
+  ]);
+  const st = checkRhythm(chain).measures.map((m) => m.status);
+  assert.equal(st[1], 'short');
+  assert.deepEqual(st.slice(3, 6), ['split', 'split', 'short']);
+});
+
+test('mehrere Parts: jede Stimme gegen die Taktart ihres Parts, auch über Part 1 hinaus', () => {
+  const p1 = [measure(1, notes('C4:4'), { attrs: head(4, 4) }), measure(2, notes('C4:4'))];
+  const p2 = [measure(1, notes('C3:3'), { attrs: head(3, 4) }), measure(2, notes('C3:4')), measure(3, notes('C3:4'))];
+  const r = checkRhythm(score(p1, [p2]));
+  assert.equal(r.measures[1].status, 'over');
+  assert.match(r.issues.find((i) => i.measureIndex === 1).description, /in P2/);
+  assert.equal(r.measures[2].status, 'over'); // nur Part 2, trotzdem geprüft
+});
+
+test('leerer Takt wird gemeldet, quarterText ohne 0/1', () => {
+  const xml = score([measure(1, notes('C4:4'), { attrs: head() }), measure(2, ''), measure(3, notes('C4:4'))]);
+  const r = checkRhythm(xml);
+  assert.equal(r.measures[1].status, 'empty');
+  assert.equal(r.summary.empty, 1);
+  assert.notEqual(quarterText(1e-5), '0/1');
+});
+
+test('Vergleich: schlecht gelesener Takt bleibt zugeordnet, Tonwiederholung symmetrisch, Pausen = gleich', () => {
+  const ms = (third) => [measure(1, notes('C4:1 D4:1 E4:1 F4:1'), { attrs: head() }), measure(2, notes('G4:4')), measure(3, notes(third)), measure(4, notes('C4:4'))];
+  const c = compareScores(score(ms('E5:4')), score(ms('C3:4')));
+  assert.deepEqual([c.measures.matched, c.measures.missing, c.measures.extra], [4, 0, 0]);
+  // Tonwiederholung mit Abstand < 2·tol
+  const a = score([measure(1, notes('C4:0.0625 C4:3.9375'), { attrs: '<divisions>48</divisions><time><beats>4</beats><beat-type>4</beat-type></time>' })]);
+  const b = score([measure(1, notes('C4:0.125 C4:3.875'), { attrs: '<divisions>48</divisions><time><beats>4</beats><beat-type>4</beat-type></time>' })]);
+  assert.equal(compareScores(a, b).notes.f1, compareScores(b, a).notes.f1);
+  assert.equal(compareScores(a, b).notes.f1, 1);
+  const rests = score([measure(1, notes('R:4'), { attrs: head() })]);
+  assert.equal(compareScores(rests, rests).notes.f1, 1);
+});
+
+test('Taktgerüst: Signatur sieht Volten, Wiederholungszahl, Nummern und Lücken; Fallback ohne PDF', () => {
+  const volta = (nums, stop = true) => `<barline location="left"><ending number="${nums}" type="start"/></barline>`;
+  const endStop = (nums) => `<barline location="right"><ending number="${nums}" type="stop"/><repeat direction="backward"/></barline>`;
+  const build = (n1, times = '') => score([
+    measure(1, notes('C4:4'), { attrs: head() }),
+    measure(2, notes('C4:4'), { barline: volta(n1) + endStop(n1).replace('<repeat direction="backward"/>', `<repeat direction="backward"${times}/>`) }),
+    measure(3, notes('C4:4'), { barline: '<barline location="left"><ending number="2" type="start"/></barline><barline location="right"><ending number="2" type="discontinue"/></barline>', print: '<print new-system="yes"/>' }),
+    measure(4, notes('C4:4')),
+  ]);
+  const sig = (x) => buildSkeleton(parseMusicXML(x), extractNotes(x)).signature;
+  const base = build('1');
+  assert.notEqual(sig(base), sig(build('1, 3')));
+  assert.notEqual(sig(base), sig(build('1', ' times="3"')));
+  assert.notEqual(sig(base), sig(base.replace('<measure number="4"', '<measure number="4a"')));
+  // ohne PDF: Systeme aus der MusicXML, keine „ohne Platz“-Meldung
+  const sk = buildSkeleton(parseMusicXML(base), extractNotes(base), { boxes: [null, null, null, null] });
+  assert.equal(sk.systems.length, 2);
+  assert.equal(sk.unplaced, 0);
+  // Lücke mitten im System bleibt sichtbar
+  const box = (system) => ({ page: 1, system, x0: 0, x1: 1 });
+  const sk2 = buildSkeleton(parseMusicXML(base), extractNotes(base), { boxes: [box(0), null, box(0), box(1)] });
+  assert.deepEqual(sk2.systems.map((s) => [s.from, s.to]), [['1', '1'], ['3', '3'], ['4', '4']]);
+  assert.deepEqual(sk2.gaps.map((g) => g.from), ['2']);
+  const sk3 = buildSkeleton(parseMusicXML(base), extractNotes(base), { boxes: [box(0), box(0), null, box(1)] });
+  assert.notEqual(sk2.signature, sk3.signature);
+  // performanceMeasures fehlt: Reihenfolge = Notenfolge
+  const { performanceMeasures, ...noPerf } = parseMusicXML(base);
+  assert.equal(buildSkeleton(noPerf).order.text, '1–4');
+});
+
+test('Prüfstand: Pfade, CSV und Argumente sind abgesichert', () => {
+  assert.throws(() => safeTarget('/tmp/x', '../../samples/demo', '.musicxml'));
+  assert.throws(() => safeTarget('/tmp/x', '..', '.musicxml'));
+  assert.match(safeTarget('/tmp/x', 'la-candeur-op-100-no-1', '.musicxml'), /la-candeur-op-100-no-1\.musicxml$/);
+  assert.throws(() => safeUrlPath('scores/../../x'));
+  assert.throws(() => safeUrlPath('/etc/passwd'));
+  assert.equal(safeUrlPath('scores/f-burgm-ller/a b.musicxml'), 'scores/f-burgm-ller/a%20b.musicxml');
+  assert.equal(csvCell('=HYPERLINK("x")'), `"'=HYPERLINK(""x"")"`);
+  assert.equal(csvCell('Takt'), '"Takt"');
+  assert.deepEqual(parseArgs(['selbsttest', 'ordner', '--fehler=2', '--seed', '5', '--json']), { cmd: 'selbsttest', positional: ['ordner'], opts: { fehler: '2', seed: '5', json: true } });
+});
+
+test('Prüfstand: Mutation trifft keine Pausen und keine vorbelasteten Takte', () => {
+  const xml = score([measure(1, notes('R:2 C4:2'), { attrs: head() }), measure(2, notes('D4:4'))]);
+  const rand = () => 0;
+  const root = parseXML(xml);
+  assert.equal(mutate(root, rand, 'doppelt', new Set([1])), 0);
+  const durs = root.children.find((c) => c.name === 'part').children[0].children.filter((c) => c.name === 'note').map((n) => n.children.find((c) => c.name === 'duration').text);
+  assert.deepEqual(durs, ['24', '48']); // Pause unverändert, Note verdoppelt
 });

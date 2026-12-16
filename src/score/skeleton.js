@@ -72,9 +72,11 @@ export function buildSkeleton(score, extracted = null, assignment = null, opts =
     const n = num(i);
     if (m.repeat?.forward) marks.push({ measureIndex: i, number: n, kind: 'repeat-start', text: `‖: ab Takt ${n}` });
     if (m.ending && (i === 0 || ms[i - 1].endingGroup !== m.endingGroup || String(ms[i - 1].ending) !== String(m.ending))) {
-      marks.push({ measureIndex: i, number: n, kind: 'ending', text: `${m.ending.join('./')}. Volte ab Takt ${n}` });
+      let j = i;
+      while (j + 1 < ms.length && !ms[j].endingEnd && ms[j + 1].ending && ms[j + 1].endingGroup === m.endingGroup && String(ms[j + 1].ending) === String(m.ending)) j++;
+      marks.push({ measureIndex: i, number: n, kind: 'ending', detail: `${m.ending.join(',')}:${j - i + 1}`, text: `${m.ending.join('./')}. Volte: Takt ${n}${j > i ? `–${num(j)}` : ''}` });
     }
-    if (m.repeat?.backward) marks.push({ measureIndex: i, number: n, kind: 'repeat-end', text: `:‖ am Ende von Takt ${n}${m.repeat.times > 2 ? ` (${m.repeat.times}×)` : ''}` });
+    if (m.repeat?.backward) marks.push({ measureIndex: i, number: n, kind: 'repeat-end', detail: String(m.repeat.times || 2), text: `:‖ am Ende von Takt ${n}${m.repeat.times > 2 ? ` (${m.repeat.times}×)` : ''}` });
     const j = m.jump || {};
     if (j.segno) marks.push({ measureIndex: i, number: n, kind: 'segno', text: `Segno in Takt ${n}` });
     if (j.coda) marks.push({ measureIndex: i, number: n, kind: 'coda', text: `Coda ab Takt ${n}` });
@@ -84,30 +86,36 @@ export function buildSkeleton(score, extracted = null, assignment = null, opts =
     if (j.dalsegno) marks.push({ measureIndex: i, number: n, kind: 'dalsegno', text: `D.S. am Ende von Takt ${n}` });
   });
 
-  const orderNumbers = score.performanceMeasures.map((p) => num(p.measureIndex));
+  const perf = Array.isArray(score.performanceMeasures) ? score.performanceMeasures.map((p) => p.measureIndex) : ms.map((_, i) => i);
+  const orderNumbers = perf.map(num);
   const order = { performed: orderNumbers.length, text: compressRanges(orderNumbers) };
 
-  // Systeme im PDF (falls zugeordnet), sonst Umbrüche der MusicXML
+  // Systeme im PDF (falls zugeordnet), sonst Umbrüche der MusicXML. Takte ohne Platz im PDF
+  // unterbrechen ein System sichtbar und stehen zusätzlich in `gaps`.
   let systems = null;
-  if (assignment && assignment.boxes) {
+  const gaps = [];
+  const placedAny = !!(assignment && Array.isArray(assignment.boxes) && assignment.boxes.some(Boolean));
+  const pushRun = (page, system, i) => {
+    const last = systems[systems.length - 1];
+    if (last && last.page === page && last.system === system && last.lastIndex === i - 1) { last.to = num(i); last.count++; last.lastIndex = i; }
+    else systems.push({ page, system, from: num(i), to: num(i), count: 1, firstIndex: i, lastIndex: i });
+  };
+  if (placedAny) {
     systems = [];
     assignment.boxes.forEach((b, i) => {
-      if (!b) return;
-      const last = systems[systems.length - 1];
-      if (last && last.page === b.page && last.system === b.system) { last.to = num(i); last.count++; last.lastIndex = i; }
-      else systems.push({ page: b.page, system: b.system, from: num(i), to: num(i), count: 1, firstIndex: i, lastIndex: i });
+      if (b) { pushRun(b.page, b.system, i); return; }
+      const g = gaps[gaps.length - 1];
+      if (g && g.lastIndex === i - 1) { g.to = num(i); g.lastIndex = i; } else gaps.push({ from: num(i), to: num(i), firstIndex: i, lastIndex: i });
     });
   } else if (extracted && extracted.measures.some((m, i) => i > 0 && m.newSystem)) {
     systems = [];
     let page = 1, sys = 0;
     extracted.measures.forEach((m, i) => {
       if (i > 0 && m.newPage) { page++; sys = 0; } else if (i > 0 && m.newSystem) sys++;
-      const last = systems[systems.length - 1];
-      if (last && last.page === page && last.system === sys) { last.to = num(i); last.count++; last.lastIndex = i; }
-      else systems.push({ page, system: sys, from: num(i), to: num(i), count: 1, firstIndex: i, lastIndex: i });
+      pushRun(page, sys, i);
     });
   }
-  const unplaced = assignment?.boxes ? assignment.boxes.filter((b) => !b).length : 0;
+  const unplaced = placedAny ? assignment.boxes.filter((b) => !b).length : 0;
 
   facts.push(`${ms.length} Takte${pickup ? ' mit Auftakt' : ''}`);
   facts.push(`Taktart ${timeSigs.map((t, k) => (k ? `${t.label} ab T. ${t.number}` : t.label)).join(', ')}`);
@@ -117,11 +125,14 @@ export function buildSkeleton(score, extracted = null, assignment = null, opts =
 
   const signature = JSON.stringify({
     n: ms.length, pickup,
+    nums: ms.map((_, i) => num(i)),
     t: timeSigs.map((t) => [t.measureIndex, t.label]),
     k: keys.map((t) => [t.measureIndex, t.fifths]),
-    r: marks.map((m) => [m.measureIndex, m.kind]),
-    s: systems ? systems.map((s) => [s.page, s.system, s.count]) : null,
+    r: marks.map((m) => [m.measureIndex, m.kind, m.detail || '']),
+    o: order.text,
+    s: systems ? systems.map((s) => [s.page, s.system, s.firstIndex, s.lastIndex, s.count]) : null,
+    u: unplaced,
   });
 
-  return { measures: ms.length, pickup, timeSigs, keys, marks, order, systems, unplaced, facts, signature };
+  return { measures: ms.length, pickup, timeSigs, keys, marks, order, systems, gaps, unplaced, facts, signature };
 }

@@ -83,23 +83,30 @@ oder eine Triole. Das sieht die Pixelprüfung nicht. Gemeldet wird:
 
 | Meldung | Schwere | Bedeutung |
 |---|---|---|
-| zu lang | hoch (im Schlusstakt niedrig) | eine Stimme endet hinter dem Taktende |
-| zu kurz | mittel | keine Stimme füllt den Takt, und es gibt keine Erklärung |
-| Stimme zu kurz | mittel | eine Stimme, die sonst ≥ 95 % der Takte füllt, ist hier kürzer |
+| zu lang | hoch (im Schlusstakt niedrig) | eine Stimme oder ein `<forward>` endet hinter dem Taktende |
+| zu kurz | mittel | kein Part füllt den Takt, und es gibt keine Erklärung |
+| Stimme zu kurz | mittel | eine Stimme, die sonst fast jeden Takt füllt (höchstens 5 % Ausnahmen, mind. 1), ist hier kürzer |
+| leer | mittel | weder Noten noch Pausen im Takt |
 | Lücke in Stimme | niedrig | Loch mitten in einer Stimme ohne Pause |
 
-Nicht gemeldet werden erklärbare Teiltakte: Auftakt, Schlusstakt, zwei Teiltakte, die zusammen
-einen Takt ergeben, `implicit="yes"` und Teiltakte an Wiederholungen, Volten oder Doppelstrichen.
+Jede Stimme wird gegen die Taktart ihres eigenen Parts geprüft. Ein `<time>` nach den ersten Noten
+eines Takts (Vorankündigung am Zeilenende) gilt erst ab dem nächsten Takt.
+
+Nicht gemeldet werden erklärbare Teiltakte: Auftakt, Schlusstakt, zwei benachbarte Teiltakte, die
+zusammen einen Takt ergeben (jeder Takt nur einmal, nie mit Auftakt oder Schlusstakt), `implicit="yes"`
+und Teiltakte direkt an Wiederholungen, Volten oder Doppelstrichen (Strich rechts am Vortakt oder
+links am Folgetakt).
 Gemessen an den 137 geprüften Stücken der MirrorMind Public Shelf (6 547 Takte, siehe Prüfstand
-unten): 0,9 % der Takte bekommen eine Meldung, obwohl die Noten stimmen (fast alle „Stimme zu kurz“
+unten): 1,0 % der Takte bekommen eine Meldung, obwohl die Noten stimmen (fast alle „Stimme zu kurz“
 und zwei Rezitativ-Takte bei Schumann). Von künstlich eingebauten Rhythmusfehlern findet die Prüfung
-92 % (Notenwert doppelt 96 %, halb 92 %, Punkt dazu 97 %, Punkt weg 86 %, Note fehlt 87 %). Fehler,
+93 % (Notenwert doppelt 98 %, halb 92 %, Punkt dazu 99 %, Punkt weg 89 %, Note fehlt 89 %). Fehler,
 die sich im Takt ausgleichen (zwei Notenwerte vertauscht), findet sie nicht.
 
 **Taktgerüst** (`src/score/skeleton.js`): Bevor es um einzelne Noten geht, zeigt Schritt 3 die
 Eckdaten: Zahl der Takte und Auftakt, Taktart- und Tonartwechsel, Wiederholungen, Volten,
 D.C./D.S./Fine/Coda, die daraus folgende Spielreihenfolge und welche Takte auf welchem System
-liegen. Ein Klick auf einen Eintrag springt an die Stelle. „Stimmt mit dem Druck überein“ hält die
+liegen; Takte ohne Platz im PDF unterbrechen ein System sichtbar. Ohne PDF-Zuordnung kommen die
+Systeme aus den Umbrüchen der MusicXML. Ein Klick auf einen Eintrag springt an die Stelle. „Stimmt mit dem Druck überein“ hält die
 Bestätigung fest. Ändert sich danach eine dieser Eckdaten (etwa weil ein Wiederholungszeichen
 korrigiert wurde), verfällt die Bestätigung und Schritt 3 öffnet sich wieder. Das ist wichtig fürs
 Blättern: Der Blattwender folgt der Spielreihenfolge, ein fehlendes `:‖` lässt ihn falsch springen.
@@ -165,8 +172,10 @@ node tools/pruefstand.mjs selbsttest      # künstliche Rhythmusfehler einbauen,
 node tools/pruefstand.mjs vergleich       # erkannte Noten gegen Referenz: Takte, Noten, F1
 ```
 
-`holen` legt die Referenzen unter `.leggio/pruefstand/referenz/` ab (nicht im Git) und schreibt
-`quellen.csv` mit dem IMSLP-Link der gedruckten Vorlage. Für einen echten Audiveris-Test:
+`holen` legt die Referenzen unter `.leggio/pruefstand/referenz/` ab (nicht im Git) und ergänzt
+`quellen.csv` um den IMSLP-Link der gedruckten Vorlage (ein gefilterter Lauf ergänzt, statt zu
+überschreiben). Slugs und Pfade aus dem fremden Katalog werden geprüft, Links nur als http(s)
+übernommen, CSV-Zellen gegen Formeln abgesichert. Kandidaten dürfen `.musicxml`, `.xml` oder `.mxl` sein. Für einen echten Audiveris-Test:
 
 1. PDF laut `quellen.csv` von IMSLP laden, auf die Seiten des Stücks kürzen (die IMSLP-Dateien
    enthalten oft den ganzen Band) und als `.leggio/pruefstand/pdf/<slug>.pdf` speichern.
@@ -191,6 +200,8 @@ mit. Wer sie weitergeben will, fragt AICoevolution vorher nach einer Lizenz (z. 
 - **Die Claude-Aufrufe sind ohne echten Schlüssel getestet** (Antworten simuliert). Schema und
   Ablauf stimmen; wie gut Sonnet Notenbilder liest, zeigt erst der echte Betrieb. Erwartung:
   Tonhöhen und fehlende Noten gut, dichte Akkorde und Rhythmen schwächer.
+- **Regel- und KI-Befunde**: Eine KI-Prüfung ohne Befund hakt nur Pixel-Meldungen ab, nie
+  Taktlängen-Meldungen. Diese schließt nur „Takt passt“ (Enter) oder ein Klick in der Prüfliste.
 - **Pixelprüfung** sieht nur Notenköpfe auf der richtigen Höhe. Rhythmen, Bindebögen, Pausen und
   Vorzeichen prüft sie nicht. Rhythmen fängt teilweise die Taktlängen-Prüfung (siehe oben). Hohle Köpfe (Halbe/Ganze) in engen Akkorden werden bewusst nachsichtig
   bewertet, um Fehlalarme zu vermeiden.
