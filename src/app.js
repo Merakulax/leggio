@@ -62,7 +62,7 @@ const S = {
   heardNote: false,
   pending: null,         // Lade-Token gegen Rennbedingungen
 };
-window.psh = S; // für Fehlersuche in der Konsole
+window.leggio = S; // für Fehlersuche in der Konsole
 
 const annots = new AnnotationManager({
   getView: () => S.view,
@@ -1081,4 +1081,4 @@ navigator.mediaDevices?.addEventListener?.('devicechange', () => settings.input 
 fetch(DEMO.pdf, { method: 'HEAD' }).then((r) => { if (r.ok) $('#btnDemoPdf').hidden = false; }).catch(() => {});
 
 // Für automatisierte Tests
-window.pshApi = { openFiles, loadDemo, jumpToMeasure, manualTurn, setTool, startListening, stopListening, get state() { return S; } };
+window.leggioApi = { openFiles, loadDemo, jumpToMeasure, manualTurn, setTool, startListening, stopListening, get state() { return S; } };
