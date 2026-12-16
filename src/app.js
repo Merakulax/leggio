@@ -115,7 +115,7 @@ async function readFileItem(file) {
   return { kind, name, bytes: buf };
 }
 
-async function openFiles(fileList, { attachXml = false } = {}) {
+async function openFiles(fileList, { attachXml = false, libPath = null } = {}) {
   const files = [...fileList];
   if (!files.length) return;
   let items;
@@ -134,6 +134,7 @@ async function openFiles(fileList, { attachXml = false } = {}) {
       it.kind = 'failed'; // eigene Meldung kam schon, nicht zusätzlich „Unbekanntes Format“
     }
   }
+  if (libPath && items[0]) items[0].libPath = libPath; // erste Datei stammt aus dem Noten-Ordner
   const unknown = items.filter((i) => !i.kind);
   if (unknown.length) toast(`Unbekanntes Format: ${unknown.map((u) => u.name).join(', ')}`, { error: true });
   const pdf = items.find((i) => i.kind === 'pdf');
@@ -194,7 +195,7 @@ async function loadScore({ pdf, xml, xmlKeep = false, pageMapDefault = null }) {
       xmlFile = { name: xml.name, hash: await hashBytes(xml.bytes) };
     }
     const pdfFile = pdf ? { name: pdf.name, hash: await hashBytes(pdf.bytes) } : null;
-    const libPath = pendingLibPath; pendingLibPath = null;
+    const libPath = (pdf || xml)?.libPath || null;
     if (pdfFile || xml) libMod?.rememberRecent({ name: (pdf || xml).name, hash: pdfFile?.hash, libPath: libPath || undefined, kind: pdf ? 'pdf' : 'xml' });
     if (token !== S.pending) return;
 
@@ -318,13 +319,11 @@ function showEmpty() {
 }
 
 // Startseite: zuletzt geöffnet + Noten-Ordner
-let pendingLibPath = null; // Pfad im Noten-Ordner der gerade geöffneten Datei (für „Zuletzt geöffnet“)
 async function openLibraryFile(f) {
   try {
     const files = [await libMod.fetchLibraryFile(f.path)];
     if (f.score) files.push(await libMod.fetchLibraryFile(f.score));
-    pendingLibPath = f.path;
-    await openFiles(files);
+    await openFiles(files, { libPath: f.path });
   } catch (e) { toast(`Konnte „${f.name}“ nicht öffnen: ${e.message}`, { error: true }); }
 }
 async function openStoredScore(hash) {
@@ -585,17 +584,21 @@ let tickTimer = 0;
 let unsubNotes = null;
 let unsubLevel = null;
 
+let starting = false; // verhindert zwei Eingaben bei schnellem Doppelklick
 async function startListening() {
-  if (S.listening || !S.follower) return;
+  if (S.listening || starting || !S.follower) return;
   const kind = settings.input;
   S.heardNote = false;
   S.expectedFor = -1;
+  starting = true;
   try {
     S.input = await createInput(kind);
   } catch (e) {
     console.warn('Eingabe konnte nicht gestartet werden:', e?.message || e);
     toast(inputErrorText(kind, e), { error: true, ms: 6000 });
     return;
+  } finally {
+    starting = false;
   }
   S.listening = true;
   body.classList.add('listening');
@@ -658,13 +661,17 @@ async function createInput(kind) {
     const err = settings.simErrors || 0;
     const startPerfIndex = S.state?.perfIndex ?? 0;
     // Klang: muss in der Klick-Geste gestartet werden, sonst bleibt Chrome stumm
+    // Klang immer verbinden; ob er erklingt, entscheidet der Ton-Knopf (ohne Neustart des Simulators)
     let unsubSound = null;
-    if (settings.simSound && synthMod) {
+    if (synthMod) {
       try {
-        await synthMod.resumeSynth();
+        if (settings.simSound) await synthMod.resumeSynth();
         synthMod.setVolume(settings.simVolume);
         if (settings.audioOutputId) await synthMod.setOutput(settings.audioOutputId).catch(() => {});
-        unsubSound = bus.subscribe((ev) => { if (ev.type === 'on') synthMod.noteOn(ev.pitch, ev.velocity); else if (ev.type === 'off') synthMod.noteOff(ev.pitch); });
+        unsubSound = bus.subscribe((ev) => {
+          if (ev.type === 'on') { if (settings.simSound) synthMod.noteOn(ev.pitch, ev.velocity); }
+          else if (ev.type === 'off') synthMod.noteOff(ev.pitch);
+        });
       } catch (e) { toast(`Kein Ton: ${e.message}`, { error: true }); }
     }
     const sim = new Sim(S.score, bus, {
@@ -675,6 +682,7 @@ async function createInput(kind) {
       onEnd: () => setTimeout(() => { if (S.input?.sim === sim) { stopListening(); toast('Simulator: Ende des Stücks'); } }, 1500),
     });
     sim.start();
+    appliedSimTempo = settings.simTempo;
     return { kind, sim, stop: () => { sim.stop(); unsubSound?.(); synthMod?.allOff(); } };
   }
   if (kind === 'audio') {
@@ -1077,12 +1085,21 @@ function simTempoText() {
 function syncSimTempo() {
   for (const [r, v] of [['#rngSimTempo', '#valSimTempo'], ['#rngSimTempoBar', '#valSimTempoBar']]) { $(r).value = settings.simTempo; $(v).textContent = simTempoText(); }
 }
+let simTempoTimer = 0, appliedSimTempo = null;
+function applySimTempo() {
+  const sim = S.input?.sim;
+  if (!sim || appliedSimTempo === settings.simTempo) return;
+  appliedSimTempo = settings.simTempo;
+  sim.setTempo?.((S.score?.tempoBpm || 100) * settings.simTempo);
+}
 for (const id of ['#rngSimTempo', '#rngSimTempoBar']) {
   $(id).addEventListener('input', (e) => {
     settings.simTempo = +e.target.value; persistSettings(); syncSimTempo();
-    const sim = S.input?.sim; sim?.setTempo?.((S.score?.tempoBpm || 100) * settings.simTempo);
+    // Beim Ziehen nicht bei jedem Pixel neu ansetzen: erst nach kurzer Ruhe übernehmen
+    clearTimeout(simTempoTimer);
+    simTempoTimer = setTimeout(applySimTempo, 200);
   });
-  $(id).addEventListener('change', (e) => e.target.blur());
+  $(id).addEventListener('change', (e) => { clearTimeout(simTempoTimer); applySimTempo(); e.target.blur(); });
 }
 syncSimTempo();
 bindRange('#rngSimVol', '#valSimVol', 'simVolume', (v) => `${Math.round(v * 100)} %`, () => synthMod?.setVolume(settings.simVolume));
@@ -1092,7 +1109,7 @@ function setSimSound(on) {
   $('#btnSimSound').setAttribute('aria-pressed', String(on));
   body.classList.toggle('sim-muted', !on);
   if (!on) synthMod?.allOff();
-  if (S.listening && S.input?.kind === 'sim') { stopListening(); startListening(); } // Klang neu verbinden
+  else synthMod?.resumeSynth().catch(() => {}); // Klick = Nutzergeste: Audio darf jetzt starten
 }
 $('#chkSimSound').checked = settings.simSound;
 body.classList.toggle('sim-muted', !settings.simSound);
@@ -1132,10 +1149,14 @@ body.classList.toggle('no-highlight', !settings.showHighlight);
 // Tastatur (inkl. Bluetooth-Pedale: senden Pfeil-/Bild-Tasten)
 
 // Strg + Mausrad zoomt die Noten statt der ganzen Seite (sonst wächst nur die Bedienleiste)
+// Mehrere Rad-Rasten werden gesammelt und einmal angewendet (Neuaufbau/Rendern ist teuer)
+let wheelZoom = 1, wheelTimer = 0;
 stage.addEventListener('wheel', (e) => {
   if (!e.ctrlKey || !S.view) return;
   e.preventDefault();
-  zoomBy(e.deltaY < 0 ? 1.1 : 1 / 1.1);
+  wheelZoom *= Math.exp(-Math.max(-100, Math.min(100, e.deltaY)) * 0.002);
+  clearTimeout(wheelTimer);
+  wheelTimer = setTimeout(() => { const f = wheelZoom; wheelZoom = 1; zoomBy(f); }, 140);
 }, { passive: false });
 
 window.addEventListener('keydown', (e) => {

@@ -61,6 +61,7 @@
                 <p class="hint">Für Real-Book- und handgeschriebene Noten, an denen Audiveris scheitert. Claude liest jedes System neu als Bild, ohne Audiveris-Ergebnis. Kostet je Seite einige Cent.</p>
               </div>
             </details>
+          </div>
           <pre class="log" id="omrLog" hidden></pre>
         </li>
         <li class="step" id="step3" data-state="todo">
@@ -201,7 +202,7 @@
         <label class="field">Claude-API-Schlüssel
           <input type="password" id="inpKey" placeholder="sk-ant-… (leer lassen, wenn ANTHROPIC_API_KEY oder „ant auth login“ genutzt wird)" autocomplete="off">
         </label>
-        <p class="hint">Wird nur auf diesem Rechner in <code>.leggio/config.json</code> gespeichert und nur an api.anthropic.com geschickt. Schlüssel gibt es unter console.anthropic.com → API Keys.</p>
+        <p class="hint">Wird nur auf diesem Rechner gespeichert (Windows: <code>%APPDATA%\Leggio\config.json</code>, sonst <code>~/.config/leggio/config.json</code>, außerhalb des Leggio-Ordners) und nur an api.anthropic.com geschickt. Schlüssel gibt es unter console.anthropic.com → API Keys.</p>
         <label class="field">Audiveris-Programm
           <input type="text" id="inpAudiveris" placeholder="z. B. C:\Program Files\Audiveris\Audiveris.exe (leer = automatisch suchen)">
         </label>

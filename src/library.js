@@ -18,9 +18,13 @@ export function loadRecent() {
 /** Merkt sich ein geöffnetes Stück. `entry`: { name, libPath?, hash?, kind } */
 export function rememberRecent(entry) {
   if (!entry?.name) return;
-  const key = (e) => e.libPath || e.hash || e.name;
-  const list = loadRecent().filter((e) => key(e) !== key(entry));
-  list.unshift({ ...entry, at: Date.now() });
+  // Gleiches Stück = gleicher Ordnerpfad oder gleiche PDF (Hash); einen bekannten Ordnerpfad behalten
+  const same = (e) => (entry.libPath && e.libPath === entry.libPath) || (entry.hash && e.hash === entry.hash) || (!entry.libPath && !entry.hash && e.name === entry.name);
+  const all = loadRecent();
+  const old = all.find(same);
+  const list = all.filter((e) => !same(e));
+  const clean = Object.fromEntries(Object.entries(entry).filter(([, v]) => v !== undefined && v !== null));
+  list.unshift({ ...(old || {}), ...clean, at: Date.now() });
   try { localStorage.setItem(RECENT_KEY, JSON.stringify(list.slice(0, RECENT_MAX))); } catch { /* voll */ }
 }
 
@@ -84,8 +88,12 @@ export async function renderLibrary(host, h) {
   const recent = [];
   const seen = new Set();
   for (const r of loadRecent()) {
-    if (r.libPath && byPath.has(r.libPath)) { recent.push({ ...byPath.get(r.libPath), at: r.at }); seen.add(r.libPath); }
-    else if (r.hash && stored.some((s) => s.hash === r.hash)) { recent.push({ name: r.name, stored: r.hash, at: r.at }); seen.add(r.hash); }
+    if ((r.libPath && seen.has(r.libPath)) || (r.hash && seen.has(r.hash))) continue;
+    if (r.libPath && byPath.has(r.libPath)) recent.push({ ...byPath.get(r.libPath), at: r.at });
+    else if (r.hash && stored.some((s) => s.hash === r.hash)) recent.push({ name: r.name, stored: r.hash, at: r.at });
+    else continue;
+    if (r.libPath) seen.add(r.libPath);
+    if (r.hash) seen.add(r.hash);
   }
   for (const s of stored) if (!seen.has(s.hash) && s.hasPdf && recent.length < 8) recent.push({ name: s.name, stored: s.hash, at: s.updated, review: s.review });
 
@@ -138,10 +146,12 @@ function row(f, h, showTime) {
   main.append(meta);
   main.onclick = () => (f.stored ? h.openStored(f.stored) : h.openLib(f));
   li.append(main);
-  if (f.kind === 'pdf' && !f.score) {
-    const a = el('a', 'btn small lib-act', 'einlesen');
+  if (f.kind === 'pdf') {
+    // Ohne Noten: einlesen. Mit Noten: nachbessern (bisheriger Stand wird geladen, falls im Browser gespeichert)
+    const a = el('a', 'btn small lib-act', f.score ? 'nachbessern' : 'einlesen');
     a.href = `einlesen.html?lib=${encodeURIComponent(f.path)}`;
-    a.title = 'Noten aus dieser PDF erkennen und prüfen';
+    a.title = f.score ? 'Erkannte Noten mit der PDF vergleichen und korrigieren' : 'Noten aus dieser PDF erkennen und prüfen';
+    if (f.score) a.classList.add('quiet');
     li.append(a);
   }
   return li;

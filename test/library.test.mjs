@@ -4,7 +4,9 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, readFile, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { listLibrary, readLibraryFile, writeScoreBeside, resolveInLibrary } from '../tools/library.mjs';
+import { listLibrary, readLibraryFile, writeScoreBeside, resolveInLibrary, validLibraryDir } from '../tools/library.mjs';
+import { readdir, realpath } from 'node:fs/promises';
+import { parse, relative } from 'node:path';
 
 test('Noten-Ordner: Liste, MusicXML neben PDF, kein Ausbruch', async () => {
   const base = await mkdtemp(join(tmpdir(), 'leggio-lib-'));
@@ -36,4 +38,35 @@ test('Noten-Ordner: Liste, MusicXML neben PDF, kein Ausbruch', async () => {
   assert.equal(await readFile(join(dir, 'Chopin', 'Nocturne.musicxml'), 'utf8'), '<score-partwise/>');
   assert.equal(await writeScoreBeside(dir, '../geheim.pdf', 'x'), null);
   assert.equal(await writeScoreBeside(dir, 'Lied.mid', 'x'), null);
+});
+
+test('Noten-Ordner: .musicxml vor .mxl/.xml, Links werden nie beschrieben, Pfadprüfung', async () => {
+  const base = await mkdtemp(join(tmpdir(), 'leggio-lib2-'));
+  const dir = join(base, 'Noten');
+  await mkdir(dir, { recursive: true });
+  for (const f of ['Bach.pdf', 'Bach.mxl', 'Bach.xml', 'Bach.musicxml', 'Link.pdf']) await writeFile(join(dir, f), 'x');
+  const lib = await listLibrary(dir);
+  assert.equal(lib.files.find((f) => f.path === 'Bach.pdf').score, 'Bach.musicxml');
+
+  // Link als Ziel oder als alter Temp-Name: Datei außerhalb bleibt unverändert
+  await writeFile(join(base, 'draussen.txt'), 'ORIGINAL');
+  await symlink(join(base, 'draussen.txt'), join(dir, 'Link.musicxml'));
+  await symlink(join(base, 'draussen.txt'), join(dir, 'Bach.musicxml.tmp'));
+  assert.equal(await writeScoreBeside(dir, 'Link.pdf', 'NEU'), null);
+  assert.equal(await writeScoreBeside(dir, 'Bach.pdf', 'NEU'), 'Bach.musicxml');
+  assert.equal(await readFile(join(base, 'draussen.txt'), 'utf8'), 'ORIGINAL');
+  assert.ok(!(await readdir(dir)).some((f) => /^\..*\.tmp$/.test(f)), 'keine Temp-Reste');
+
+  // Laufwerkswurzel als Ordner: Dateien darin werden gefunden
+  const realBase = await realpath(base);
+  const root = parse(realBase).root;
+  assert.equal(await resolveInLibrary(root, relative(root, join(realBase, 'draussen.txt'))), join(realBase, 'draussen.txt'));
+
+  assert.ok(validLibraryDir('C:\\Users\\x\\Noten', 'win32'));
+  assert.ok(validLibraryDir('\\\\nas\\noten', 'win32'));
+  assert.ok(!validLibraryDir('/root,C:\\', 'win32'));
+  assert.ok(!validLibraryDir('/select,x', 'win32'));
+  assert.ok(!validLibraryDir('Noten', 'win32'));
+  assert.ok(validLibraryDir('/home/x/Noten', 'linux'));
+  assert.ok(!validLibraryDir('Noten', 'linux'));
 });

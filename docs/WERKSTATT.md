@@ -57,6 +57,14 @@ gruppiert Zeilen über den Akkoladenstrich zu Systemen und findet Taktstriche (S
 volle Zeilenhöhe schwarz sind und keinen Notenkopf daneben haben – sonst wäre es ein Hals). Am
 Demo-PDF dauert das ~10–30 ms pro Seite.
 
+**Hälse statt Taktstriche:** In Klaviersystemen können zwei übereinanderliegende Hälse (Köpfe auf
+Hilfslinien unter den Zeilen) über alle fünf Linien reichen und wie ein Taktstrich aussehen. Darum wird je
+Strich geprüft, ob er durch den Zwischenraum zwischen den Zeilen läuft (`through`). Zeichnet die Ausgabe
+mindestens zwei solche durchgehenden Striche im System, gelten nicht durchgehende als Hals. Bei Strichen,
+die nicht durchlaufen, sucht der Hals-Test zusätzlich Köpfe bis drei Linienabstände über/unter der Zeile.
+Bleiben trotzdem mehr Kästen als Takte im System, wählt `chooseBoxes` (geometry.js) die Striche, deren
+Abstände am besten zu den Taktbreiten der Quelle (`<measure width>`) passen.
+
 ### 2. Noten beschaffen
 - **Audiveris** (Open Source, Java, aktuell 5.11) wird lokal im Stapelbetrieb aufgerufen:
   `Audiveris -batch -transcribe -export -output <ordner> -- noten.pdf`. Die Werkstatt findet es

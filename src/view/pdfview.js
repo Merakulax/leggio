@@ -16,6 +16,8 @@ function loadPdfjs() {
 }
 
 const CACHE_LIMIT = 12;
+const MAX_EDGE = 4096;          // größte Kante eines Seiten-Bildpuffers (px)
+const MAX_PIXELS = 4096 * 4096;
 const GAP = 16;        // Abstand zwischen zwei Seiten (px)
 const PAD = 8;         // Rand um die Seiten (px)
 
@@ -86,10 +88,19 @@ export class PdfView {
   visiblePages() { return this.slots.map((s) => s.page); }
 
   setLayout({ fit, spread, zoom } = {}) {
+    const onlyZoom = zoom && !fit && !spread;
     if (fit) this.fit = fit;
     if (zoom) this.zoom = Math.max(1, Math.min(4, zoom));
     if (spread) this.spread = spread;
-    if (this.doc) this.layout();
+    if (!this.doc) return;
+    if (!onlyZoom) { this.layout(); return; }
+    // Beim Zoomen die Stelle in der Mitte des Fensters festhalten, statt nach oben zu springen
+    const st = this.stage;
+    const fx = st.scrollWidth > st.clientWidth ? (st.scrollLeft + st.clientWidth / 2) / st.scrollWidth : 0.5;
+    const fy = st.scrollHeight > st.clientHeight ? (st.scrollTop + st.clientHeight / 2) / st.scrollHeight : 0;
+    this.layout();
+    st.scrollLeft = fx * st.scrollWidth - st.clientWidth / 2;
+    st.scrollTop = fy * st.scrollHeight - (fy ? st.clientHeight / 2 : 0);
   }
 
   /** Bild-↓ bei Zoom: erst innerhalb des Blatts scrollen. Gibt true zurück, wenn gescrollt wurde. */
@@ -269,7 +280,9 @@ export class PdfView {
     const page = await this.doc.getPage(entry.page);
     const base = page.getViewport({ scale: 1 });
     const dpr = Math.min(3, window.devicePixelRatio || 1);
-    const scale = (entry.w / base.width) * dpr;
+    // Bildpuffer begrenzen (Kante ≤ 4096 px, ≤ 16 Mio. Pixel): sonst bleiben Seiten bei starkem Zoom
+    // auf großen/HiDPI-Bildschirmen leer oder der Tab läuft voll. Darüber wird der Puffer gestreckt.
+    const scale = Math.min((entry.w / base.width) * dpr, MAX_EDGE / Math.max(base.width, base.height), Math.sqrt(MAX_PIXELS / (base.width * base.height)));
     const viewport = page.getViewport({ scale });
     const c = entry.canvas;
     c.width = Math.round(viewport.width);
@@ -286,8 +299,10 @@ export class PdfView {
     const before = pages[0] - count;
     const targets = [];
     for (let i = 0; i < count; i++) targets.push(after + i);
-    for (let i = 0; i < count; i++) targets.push(after + count + i);
-    for (let i = 0; i < count; i++) targets.push(before + i);
+    if (this.zoom <= 1) { // vergrößert: nur das nächste Blatt vorrendern (Speicher)
+      for (let i = 0; i < count; i++) targets.push(after + count + i);
+      for (let i = 0; i < count; i++) targets.push(before + i);
+    }
     for (const p of targets) {
       if (p < 1 || p > this.pageCount) continue;
       const s = this._cssSize(p, count);
@@ -296,10 +311,11 @@ export class PdfView {
   }
 
   _evict() {
-    if (this.cache.size <= CACHE_LIMIT) return;
+    const limit = this.zoom > 1 ? 4 : CACHE_LIMIT;
+    if (this.cache.size <= limit) return;
     const visible = new Set(this.slots.map((s) => this._key(s.page, s.w, s.h)));
     const entries = [...this.cache.values()].filter((e) => e.done && !visible.has(e.key)).sort((a, b) => a.used - b.used);
-    while (this.cache.size > CACHE_LIMIT && entries.length) {
+    while (this.cache.size > limit && entries.length) {
       const e = entries.shift();
       this.cache.delete(e.key);
       e.canvas.width = e.canvas.height = 0; // Speicher freigeben

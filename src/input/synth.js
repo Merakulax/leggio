@@ -83,8 +83,17 @@ export function noteOn(pitch, velocity = 80) {
     return o;
   });
   const list = voices.get(pitch) || [];
-  list.push({ gain, oscs });
+  const v = { gain, oscs };
+  list.push(v);
   voices.set(pitch, list);
+  // Von selbst ausgeklungene Stimme austragen und Knoten lösen
+  oscs[0].onended = () => {
+    const l = voices.get(pitch);
+    const i = l ? l.indexOf(v) : -1;
+    if (i >= 0) l.splice(i, 1);
+    if (l && !l.length) voices.delete(pitch);
+    try { gain.disconnect(); } catch { /* schon getrennt */ }
+  };
 }
 
 export function noteOff(pitch) {
@@ -92,10 +101,12 @@ export function noteOff(pitch) {
   const list = voices.get(pitch);
   const v = list?.shift();
   if (!v) return;
+  if (!list.length) voices.delete(pitch);
   const t = ctx.currentTime;
   v.gain.gain.cancelScheduledValues(t);
   v.gain.gain.setTargetAtTime(0.0001, t, 0.08);
   for (const o of v.oscs) { try { o.stop(t + 0.6); } catch { /* schon gestoppt */ } }
+  v.oscs[0].onended = () => { try { v.gain.disconnect(); } catch { /* schon getrennt */ } };
 }
 
 export function allOff() {

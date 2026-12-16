@@ -9,9 +9,10 @@
  * jeweils nur innerhalb des Ordners (kein `..`, keine versteckten Teile, Symlinks dürfen nicht hinaus).
  */
 
-import { mkdir, readdir, readFile, realpath, stat, writeFile, rename } from 'node:fs/promises';
+import { mkdir, open, readdir, readFile, realpath, rm, stat, rename } from 'node:fs/promises';
+import { randomBytes } from 'node:crypto';
 import { homedir } from 'node:os';
-import { extname, join, relative, resolve, sep, basename } from 'node:path';
+import { extname, join, relative, resolve, sep, basename, parse } from 'node:path';
 import { spawn } from 'node:child_process';
 
 const KINDS = { '.pdf': 'pdf', '.musicxml': 'musicxml', '.xml': 'musicxml', '.mxl': 'musicxml', '.mid': 'midi', '.midi': 'midi' };
@@ -23,6 +24,19 @@ export function defaultLibraryDir(env = process.env) {
   return join(home, 'Documents', 'Leggio');
 }
 
+/** Liegt `p` innerhalb von `root` (auch wenn `root` eine Laufwerkswurzel wie C:\ oder / ist)? */
+function inside(root, p) {
+  const base = root.endsWith(sep) ? root : root + sep;
+  return p.startsWith(base) && p.length > base.length;
+}
+
+/** Ist der Pfad ein vollständiger Ordnerpfad, der keine Programmoption sein kann? */
+export function validLibraryDir(d, platform = process.platform) {
+  if (typeof d !== 'string' || !d || d.includes('\0')) return false;
+  if (platform === 'win32') return /^[A-Za-z]:[\\/]/.test(d) || /^\\\\[^\\/]+[\\/][^\\/]+/.test(d); // C:\… oder \\server\freigabe
+  return d.startsWith('/') || d === '~' || d.startsWith('~/');
+}
+
 /** Relativer Pfad → absoluter Pfad im Ordner, sonst null. */
 export async function resolveInLibrary(dir, rel, { mustExist = true } = {}) {
   if (typeof rel !== 'string' || !rel || rel.includes('\0')) return null;
@@ -31,13 +45,13 @@ export async function resolveInLibrary(dir, rel, { mustExist = true } = {}) {
   const root = await realpath(dir).catch(() => null);
   if (!root) return null;
   const file = resolve(root, ...segs);
-  if (!file.startsWith(root + sep)) return null;
+  if (!inside(root, file)) return null;
   if (!mustExist) {
     const parent = await realpath(resolve(file, '..')).catch(() => null);
-    return parent && (parent === root || parent.startsWith(root + sep)) ? file : null;
+    return parent && (parent === root || inside(root, parent)) ? file : null;
   }
   const real = await realpath(file).catch(() => null);
-  return real && real.startsWith(root + sep) ? real : null;
+  return real && inside(root, real) ? real : null;
 }
 
 /** Listet Noten-Dateien (bis 3 Ordner tief), neueste zuerst; markiert PDFs mit MusicXML daneben. */
@@ -63,7 +77,14 @@ export async function listLibrary(dir) {
   }
   await walk(root, 0);
   const stemOf = (p) => p.replace(/\.[^./]+$/, '').toLowerCase();
-  const scores = new Map(out.filter((f) => f.kind === 'musicxml').map((f) => [stemOf(f.path), f.path]));
+  // Zu jeder PDF die passende Notendatei: .musicxml (so speichert Leggio) vor .mxl vor .xml
+  const rank = (p) => (/\.musicxml$/i.test(p) ? 0 : /\.mxl$/i.test(p) ? 1 : 2);
+  const scores = new Map();
+  for (const f of out) {
+    if (f.kind !== 'musicxml') continue;
+    const k = stemOf(f.path), cur = scores.get(k);
+    if (!cur || rank(f.path) < rank(cur)) scores.set(k, f.path);
+  }
   for (const f of out) if (f.kind === 'pdf') f.score = scores.get(stemOf(f.path)) || null;
   out.sort((a, b) => b.mtime - a.mtime);
   return { dir: root, files: out };
@@ -81,16 +102,24 @@ export async function writeScoreBeside(dir, pdfRel, xmlText) {
   const pdf = await resolveInLibrary(dir, pdfRel);
   if (!pdf) return null;
   const target = pdf.replace(/\.pdf$/i, '.musicxml');
-  const tmp = target + '.tmp';
-  await writeFile(tmp, xmlText, 'utf8');
-  await rename(tmp, target);
+  // Ziel darf kein Link nach draußen sein
+  const realTarget = await realpath(target).catch(() => null);
+  if (realTarget && realTarget !== target) return null;
+  // Zufälliger Temp-Name, exklusiv angelegt (wx): ein dort liegender Link wird nie beschrieben
+  const tmp = join(parse(target).dir, `.${parse(target).name}.${randomBytes(6).toString('hex')}.tmp`);
+  const fh = await open(tmp, 'wx', 0o644);
+  try { await fh.writeFile(xmlText, 'utf8'); } finally { await fh.close(); }
+  try { await rename(tmp, target); } catch (e) { await rm(tmp, { force: true }); throw e; }
   return relative(await realpath(dir), target).split(sep).join('/');
 }
 
 /** Öffnet den Ordner im Explorer/Finder (nur der Ordner selbst, keine Argumente vom Browser). */
-export function revealLibrary(dir, platform = process.platform) {
+export async function revealLibrary(dir, platform = process.platform) {
+  if (!validLibraryDir(dir, platform)) throw new Error('Ungültiger Ordnerpfad');
+  await mkdir(dir, { recursive: true });
+  const real = await realpath(dir);
   const cmd = platform === 'win32' ? 'explorer.exe' : platform === 'darwin' ? 'open' : 'xdg-open';
-  const child = spawn(cmd, [dir], { detached: true, stdio: 'ignore' });
+  const child = spawn(cmd, [real], { detached: true, stdio: 'ignore' });
   child.on('error', () => {});
   child.unref();
 }

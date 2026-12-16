@@ -712,7 +712,7 @@ function layoutPage(anchor = null) {
 
 /** Aktueller Zoomfaktor relativ zur ganzen Seite (auch im Modus „Breite“). */
 function zoomFactor() {
-  if (S.zoom !== 'width') return S.zoom;
+  if (S.zoom !== 'width' || !S.pages.length) return S.zoom === 'width' ? 1 : S.zoom;
   const f = fitWidths();
   return f.width / f.page;
 }
@@ -721,6 +721,7 @@ function setZoom(z, anchor = null) {
   if (z !== 'width' && Math.abs(z - 1) < 0.02) z = 1;
   const wasFit = S.zoom === 1;
   S.zoom = z;
+  if (!S.pages.length) return; // noch keine PDF: Zoom merken, später anwenden
   // Ohne Mauszeiger: aus „ganze Seite“ heraus oben anfangen, sonst um die Mitte zoomen
   if (!anchor) { const wrap = $('#canvasWrap'); anchor = { x: wrap.clientWidth / 2, y: wasFit ? 0 : wrap.clientHeight / 2 }; }
   layoutPage(anchor);
@@ -940,8 +941,10 @@ $$('[data-box]').forEach((b) => (b.onclick = () => {
   const pm = S.placed.find((p) => p.measureIndex === S.selected?.measureIndex);
   if (!pm?.box) return;
   const sys = S.adjPages[pm.page - 1].systems[pm.system];
-  const box = sys.measures.find((m) => Math.abs(m.x0 - pm.box.x0) < 2);
-  if (!box) return;
+  // Ein Takt kann mehrere Kästen umfassen (überzählige Striche wurden übergangen)
+  const parts = sys.measures.filter((m) => m.x0 >= pm.box.x0 - 2 && m.x1 <= pm.box.x1 + 2);
+  if (!parts.length) return;
+  const box = { keys: parts.flatMap((m) => m.keys) };
   pushUndo();
   if (b.dataset.box === 'ignore') for (const k of box.keys) S.boxEdits.ignore.add(k);
   else S.boxEdits.merge.add(box.keys[box.keys.length - 1]);
@@ -962,13 +965,13 @@ window.addEventListener('keydown', (e) => {
   if (e.target.matches('input, select, textarea')) return;
   if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); return; }
   if (e.ctrlKey || e.metaKey || e.altKey) return; // Browser-Kürzel nicht abfangen
-  if (e.key === 'Enter' && e.target.closest('button, a, summary, details, [role="button"], [tabindex]')) return; // Enter gehört dem Element
+  if ((e.key === 'Enter' || e.key === ' ') && e.target.closest('button, a, summary, details, [role="button"], [tabindex]')) return; // Enter/Leertaste gehören dem Element
   const n = selectedNote();
   switch (e.key) {
     case 'ArrowUp': if (n) { e.preventDefault(); editSelected(e.shiftKey ? 'sharp' : 'up'); } break;
     case 'ArrowDown': if (n) { e.preventDefault(); editSelected(e.shiftKey ? 'flat' : 'down'); } break;
-    case 'ArrowLeft': showPage(S.page - 1); $('#canvasWrap').scrollTop = 0; break;
-    case 'ArrowRight': showPage(S.page + 1); $('#canvasWrap').scrollTop = 0; break;
+    case 'ArrowLeft': e.preventDefault(); showPage(S.page - 1); $('#canvasWrap').scrollTop = 0; break;
+    case 'ArrowRight': e.preventDefault(); showPage(S.page + 1); $('#canvasWrap').scrollTop = 0; break;
     case 'PageUp': e.preventDefault(); pageStep(-1); break;
     case 'PageDown': case ' ': e.preventDefault(); pageStep(e.shiftKey ? -1 : 1); break;
     case 'Home': e.preventDefault(); $('#canvasWrap').scrollTop = 0; break;
@@ -1210,7 +1213,16 @@ updateButtons();
   const libPath = new URLSearchParams(location.search).get('lib');
   if (libPath) {
     fetchLibraryFile(libPath)
-      .then(async (file) => { await openPdf(file); if (S.pdf) S.pdf.libPath = libPath; })
+      .then(async (file) => {
+        await openPdf(file);
+        if (!S.pdf) return;
+        S.pdf.libPath = libPath;
+        // Kein gespeicherter Stand im Browser, aber eine MusicXML daneben im Ordner? Dann die laden (nachbessern).
+        if (!S.xmlText) {
+          const beside = await fetchLibraryFile(libPath.replace(/\.pdf$/i, '.musicxml')).catch(() => null);
+          if (beside) await openScoreFile(beside);
+        }
+      })
       .catch((e) => toast(`Konnte „${libPath}“ nicht laden: ${e.message}`, { error: true }));
   }
 }
