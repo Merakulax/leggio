@@ -1,0 +1,270 @@
+/**
+ * PSheetHero – Tests für den ScoreFollower mit simulierten Aufführungen (tools/simperf.mjs).
+ */
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { parseMusicXML } from '../src/score/musicxml.js';
+import { ScoreFollower } from '../src/follow/follower.js';
+import { simulatePerformance, evaluate, scenarios, perfIndexOfMeasureOrdinal } from '../tools/simperf.mjs';
+
+const load = (name) => parseMusicXML(readFileSync(new URL(`../samples/${name}`, import.meta.url), 'utf8'));
+const minuet = load('demo-minuet.musicxml');
+const rondo = load('demo-rondo.musicxml');
+const pieces = [['Menuett', minuet], ['Rondo', rondo]];
+const on = (pitch, time, extra = {}) => ({ type: 'on', pitch, velocity: 80, time, source: 'midi', confidence: 1, ...extra });
+const pitchesAt = (score, i) => score.events[score.performance[i].eventId].pitches;
+const run = (score, o, hooks) => evaluate(score, simulatePerformance(score, o), {}, hooks);
+/** Play performance indices [from, to) exactly; returns the time after the last note. */
+function play(f, score, from, to, t0, msPerBeat = 500) {
+  let t = t0;
+  for (let i = from; i < to; i++) {
+    if (i > from) t += (score.performance[i].perfBeat - score.performance[i - 1].perfBeat) * msPerBeat;
+    for (const p of pitchesAt(score, i)) f.onNote(on(p, t));
+  }
+  return t;
+}
+
+test('state has the contract shape; note-offs and empty scores are harmless', () => {
+  const f = new ScoreFollower(minuet);
+  assert.deepEqual(Object.keys(f.state).sort(), ['confidence', 'eventId', 'lost', 'measureIndex', 'perfBeat', 'perfIndex', 'tempoBpm', 'timeMs']);
+  assert.equal(f.state.perfIndex, 0);
+  assert.equal(f.state.confidence, 0);
+  assert.equal(f.state.lost, false);
+  assert.equal(f.state.tempoBpm, 108);
+  f.onNote({ type: 'off', pitch: 71, velocity: 0, time: 10, source: 'midi', confidence: 1 });
+  assert.equal(f.state.perfIndex, 0);
+  const empty = new ScoreFollower({ title: '', measures: [], events: [], performance: [], tempoBpm: 90 });
+  empty.onNote(on(60, 5));
+  empty.tick(100);
+  assert.equal(empty.state.perfIndex, 0);
+});
+
+for (const [name, score] of pieces) {
+  test(`${name}: exact MIDI playing is followed note by note at any tempo`, () => {
+    for (const tempo of ['steady', 'rubato', 'accel', 'slow', 'fast']) {
+      const r = run(score, { seed: 3, tempo });
+      assert.equal(r.within1, 100, tempo);
+      assert.equal(r.exact, 100, tempo);
+      assert.equal(r.falseForward, 0, tempo);
+      assert.equal(r.maxLeadBeats, 0, tempo);
+      assert.ok(r.meanConf > 0.9, `${tempo}: confidence ${r.meanConf}`);
+      assert.equal(r.finalState.perfIndex, score.performance.length - 1);
+    }
+  });
+
+  test(`${name}: wrong, missing and extra notes`, () => {
+    for (const o of [{ wrong: 0.1 }, { drop: 0.1 }, { extra: 0.1 }, { wrong: 0.1, drop: 0.1, extra: 0.1, tempo: 'rubato' }]) {
+      for (let seed = 1; seed <= 4; seed++) {
+        const r = run(score, { ...o, seed });
+        const label = `${JSON.stringify(o)} seed ${seed}`;
+        assert.ok(r.within1 >= 99, `${label}: within ±1 measure ${r.within1}`);
+        assert.ok(r.exact >= 95, `${label}: within ±1 event ${r.exact}`);
+        assert.equal(r.falseForward, 0, label);
+        assert.ok(r.maxLagBeats <= 6, `${label}: lag ${r.maxLagBeats}`);
+        assert.ok(r.meanConf > 0.8, `${label}: confidence ${r.meanConf}`);
+        assert.ok(r.lostPct < 2, `${label}: lost ${r.lostPct}`);
+      }
+    }
+  });
+
+  test(`${name}: audio-like input (octave errors, missing chord tones, extras, low confidence)`, () => {
+    for (let seed = 1; seed <= 4; seed++) {
+      const r = run(score, { seed, source: 'audio', octave: 0.12, dropChordTone: 0.3, extra: 0.15, drop: 0.05, tempo: 'rubato' });
+      assert.ok(r.within1 >= 98, `seed ${seed}: within ±1 measure ${r.within1}`);
+      assert.ok(r.exact >= 88, `seed ${seed}: within ±1 event ${r.exact}`);
+      assert.equal(r.falseForward, 0);
+      assert.ok(r.meanConf > 0.75, `confidence ${r.meanConf}`);
+    }
+  });
+
+  test(`${name}: standard scenarios stay within bounds`, () => {
+    for (const sc of scenarios(score)) {
+      const r = run(score, sc.o);
+      assert.ok(r.trackWithin1 >= 96, `${sc.name}: ${r.trackWithin1}`);
+      assert.equal(r.falseForward, 0, sc.name);
+    }
+  });
+}
+
+test('tempo estimate follows the player', () => {
+  for (const [tempo, factor] of [['slow', 0.5], ['steady', 1], ['fast', 1.6]]) {
+    const r = run(rondo, { seed: 2, tempo });
+    assert.ok(Math.abs(r.finalState.tempoBpm - 120 * factor) < 120 * factor * 0.08, `${tempo}: ${r.finalState.tempoBpm}`);
+    assert.ok(r.tempoErrPct < 12, `${tempo}: mean tempo error ${r.tempoErrPct}%`);
+  }
+  // accelerando 0.6x → 1.6x: the estimate must have risen clearly by the end
+  const acc = run(rondo, { seed: 2, tempo: 'accel' });
+  assert.ok(acc.finalState.tempoBpm > 150 && acc.finalState.tempoBpm < 215, `accel end tempo ${acc.finalState.tempoBpm}`);
+});
+
+test('a pause: no advance during silence, lost only after a long one, playing resumes in place', () => {
+  const f = new ScoreFollower(rondo);
+  const stop = perfIndexOfMeasureOrdinal(rondo, 7) + 1; // after the first note of measure 8 (a dotted half)
+  const t = play(f, rondo, 0, stop, 1000);
+  assert.equal(f.state.perfIndex, stop - 1);
+  const nextBeat = rondo.performance[stop].perfBeat;
+  const confBefore = f.state.confidence;
+  let maxBeat = 0;
+  for (let dt = 50; dt <= 5000; dt += 50) {
+    f.tick(t + dt);
+    maxBeat = Math.max(maxBeat, f.state.perfBeat);
+    assert.equal(f.state.perfIndex, stop - 1);
+  }
+  assert.ok(maxBeat <= nextBeat + 1e-9, 'prediction never passes the next expected onset');
+  assert.ok(Math.abs(maxBeat - nextBeat) < 1e-9, 'prediction runs up to the next expected onset');
+  assert.equal(f.state.lost, false);
+  assert.ok(f.state.confidence < confBefore, 'confidence fades while nothing is played');
+  // resume after 5 s
+  const t2 = play(f, rondo, stop, stop + 6, t + 5000);
+  assert.equal(f.state.perfIndex, stop + 5);
+  assert.ok(f.state.confidence > 0.8);
+  assert.ok(Math.abs(f.state.tempoBpm - 120) < 10, `pause must not wreck the tempo: ${f.state.tempoBpm}`);
+  // long silence → lost, cleared by the next matching notes
+  f.tick(t2 + 10500);
+  assert.equal(f.state.lost, true);
+  assert.equal(f.state.perfIndex, stop + 5);
+  play(f, rondo, stop + 6, stop + 8, t2 + 11000);
+  assert.equal(f.state.lost, false);
+  assert.equal(f.state.perfIndex, stop + 7);
+});
+
+test('prediction between notes advances with the estimated tempo', () => {
+  const f = new ScoreFollower(rondo);
+  const i = perfIndexOfMeasureOrdinal(rondo, 24); // a3 half note, next onset two beats later
+  f.jumpTo(i);
+  const t = play(f, rondo, i - 0, i + 1, 1000);
+  assert.equal(f.state.perfIndex, i);
+  const b0 = rondo.performance[i].perfBeat;
+  f.tick(t + 250);
+  assert.ok(Math.abs(f.state.perfBeat - (b0 + 0.5)) < 0.05, `after 250 ms at 120 bpm: ${f.state.perfBeat - b0}`);
+  f.tick(t + 5000);
+  assert.equal(f.state.perfBeat, rondo.performance[i + 1].perfBeat);
+});
+
+test('single ambiguous notes never move the position; garbage does not advance and ends in lost', () => {
+  const f = new ScoreFollower(rondo);
+  const at = perfIndexOfMeasureOrdinal(rondo, 4);
+  let t = play(f, rondo, 0, at, 1000);
+  assert.equal(f.state.perfIndex, at - 1);
+  // one note that only fits far ahead (g#5 occurs in the C section only)
+  f.onNote(on(80, t += 250));
+  assert.equal(f.state.perfIndex, at - 1);
+  // a note that only fits three or four groups ahead: no move on that note alone either
+  const soon = new Set([...pitchesAt(rondo, at), ...pitchesAt(rondo, at + 1)]);
+  const ahead = [...pitchesAt(rondo, at + 2), ...pitchesAt(rondo, at + 3)].find((p) => !soon.has(p));
+  assert.ok(ahead !== undefined, 'test needs a distinguishing pitch');
+  f.onNote(on(ahead, t += 250));
+  assert.equal(f.state.perfIndex, at - 1);
+  // back on track
+  t = play(f, rondo, at, at + 8, t + 250);
+  assert.equal(f.state.perfIndex, at + 7);
+  const before = f.state.perfIndex;
+  const confBefore = f.state.confidence;
+  // sustained nonsense (cluster in the low bass, outside the piece)
+  for (let k = 0; k < 14; k++) {
+    f.onNote(on(22 + (k * 5) % 9, t += 180));
+    assert.equal(f.state.perfIndex, before, 'position holds during mismatch');
+    if (k === 3) assert.ok(f.state.confidence < confBefore * 0.7, 'confidence drops quickly');
+  }
+  assert.equal(f.state.lost, true);
+  assert.ok(f.state.confidence < 0.2);
+  // playing on from the same place recovers
+  play(f, rondo, before + 1, before + 9, t + 400);
+  assert.equal(f.state.perfIndex, before + 8);
+  assert.equal(f.state.lost, false);
+  assert.ok(f.state.confidence > 0.6);
+});
+
+test('starting somewhere else and jumping around (practising)', () => {
+  // start at measure 25 (C section of the rondo): found within a few notes
+  const r1 = run(rondo, { seed: 4, segments: [[perfIndexOfMeasureOrdinal(rondo, 24), rondo.performance.length]] });
+  assert.ok(r1.recoveryNotes <= 4, `recovery ${r1.recoveryNotes}`);
+  assert.equal(r1.trackWithin1, 100);
+  // jump back 8 measures inside the C section, twice
+  const a = perfIndexOfMeasureOrdinal(rondo, 30);
+  const b = perfIndexOfMeasureOrdinal(rondo, 38);
+  const r2 = run(rondo, { seed: 5, segments: [[0, b], [a, b], [a, rondo.performance.length]] });
+  assert.ok(r2.recoveryNotes <= 6, `recovery ${r2.recoveryNotes}`);
+  assert.equal(r2.trackWithin1, 100);
+  assert.equal(r2.falseForward, 0);
+  // the same with wrong notes
+  const r3 = run(rondo, { seed: 6, wrong: 0.1, drop: 0.05, segments: [[0, b], [a, rondo.performance.length]] });
+  assert.ok(r3.recoveryNotes <= 10, `recovery ${r3.recoveryNotes}`);
+  assert.ok(r3.trackWithin1 >= 99);
+});
+
+test('identical passages: the continuation of the current place wins', () => {
+  // the rondo theme occurs four times; playing straight through must never hop between them
+  let hops = 0;
+  let last = 0;
+  const r = run(rondo, { seed: 7, wrong: 0.05, drop: 0.05 }, { onNote(f) {
+    const i = f.state.perfIndex;
+    if (Math.abs(i - last) > 8) hops++;
+    last = i;
+  } });
+  assert.equal(hops, 0);
+  assert.equal(r.within1, 100);
+  // minuet: second pass of the repeat and the second ending are entered correctly
+  const seen = [];
+  run(minuet, { seed: 8 }, { onNote(f, note) { if (f.state.perfIndex !== note.truth) seen.push([note.truth, f.state.perfIndex]); } });
+  assert.deepEqual(seen, []);
+});
+
+test('assuming the wrong pass of a repeat is corrected at the volta', () => {
+  // start with the second pass of the minuet: indistinguishable from the first until the 2nd ending
+  const start = perfIndexOfMeasureOrdinal(minuet, 16);
+  const volta2 = perfIndexOfMeasureOrdinal(minuet, 30);
+  const f = new ScoreFollower(minuet);
+  let t = play(f, minuet, start, volta2, 1000);
+  assert.equal(minuet.performance[f.state.perfIndex].measureIndex, 13, 'same written measure');
+  t = play(f, minuet, volta2, volta2 + 4, t + 500);
+  assert.equal(f.state.perfIndex, volta2 + 3);
+});
+
+test('reset, jumpTo and onPosition', () => {
+  const f = new ScoreFollower(minuet);
+  const states = [];
+  const off = f.onPosition((s) => states.push(s));
+  let t = play(f, minuet, 0, 10, 1000);
+  assert.ok(states.length >= 10);
+  assert.equal(states[states.length - 1], f.state);
+  assert.equal(f.state.perfIndex, 9);
+  const target = perfIndexOfMeasureOrdinal(minuet, 40);
+  f.jumpTo(target);
+  assert.equal(f.state.perfIndex, target);
+  assert.ok(f.state.confidence >= 0.6, 'a manual position is trusted');
+  assert.equal(f.state.measureIndex, minuet.performance[target].measureIndex);
+  t = play(f, minuet, target, target + 5, t + 2000);
+  assert.equal(f.state.perfIndex, target + 4);
+  f.reset();
+  assert.equal(f.state.perfIndex, 0);
+  assert.equal(f.state.confidence, 0);
+  off();
+  const n = states.length;
+  play(f, minuet, 0, 3, t + 3000);
+  assert.equal(states.length, n);
+  assert.equal(f.state.perfIndex, 2);
+  assert.deepEqual(f.expectedPitches(0), pitchesAt(minuet, 2));
+});
+
+test('efficient enough for long scores', () => {
+  // 10× the rondo back to back: 4050 groups with 40 identical themes
+  const big = { title: 'big', measures: [], events: [], performance: [], performanceMeasures: [], tempoBpm: 120 };
+  let beat = 0;
+  for (let k = 0; k < 10; k++) {
+    const mOff = big.measures.length;
+    const eOff = big.events.length;
+    for (const m of rondo.measures) { big.measures.push({ ...m, index: m.index + mOff, startBeat: m.startBeat + beat }); big.performanceMeasures.push({ measureIndex: m.index + mOff, perfBeat: m.startBeat + beat }); }
+    for (const e of rondo.events) { big.events.push({ ...e, id: e.id + eOff, measureIndex: e.measureIndex + mOff, writtenBeat: e.writtenBeat + beat }); big.performance.push({ eventId: e.id + eOff, perfBeat: e.writtenBeat + beat, measureIndex: e.measureIndex + mOff }); }
+    beat += rondo.totalPerfBeats;
+  }
+  big.totalPerfBeats = beat;
+  const sim = simulatePerformance(big, { seed: 9, wrong: 0.05, drop: 0.05, extra: 0.05 });
+  const t0 = performance.now();
+  const r = evaluate(big, sim);
+  const perNote = (performance.now() - t0) / r.notes;
+  assert.ok(r.within1 >= 99.5, `within ±1 measure ${r.within1}`);
+  assert.equal(r.falseForward, 0);
+  assert.ok(perNote < 10, `${perNote.toFixed(2)} ms per note`);
+});

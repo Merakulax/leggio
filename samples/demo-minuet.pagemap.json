@@ -1,0 +1,17 @@
+{
+  "source": "demo-minuet.musicxml",
+  "pageMap": [
+    {
+      "page": 1,
+      "firstMeasureIndex": 0
+    },
+    {
+      "page": 2,
+      "firstMeasureIndex": 11
+    },
+    {
+      "page": 3,
+      "firstMeasureIndex": 23
+    }
+  ]
+}
