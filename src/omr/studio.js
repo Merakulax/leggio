@@ -1,7 +1,9 @@
 // Leggio – Werkstatt: PDF → Noten erkennen → Overlay + Pixelprüfung → KI-Prüfung → korrigieren → übernehmen.
 
 import { hashBytes } from '../annot/storage.js';
-import { extractMxl } from '../score/musicxml.js';
+import { extractMxl, parseMusicXML } from '../score/musicxml.js';
+import { checkRhythm } from '../score/rhythmcheck.js';
+import { buildSkeleton } from '../score/skeleton.js';
 import { isMidi } from '../score/midifile.js';
 import { midiToMusicXML } from '../score/writer.js';
 import { analyzePage, toGray } from './staffdetect.js';
@@ -25,6 +27,9 @@ const S = {
   zoom: 1,
   xmlText: null, source: null, sourceName: '',
   extracted: null, assignment: null, placed: [],
+  rhythm: null,         // checkRhythm: Taktlängen je Takt
+  skeleton: null,       // buildSkeleton: Taktgerüst (Takte, Taktart, Tonart, Wiederholungen, Systeme)
+  skeletonConfirmed: null, // { signature, at } – von Hand bestätigtes Gerüst
   issues: [],           // siehe makeIssue
   issueState: new Map(),// key → 'open' | 'done' | 'ignored'
   claudeIssues: [],
@@ -200,6 +205,7 @@ async function openPdf(file) {
       S.edited = new Set(saved.review?.edited || []);
       S.boxEdits = { ignore: new Set(saved.review?.boxEdits?.ignore || []), merge: new Set(saved.review?.boxEdits?.merge || []) };
       S.claudeIssues = saved.review?.claudeIssues || [];
+      S.skeletonConfirmed = saved.review?.skeleton || null;
       for (const [k, v] of saved.review?.issueState || []) S.issueState.set(k, v);
       setXml(saved.xml, saved.source || 'gespeichert', saved.sourceName || '', { keepReview: true });
       toast(`Gespeicherter Stand vom ${new Date(saved.updated).toLocaleString('de-DE')} geladen.`, { ms: 5000 });
@@ -214,10 +220,11 @@ async function openPdf(file) {
 
 function resetScore() {
   S.xmlText = null; S.extracted = null; S.assignment = null; S.placed = [];
+  S.rhythm = null; S.skeleton = null; S.skeletonConfirmed = null;
   S.issues = []; S.claudeIssues = []; S.issueState = new Map(); S.edited = new Set(); S.reviewed = new Set();
   S.boxEdits = { ignore: new Set(), merge: new Set() }; S.undo = []; S.selected = null; S.selIssue = null;
   S.usage = { in: 0, out: 0, cost: 0 };
-  for (const id of ['#srcMeta', '#alignMeta', '#checkMeta']) $(id).innerHTML = '';
+  for (const id of ['#srcMeta', '#alignMeta', '#checkMeta', '#skeleton']) $(id).innerHTML = '';
   $('#omrLog').hidden = true;
   [2, 3, 4, 5].forEach((n) => setStep(n, 'todo'));
   renderIssues();
@@ -357,6 +364,8 @@ function recompute() {
   S.adjPages = adjustedPages();
   S.assignment = assignMeasures(S.adjPages, S.extracted);
   S.placed = layoutNotes(S.extracted, S.adjPages, S.pages.map((p) => p.gray), S.assignment);
+  try { S.rhythm = checkRhythm(S.xmlText); } catch (e) { S.rhythm = null; console.warn('Taktlängen-Prüfung:', e); }
+  try { S.skeleton = buildSkeleton(parseMusicXML(S.xmlText), S.extracted, S.assignment, { rhythm: S.rhythm }); } catch (e) { S.skeleton = null; console.warn('Taktgerüst:', e); }
   const counts = { ok: 0, weak: 0, suspect: 0, missing: 0 };
   let notesOk = 0, notesAll = 0;
   for (const pm of S.placed) {
@@ -367,13 +376,70 @@ function recompute() {
   $('#alignMeta').innerHTML = [
     `<b>${M}</b> Takte, <b>${notesAll}</b> Noten in der Partitur.`,
     `Pixelprüfung: <b>${notesAll ? Math.round((100 * notesOk) / notesAll) : 0} %</b> der Köpfe gefunden; ${counts.suspect || 0} Takte verdächtig, ${counts.weak || 0} unsicher${counts.missing ? `, <span class="bad">${counts.missing} ohne Platz auf der Seite</span>` : ''}.`,
+    rhythmLine(),
     ...S.assignment.log.map((l) => `<span class="warn">${esc(l)}</span>`),
     `Seitenzuordnung: ${S.assignment.pageMap.map((p) => `S.${p.page} ab T.${S.extracted.measures[p.firstMeasureIndex]?.number ?? p.firstMeasureIndex + 1}`).join(', ')}`,
   ].join('<br>');
   rebuildIssues();
+  renderSkeleton();
   draw();
   console.debug(`Abgleich in ${Math.round(performance.now() - t0)} ms`);
 }
+
+function rhythmLine() {
+  if (!S.rhythm) return '<span class="warn">Taktlängen konnten nicht geprüft werden.</span>';
+  const { over, short, voice, explained } = S.rhythm.summary;
+  const bad = over + short + voice;
+  const parts = [];
+  if (over) parts.push(`${over} zu lang`);
+  if (short) parts.push(`${short} zu kurz`);
+  if (voice) parts.push(`${voice} mit zu kurzer Stimme`);
+  const txt = bad ? parts.join(', ') : 'alle Takte gehen auf';
+  return `Taktlängen: ${bad ? `<span class="bad">${txt}</span>` : `<b>${txt}</b>`}${explained ? ` (${explained} Teiltakt${explained > 1 ? 'e' : ''} erklärt: Auftakt, Wiederholung, Schluss)` : ''}.`;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Taktgerüst: Eckdaten zuerst bestätigen (Takte, Taktart, Tonart, Wiederholungen, Systeme)
+
+function renderSkeleton() {
+  const el = $('#skeleton');
+  const sk = S.skeleton;
+  if (!sk) { el.innerHTML = ''; return; }
+  const conf = S.skeletonConfirmed;
+  const state = !conf ? 'open' : conf.signature === sk.signature ? 'ok' : 'stale';
+  // Schritt 3 bleibt offen, bis das Gerüst bestätigt ist
+  setStep(3, state === 'ok' ? 'done' : 'active');
+  const li = (t) => `<li>${t}</li>`;
+  const rows = [];
+  rows.push(li(`<b>${sk.measures}</b> Takte${sk.pickup ? ', mit Auftakt' : ''}${sk.unplaced ? ` – <span class="bad">${sk.unplaced} ohne Platz im PDF</span>` : ''}`));
+  rows.push(li(`Taktart: ${sk.timeSigs.map((t, k) => esc(k ? `${t.label} ab T. ${t.number}` : t.label)).join(', ')}`));
+  if (sk.keys.length) rows.push(li(`Tonart: ${sk.keys.map((t, k) => esc(k ? `${t.label} ab T. ${t.number}` : t.label)).join(', ')}`));
+  rows.push(li(sk.marks.length ? `Wiederholungen/Sprünge:<ul>${sk.marks.map((m) => `<li><a href="#" data-mi="${m.measureIndex}">${esc(m.text)}</a></li>`).join('')}</ul>` : 'Keine Wiederholungen oder Sprünge. <span class="muted">Stimmt das mit dem Druck überein?</span>'));
+  rows.push(li(`Spielreihenfolge (${sk.order.performed} Takte): <span class="sk-order">${esc(sk.order.text)}</span>`));
+  if (sk.systems) {
+    rows.push(li(`<details><summary>Takte je System (${sk.systems.length} Systeme)</summary><ul class="sk-systems">${sk.systems.map((s) => `<li><a href="#" data-mi="${s.firstIndex}">S. ${s.page}, System ${s.system + 1}</a>: T. ${esc(s.from)}${s.to !== s.from ? `–${esc(s.to)}` : ''} <span class="muted">(${s.count})</span></li>`).join('')}</ul></details>`));
+  }
+  el.innerHTML = `<div class="sk-head"><b>Taktgerüst</b> ${state === 'ok' ? `<span class="sk-ok">bestätigt</span>` : state === 'stale' ? '<span class="sk-stale">geändert – neu prüfen</span>' : '<span class="sk-open">noch nicht bestätigt</span>'}</div>
+    <ul class="sk-list">${rows.join('')}</ul>
+    ${state === 'ok'
+    ? '<button class="btn quiet" data-sk="reset">Bestätigung zurücknehmen</button>'
+    : '<p class="hint">Mit dem Druck vergleichen: Taktzahl je System, Wiederholungszeichen, Volten, D.C./D.S. Davon hängt ab, wohin Leggio blättert.</p><button class="btn" data-sk="confirm">Stimmt mit dem Druck überein</button>'}`;
+}
+
+$('#skeleton').addEventListener('click', (e) => {
+  const a = e.target.closest('[data-mi]');
+  if (a) {
+    e.preventDefault();
+    const mi = Number(a.dataset.mi);
+    const pm = S.placed.find((p) => p.measureIndex === mi);
+    focusIssue({ key: null, page: pm?.page ?? null, measureIndex: mi });
+    return;
+  }
+  const act = e.target.closest('[data-sk]')?.dataset.sk;
+  if (act === 'confirm' && S.skeleton) S.skeletonConfirmed = { signature: S.skeleton.signature, at: new Date().toISOString() };
+  if (act === 'reset') S.skeletonConfirmed = null;
+  if (act) renderSkeleton();
+});
 
 // ---------------------------------------------------------------------------------------------
 // Prüfliste
@@ -414,6 +480,13 @@ function rebuildIssues() {
       }
     }
   }
+  // Regelprüfung: Taktlängen (sieht, was die Pixelprüfung nicht sieht: Notenwerte, Punkte, Triolen)
+  if (S.rhythm) {
+    const pageOf = (mi) => S.placed.find((p) => p.measureIndex === mi)?.page ?? null;
+    for (const r of S.rhythm.issues) {
+      list.push(makeIssue({ key: `rh:${r.measureIndex}:${r.kind}`, source: 'regel', kind: r.kind, severity: r.severity, measureIndex: r.measureIndex, number: r.number, page: pageOf(r.measureIndex), title: r.title, description: r.description }));
+    }
+  }
   // KI-Meldungen zur selben Note wie eine Pixel-Meldung zusammenführen (zwei Quellen, ein Eintrag)
   for (const ci of S.claudeIssues) {
     const twin = ci.noteId && list.find((i) => i.source === 'pixel' && i.noteId === ci.noteId);
@@ -441,13 +514,13 @@ function renderIssues() {
   $('#cntAll').textContent = S.issues.length;
   const shown = S.filter === 'open' ? open : S.issues;
   $('#issuesEmpty').hidden = shown.length > 0;
-  $('#issuesEmpty').textContent = !S.extracted ? 'Noch nichts zu prüfen.' : S.issues.length ? 'Alles erledigt.' : 'Keine Auffälligkeiten. Trotzdem stichprobenartig mit „Blinken“ vergleichen – die Pixelprüfung sieht keine Rhythmen.';
+  $('#issuesEmpty').textContent = !S.extracted ? 'Noch nichts zu prüfen.' : S.issues.length ? 'Alles erledigt.' : 'Keine Auffälligkeiten. Trotzdem stichprobenartig mit „Blinken“ vergleichen – Pixel- und Taktlängen-Prüfung sehen z. B. keine vertauschten Notenwerte, die sich im Takt ausgleichen.';
   let lastPage = undefined;
   const html = [];
   for (const it of shown) {
     if (it.page !== lastPage) { html.push(`<li class="issue-group">${it.page ? `Seite ${it.page}` : 'Allgemein'}</li>`); lastPage = it.page; }
     const cls = ['issue', it.severity, `src-${it.source}`, `state-${it.state}`, S.selIssue === it.key ? 'sel' : ''].join(' ');
-    const srcLabel = it.confirmed ? 'Pixel + KI' : { pixel: 'Pixel', claude: 'KI', abgleich: 'Abgleich' }[it.source] || it.source;
+    const srcLabel = it.confirmed ? 'Pixel + KI' : { pixel: 'Pixel', claude: 'KI', abgleich: 'Abgleich', regel: 'Regel' }[it.source] || it.source;
     const canApply = it.suggest && it.noteId && it.state === 'open';
     html.push(`<li class="${cls}" data-key="${esc(it.key)}">
       <div class="ihead"><b>${esc(it.title)}</b><span class="src">${esc(srcLabel)} · ${esc(it.kind)}</span></div>
@@ -831,6 +904,8 @@ async function save() {
       reviewed: [...S.reviewed], edited: [...S.edited], issueState: [...S.issueState],
       boxEdits: { ignore: [...S.boxEdits.ignore], merge: [...S.boxEdits.merge] }, claudeIssues: S.claudeIssues,
       open: S.issues.filter((i) => i.state === 'open').length,
+      skeleton: S.skeletonConfirmed,
+      rhythm: S.rhythm ? S.rhythm.summary : null,
     },
   };
   await putEntry(entry);
@@ -850,6 +925,8 @@ $('#btnReport').onclick = () => {
   const rep = {
     pdf: S.pdf.name, source: S.source, created: new Date().toISOString(), pageMap: S.assignment.pageMap,
     measures: S.extracted.measures.length, alignment: S.assignment.log, usage: S.usage,
+    skeleton: S.skeleton ? { facts: S.skeleton.facts, marks: S.skeleton.marks.map((m) => m.text), order: S.skeleton.order, systems: S.skeleton.systems, confirmed: S.skeletonConfirmed && S.skeletonConfirmed.signature === S.skeleton.signature ? S.skeletonConfirmed.at : null } : null,
+    rhythm: S.rhythm ? { summary: S.rhythm.summary, measures: S.rhythm.measures.filter((m) => m.status !== 'ok').map((m) => ({ measure: m.number, status: m.status, reason: m.reason })) } : null,
     issues: S.issues.map(({ key, source, kind, severity, number, page, title, description, fix, state }) => ({ key, source, kind, severity, measure: number, page, title, description, fix, state })),
   };
   download(new Blob([JSON.stringify(rep, null, 2)], { type: 'application/json' }), `${stem(S.pdf.name)}.pruefbericht.json`);

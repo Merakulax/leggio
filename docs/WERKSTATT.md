@@ -77,6 +77,38 @@ Demo-Menuett: 0 Fehlalarme bei korrekter MusicXML, 3 von 3 absichtlich eingebaut
 Nebenprodukt: die **Seitenzuordnung** (welcher Takt auf welcher Seite) ergibt sich automatisch –
 am Demo identisch mit der Referenz.
 
+**Taktlängen-Prüfung** (Regel, `src/score/rhythmcheck.js`): Jeder Takt muss rhythmisch aufgehen.
+Eine Stimme, die in 3/4 mehr als drei Viertel enthält, hat einen falsch gelesenen Notenwert, Punkt
+oder eine Triole. Das sieht die Pixelprüfung nicht. Gemeldet wird:
+
+| Meldung | Schwere | Bedeutung |
+|---|---|---|
+| zu lang | hoch (im Schlusstakt niedrig) | eine Stimme endet hinter dem Taktende |
+| zu kurz | mittel | keine Stimme füllt den Takt, und es gibt keine Erklärung |
+| Stimme zu kurz | mittel | eine Stimme, die sonst ≥ 95 % der Takte füllt, ist hier kürzer |
+| Lücke in Stimme | niedrig | Loch mitten in einer Stimme ohne Pause |
+
+Nicht gemeldet werden erklärbare Teiltakte: Auftakt, Schlusstakt, zwei Teiltakte, die zusammen
+einen Takt ergeben, `implicit="yes"` und Teiltakte an Wiederholungen, Volten oder Doppelstrichen.
+Gemessen an den 137 geprüften Stücken der MirrorMind Public Shelf (6 547 Takte, siehe Prüfstand
+unten): 0,9 % der Takte bekommen eine Meldung, obwohl die Noten stimmen (fast alle „Stimme zu kurz“
+und zwei Rezitativ-Takte bei Schumann). Von künstlich eingebauten Rhythmusfehlern findet die Prüfung
+92 % (Notenwert doppelt 96 %, halb 92 %, Punkt dazu 97 %, Punkt weg 86 %, Note fehlt 87 %). Fehler,
+die sich im Takt ausgleichen (zwei Notenwerte vertauscht), findet sie nicht.
+
+**Taktgerüst** (`src/score/skeleton.js`): Bevor es um einzelne Noten geht, zeigt Schritt 3 die
+Eckdaten: Zahl der Takte und Auftakt, Taktart- und Tonartwechsel, Wiederholungen, Volten,
+D.C./D.S./Fine/Coda, die daraus folgende Spielreihenfolge und welche Takte auf welchem System
+liegen. Ein Klick auf einen Eintrag springt an die Stelle. „Stimmt mit dem Druck überein“ hält die
+Bestätigung fest. Ändert sich danach eine dieser Eckdaten (etwa weil ein Wiederholungszeichen
+korrigiert wurde), verfällt die Bestätigung und Schritt 3 öffnet sich wieder. Das ist wichtig fürs
+Blättern: Der Blattwender folgt der Spielreihenfolge, ein fehlendes `:‖` lässt ihn falsch springen.
+
+Beide Ideen stammen aus dem Prüfprozess der
+[MirrorMind Public Shelf](https://github.com/AICoevolution/mirrormind-public-shelf): dort wird aus
+dem Druck zuerst ein Taktgerüst festgehalten (Taktzahl, Taktart, Auftakt, Wiederholungen mit
+Bild-Beleg), danach jeder Takt auf seine Länge geprüft, und erst dann werden Noten verglichen.
+
 ### 4. KI-Prüfung (Validator)
 Pro System gehen drei Dinge an Claude: der Original-Ausschnitt, derselbe Ausschnitt mit Overlay und
 die erkannten Noten als kompakter Text (`T. 12 | Zeile 1: D5/4 [G4 B4 D5]/2 …`). Die Antwort ist
@@ -116,6 +148,36 @@ Akkordsymbole erkennt laut Autoren noch kein OMR-System). Deshalb der KI-Weg. Be
 Standards ist es oft schneller, eine vorhandene digitale Fassung (MusicXML/MIDI) zu nehmen und
 nur das Overlay prüfen zu lassen – genau das kann die Werkstatt auch.
 
+## Prüfstand mit geprüften Referenznoten
+
+`tools/pruefstand.mjs` misst die Werkstatt an Noten, deren Richtigkeit feststeht: den 137 von Hand
+gegen den Druck geprüften Klavierstücken der MirrorMind Public Shelf (Burgmüller Op. 100,
+Schumann Op. 15/68, Clementi, Bach, Grieg Op. 12, Mendelssohn …).
+
+```
+node tools/pruefstand.mjs holen [--komponist f-burgm-ller] [--max 10]
+node tools/pruefstand.mjs regeln          # Fehlalarme der Taktlängen-Prüfung bei korrekten Noten
+node tools/pruefstand.mjs selbsttest      # künstliche Rhythmusfehler einbauen, Trefferquote messen
+node tools/pruefstand.mjs vergleich       # erkannte Noten gegen Referenz: Takte, Noten, F1
+```
+
+`holen` legt die Referenzen unter `.leggio/pruefstand/referenz/` ab (nicht im Git) und schreibt
+`quellen.csv` mit dem IMSLP-Link der gedruckten Vorlage. Für einen echten Audiveris-Test:
+
+1. PDF laut `quellen.csv` von IMSLP laden, auf die Seiten des Stücks kürzen (die IMSLP-Dateien
+   enthalten oft den ganzen Band) und als `.leggio/pruefstand/pdf/<slug>.pdf` speichern.
+2. `node tools/omr-batch.mjs .leggio/pruefstand/pdf` (legt `<slug>.musicxml` daneben).
+3. `node tools/pruefstand.mjs vergleich --json bericht.json`.
+
+`vergleich` ordnet die Takte per dynamischer Programmierung zu (ein fehlender Takt verschiebt nicht
+den Rest) und zählt Noten als „exakt“ (Tonhöhe und Einsatz) oder „nur Tonhöhe“ (Rhythmus falsch
+gelesen). Die Logik steckt in `src/score/compare.js`.
+
+**Lizenz:** Das MirrorMind-Repo hat keine Lizenzdatei und bittet um Nennung („MusicXML digitised and
+verified against the printed source by AICoevolution“). Die Werke sind gemeinfrei, die Abschriften
+rechtlich nicht eindeutig. Deshalb lädt der Prüfstand sie nur lokal und Leggio liefert sie nicht
+mit. Wer sie weitergeben will, fragt AICoevolution vorher nach einer Lizenz (z. B. CC BY).
+
 ## Ehrliche Grenzen
 
 - **Audiveris ist hier nur gegen eine Attrappe getestet.** In dieser Entwicklungsumgebung ließ sich
@@ -126,7 +188,7 @@ nur das Overlay prüfen zu lassen – genau das kann die Werkstatt auch.
   Ablauf stimmen; wie gut Sonnet Notenbilder liest, zeigt erst der echte Betrieb. Erwartung:
   Tonhöhen und fehlende Noten gut, dichte Akkorde und Rhythmen schwächer.
 - **Pixelprüfung** sieht nur Notenköpfe auf der richtigen Höhe. Rhythmen, Bindebögen, Pausen und
-  Vorzeichen prüft sie nicht. Hohle Köpfe (Halbe/Ganze) in engen Akkorden werden bewusst nachsichtig
+  Vorzeichen prüft sie nicht. Rhythmen fängt teilweise die Taktlängen-Prüfung (siehe oben). Hohle Köpfe (Halbe/Ganze) in engen Akkorden werden bewusst nachsichtig
   bewertet, um Fehlalarme zu vermeiden.
 - **Takterkennung** setzt halbwegs gerade Notenlinien voraus (Schräglage > ~1° stört), und die
   Taktzuordnung geht von „ein Takt der Partitur = ein Kasten auf der Seite“ aus. Ausgeschriebene
@@ -167,4 +229,8 @@ nur das Overlay prüfen zu lassen – genau das kann die Werkstatt auch.
 | `src/score/midifile.js`, `src/score/writer.js` | MIDI lesen, MusicXML schreiben (inkl. Akkordsymbole) |
 | `tools/api.mjs`, `tools/prompts.mjs`, `tools/audiveris.mjs` | lokale API, Prompts/Schemata, Audiveris-Aufruf |
 | `tools/omr-batch.mjs` | viele PDFs auf einmal erkennen |
+| `src/score/rhythmcheck.js` | Taktlängen-Prüfung |
+| `src/score/skeleton.js` | Taktgerüst (Eckdaten, Spielreihenfolge, Takte je System) |
+| `src/score/compare.js`, `tools/pruefstand.mjs` | Vergleich mit Referenznoten, Prüfstand |
+| `test/pruefung.test.mjs` | Tests für Taktlängen, Taktgerüst und Vergleich |
 | `test/midi-import.test.mjs`, `test/omr.test.mjs` | Tests (synthetische Notenseite, MIDI, Schreiber, Korrekturen) |

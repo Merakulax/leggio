@@ -237,6 +237,7 @@ body[data-stage="empty"] .ws-foot { display: none; }
 }
 .issue.src-claude .src { color: var(--ws-ai); background: color-mix(in srgb, var(--ws-ai) 10%, transparent); }
 .issue.src-abgleich .src { color: var(--accent); background: var(--accent-soft); }
+.issue.src-regel .src { color: #8a5a10; background: color-mix(in srgb, #d99a2b 14%, transparent); }
 .issue .idesc { font-size: 13px; margin: 5px 0 0; line-height: 1.4; color: #3a3f46; }
 .issue .ifix {
   display: inline-block; margin-top: 6px; padding: 2px 8px; border-radius: 5px;
@@ -286,3 +287,21 @@ body[data-stage="empty"] .ws-foot { display: none; }
   .ws-steps { border-right: 0; border-bottom: 1px solid var(--line); }
   .ws-issues { border-left: 0; border-top: 1px solid var(--line); }
 }
+
+/* Taktgerüst (Schritt 3): Eckdaten vor den Einzelnoten bestätigen */
+.skeleton:empty { display: none; }
+.skeleton { margin-top: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; font-size: 12.5px; line-height: 1.45; }
+.skeleton .sk-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+.skeleton .sk-ok, .skeleton .sk-open, .skeleton .sk-stale { font-size: 11px; font-weight: 600; padding: 1px 6px; border-radius: 4px; }
+.skeleton .sk-ok { color: var(--ok); background: color-mix(in srgb, var(--ok) 12%, transparent); }
+.skeleton .sk-open { color: var(--ws-muted); background: var(--ws-soft); }
+.skeleton .sk-stale { color: var(--bad); background: color-mix(in srgb, var(--bad) 10%, transparent); }
+.skeleton ul { margin: 0 0 8px; padding-left: 16px; }
+.skeleton ul ul { margin: 2px 0 0; }
+.skeleton .sk-order { font-variant-numeric: tabular-nums; }
+.skeleton .sk-systems { max-height: 160px; overflow: auto; }
+.skeleton .bad { color: var(--bad); }
+.skeleton .hint { margin: 4px 0 8px; }
+.skeleton .btn { width: 100%; white-space: normal; justify-content: center; }
+.skeleton a { color: var(--accent); text-decoration: none; }
+.skeleton a:hover { text-decoration: underline; }
