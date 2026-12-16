@@ -1,5 +1,5 @@
 /**
- * PSheetHero – Tests für den PageTurner (Vorlauf, nie zu früh, Wiederholungen, Sperre, Seitenpaare).
+ * Leggio – Tests für den PageTurner (Vorlauf, nie zu früh, Wiederholungen, Sperre, Seitenpaare).
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';

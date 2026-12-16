@@ -1,5 +1,5 @@
 /**
- * PSheetHero – Simulierte Aufführungen für Tests und Auswertung des ScoreFollowers.
+ * Leggio – Simulierte Aufführungen für Tests und Auswertung des ScoreFollowers.
  * Erzeugt aus einem Score-Modell NoteEvents mit bekannter Wahrheit (perfIndex je Ton) und misst,
  * wie gut der Follower folgt. Deterministisch über `seed`.
  */

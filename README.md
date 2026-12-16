@@ -1,4 +1,4 @@
-# PSheetHero 🎹
+# Leggio 🎹
 
 Lokaler Noten-Viewer für Windows mit **automatischem Blattwender**: Die App hört beim Klavierspielen über
 das **Mikrofon** (oder per **MIDI**) zu, verfolgt die Stelle in den Noten (Score Following) und blättert

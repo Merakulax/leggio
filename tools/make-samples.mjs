@@ -1,5 +1,5 @@
 /**
- * PSheetHero – Erzeugt die Beispielnoten in samples/ (eigene kleine Kompositionen) als MusicXML.
+ * Leggio – Erzeugt die Beispielnoten in samples/ (eigene kleine Kompositionen) als MusicXML.
  * Aufruf: node tools/make-samples.mjs
  *
  * Kurznotation je Takt und Hand: "g4:q b3+d4:h r:q", Dauern w h q e s (mit Punkt: "h."),
@@ -61,8 +61,8 @@ function buildMusicXml(piece) {
     + `<score-partwise version="3.1">\n`
     + `  <work><work-title>${piece.title}</work-title></work>\n`
     + `  <identification><creator type="composer">${piece.composer}</creator>`
-    + `<rights>Für PSheetHero geschrieben, gemeinfrei (CC0)</rights>`
-    + `<encoding><software>PSheetHero tools/make-samples.mjs</software></encoding></identification>\n`
+    + `<rights>Für Leggio geschrieben, gemeinfrei (CC0)</rights>`
+    + `<encoding><software>Leggio tools/make-samples.mjs</software></encoding></identification>\n`
     + `  <part-list><score-part id="P1"><part-name>Klavier</part-name></score-part></part-list>\n`
     + `  <part id="P1">\n`;
   const tieRh = new Set();
@@ -119,7 +119,7 @@ const M = (rh, lh, flags = {}) => ({ rh, lh, ...flags });
 
 // --- 1. Minuet in G: 34 written measures, repeat with 1st/2nd ending, second part repeated ---
 const minuet = {
-  title: 'Kleines Menuett in G', composer: 'PSheetHero (Demo)', fifths: 1, time: [3, 4], tempo: 108,
+  title: 'Kleines Menuett in G', composer: 'Leggio (Demo)', fifths: 1, time: [3, 4], tempo: 108,
   measures: [
     M('b4:q d5:q g5:q', 'g3:q b3+d4:q b3+d4:q', { repeatStart: true }),
     M('f#5:e e5:e d5:h', 'd3:q a3+c4:q a3+c4:q'),
@@ -206,13 +206,13 @@ const CODA = [
 ];
 const clone = (arr) => arr.map((m) => ({ ...m }));
 const rondo = {
-  title: 'Rondo in C', composer: 'PSheetHero (Demo)', fifths: 0, time: [4, 4], tempo: 120,
+  title: 'Rondo in C', composer: 'Leggio (Demo)', fifths: 0, time: [4, 4], tempo: 120,
   measures: [...clone(A), ...clone(B), ...clone(A), ...clone(C), ...clone(A), ...clone(B), ...clone(A), ...clone(CODA)],
 };
 
 // --- 3. Lullaby in F: pickup, tie, D.C. al Fine ---
 const lullaby = {
-  title: 'Wiegenlied in F', composer: 'PSheetHero (Demo)', fifths: -1, time: [3, 4], tempo: 84,
+  title: 'Wiegenlied in F', composer: 'Leggio (Demo)', fifths: -1, time: [3, 4], tempo: 84,
   measures: [
     M('c5:q', 'r:q', { implicit: true }),
     M('f5:h a5:q', 'f3:q a3+c4:h'),

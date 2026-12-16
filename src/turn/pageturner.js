@@ -1,5 +1,5 @@
 /**
- * PSheetHero – PageTurner (Blätterlogik).
+ * Leggio – PageTurner (Blätterlogik).
  *
  * Entscheidet aus dem Zustand des ScoreFollowers, wann umgeblättert wird: sobald die nächste gespielte
  * Stelle, die auf einer anderen Seite (bzw. einem anderen Seitenpaar) liegt, höchstens `leadBeats`

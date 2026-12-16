@@ -1,5 +1,5 @@
 @echo off
-rem PSheetHero starten: lokaler Server + Browser (Chrome oder Edge empfohlen)
+rem Leggio starten: lokaler Server + Browser (Chrome oder Edge empfohlen)
 cd /d "%~dp0"
 set PORT=8765
 where node >nul 2>nul

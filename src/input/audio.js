@@ -18,7 +18,7 @@
 import { AudioNoteDetector } from './detector.js';
 
 const WORKLET_CODE = `
-class PshCapture extends AudioWorkletProcessor {
+class LeggioCapture extends AudioWorkletProcessor {
   constructor(options) {
     super();
     this.size = (options && options.processorOptions && options.processorOptions.blockSize) || 1024;
@@ -45,7 +45,7 @@ class PshCapture extends AudioWorkletProcessor {
     return true;
   }
 }
-registerProcessor('psh-capture', PshCapture);
+registerProcessor('leggio-capture', LeggioCapture);
 `;
 
 /**
@@ -162,7 +162,7 @@ export async function startMicrophone(bus, opts = {}) {
   if (context.audioWorklet && typeof AudioWorkletNode !== 'undefined') {
     blobUrl = URL.createObjectURL(new Blob([WORKLET_CODE], { type: 'application/javascript' }));
     await context.audioWorklet.addModule(blobUrl);
-    node = new AudioWorkletNode(context, 'psh-capture', {
+    node = new AudioWorkletNode(context, 'leggio-capture', {
       numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1],
       processorOptions: { blockSize: 1024 },
     });
