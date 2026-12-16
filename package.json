@@ -1,0 +1,12 @@
+{
+  "name": "psheethero",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Lokaler Noten-Viewer mit automatischem Blattwender (Mikrofon + MIDI, Score Following) und Fingersatz-Annotationen",
+  "type": "module",
+  "scripts": {
+    "start": "node tools/serve.mjs",
+    "test": "node --test test/"
+  },
+  "license": "MIT"
+}
