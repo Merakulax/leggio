@@ -38,7 +38,7 @@ export function drawOverlay(ctx, placed, opts = {}) {
     const flag = opts.flagged?.get(pm.measureIndex);
     // Taktkasten
     if (opts.boxes !== false) {
-      const st = pm.status === 'ok' && !flag ? COLORS.ok : flag === 'claude' ? COLORS.claude : pm.status === 'ok' ? COLORS.weak : COLORS.offstep;
+      const st = pm.status === 'ok' && !flag ? COLORS.ok : flag === 'claude' ? COLORS.claude : flag === 'regel' ? COLORS.offstep : pm.status === 'ok' ? COLORS.weak : COLORS.offstep;
       const focus = opts.focusMeasure === pm.measureIndex;
       ctx.lineWidth = focus ? Math.max(3, s * 0.18) : Math.max(1, s * 0.07);
       ctx.strokeStyle = rgba(st, focus ? 0.95 : (pm.status === 'ok' && !flag ? 0.28 : 0.7) * alpha);

@@ -114,6 +114,7 @@ Test entscheidet, wo nachgeschärft werden muss. Regler „Empfindlichkeit“ in
 node tools/serve.mjs          # Server auf :8765
 npm test                      # Tests (node --test)
 node tools/omr-batch.mjs <ordner> [--jazz]  # PDFs stapelweise mit Audiveris erkennen
+node tools/pruefstand.mjs holen|regeln|selbsttest|vergleich  # Werkstatt an geprüften Referenznoten messen
 node tools/eval-follower.mjs  # Follower-Metriken
 node tools/eval-detector.mjs  # Detektor-Metriken
 node tools/make-samples.mjs   # Demo-Stücke neu erzeugen
