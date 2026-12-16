@@ -1,4 +1,10 @@
-# Werkstatt: aus PDF und MIDI werden prüfbare Noten
+# Noten einlesen (früher „Werkstatt“): aus einer PDF werden prüfbare Noten
+
+> Seit Dezember 2026 heißt die Seite **„Noten einlesen“** (`einlesen.html`; `werkstatt.html` leitet weiter).
+> Code und Speicher behalten intern den alten Namen (`studio.js`, `werkstatt.css`, IndexedDB `leggio-omr`).
+> Ablauf in der Oberfläche: 1. PDF laden → 2. **Noten erkennen (Audiveris)** → 3. Abgleichen → 4. KI-Prüfung → 5. Übernehmen.
+> Eigene MusicXML/MIDI und die KI-Abschrift für Handschrift stehen unter „Andere Wege …“, weil sie nur in
+> Sonderfällen passen. Stammt die PDF aus dem Noten-Ordner, wird die MusicXML beim Übernehmen daneben gelegt.
 
 Leggio braucht für das automatische Blättern die Noten als Daten (MusicXML): Welche Töne kommen in
 welchem Takt, und welcher Takt steht auf welcher Seite? Die meisten Noten liegen aber nur als PDF vor.

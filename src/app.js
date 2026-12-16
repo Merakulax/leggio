@@ -15,7 +15,7 @@ import { XmlView } from './view/xmlview.js';
 async function tryImport(path) {
   try { return await import(path); } catch (e) { console.warn(`Modul ${path} nicht verfügbar:`, e.message); return null; }
 }
-const [busMod, xmlMod, followMod, turnMod, simMod, audioMod, midiMod, writerMod, omrStore] = await Promise.all([
+const [busMod, xmlMod, followMod, turnMod, simMod, audioMod, midiMod, writerMod, omrStore, synthMod, libMod] = await Promise.all([
   tryImport('./core/bus.js'),
   tryImport('./score/musicxml.js'),
   tryImport('./follow/follower.js'),
@@ -24,7 +24,9 @@ const [busMod, xmlMod, followMod, turnMod, simMod, audioMod, midiMod, writerMod,
   tryImport('./input/audio.js'),
   tryImport('./input/midi.js'),
   tryImport('./score/writer.js'),   // MIDI-Datei → MusicXML
-  tryImport('./omr/store.js'),      // Ergebnisse der Werkstatt (IndexedDB)
+  tryImport('./omr/store.js'),      // eingelesene Noten (IndexedDB)
+  tryImport('./input/synth.js'),    // Klang für den Simulator
+  tryImport('./library.js'),        // Startseite: zuletzt geöffnet, Noten-Ordner
 ]);
 
 /** Minimaler Ersatz-Bus, falls src/core/bus.js fehlt (gleiche Schnittstelle). */
@@ -192,6 +194,8 @@ async function loadScore({ pdf, xml, xmlKeep = false, pageMapDefault = null }) {
       xmlFile = { name: xml.name, hash: await hashBytes(xml.bytes) };
     }
     const pdfFile = pdf ? { name: pdf.name, hash: await hashBytes(pdf.bytes) } : null;
+    const libPath = pendingLibPath; pendingLibPath = null;
+    if (pdfFile || xml) libMod?.rememberRecent({ name: (pdf || xml).name, hash: pdfFile?.hash, libPath: libPath || undefined, kind: pdf ? 'pdf' : 'xml' });
     if (token !== S.pending) return;
 
     destroyView();
@@ -201,7 +205,7 @@ async function loadScore({ pdf, xml, xmlKeep = false, pageMapDefault = null }) {
 
     if (pdf) {
       const view = new PdfView(stage, { onRendered: onViewRendered, onPageChange: onPageChanged });
-      view.setLayout({ fit: settings.fit, spread: settings.spread });
+      view.setLayout({ fit: settings.fit, spread: settings.spread, zoom: settings.pdfZoom || 1 });
       S.view = view; S.kind = 'pdf';
       body.dataset.view = 'pdf';
       await view.load(pdf.bytes);
@@ -215,7 +219,7 @@ async function loadScore({ pdf, xml, xmlKeep = false, pageMapDefault = null }) {
           const sc = parseScore(saved.xml, saved.name);
           if (sc) {
             score = sc; xmlText = saved.xml;
-            xmlFile = { name: `${saved.name.replace(/\.[^.]+$/, '')} (Werkstatt).musicxml`, hash: 'werkstatt:' + pdfFile.hash };
+            xmlFile = { name: `${saved.name.replace(/\.[^.]+$/, '')} (eingelesen).musicxml`, hash: 'werkstatt:' + pdfFile.hash };
             S.score = score; S.xmlText = xmlText; S.files.xml = xmlFile;
             // Nur eine automatisch erzeugte Seitenzuordnung ersetzen – eine von Hand gesetzte oder gelernte bleibt.
             if (validPageMap(saved.pageMap, view.pageCount) && (S.doc.pageMapAuto === true || !validPageMap(S.doc.pageMap, view.pageCount))) {
@@ -223,7 +227,7 @@ async function loadScore({ pdf, xml, xmlKeep = false, pageMapDefault = null }) {
               S.doc.pageMapAuto = false;
             }
             const open = saved.review?.open || 0;
-            toast(`Noten aus der Werkstatt verbunden${open ? ` (${open} Stellen noch ungeprüft)` : ''}.`, { ms: 4500 });
+            toast(`Eingelesene Noten verbunden${open ? ` (${open} Stellen noch ungeprüft)` : ''}.`, { ms: 4500 });
           }
         }
       }
@@ -310,6 +314,27 @@ function showEmpty() {
   body.dataset.view = 'empty';
   annots.setDoc(null);
   setTool('none');
+  refreshLibrary();
+}
+
+// Startseite: zuletzt geöffnet + Noten-Ordner
+let pendingLibPath = null; // Pfad im Noten-Ordner der gerade geöffneten Datei (für „Zuletzt geöffnet“)
+async function openLibraryFile(f) {
+  try {
+    const files = [await libMod.fetchLibraryFile(f.path)];
+    if (f.score) files.push(await libMod.fetchLibraryFile(f.score));
+    pendingLibPath = f.path;
+    await openFiles(files);
+  } catch (e) { toast(`Konnte „${f.name}“ nicht öffnen: ${e.message}`, { error: true }); }
+}
+async function openStoredScore(hash) {
+  const e = await omrStore?.getEntry(hash).catch(() => null);
+  if (!e?.pdf) { toast('Eingelesene Noten nicht gefunden.', { error: true }); return; }
+  await loadScore({ pdf: { kind: 'pdf', name: e.name, bytes: new Uint8Array(await e.pdf.arrayBuffer()) } });
+}
+function refreshLibrary() {
+  if (!libMod || S.kind !== 'empty') return;
+  libMod.renderLibrary($('#library'), { openLib: openLibraryFile, openStored: openStoredScore, listStored: omrStore?.listEntries, toast }).catch((e) => console.warn(e));
 }
 
 function updateTitle() {
@@ -524,6 +549,7 @@ function followState(st) {
 const STATE_TEXT = { idle: 'bereit', wait: 'wartet …', follow: 'folgt', unsure: 'unsicher', lost: 'verloren' };
 
 function updateStatus() {
+  syncSimTempo();
   const st = S.state;
   const fs = followState(st);
   const chip = $('#stateChip');
@@ -631,6 +657,16 @@ async function createInput(kind) {
     if (!Sim) throw new Error('Simulator nicht verfügbar');
     const err = settings.simErrors || 0;
     const startPerfIndex = S.state?.perfIndex ?? 0;
+    // Klang: muss in der Klick-Geste gestartet werden, sonst bleibt Chrome stumm
+    let unsubSound = null;
+    if (settings.simSound && synthMod) {
+      try {
+        await synthMod.resumeSynth();
+        synthMod.setVolume(settings.simVolume);
+        if (settings.audioOutputId) await synthMod.setOutput(settings.audioOutputId).catch(() => {});
+        unsubSound = bus.subscribe((ev) => { if (ev.type === 'on') synthMod.noteOn(ev.pitch, ev.velocity); else if (ev.type === 'off') synthMod.noteOff(ev.pitch); });
+      } catch (e) { toast(`Kein Ton: ${e.message}`, { error: true }); }
+    }
     const sim = new Sim(S.score, bus, {
       tempoBpm: (S.score.tempoBpm || 100) * settings.simTempo,
       wrongNoteRate: err, dropRate: err / 2, extraNoteRate: err / 2,
@@ -639,7 +675,7 @@ async function createInput(kind) {
       onEnd: () => setTimeout(() => { if (S.input?.sim === sim) { stopListening(); toast('Simulator: Ende des Stücks'); } }, 1500),
     });
     sim.start();
-    return { kind, sim, stop: () => sim.stop() };
+    return { kind, sim, stop: () => { sim.stop(); unsubSound?.(); synthMod?.allOff(); } };
   }
   if (kind === 'audio') {
     const start = audioMod?.startMicrophone || audioMod?.startAudio;
@@ -674,6 +710,7 @@ async function refreshDevices(midiList) {
   const sel = $('#selDevice');
   const kind = settings.input;
   sel.hidden = kind === 'sim';
+  $('#simCtl').hidden = kind !== 'sim';
   if (kind === 'sim') { sel.textContent = ''; return; }
   const opts = [];
   if (kind === 'audio') {
@@ -879,6 +916,13 @@ $('#selSpread').onchange = (e) => { settings.spread = e.target.value; persistSet
 $('#selFit').onchange = (e) => { settings.fit = e.target.value; persistSettings(); S.kind === 'pdf' && S.view.setLayout({ fit: settings.fit }); e.target.blur(); };
 $('#selMeasures').onchange = (e) => { settings.xmlMeasuresPerSystem = +e.target.value; persistSettings(); S.kind === 'xml' && S.view.setTaktZoom({ measuresPerSystem: settings.xmlMeasuresPerSystem }); e.target.blur(); };
 function zoomBy(f) {
+  if (S.kind === 'pdf') {
+    settings.pdfZoom = Math.max(1, Math.min(4, Math.round((settings.pdfZoom || 1) * f * 100) / 100));
+    if (settings.pdfZoom < 1.03) settings.pdfZoom = 1;
+    persistSettings();
+    S.view.setLayout({ zoom: settings.pdfZoom });
+    return;
+  }
   if (S.kind !== 'xml') return;
   settings.xmlZoom = Math.max(0.4, Math.min(3, Math.round(settings.xmlZoom * f * 100) / 100));
   persistSettings();
@@ -932,7 +976,7 @@ $('#menu').addEventListener('click', (e) => {
   ({
     open: () => openDialog(),
     attachXml: () => openDialog(true),
-    werkstatt: () => { location.href = 'werkstatt.html'; },
+    werkstatt: () => { location.href = 'einlesen.html'; },
     export: exportAnnotations,
     import: () => { $('#importInput').value = ''; $('#importInput').click(); },
     clearAnnot: () => { if (S.doc && S.doc.items.length && confirm(`Alle ${S.doc.items.length} Annotationen dieser Noten löschen?`)) annots.clearAll(); },
@@ -1025,9 +1069,58 @@ bindRange('#rngLead', '#valLead', 'leadBeats', (v) => String(v).replace('.', ','
 bindRange('#rngSens', '#valSens', 'sensitivity', (v) => `${Math.round(v * 100)} %`, () => {
   const o = S.input?.obj; o?.setSensitivity?.(settings.sensitivity);
 });
-bindRange('#rngSimTempo', '#valSimTempo', 'simTempo', (v) => `${Math.round(v * 100)} %`, () => {
-  const sim = S.input?.sim; sim?.setTempo?.((S.score?.tempoBpm || 100) * settings.simTempo);
-});
+// Simulator-Tempo: Regler in den Einstellungen und in der Statusleiste zeigen denselben Wert
+function simTempoText() {
+  const bpm = S.score?.tempoBpm ? ` · ${Math.round(S.score.tempoBpm * settings.simTempo)} BPM` : '';
+  return `${Math.round(settings.simTempo * 100)} %${bpm}`;
+}
+function syncSimTempo() {
+  for (const [r, v] of [['#rngSimTempo', '#valSimTempo'], ['#rngSimTempoBar', '#valSimTempoBar']]) { $(r).value = settings.simTempo; $(v).textContent = simTempoText(); }
+}
+for (const id of ['#rngSimTempo', '#rngSimTempoBar']) {
+  $(id).addEventListener('input', (e) => {
+    settings.simTempo = +e.target.value; persistSettings(); syncSimTempo();
+    const sim = S.input?.sim; sim?.setTempo?.((S.score?.tempoBpm || 100) * settings.simTempo);
+  });
+  $(id).addEventListener('change', (e) => e.target.blur());
+}
+syncSimTempo();
+bindRange('#rngSimVol', '#valSimVol', 'simVolume', (v) => `${Math.round(v * 100)} %`, () => synthMod?.setVolume(settings.simVolume));
+function setSimSound(on) {
+  settings.simSound = on; persistSettings();
+  $('#chkSimSound').checked = on;
+  $('#btnSimSound').setAttribute('aria-pressed', String(on));
+  body.classList.toggle('sim-muted', !on);
+  if (!on) synthMod?.allOff();
+  if (S.listening && S.input?.kind === 'sim') { stopListening(); startListening(); } // Klang neu verbinden
+}
+$('#chkSimSound').checked = settings.simSound;
+body.classList.toggle('sim-muted', !settings.simSound);
+$('#btnSimSound').setAttribute('aria-pressed', String(settings.simSound));
+$('#chkSimSound').onchange = (e) => { setSimSound(e.target.checked); e.target.blur(); };
+$('#btnSimSound').onclick = () => setSimSound(!settings.simSound);
+async function refreshOutputs() {
+  const sel = $('#selOutput');
+  if (!synthMod?.canChooseOutput()) {
+    sel.disabled = true;
+    $('#outputHint').textContent = 'Dieser Browser kann das Ausgabegerät nicht wählen – es gilt das Standardgerät von Windows (Lautstärkemixer).';
+    return;
+  }
+  let outs = [];
+  try { outs = await synthMod.listOutputs(); } catch { /* egal */ }
+  sel.textContent = '';
+  sel.appendChild(new Option('Standard (Windows)', ''));
+  for (const o of outs) if (o.id && o.id !== 'default' && o.id !== 'communications') sel.appendChild(new Option(o.label, o.id));
+  sel.value = [...sel.options].some((o) => o.value === settings.audioOutputId) ? settings.audioOutputId : '';
+  $('#outputHint').textContent = outs.some((o) => o.label.startsWith('Ausgabe '))
+    ? 'Gerätenamen zeigt der Browser erst, wenn einmal das Mikrofon erlaubt wurde.' : '';
+}
+$('#selOutput').onchange = async (e) => {
+  settings.audioOutputId = e.target.value; persistSettings(); e.target.blur();
+  try { await synthMod?.setOutput(settings.audioOutputId); } catch (err) { toast(`Ausgabegerät: ${err.message}`, { error: true }); }
+};
+refreshOutputs();
+navigator.mediaDevices?.addEventListener?.('devicechange', refreshOutputs);
 bindRange('#rngSimErr', '#valSimErr', 'simErrors', (v) => `${Math.round(v * 100)} %`);
 $('#chkAutoTurn').checked = settings.autoTurn;
 $('#chkAutoTurn').onchange = (e) => { settings.autoTurn = e.target.checked; persistSettings(); e.target.blur(); };
@@ -1038,6 +1131,13 @@ body.classList.toggle('no-highlight', !settings.showHighlight);
 // ---------------------------------------------------------------------------
 // Tastatur (inkl. Bluetooth-Pedale: senden Pfeil-/Bild-Tasten)
 
+// Strg + Mausrad zoomt die Noten statt der ganzen Seite (sonst wächst nur die Bedienleiste)
+stage.addEventListener('wheel', (e) => {
+  if (!e.ctrlKey || !S.view) return;
+  e.preventDefault();
+  zoomBy(e.deltaY < 0 ? 1.1 : 1 / 1.1);
+}, { passive: false });
+
 window.addEventListener('keydown', (e) => {
   const t = e.target;
   if (t.isContentEditable || /INPUT|SELECT|TEXTAREA/.test(t.tagName)) return;
@@ -1046,11 +1146,15 @@ window.addEventListener('keydown', (e) => {
   const has = !!S.view;
   if (/^(ArrowRight|ArrowDown|PageDown| )$/.test(k)) {
     if (!has) return;
-    e.preventDefault(); if (!e.repeat) manualTurn(1); showChromeIfIdle(); return;
+    e.preventDefault();
+    if (S.kind === 'pdf' && k !== 'ArrowRight' && S.view.scrollStep?.(1)) return;
+    if (!e.repeat) manualTurn(1); showChromeIfIdle(); return;
   }
   if (/^(ArrowLeft|ArrowUp|PageUp)$/.test(k)) {
     if (!has) return;
-    e.preventDefault(); if (!e.repeat) manualTurn(-1); return;
+    e.preventDefault();
+    if (S.kind === 'pdf' && k !== 'ArrowLeft' && S.view.scrollStep?.(-1)) return;
+    if (!e.repeat) manualTurn(-1); return;
   }
   if (k === 'Home' && has) { e.preventDefault(); manualShow(1); return; }
   if (k === 'End' && has) { e.preventDefault(); manualShow(S.view.pageCount); return; }
@@ -1124,12 +1228,24 @@ fetch(DEMO.pdf, { method: 'HEAD' }).then((r) => { if (r.ok) $('#btnDemoPdf').hid
   if (wsHash && omrStore?.getEntry) {
     omrStore.getEntry(wsHash).then(async (e) => {
       history.replaceState(null, '', location.pathname);
-      if (!e?.pdf) { toast('Werkstatt-Eintrag nicht gefunden.', { error: true }); return; }
+      if (!e?.pdf) { toast('Eingelesene Noten nicht gefunden.', { error: true }); return; }
       const bytes = new Uint8Array(await e.pdf.arrayBuffer());
       await loadScore({ pdf: { kind: 'pdf', name: e.name, bytes } });
-    }).catch((err) => toast(`Werkstatt-Eintrag konnte nicht geladen werden: ${err.message}`, { error: true }));
+    }).catch((err) => toast(`Eingelesene Noten konnten nicht geladen werden: ${err.message}`, { error: true }));
   }
 }
+
+refreshLibrary();
+window.addEventListener('focus', refreshLibrary);
+// Noten-Ordner in den Einstellungen (nur mit Node-Server)
+fetch('/api/status', { headers: { 'X-Leggio': '1' } }).then((r) => (r.ok ? r.json() : null)).then((st) => {
+  if (!st?.library) { $('#libSettings').hidden = true; return; }
+  $('#inpLibDir').value = st.library.dir;
+}).catch(() => { $('#libSettings').hidden = true; });
+$('#btnLibDir').onclick = async () => {
+  try { await libMod.setLibraryDir($('#inpLibDir').value); toast('Noten-Ordner gespeichert.'); refreshLibrary(); }
+  catch (e) { toast(e.message, { error: true }); }
+}; // neue Dateien im Ordner nach Rückkehr ins Fenster zeigen
 
 // Für automatisierte Tests
 window.leggioApi = { openFiles, loadDemo, jumpToMeasure, manualTurn, setTool, startListening, stopListening, get state() { return S; } };

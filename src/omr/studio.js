@@ -13,6 +13,7 @@ import { drawOverlay, hitTest } from './overlay.js';
 import { applyEdits, shiftStep } from './edit.js';
 import { transcriptionToMusicXML } from './transcription.js';
 import { getEntry, putEntry } from './store.js';
+import { fetchLibraryFile, saveScoreBeside, rememberRecent } from '../library.js';
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
@@ -68,7 +69,7 @@ async function api(path, { method = 'GET', json, body, headers = {} } = {}) {
   let data = null;
   try { data = await res.json(); } catch { /* kein JSON */ }
   if (!res.ok) {
-    if (res.status === 404 && !data) throw new Error('Die Werkstatt braucht den Node-Server (start.bat mit Node.js), nicht den Python-Notbehelf.');
+    if (res.status === 404 && !data) throw new Error('„Noten einlesen“ braucht den Node-Server (start.bat mit Node.js), nicht den Python-Notbehelf.');
     throw new Error(data?.error || `HTTP ${res.status}`);
   }
   return data;
@@ -156,6 +157,7 @@ function updateButtons() {
   const hasXml = !!S.extracted;
   const busy = S.busy;
   $('#btnOmr').disabled = !hasPdf || busy || !S.status?.audiveris.found;
+  $('#omrMissing').hidden = !S.status || !!S.status.audiveris.found;
   $('#btnOmr').title = !S.status?.audiveris.found ? 'Audiveris nicht gefunden (siehe Einstellungen)' : 'PDF mit Audiveris in MusicXML umwandeln';
   $('#btnLoadXml').disabled = !hasPdf || busy;
   const claudeOk = !!(S.status?.claude.sdk);
@@ -167,6 +169,7 @@ function updateButtons() {
   const jazz = $('#selStyle').value === 'jazz';
   $('#btnTranscribe').classList.toggle('primary', jazz);
   $('#btnOmr').classList.toggle('primary', !jazz);
+  if (jazz || !S.status?.audiveris.found) $('#altSrc').open = true;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -275,8 +278,22 @@ async function openScoreFile(file) {
     else { text = new TextDecoder().decode(bytes); source = 'datei'; }
     setXml(text, source, file.name);
     if (source === 'midi') toast('MIDI umgewandelt (quantisiert). Rhythmen und Schreibweise sind geschätzt – die Tonhöhen-Prüfung ist aussagekräftig, die Rhythmen weniger.', { ms: 7000 });
+    warnIfMismatch(source);
   } catch (e) {
     toast(`Datei konnte nicht gelesen werden: ${e.message}`, { error: true });
+  }
+}
+
+/** Passt die dazugelegte Datei überhaupt zur PDF? Viele Meldungen oder ganz andere Taktzahl → deutlich sagen. */
+function warnIfMismatch(source) {
+  const M = S.extracted?.measures?.length || 0;
+  const boxes = S.pages.reduce((a, p) => a + p.analysis.systems.reduce((b, s) => b + s.measures.length, 0), 0);
+  const flagged = new Set(S.issues.filter((i) => i.measureIndex != null).map((i) => i.measureIndex)).size;
+  const what = source === 'midi' ? 'Diese MIDI' : 'Diese Datei';
+  if (M && boxes && Math.abs(M - boxes) > Math.max(3, 0.15 * boxes)) {
+    toast(`${what} hat ${M} Takte, in der PDF wurden ${boxes} Taktkästen gefunden. Vermutlich eine andere Fassung (z. B. Wiederholungen ausgeschrieben). Besser „Noten erkennen (Audiveris)“ nutzen.`, { error: true, ms: 12000 });
+  } else if (M && flagged > 0.4 * M) {
+    toast(`${what} passt in ${flagged} von ${M} Takten nicht zur PDF. Vermutlich eine andere Ausgabe – besser „Noten erkennen (Audiveris)“ nutzen.`, { error: true, ms: 12000 });
   }
 }
 
@@ -654,17 +671,75 @@ function showPage(n) {
   draw();
 }
 
-function layoutPage() {
+/** Breite der eingepassten Seite (ganze Seite sichtbar) bzw. der Spaltenbreite in Pixeln. */
+function fitWidths() {
+  const pg = S.pages[S.page - 1];
+  const wrap = $('#canvasWrap');
+  const availW = Math.max(100, wrap.clientWidth - 28), availH = Math.max(100, wrap.clientHeight - 28);
+  const aspect = pg.width / pg.height;
+  return { page: Math.min(availW, availH * aspect), width: availW, aspect };
+}
+
+/**
+ * Zoom: S.zoom = 1 heißt „ganze Seite“ (eingepasst), S.zoom = 'width' heißt „Seitenbreite“,
+ * sonst ein Faktor relativ zur ganzen Seite. Der Container scrollt; ein Ankerpunkt
+ * (Bildschirmkoordinate im Container) bleibt beim Zoomen an seinem Platz.
+ */
+function layoutPage(anchor = null) {
   const pg = S.pages[S.page - 1];
   if (!pg) return;
-  const wrap = $('#canvasWrap');
-  const availW = wrap.clientWidth - 28, availH = wrap.clientHeight - 28;
-  const aspect = pg.width / pg.height;
-  let w = Math.min(availW, availH * aspect);
-  if (S.zoom !== 1) w = availW * S.zoom;
-  $('#pageBox').style.width = `${Math.round(w)}px`;
-  $('#pageBox').style.height = `${Math.round(w / aspect)}px`;
+  const wrap = $('#canvasWrap'), box = $('#pageBox');
+  const f = fitWidths();
+  const oldW = box.clientWidth || 0;
+  let w = S.zoom === 'width' ? f.width : f.page * S.zoom;
+  w = Math.max(200, Math.min(w, f.width * 6));
+  // relativer Punkt unter dem Anker vor dem Zoomen
+  let rel = null;
+  if (anchor && oldW) {
+    const r = box.getBoundingClientRect(), wr = wrap.getBoundingClientRect();
+    rel = { fx: (wr.left + anchor.x - r.left) / r.width, fy: (wr.top + anchor.y - r.top) / r.height };
+  }
+  box.style.width = `${Math.round(w)}px`;
+  box.style.height = `${Math.round(w / f.aspect)}px`;
+  $('#btnZoomFit').classList.toggle('active', S.zoom === 1);
+  $('#btnZoomWidth').classList.toggle('active', S.zoom === 'width');
+  $('#zoomInfo').textContent = `${Math.round((w / f.page) * 100)} %`; // 100 % = ganze Seite
+  if (rel) {
+    wrap.scrollLeft = box.offsetLeft + rel.fx * w - anchor.x;
+    wrap.scrollTop = box.offsetTop + rel.fy * (w / f.aspect) - anchor.y;
+  }
 }
+
+/** Aktueller Zoomfaktor relativ zur ganzen Seite (auch im Modus „Breite“). */
+function zoomFactor() {
+  if (S.zoom !== 'width') return S.zoom;
+  const f = fitWidths();
+  return f.width / f.page;
+}
+function setZoom(z, anchor = null) {
+  if (z !== 'width') z = Math.max(1, Math.min(8, z));
+  if (z !== 'width' && Math.abs(z - 1) < 0.02) z = 1;
+  const wasFit = S.zoom === 1;
+  S.zoom = z;
+  // Ohne Mauszeiger: aus „ganze Seite“ heraus oben anfangen, sonst um die Mitte zoomen
+  if (!anchor) { const wrap = $('#canvasWrap'); anchor = { x: wrap.clientWidth / 2, y: wasFit ? 0 : wrap.clientHeight / 2 }; }
+  layoutPage(anchor);
+}
+const zoomIn = (a) => setZoom(zoomFactor() * 1.25, a);
+const zoomOut = (a) => setZoom(zoomFactor() / 1.25, a);
+
+/** Bild-↓/Leertaste: erst innerhalb der Seite weiterscrollen, am Seitenende umblättern. */
+function pageStep(dir) {
+  const wrap = $('#canvasWrap');
+  const max = wrap.scrollHeight - wrap.clientHeight;
+  const step = wrap.clientHeight * 0.85;
+  if (dir > 0 && wrap.scrollTop < max - 4) { wrap.scrollBy({ top: step, behavior: 'smooth' }); return; }
+  if (dir < 0 && wrap.scrollTop > 4) { wrap.scrollBy({ top: -step, behavior: 'smooth' }); return; }
+  const before = S.page;
+  showPage(S.page + dir);
+  if (S.page !== before) wrap.scrollTop = dir > 0 ? 0 : wrap.scrollHeight;
+}
+
 new ResizeObserver(() => layoutPage()).observe($('#canvasWrap'));
 
 function draw() {
@@ -699,19 +774,38 @@ function draw() {
   }
 }
 
+/** Bringt den Takt (ganzes System, mit etwas Rand) in den sichtbaren Bereich – bei jedem Zoom. */
 function scrollToMeasure(it) {
   const pm = S.placed.find((p) => p.measureIndex === it.measureIndex && p.page === S.page);
-  if (!pm || S.zoom === 1) return;
+  if (!pm?.box) return;
   const box = $('#pageBox'), wrap = $('#canvasWrap');
   const k = box.clientWidth / $('#cvOverlay').width;
-  wrap.scrollTo({ top: pm.box.top * k - 60, left: pm.box.x0 * k - 60, behavior: 'smooth' });
+  const pad = (pm.box.bottom - pm.box.top) * 0.25; // Takt samt Hilfslinien und etwas Rand
+  const top = (pm.box.top - pad) * k, bottom = (pm.box.bottom + pad) * k;
+  const x0 = pm.box.x0 * k, x1 = pm.box.x1 * k;
+  const vTop = wrap.scrollTop - box.offsetTop, vH = wrap.clientHeight;
+  const vLeft = wrap.scrollLeft - box.offsetLeft, vW = wrap.clientWidth;
+  let tTop = vTop, tLeft = vLeft;
+  if (top < vTop || bottom > vTop + vH) tTop = bottom - top > vH ? top : (top + bottom) / 2 - vH / 2;
+  if (x0 < vLeft || x1 > vLeft + vW) tLeft = x1 - x0 > vW ? x0 - 40 : (x0 + x1) / 2 - vW / 2;
+  wrap.scrollTo({ top: tTop + box.offsetTop, left: tLeft + box.offsetLeft, behavior: 'smooth' });
 }
 
 ['#rngOpacity', '#chkLabels', '#chkBoxes'].forEach((id) => $(id).addEventListener('input', draw));
 $('#btnPrev').onclick = () => showPage(S.page - 1);
 $('#btnNext').onclick = () => showPage(S.page + 1);
-$('#btnZoomFit').onclick = () => { S.zoom = 1; layoutPage(); };
-$('#btnZoomIn').onclick = () => { S.zoom = S.zoom === 1 ? 1.6 : Math.min(4, S.zoom * 1.4); layoutPage(); };
+$('#btnZoomFit').onclick = () => setZoom(1);
+$('#btnZoomWidth').onclick = () => setZoom('width');
+$('#btnZoomIn').onclick = () => zoomIn();
+$('#btnZoomOut').onclick = () => zoomOut();
+// Strg + Mausrad (oder Zwei-Finger-Zoom am Touchpad) zoomt um den Mauszeiger
+$('#canvasWrap').addEventListener('wheel', (e) => {
+  if (!e.ctrlKey || !S.pages.length) return;
+  e.preventDefault();
+  const r = $('#canvasWrap').getBoundingClientRect();
+  const a = { x: e.clientX - r.left, y: e.clientY - r.top };
+  setZoom(zoomFactor() * Math.exp(-e.deltaY * 0.0025), a);
+}, { passive: false });
 let blinkTimer = null;
 $('#btnBlink').onclick = () => toggleBlink();
 function toggleBlink() {
@@ -873,16 +967,21 @@ window.addEventListener('keydown', (e) => {
   switch (e.key) {
     case 'ArrowUp': if (n) { e.preventDefault(); editSelected(e.shiftKey ? 'sharp' : 'up'); } break;
     case 'ArrowDown': if (n) { e.preventDefault(); editSelected(e.shiftKey ? 'flat' : 'down'); } break;
-    case 'ArrowLeft': case 'PageUp': showPage(S.page - 1); break;
-    case 'ArrowRight': case 'PageDown': showPage(S.page + 1); break;
+    case 'ArrowLeft': showPage(S.page - 1); $('#canvasWrap').scrollTop = 0; break;
+    case 'ArrowRight': showPage(S.page + 1); $('#canvasWrap').scrollTop = 0; break;
+    case 'PageUp': e.preventDefault(); pageStep(-1); break;
+    case 'PageDown': case ' ': e.preventDefault(); pageStep(e.shiftKey ? -1 : 1); break;
+    case 'Home': e.preventDefault(); $('#canvasWrap').scrollTop = 0; break;
+    case 'End': e.preventDefault(); $('#canvasWrap').scrollTop = $('#canvasWrap').scrollHeight; break;
+    case 'w': case 'W': setZoom('width'); break;
     case 'Delete': case 'Backspace': if (n) { e.preventDefault(); editSelected('delete'); } break;
     case 'Enter': if (S.selected) editSelected('ok'); break;
     case 'Escape': S.selected = null; S.selIssue = null; updateInspector(); renderIssues(); draw(); break;
     case 'b': case 'B': toggleBlink(); break;
     case 'l': case 'L': $('#chkLabels').checked = !$('#chkLabels').checked; draw(); break;
-    case '0': S.zoom = 1; layoutPage(); break;
-    case '+': S.zoom = Math.min(4, (S.zoom === 1 ? 1.15 : S.zoom) * 1.4); layoutPage(); break;
-    case '-': S.zoom = Math.max(1, S.zoom / 1.4); layoutPage(); break;
+    case '0': setZoom(1); break;
+    case '+': case '=': zoomIn(); break;
+    case '-': zoomOut(); break;
     case 'n': case 'N': { // nächste offene Stelle
       const open = S.issues.filter((i) => i.state === 'open');
       if (!open.length) break;
@@ -1045,8 +1144,14 @@ async function save() {
   try {
     await putEntry(entry);
   } catch (e) {
-    if (e?.name === 'QuotaExceededError') throw new Error('Browser-Speicher voll. Ältere Werkstatt-Stände löschen (Browser-Einstellungen → Websitedaten für localhost) oder die MusicXML herunterladen.');
+    if (e?.name === 'QuotaExceededError') throw new Error('Browser-Speicher voll. Ältere eingelesene Stände löschen (Browser-Einstellungen → Websitedaten für localhost) oder die MusicXML herunterladen.');
     throw e;
+  }
+  rememberRecent({ name: S.pdf.name, hash: S.pdf.hash, libPath: S.pdf.libPath || undefined, kind: 'pdf' });
+  // PDF stammt aus dem Noten-Ordner: MusicXML daneben ablegen, damit alles an einem Ort liegt
+  if (S.pdf.libPath) {
+    try { const p = await saveScoreBeside(S.pdf.libPath, S.xmlText); toast(`Gespeichert, auch als ${p} im Noten-Ordner.`, { ms: 4000 }); }
+    catch (e) { toast(`Im Browser gespeichert, aber nicht im Noten-Ordner: ${e.message}`, { error: true }); }
   }
 }
 
@@ -1099,3 +1204,13 @@ window.addEventListener('drop', async (e) => {
 
 refreshStatus();
 updateButtons();
+
+// Von der Startseite: einlesen.html?lib=<Pfad im Noten-Ordner>
+{
+  const libPath = new URLSearchParams(location.search).get('lib');
+  if (libPath) {
+    fetchLibraryFile(libPath)
+      .then(async (file) => { await openPdf(file); if (S.pdf) S.pdf.libPath = libPath; })
+      .catch((e) => toast(`Konnte „${libPath}“ nicht laden: ${e.message}`, { error: true }));
+  }
+}

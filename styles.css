@@ -90,7 +90,7 @@ body[data-view="empty"] #stage { display: none; }
 /* PDF */
 .pdf-stage {
   position: absolute; inset: 0;
-  overflow: hidden auto;
+  overflow: auto;
   scrollbar-width: thin;
 }
 .pdf-spread {
@@ -102,6 +102,7 @@ body[data-view="empty"] #stage { display: none; }
   will-change: transform, opacity;
 }
 .pdf-spread.fit-width { align-items: flex-start; bottom: auto; }
+.pdf-spread.zoomed { align-items: flex-start; justify-content: safe center; bottom: auto; right: auto; min-width: 100%; width: max-content; }
 .pdf-spread.leaving { pointer-events: none; }
 .pdf-page {
   position: relative; flex: none;
@@ -301,7 +302,7 @@ body.chrome-hidden .mini-status { opacity: 0.75; }
 
 /* ---------- Leerzustand ---------- */
 .empty {
-  position: fixed; inset: 0; display: grid; place-items: center; padding: 24px;
+  position: fixed; inset: 0; display: grid; place-items: safe center; padding: 24px; overflow: auto;
 }
 body:not([data-view="empty"]) .empty { display: none; }
 .dropzone {
@@ -418,3 +419,32 @@ legend { font-weight: 650; margin-bottom: 8px; font-size: 14px; color: var(--mut
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation: none !important; }
 }
+
+/* Simulator-Steuerung in der Statusleiste (nur bei Eingabe „Simulator“) */
+.sim-ctl { display: inline-flex; align-items: center; gap: 6px; }
+.sim-ctl[hidden] { display: none; }
+.sim-tempo { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; color: var(--muted); white-space: nowrap; }
+.sim-tempo input { width: 110px; accent-color: var(--accent); }
+.sim-tempo b { color: var(--bar-ink); font-variant-numeric: tabular-nums; min-width: 8.5em; font-weight: 600; }
+#btnSimSound .snd-off, body.sim-muted #btnSimSound .snd-on { display: none; }
+body.sim-muted #btnSimSound .snd-off { display: block; }
+.field-row { display: flex; align-items: center; gap: 10px; margin: 6px 0; font-size: 14px; }
+.field-row .sel { flex: 1; min-width: 0; max-width: none; }
+#inpLibDir { padding: 0 8px; min-height: 34px; }
+
+/* Startseite: zuletzt geöffnet + Noten-Ordner */
+.library { text-align: left; margin: 22px auto 6px; width: min(640px, 100%); display: flex; flex-direction: column; gap: 18px; }
+.library[hidden] { display: none; }
+.lib-sec h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); margin: 0 0 6px; font-weight: 600; }
+.lib-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.lib-head h2 { margin: 0; }
+.lib-dir { font-size: 12px; color: var(--muted); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lib-list { list-style: none; margin: 6px 0 0; padding: 0; border: 1px solid var(--line); border-radius: 10px; overflow: hidden auto; max-height: 40vh; background: var(--paper); }
+.lib-row { display: flex; align-items: center; gap: 8px; border-top: 1px solid var(--line); padding-right: 8px; }
+.lib-row:first-child { border-top: 0; }
+.lib-open { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 10px; padding: 9px 12px; background: none; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.lib-open:hover { background: var(--accent-soft); }
+.lib-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lib-meta { font-size: 12.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.btn.small { min-height: 28px; padding: 0 10px; font-size: 12.5px; }
+.lib-act { text-decoration: none; flex: none; }

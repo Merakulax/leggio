@@ -24,7 +24,8 @@
         <button class="btn big" id="btnDemo">Demo laden</button>
         <button class="btn big" id="btnDemoPdf" hidden>Demo (PDF-Modus)</button>
       </div>
-      <p class="hint small">Nur eine PDF, keine MusicXML? In der <a href="werkstatt.html">Werkstatt</a> die Noten erkennen und prüfen lassen.</p>
+      <div id="library" class="library" hidden></div>
+      <p class="hint small">Nur eine PDF, keine MusicXML? Unter <a href="einlesen.html">Noten einlesen</a> die Noten erkennen und prüfen lassen.</p>
       <p class="hint small">Taste <kbd>?</kbd> zeigt alle Tastenkürzel.</p>
     </div>
   </section>
@@ -78,8 +79,10 @@
           <option value="6">6 Takte/Zeile</option>
           <option value="8">8 Takte/Zeile</option>
         </select>
+      </span>
+      <span class="zoom-grp">
         <button class="btn icon" id="btnZoomOut" title="Verkleinern (−)" aria-label="Verkleinern"><svg viewBox="0 0 24 24"><path d="M5 11h14v2H5z"/></svg></button>
-        <button class="btn icon" id="btnZoomIn" title="Vergrößern (+)" aria-label="Vergrößern"><svg viewBox="0 0 24 24"><path d="M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z"/></svg></button>
+        <button class="btn icon" id="btnZoomIn" title="Vergrößern (+, Strg + Mausrad)" aria-label="Vergrößern"><svg viewBox="0 0 24 24"><path d="M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z"/></svg></button>
       </span>
       <button class="btn icon" id="btnMenu" title="Menü" aria-label="Menü" aria-haspopup="true">
         <svg viewBox="0 0 24 24"><path d="M4 6h16v2H4zm0 5h16v2H4zm0 5h16v2H4z"/></svg>
@@ -91,7 +94,7 @@
   <div id="menu" class="menu" hidden role="menu">
     <button role="menuitem" data-act="open">Datei öffnen …<span>O</span></button>
     <button role="menuitem" data-act="attachXml" class="pdf-only">MusicXML/MIDI zum PDF laden …</button>
-    <button role="menuitem" data-act="werkstatt">Werkstatt: Noten aus PDF erkennen …</button>
+    <button role="menuitem" data-act="werkstatt">Noten einlesen (PDF erkennen) …</button>
     <hr>
     <button role="menuitem" data-act="export">Annotationen exportieren …</button>
     <button role="menuitem" data-act="import">Annotationen importieren …</button>
@@ -116,6 +119,14 @@
         <option value="sim">Simulator</option>
       </select>
       <select id="selDevice" class="sel" title="Gerät"></select>
+      <span class="sim-ctl" id="simCtl" hidden>
+        <label class="sim-tempo" title="Tempo des Simulators (relativ zur Partitur)"><span class="stat-label">Tempo</span>
+          <input type="range" id="rngSimTempoBar" min="0.5" max="2" step="0.05"> <b id="valSimTempoBar"></b></label>
+        <button class="btn icon" id="btnSimSound" title="Simulator hörbar abspielen (Ton an/aus)" aria-label="Ton an/aus" aria-pressed="true">
+          <svg class="snd-on" viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/><path d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+          <svg class="snd-off" viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/><path d="M16 9l6 6M22 9l-6 6" stroke="currentColor" stroke-width="2"/></svg>
+        </button>
+      </span>
       <div class="meter" id="meter" title="Pegel"><div class="meter-fill" id="meterFill"></div></div>
     </div>
     <div class="bar-group stats">
@@ -149,6 +160,11 @@
         </div>
         <label class="check"><input type="checkbox" id="chkHighlight"> Aktuellen Takt markieren</label>
       </fieldset>
+      <fieldset id="libSettings">
+        <legend>Noten-Ordner</legend>
+        <p class="hint small">Hier liegen Ihre PDFs, MusicXML- und MIDI-Dateien. Die Startseite zeigt sie an; eingelesene Noten werden als .musicxml neben die PDF gelegt.</p>
+        <div class="field-row"><input type="text" id="inpLibDir" class="sel" placeholder="z. B. C:\Users\…\Documents\Leggio" autocomplete="off"><button class="btn" id="btnLibDir">Übernehmen</button></div>
+      </fieldset>
       <fieldset>
         <legend>Umblättern</legend>
         <label class="check"><input type="checkbox" id="chkAutoTurn"> Automatisch umblättern</label>
@@ -161,11 +177,17 @@
           <input type="range" id="rngSens" min="0" max="1" step="0.05"></label>
       </fieldset>
       <fieldset>
-        <legend>Simulator (Demo ohne Klavier)</legend>
+        <legend>Simulator (spielt die Noten selbst ab)</legend>
         <label class="range">Tempo: <b id="valSimTempo"></b>
           <input type="range" id="rngSimTempo" min="0.5" max="2" step="0.05"></label>
         <label class="range">Spielfehler: <b id="valSimErr"></b>
           <input type="range" id="rngSimErr" min="0" max="0.3" step="0.01"></label>
+        <label class="check"><input type="checkbox" id="chkSimSound"> Hörbar abspielen</label>
+        <label class="range">Lautstärke: <b id="valSimVol"></b>
+          <input type="range" id="rngSimVol" min="0" max="1" step="0.05"></label>
+        <label class="field-row">Ausgabe
+          <select id="selOutput" class="sel" title="Lautsprecher / Kopfhörer für den Simulator"><option value="">Standard (Windows)</option></select></label>
+        <p class="hint small" id="outputHint"></p>
       </fieldset>
     </div>
   </aside>
@@ -201,7 +223,7 @@
         <div><kbd>Esc</kbd></div><div>Zurück zu „Ansehen“, Dialoge schließen</div>
         <div><kbd>Entf</kbd> / Rechtsklick</div><div>Ausgewählte Annotation löschen</div>
         <div>Doppelklick</div><div>Annotation bearbeiten</div>
-        <div><kbd>+</kbd> <kbd>−</kbd></div><div>Zoom (MusicXML)</div>
+        <div><kbd>+</kbd> <kbd>−</kbd> / <kbd>Strg</kbd>+Mausrad</div><div>Zoom (bei PDF: danach mit Bild ↓ erst scrollen, dann blättern)</div>
         <div><kbd>V</kbd></div><div>Vollbild</div>
         <div><kbd>E</kbd></div><div>Einstellungen</div>
         <div><kbd>O</kbd></div><div>Datei öffnen</div>

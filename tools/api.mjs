@@ -7,6 +7,10 @@
  *   GET  /api/omr/<job>         Fortschritt/Ergebnis { state, log, musicxml? }
  *   POST /api/validate          Ausschnitt + Overlay + erkannte Noten → Auffälligkeiten (Claude)
  *   POST /api/transcribe        Ausschnitt → Noten als JSON (Claude; für handschriftliche Lead Sheets)
+ *   GET  /api/library           Noten-Ordner auflisten (tools/library.mjs)
+ *   GET  /api/library/file?path Datei aus dem Noten-Ordner
+ *   POST /api/library/score?pdf MusicXML als <name>.musicxml neben die PDF legen
+ *   POST /api/library/reveal    Noten-Ordner im Explorer öffnen
  *
  * Schutz: Server lauscht nur auf 127.0.0.1 und beantwortet nur Host localhost/127.0.0.1/[::1]
  * (gegen DNS-Rebinding, geprüft in serve.mjs). Jede API-Anfrage braucht den Kopf `X-Leggio: 1`
@@ -25,6 +29,7 @@ import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { findAudiveris as findAud, runAudiveris as runAud, collectOutput, checkAudiverisPath } from './audiveris.mjs';
 import { configDir, loadConfig as readConfig, saveConfig } from './config.mjs';
+import { defaultLibraryDir, listLibrary, readLibraryFile, writeScoreBeside, revealLibrary } from './library.mjs';
 import { VALIDATE_SCHEMA, TRANSCRIBE_SCHEMA, validatePrompt, transcribePrompt, STYLE_HINTS } from './prompts.mjs';
 
 export const MODELS = {
@@ -198,6 +203,7 @@ export function createApi(root, { cfgDir = configDir() } = {}) {
         const exe = findAudiveris();
         return sendJson(res, 200, {
           audiveris: { found: !!exe, path: exe, configured: config.audiverisPath || null },
+          library: { dir: config.libraryDir || defaultLibraryDir() },
           claude: { configured: !!claudeSource(), source: claudeSource(), sdk: !!(await getSdk()), model: config.model || DEFAULT_MODEL },
           models: MODELS,
           styles: Object.fromEntries(Object.entries(STYLE_HINTS).filter(([k]) => k !== 'system').map(([k, v]) => [k, v.label])),
@@ -218,6 +224,11 @@ export function createApi(root, { cfgDir = configDir() } = {}) {
           next.audiverisPath = pth || undefined;
         }
         if (isModel(body.model)) next.model = body.model;
+        if (typeof body.libraryDir === 'string') {
+          const d = body.libraryDir.trim();
+          if (d && !/^([A-Za-z]:[\\/]|\/|~)/.test(d)) throw httpError(400, 'Bitte einen vollständigen Ordnerpfad angeben, z. B. C:\\Users\\…\\Dokumente\\Noten');
+          next.libraryDir = d ? d.replace(/^~(?=$|[\\/])/, homedir()) : undefined;
+        }
         await saveConfig(cfgDir, next);
         config = next;
         return sendJson(res, 200, { ok: true });
@@ -243,6 +254,22 @@ export function createApi(root, { cfgDir = configDir() } = {}) {
           results: job.state === 'done' ? job.results : undefined,
         });
       }
+      const libDir = config.libraryDir || defaultLibraryDir();
+      if (req.method === 'GET' && p === '/api/library') return sendJson(res, 200, await listLibrary(libDir));
+      if (req.method === 'GET' && p === '/api/library/file') {
+        const bytes = await readLibraryFile(libDir, url.searchParams.get('path'));
+        if (!bytes) throw httpError(404, 'Datei nicht im Noten-Ordner');
+        res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' }).end(bytes);
+        return true;
+      }
+      if (req.method === 'POST' && p === '/api/library/score') {
+        const text = (await readBody(req, 50e6)).toString('utf8');
+        if (!/<score-(partwise|timewise)/.test(text)) throw httpError(400, 'Keine MusicXML');
+        const path = await writeScoreBeside(libDir, url.searchParams.get('pdf'), text);
+        if (!path) throw httpError(404, 'PDF nicht im Noten-Ordner');
+        return sendJson(res, 200, { path });
+      }
+      if (req.method === 'POST' && p === '/api/library/reveal') { revealLibrary(libDir); return sendJson(res, 200, { ok: true }); }
       if (req.method === 'POST' && p === '/api/validate') return sendJson(res, 200, await validate(await readJson(req)));
       if (req.method === 'POST' && p === '/api/transcribe') return sendJson(res, 200, await transcribe(await readJson(req)));
       throw httpError(404, 'Unbekannter Endpunkt');

@@ -32,6 +32,7 @@ export class PdfView {
     this.pageSizes = [];       // [{w,h}] in PDF-Punkten
     this.page = 1;             // erste angezeigte Seite
     this.fit = 'height';
+    this.zoom = 1;             // Faktor auf die eingepasste Größe; > 1 = scrollbar
     this.spread = 'auto';
     this.cache = new Map();    // key → { canvas, promise, used }
     this.slots = [];           // aktuell angezeigte Seiten: { page, el, layer, hl, w, h }
@@ -84,10 +85,22 @@ export class PdfView {
 
   visiblePages() { return this.slots.map((s) => s.page); }
 
-  setLayout({ fit, spread } = {}) {
+  setLayout({ fit, spread, zoom } = {}) {
     if (fit) this.fit = fit;
+    if (zoom) this.zoom = Math.max(1, Math.min(4, zoom));
     if (spread) this.spread = spread;
     if (this.doc) this.layout();
+  }
+
+  /** Bild-↓ bei Zoom: erst innerhalb des Blatts scrollen. Gibt true zurück, wenn gescrollt wurde. */
+  scrollStep(dir) {
+    const st = this.stage;
+    const max = st.scrollHeight - st.clientHeight;
+    if (max <= 4) return false;
+    if (dir > 0 && st.scrollTop >= max - 4) return false;
+    if (dir < 0 && st.scrollTop <= 4) return false;
+    st.scrollBy({ top: dir * st.clientHeight * 0.85, behavior: 'smooth' });
+    return true;
   }
 
   canNext() { const v = this.pagesFor(this.page); return v[v.length - 1] < this.pageCount; }
@@ -126,13 +139,14 @@ export class PdfView {
     const colW = (w - (count - 1) * GAP) / count;
     let scale = this.fit === 'width' ? colW / ps.w : Math.min(h / ps.h, colW / ps.w);
     if (this.fit === 'width') scale = colW / ps.w;
+    scale *= this.zoom || 1;
     return { w: Math.floor(ps.w * scale), h: Math.floor(ps.h * scale) };
   }
 
   _build(pages, dir) {
     this._epoch++;
     const spread = document.createElement('div');
-    spread.className = 'pdf-spread' + (this.fit === 'width' ? ' fit-width' : '');
+    spread.className = 'pdf-spread' + (this.fit === 'width' ? ' fit-width' : '') + (this.zoom > 1 ? ' zoomed' : '');
     const slots = pages.map((p) => {
       const size = this._cssSize(p, pages.length);
       const el = document.createElement('div');
@@ -153,6 +167,7 @@ export class PdfView {
     this.slots = slots;
     this.stage.appendChild(spread);
     this.stage.scrollTop = 0;
+    this.stage.scrollLeft = 0;
     if (old) {
       if (dir !== 0 && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
         old.classList.add('leaving');
