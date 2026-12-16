@@ -51,7 +51,32 @@
       <span class="palette" id="fingerPalette" aria-label="Finger wählen">
         <button class="digit active" data-digit="1">1</button><button class="digit" data-digit="2">2</button><button class="digit" data-digit="3">3</button><button class="digit" data-digit="4">4</button><button class="digit" data-digit="5">5</button>
       </span>
-      <button class="btn seg" data-tool="text" title="Notiz setzen (N)">Notiz</button>
+      <button class="btn seg" data-tool="text" title="Notiz setzen (N): Text, Dynamik, Pedal, Zeichen">Notiz</button>
+      <span class="palette stamps" id="stampPalette" aria-label="Art der Notiz">
+        <button class="stamp active" data-kind="text" data-value="" title="Text (danach tippen)">Text</button>
+        <button class="stamp dyn" data-kind="dynamic" data-value="pp" title="pianissimo">pp</button>
+        <button class="stamp dyn" data-kind="dynamic" data-value="p" title="piano">p</button>
+        <button class="stamp dyn" data-kind="dynamic" data-value="mp" title="mezzopiano">mp</button>
+        <button class="stamp dyn" data-kind="dynamic" data-value="mf" title="mezzoforte">mf</button>
+        <button class="stamp dyn" data-kind="dynamic" data-value="f" title="forte">f</button>
+        <button class="stamp dyn" data-kind="dynamic" data-value="ff" title="fortissimo">ff</button>
+        <button class="stamp dyn" data-kind="dynamic" data-value="cresc." title="crescendo">cresc.</button>
+        <button class="stamp dyn" data-kind="dynamic" data-value="dim." title="diminuendo">dim.</button>
+        <span class="sep"></span>
+        <button class="stamp ped" data-kind="pedal" data-value="Ped." title="Pedal treten">Ped.</button>
+        <button class="stamp ped" data-kind="pedal" data-value="✱" title="Pedal aufheben">✱</button>
+        <button class="stamp" data-kind="breath" data-value="’" title="Atemzeichen / kurz absetzen">’</button>
+        <button class="stamp" data-kind="circle" data-value="" title="Kreis: Stelle markieren">◯</button>
+        <button class="stamp" data-kind="text" data-value="!" title="Achtung">!</button>
+        <span class="sep"></span>
+        <button class="stamp acc" data-kind="accidental" data-value="♯" title="Kreuz (Erinnerung)">♯</button>
+        <button class="stamp acc" data-kind="accidental" data-value="♭" title="b (Erinnerung)">♭</button>
+        <button class="stamp acc" data-kind="accidental" data-value="♮" title="Auflösungszeichen (Erinnerung)">♮</button>
+        <span class="sep"></span>
+        <button class="stamp hand" data-kind="hand" data-value="r.H." title="rechte Hand">r.H.</button>
+        <button class="stamp hand" data-kind="hand" data-value="l.H." title="linke Hand">l.H.</button>
+        <button class="stamp" data-kind="count" data-value="1 + 2 +" title="Zählhilfe (danach anpassen)">1+2+</button>
+      </span>
       <button class="btn seg" data-tool="position" title="Takt anklicken: hier bin ich (H)">Hier bin ich</button>
     </div>
 
@@ -62,9 +87,10 @@
           <option value="single">Einzelseite</option>
           <option value="double">Doppelseite</option>
         </select>
-        <select id="selFit" class="sel" title="Einpassen">
-          <option value="height">Auf Höhe</option>
-          <option value="width">Auf Breite</option>
+        <select id="selFit" class="sel" title="Darstellung: ganze Seiten oder Takte in Zeilen neu umbrochen">
+          <option value="height">Seiten · auf Höhe</option>
+          <option value="width">Seiten · auf Breite</option>
+          <option value="rows" id="optRows">Zeilen · so viele Takte wie passen</option>
         </select>
         <button class="btn" id="btnPageMap" title="Seitenzuordnung bearbeiten (Seiten ↔ Takte)"><span class="long">Seiten ↔ Takte</span><span class="short">↔ Takte</span></button>
       </span>
@@ -103,6 +129,7 @@
     <button role="menuitem" data-act="settings">Einstellungen …<span>E</span></button>
     <button role="menuitem" data-act="fullscreen">Vollbild<span>V</span></button>
     <button role="menuitem" data-act="help">Tastenkürzel<span>?</span></button>
+    <button role="menuitem" data-act="debug">Fehlersuche: Taktrahmen und Infos<span>D</span></button>
     <hr>
     <button role="menuitem" data-act="close">Noten schließen</button>
   </div>
@@ -113,15 +140,19 @@
       <button class="btn primary listen" id="btnListen" title="Zuhören starten/stoppen (Enter)">
         <span class="dot"></span><span class="label">Zuhören</span>
       </button>
-      <select id="selInput" class="sel" title="Eingabe">
-        <option value="audio">Mikrofon</option>
-        <option value="midi">MIDI</option>
-        <option value="sim">Simulator</option>
-      </select>
-      <select id="selDevice" class="sel" title="Gerät"></select>
+      <button class="btn input-btn" id="btnInput" title="Eingabe wählen und testen (Mikrofon, MIDI, Simulator)" aria-haspopup="dialog">
+        <span class="input-kind" id="inputKind">Simulator</span><span class="input-dev" id="inputDev"></span>
+        <svg viewBox="0 0 24 24" class="caret"><path d="M7 10l5 5 5-5" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+      </button>
+      <span class="tempo-ctl" id="tempoCtl" title="Tempo des Stücks mit Bezugsnote (wie über den Noten). Der Simulator spielt so, und beim Mitverfolgen wird ungefähr dieses Tempo erwartet.">
+        <span class="stat-label">Tempo</span>
+        <select id="selBeatUnit" class="sel unit-sel" aria-label="Bezugsnote"></select>
+        <span class="eq">=</span>
+        <button class="btn icon tiny" id="btnBpmDown" title="langsamer (Umschalt: −5)" aria-label="langsamer">−</button>
+        <input id="inpBpm" class="stat-input bpm" inputmode="decimal" autocomplete="off" aria-label="Schläge pro Minute">
+        <button class="btn icon tiny" id="btnBpmUp" title="schneller (Umschalt: +5)" aria-label="schneller">+</button>
+      </span>
       <span class="sim-ctl" id="simCtl" hidden>
-        <label class="sim-tempo" title="Tempo des Simulators (relativ zur Partitur)"><span class="stat-label">Tempo</span>
-          <input type="range" id="rngSimTempoBar" min="0.5" max="2" step="0.05"> <b id="valSimTempoBar"></b></label>
         <button class="btn icon" id="btnSimSound" title="Simulator hörbar abspielen (Ton an/aus)" aria-label="Ton an/aus" aria-pressed="true">
           <svg class="snd-on" viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/><path d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="2"/></svg>
           <svg class="snd-off" viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/><path d="M16 9l6 6M22 9l-6 6" stroke="currentColor" stroke-width="2"/></svg>
@@ -175,11 +206,11 @@
         <legend>Mikrofon</legend>
         <label class="range">Empfindlichkeit: <b id="valSens"></b>
           <input type="range" id="rngSens" min="0" max="1" step="0.05"></label>
+        <p class="hint small">Gerät wählen und testen: unten links auf die Eingabe klicken.</p>
       </fieldset>
       <fieldset>
         <legend>Simulator (spielt die Noten selbst ab)</legend>
-        <label class="range">Tempo: <b id="valSimTempo"></b>
-          <input type="range" id="rngSimTempo" min="0.5" max="2" step="0.05"></label>
+        <p class="hint small">Das Tempo stellen Sie unten in der Leiste ein (mit Bezugsnote, z. B. ♪. = 92).</p>
         <label class="range">Spielfehler: <b id="valSimErr"></b>
           <input type="range" id="rngSimErr" min="0" max="0.3" step="0.01"></label>
         <label class="check"><input type="checkbox" id="chkSimSound"> Hörbar abspielen</label>
@@ -196,14 +227,17 @@
   <aside id="pageMapPanel" class="panel" hidden aria-label="Seitenzuordnung">
     <div class="panel-head"><h2>Seiten ↔ Takte</h2><button class="btn icon" data-close aria-label="Schließen"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2"/></svg></button></div>
     <div class="panel-body">
-      <p class="hint">Erster Takt jeder PDF-Seite (Taktnummer wie in der Partitur). Wird mit den Annotationen gespeichert.</p>
+      <p class="pm-status" id="pmStatus"></p>
       <div class="pm-actions">
+        <button class="btn" id="btnPmLayout" title="Seitenanfänge aus den im Notenbild gefundenen Takten übernehmen">Aus dem Notenbild</button>
+        <button class="btn" id="btnPmFrames" title="Taktrahmen und -nummern über die Noten legen (Taste D)">Taktrahmen zeigen</button>
         <button class="btn" id="btnPmEven">Gleichmäßig verteilen</button>
         <button class="btn" id="btnPmLearn" title="Beim Spielen jeweils im letzten Takt einer Seite umblättern – die Zuordnung wird mitgeschrieben">Lernmodus</button>
       </div>
       <p class="hint small" id="pmLearnHint" hidden>Lernmodus aktiv: Zuhören starten und spielen. Im <b>letzten Takt</b> jeder Seite umblättern (→, Leertaste, Pedal). Der folgende Takt wird als Anfang der nächsten Seite gespeichert.</p>
       <p class="hint small" id="pmNoScore" hidden>Ohne MusicXML-Partitur gibt es keine Takte. Laden Sie die passende MusicXML-Datei über das Menü.</p>
-      <table class="pm-table"><thead><tr><th>Seite</th><th>Erster Takt</th></tr></thead><tbody id="pmBody"></tbody></table>
+      <p class="hint small">Erster Takt jeder Seite (Nummer wie in der Partitur). Nur nötig, wenn die Takte im Notenbild nicht gefunden wurden. Wird mit den Annotationen gespeichert.</p>
+      <table class="pm-table"><thead><tr><th>Seite</th><th>Erster Takt</th><th>Takte</th></tr></thead><tbody id="pmBody"></tbody></table>
     </div>
   </aside>
 
@@ -225,12 +259,50 @@
         <div>Doppelklick</div><div>Annotation bearbeiten</div>
         <div><kbd>+</kbd> <kbd>−</kbd> / <kbd>Strg</kbd>+Mausrad</div><div>Zoom (bei PDF: danach mit Bild ↓ erst scrollen, dann blättern)</div>
         <div><kbd>V</kbd></div><div>Vollbild</div>
+        <div><kbd>D</kbd></div><div>Fehlersuche: Taktrahmen, Taktnummern und Klick-Infos einblenden</div>
         <div><kbd>E</kbd></div><div>Einstellungen</div>
         <div><kbd>O</kbd></div><div>Datei öffnen</div>
         <div><kbd>?</kbd></div><div>Diese Übersicht</div>
       </div>
     </div>
   </div>
+
+  <!-- Eingabe wählen und testen -->
+  <aside id="inputPanel" class="panel input-panel" hidden aria-label="Eingabe">
+    <div class="panel-head"><h2>Eingabe</h2><button class="btn icon" data-close aria-label="Schließen"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2"/></svg></button></div>
+    <div class="panel-body">
+      <div class="seg-row" id="inputKindRow">
+        <button class="btn seg" data-input="audio">Mikrofon</button>
+        <button class="btn seg" data-input="midi">MIDI</button>
+        <button class="btn seg" data-input="sim">Simulator</button>
+      </div>
+      <section data-for="audio">
+        <p class="in-status" id="micStatus"></p>
+        <button class="btn primary" id="btnMicAllow" hidden>Mikrofon erlauben</button>
+        <div class="dev-list" id="micList" role="radiogroup" aria-label="Mikrofon"></div>
+        <div class="mic-test">
+          <button class="btn" id="btnMicTest">Testen</button>
+          <div class="meter big" title="Pegel"><div class="meter-fill" id="micTestFill"></div></div>
+          <span class="mic-notes" id="micTestNotes" aria-live="polite"></span>
+        </div>
+        <label class="range">Empfindlichkeit: <b id="valSens2"></b>
+          <input type="range" id="rngSens2" min="0" max="1" step="0.05"></label>
+        <p class="hint small">Beim Testen ein paar Töne spielen: der Pegel sollte deutlich ausschlagen und die erkannten Töne erscheinen. Kein Ausschlag: anderes Gerät wählen, Windows-Einstellungen → Datenschutz → Mikrofon prüfen oder Programme schließen, die das Mikrofon belegen (Teams, Zoom, Discord).</p>
+      </section>
+      <section data-for="midi">
+        <p class="in-status" id="midiStatus"></p>
+        <div class="dev-list" id="midiList" role="radiogroup" aria-label="MIDI-Eingang"></div>
+        <button class="btn" id="btnMidiScan">Nach MIDI-Geräten suchen</button>
+        <p class="hint small">E-Piano per USB-Kabel anschließen und einschalten, dann suchen. MIDI ist genauer als das Mikrofon.</p>
+      </section>
+      <section data-for="sim">
+        <p class="hint">Der Simulator spielt die Noten selbst ab – zum Ausprobieren des Mitverfolgens und Blätterns ohne Klavier. Tempo unten in der Leiste.</p>
+      </section>
+    </div>
+  </aside>
+
+  <!-- Fehlersuche -->
+  <div id="debugPanel" class="debug-panel" hidden aria-live="off"></div>
 
   <div id="toasts" class="toasts" aria-live="polite"></div>
 

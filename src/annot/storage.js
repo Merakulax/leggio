@@ -25,12 +25,13 @@ function writeMigrating(key, legacyKey, value) {
 
 export const DEFAULT_SETTINGS = Object.freeze({
   theme: 'light',          // 'light' | 'dark' | 'sepia'
-  fit: 'height',           // 'height' | 'width'
+  fit: 'height',           // 'height' | 'width' | 'rows' (Takte in Zeilen neu umbrochen)
   spread: 'auto',          // 'auto' | 'single' | 'double'
   leadBeats: 2,
   sensitivity: 0.5,
   input: 'sim',            // 'audio' | 'midi' | 'sim'
   audioDeviceId: '',
+  audioDeviceLabel: '',    // Name des Mikrofons (findet es wieder, falls sich die ID ändert)
   midiInputId: '',
   simTempo: 1,             // Faktor auf das Partiturtempo
   simErrors: 0,            // 0..1 Fehlerrate im Simulator
@@ -39,6 +40,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   audioOutputId: '',       // Lautsprecher/Kopfhörer für den Simulator ('' = Standard)
   xmlZoom: 1,
   pdfZoom: 1,              // Faktor auf die eingepasste PDF-Seite
+  rowZoom: 1,              // Notengröße in der Zeilen-Ansicht (1 = wie „Seiten auf Höhe“)
   xmlMeasuresPerSystem: 0, // 0 = automatisch
   autoTurn: true,
   showHighlight: true,
@@ -109,10 +111,31 @@ export function normalizeDoc(doc, file) {
   }
   if (doc.pageMapAuto) out.pageMapAuto = true;
   if (Array.isArray(doc.items)) {
-    out.items = doc.items.filter((it) => it && (it.kind === 'finger' || it.kind === 'text') && it.anchor && it.id)
-      .map((it) => ({ id: String(it.id), kind: it.kind, value: String(it.value ?? ''), anchor: { ...it.anchor } }));
+    // Unbekannte Arten werden durchgereicht (neuere Version, andere Werkzeuge), nicht gelöscht.
+    out.items = doc.items.filter((it) => it && typeof it.kind === 'string' && it.kind && it.anchor && it.id)
+      .map((it) => {
+        const item = { ...it, id: String(it.id), kind: it.kind, value: String(it.value ?? ''), anchor: { ...it.anchor } };
+        if (it.end && typeof it.end === 'object') item.end = { ...it.end };
+        return item;
+      });
   }
+  const t = normalizeTempo(doc.tempo);
+  if (t) out.tempo = t;
+  // Takt-Layout (wo die Takte auf den Seiten stehen) – Inhalt prüft src/score/layout.js beim Benutzen
+  if (doc.layout && typeof doc.layout === 'object' && Array.isArray(doc.layout.measures)) out.layout = doc.layout;
   return out;
+}
+
+/**
+ * Stücktempo wie in MusicXML (<metronome>: beat-unit, beat-unit-dot, per-minute).
+ * @returns {{bpm:number, beatUnit:string, dots:number}|null}
+ */
+export function normalizeTempo(t) {
+  if (!t || typeof t !== 'object') return null;
+  const bpm = Number(t.bpm);
+  const units = ['whole', 'half', 'quarter', 'eighth', '16th'];
+  if (!(bpm >= 10 && bpm <= 400) || !units.includes(t.beatUnit)) return null;
+  return { bpm: Math.round(bpm * 10) / 10, beatUnit: t.beatUnit, dots: t.dots ? 1 : 0 };
 }
 
 export function downloadJSON(obj, filename) {
