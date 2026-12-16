@@ -89,9 +89,13 @@ Tonhöhenfehlern gibt es einen „Übernehmen“-Knopf.
   ~1 Cent pro System, eine typische Klavierseite (5–6 Systeme) ~5 Cent.
 - „nur Systeme mit Pixel-Auffälligkeiten“ spart Geld, übersieht aber Rhythmusfehler, die die
   Pixelprüfung nicht sehen kann.
-- Der Schlüssel liegt nur lokal (`.leggio/config.json`, nicht im Git) oder kommt aus
-  `ANTHROPIC_API_KEY` bzw. `ant auth login`. Aufgerufen wird die API vom lokalen Node-Server,
-  nicht vom Browser.
+- Der Schlüssel liegt nur lokal in der Einstellungsdatei des Benutzers, außerhalb des
+  Programmordners (Windows `%APPDATA%\Leggio\config.json`, macOS `~/Library/Application Support/Leggio/`,
+  Linux `~/.config/leggio/`, Rechte 600), oder kommt aus `ANTHROPIC_API_KEY` bzw. `ant auth login`.
+  Aufgerufen wird die API vom lokalen Node-Server, nicht vom Browser. Der Server antwortet nur auf
+  `localhost`, verlangt den Kopf `X-Leggio: 1` und lehnt fremde Origins ab.
+- Mit dem Python-Ersatzserver (ohne Node) gibt es keine Werkstatt-API und keinen Pfadschutz; er
+  liefert den ganzen Programmordner aus (inkl. `.git`). Schlüssel liegen dort aber nicht mehr.
 
 ### 5. Korrigieren und übernehmen
 Geisterkopf anklicken → ↑/↓ eine Stufe, Umschalt+↑/↓ Halbton, Entf löschen, Enter „Takt passt“,

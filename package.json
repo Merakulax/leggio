@@ -1,5 +1,5 @@
 {
-  "name": "psheethero",
+  "name": "leggio",
   "version": "0.1.0",
   "private": true,
   "description": "Lokaler Noten-Viewer mit automatischem Blattwender (Mikrofon + MIDI, Score Following) und Fingersatz-Annotationen",

@@ -1,4 +1,4 @@
-// PSheetHero – Verdrahtung der Oberfläche:
+// Leggio – Verdrahtung der Oberfläche:
 // Dateien laden → Ansicht (PDF | MusicXML) → NoteBus → ScoreFollower → PageTurner → Ansicht.
 
 import {
@@ -64,7 +64,7 @@ const S = {
   heardNote: false,
   pending: null,         // Lade-Token gegen Rennbedingungen
 };
-window.psh = S; // für Fehlersuche in der Konsole
+window.leggio = S; // für Fehlersuche in der Konsole
 
 const annots = new AnnotationManager({
   getView: () => S.view,
@@ -315,7 +315,7 @@ function showEmpty() {
 function updateTitle() {
   const t = S.score?.title || (S.files.pdf || S.files.xml)?.name?.replace(/\.[^.]+$/, '') || '–';
   $('#pieceTitle').textContent = t;
-  document.title = `${t} – PSheetHero`;
+  document.title = `${t} – Leggio`;
   let mode = '';
   if (S.kind === 'pdf') mode = S.score ? 'PDF-Modus mit Partitur' : 'PDF-Modus (ohne Partitur)';
   else if (S.kind === 'xml') mode = 'MusicXML-Modus';
@@ -1132,4 +1132,4 @@ fetch(DEMO.pdf, { method: 'HEAD' }).then((r) => { if (r.ok) $('#btnDemoPdf').hid
 }
 
 // Für automatisierte Tests
-window.pshApi = { openFiles, loadDemo, jumpToMeasure, manualTurn, setTool, startListening, stopListening, get state() { return S; } };
+window.leggioApi = { openFiles, loadDemo, jumpToMeasure, manualTurn, setTool, startListening, stopListening, get state() { return S; } };
