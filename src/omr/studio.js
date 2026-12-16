@@ -105,20 +105,35 @@ function fillSelects() {
   const ss = $('#selStyle'), sm = $('#selModel');
   const keepS = ss.value || localStorage.getItem('leggio.ws.style') || 'engraved';
   const keepM = sm.value || localStorage.getItem('leggio.ws.model') || S.status?.claude.model || 'claude-sonnet-5-5';
-  ss.innerHTML = Object.entries(styles).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('');
-  sm.innerHTML = Object.entries(models).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('');
-  ss.value = styles[keepS] ? keepS : 'engraved';
-  sm.value = models[keepM] ? keepM : Object.keys(models)[0];
+  ss.innerHTML = Object.entries(styles).map(([k, v]) => `<option value="${esc(k)}">${esc(v)}</option>`).join('');
+  sm.innerHTML = Object.entries(models).map(([k, v]) => `<option value="${esc(k)}">${esc(v)}</option>`).join('');
+  ss.value = Object.hasOwn(styles, keepS) ? keepS : 'engraved';
+  sm.value = Object.hasOwn(models, keepM) ? keepM : Object.keys(models)[0];
 }
 
 $('#selStyle').addEventListener('change', (e) => { localStorage.setItem('leggio.ws.style', e.target.value); updateButtons(); });
 $('#selModel').addEventListener('change', (e) => localStorage.setItem('leggio.ws.model', e.target.value));
-$('#btnSettings').onclick = () => { $('#dlgSettings').hidden = false; $('#inpKey').focus(); };
+$('#btnSettings').onclick = () => {
+  $('#inpAudiveris').value = S.status?.audiveris.configured || '';
+  $('#btnClearKey').hidden = S.status?.claude.source !== 'Einstellungen';
+  $('#dlgSettings').hidden = false; $('#inpKey').focus();
+};
+$('#btnClearKey').onclick = async () => {
+  try {
+    await api('/api/config', { method: 'POST', json: { clearApiKey: true } });
+    toast('Gespeicherter API-Schlüssel entfernt.');
+    $('#dlgSettings').hidden = true;
+    refreshStatus();
+  } catch (e) { toast(e.message, { error: true }); }
+};
 $$('[data-close]').forEach((b) => (b.onclick = () => (b.closest('.modal').hidden = true)));
 $('#dlgSettings').addEventListener('click', (e) => { if (e.target.id === 'dlgSettings') e.target.hidden = true; });
 $('#btnSaveSettings').onclick = async () => {
-  const body = { audiverisPath: $('#inpAudiveris').value };
+  const body = {};
+  // nur Geändertes schicken, damit nichts versehentlich gelöscht wird
+  if ($('#inpAudiveris').value.trim() !== (S.status?.audiveris.configured || '')) body.audiverisPath = $('#inpAudiveris').value.trim();
   if ($('#inpKey').value.trim()) body.apiKey = $('#inpKey').value.trim();
+  if (!Object.keys(body).length) { $('#dlgSettings').hidden = true; return; }
   try {
     await api('/api/config', { method: 'POST', json: body });
     $('#inpKey').value = '';
@@ -184,10 +199,14 @@ async function openPdf(file) {
       const id = ctx.getImageData(0, 0, canvas.width, canvas.height);
       const gray = { data: toGray(id.data, canvas.width, canvas.height), width: canvas.width, height: canvas.height };
       const analysis = analyzePage(gray);
-      S.pages.push({ num: p, canvas, gray, analysis });
+      // Nur das Graubild behalten (1 Byte/Pixel); die Anzeige wird bei Bedarf daraus gezeichnet.
+      S.pages.push({ num: p, width: canvas.width, height: canvas.height, gray, analysis });
+      canvas.width = canvas.height = 0;
+      page.cleanup();
       meta.querySelector('i').style.width = `${(100 * p) / doc.numPages}%`;
       if (p === 1) showPage(1);
     }
+    doc.destroy(); // alles Nötige steckt jetzt in S.pages
     const sys = S.pages.reduce((a, p) => a + p.analysis.systems.length, 0);
     const meas = S.pages.reduce((a, p) => a + p.analysis.systems.reduce((b, s) => b + s.measures.length, 0), 0);
     meta.innerHTML = `<b>${doc.numPages}</b> Seiten, <b>${sys}</b> Systeme, <b>${meas}</b> Taktkästen gefunden.` + (sys === 0 ? '<br><span class="bad">Keine Notenlinien gefunden – ist das ein Notenblatt? Sehr schiefe Scans erst begradigen.</span>' : '');
@@ -226,7 +245,10 @@ function resetScore() {
 // ---------------------------------------------------------------------------------------------
 // Noten beschaffen
 
-$('#btnPdf').onclick = () => { $('#filePdf').value = ''; $('#filePdf').click(); };
+$('#btnPdf').onclick = () => {
+  if (S.busy) { toast('Bitte warten, bis die laufende Erkennung/Prüfung fertig ist.'); return; }
+  $('#filePdf').value = ''; $('#filePdf').click();
+};
 $('#filePdf').onchange = (e) => e.target.files[0] && openPdf(e.target.files[0]);
 $('#btnLoadXml').onclick = () => { $('#fileXml').value = ''; $('#fileXml').click(); };
 $('#fileXml').onchange = (e) => e.target.files[0] && openScoreFile(e.target.files[0]);
@@ -253,13 +275,16 @@ $('#btnOmr').onclick = async () => {
   $('#srcMeta').innerHTML = 'Audiveris läuft (ca. 10–60 s pro Seite) …';
   try {
     const style = $('#selStyle').value;
-    const { job } = await api(`/api/omr?name=${encodeURIComponent(S.pdf.name)}&style=${style}`, { method: 'POST', body: S.pdf.bytes });
+    const { job } = await api(`/api/omr?name=${encodeURIComponent(S.pdf.name)}&style=${encodeURIComponent(style)}`, { method: 'POST', body: S.pdf.bytes });
+    const cancel = $('#btnOmrCancel');
+    cancel.hidden = false;
+    cancel.onclick = () => { cancel.disabled = true; api(`/api/omr/${job}`, { method: 'DELETE' }).catch(() => {}); };
     for (;;) {
       await sleep(1500);
       const st = await api(`/api/omr/${job}`);
       log.textContent = st.log.join('\n');
       log.scrollTop = log.scrollHeight;
-      $('#srcMeta').innerHTML = `Audiveris läuft … ${st.seconds} s${st.sheet ? `, Seite ${st.sheet} von ${S.pages.length}` : ''}`;
+      $('#srcMeta').textContent = `Audiveris läuft … ${Number(st.seconds) || 0} s${st.sheet ? `, Seite ${st.sheet} von ${S.pages.length}` : ''}`;
       if (st.state === 'done') { setXml(st.results[0].musicxml, 'audiveris', st.results[0].name); break; }
       if (st.state === 'error') throw new Error(st.error);
     }
@@ -267,6 +292,7 @@ $('#btnOmr').onclick = async () => {
     $('#srcMeta').innerHTML = `<span class="bad">${esc(e.message)}</span>`;
     toast(e.message, { error: true, ms: 7000 });
   } finally {
+    $('#btnOmrCancel').hidden = true; $('#btnOmrCancel').disabled = false;
     S.busy = false; updateButtons();
   }
 };
@@ -277,7 +303,7 @@ $('#btnTranscribe').onclick = async () => {
   S.pages.forEach((p, pi) => p.analysis.systems.forEach((sys, si) => systems.push({ page: pi + 1, si, sys })));
   if (!systems.length) { toast('Keine Systeme gefunden – nichts zum Abschreiben.', { error: true }); return; }
   const model = $('#selModel').value;
-  const est = systems.length * (1800 * PRICES[model][0] + 2500 * PRICES[model][1]) / 1e6;
+  const est = systems.length * (1800 * price(model)[0] + 2500 * price(model)[1]) / 1e6;
   if (!confirmCost(`KI-Abschrift von ${systems.length} Systemen mit ${model}: geschätzt ${euro(est)}. Fortfahren?`)) return;
   S.busy = true; updateButtons();
   const results = [];
@@ -368,7 +394,7 @@ function recompute() {
     `<b>${M}</b> Takte, <b>${notesAll}</b> Noten in der Partitur.`,
     `Pixelprüfung: <b>${notesAll ? Math.round((100 * notesOk) / notesAll) : 0} %</b> der Köpfe gefunden; ${counts.suspect || 0} Takte verdächtig, ${counts.weak || 0} unsicher${counts.missing ? `, <span class="bad">${counts.missing} ohne Platz auf der Seite</span>` : ''}.`,
     ...S.assignment.log.map((l) => `<span class="warn">${esc(l)}</span>`),
-    `Seitenzuordnung: ${S.assignment.pageMap.map((p) => `S.${p.page} ab T.${S.extracted.measures[p.firstMeasureIndex]?.number ?? p.firstMeasureIndex + 1}`).join(', ')}`,
+    `Seitenzuordnung: ${esc(S.assignment.pageMap.map((p) => `S.${p.page} ab T.${S.extracted.measures[p.firstMeasureIndex]?.number ?? p.firstMeasureIndex + 1}`).join(', '))}`,
   ].join('<br>');
   rebuildIssues();
   draw();
@@ -380,12 +406,17 @@ function recompute() {
 
 function makeIssue(o) { return { severity: 'medium', state: 'open', ...o }; }
 
-function pitchObj(str, fifths = 0) {
-  const m = /([A-Ga-g])\s*(##|#|♯|bb|b|♭)?\s*(-?\d)/.exec(String(str || ''));
+/**
+ * Tonhöhe in wissenschaftlicher Schreibweise („F#5“, „Bb3“, „C4“) lesen. Großbuchstabe, keine
+ * Buchstaben davor, keine Ziffer danach – so werden Wörter wie „Zeile 1“ oder „Note 3“ nicht gelesen.
+ * explicit: Fehlendes Vorzeichen heißt „ohne“ (so liefert Claude); sonst gilt die Tonart.
+ */
+export function pitchObj(str, fifths = 0, { explicit = false } = {}) {
+  const m = /(?<![A-Za-zÄÖÜäöüß])([A-G])(##|#|♯|bb|b|♭|n|♮)?(-?\d)(?!\d)/.exec(String(str || ''));
   if (!m) return null;
-  const alter = { '#': 1, '♯': 1, '##': 2, b: -1, '♭': -1, bb: -2 }[m[2] || ''];
-  const step = m[1].toUpperCase();
-  return { step, octave: Number(m[3]), alter: alter ?? shiftStep({ step, octave: 4 }, 0, fifths).alter };
+  const alter = { '#': 1, '♯': 1, '##': 2, b: -1, '♭': -1, bb: -2, n: 0, '♮': 0 }[m[2] || ''];
+  const step = m[1];
+  return { step, octave: Number(m[3]), alter: alter ?? (explicit ? 0 : shiftStep({ step, octave: 4 }, 0, fifths).alter) };
 }
 
 function rebuildIssues() {
@@ -445,8 +476,8 @@ function renderIssues() {
   let lastPage = undefined;
   const html = [];
   for (const it of shown) {
-    if (it.page !== lastPage) { html.push(`<li class="issue-group">${it.page ? `Seite ${it.page}` : 'Allgemein'}</li>`); lastPage = it.page; }
-    const cls = ['issue', it.severity, `src-${it.source}`, `state-${it.state}`, S.selIssue === it.key ? 'sel' : ''].join(' ');
+    if (it.page !== lastPage) { html.push(`<li class="issue-group">${it.page ? `Seite ${esc(it.page)}` : 'Allgemein'}</li>`); lastPage = it.page; }
+    const cls = esc(['issue', it.severity, `src-${it.source}`, `state-${it.state}`, S.selIssue === it.key ? 'sel' : ''].join(' '));
     const srcLabel = it.confirmed ? 'Pixel + KI' : { pixel: 'Pixel', claude: 'KI', abgleich: 'Abgleich' }[it.source] || it.source;
     const canApply = it.suggest && it.noteId && it.state === 'open';
     html.push(`<li class="${cls}" data-key="${esc(it.key)}">
@@ -466,6 +497,7 @@ $('#issueList').addEventListener('click', (e) => {
   if (!it) return;
   const act = e.target.closest('[data-act]')?.dataset.act;
   if (act === 'done' || act === 'ignore' || act === 'reopen') {
+    pushUndo();
     S.issueState.set(it.key, act === 'reopen' ? 'open' : act === 'done' ? 'done' : 'ignored');
     rebuildIssues(); draw();
     return;
@@ -498,14 +530,31 @@ $$('[data-filter]').forEach((b) => (b.onclick = () => {
 // ---------------------------------------------------------------------------------------------
 // Anzeige
 
+/** Anzeige-Canvas einer Seite aus dem Graubild; die letzten zwei werden zwischengespeichert. */
+const canvasCache = [];
+function pageCanvas(pg) {
+  const hit = canvasCache.find((c) => c.pg === pg);
+  if (hit) return hit.canvas;
+  const canvas = document.createElement('canvas');
+  canvas.width = pg.width; canvas.height = pg.height;
+  const ctx = canvas.getContext('2d');
+  const img = ctx.createImageData(pg.width, pg.height);
+  const g = pg.gray.data, d = img.data;
+  for (let i = 0, j = 0; i < g.length; i++, j += 4) { d[j] = d[j + 1] = d[j + 2] = g[i]; d[j + 3] = 255; }
+  ctx.putImageData(img, 0, 0);
+  canvasCache.unshift({ pg, canvas });
+  if (canvasCache.length > 2) canvasCache.pop();
+  return canvas;
+}
+
 function showPage(n) {
   if (!S.pages.length) return;
   S.page = Math.max(1, Math.min(S.pages.length, n));
   const pg = S.pages[S.page - 1];
   const cv = $('#cvPage'), ov = $('#cvOverlay');
-  cv.width = ov.width = pg.canvas.width;
-  cv.height = ov.height = pg.canvas.height;
-  cv.getContext('2d').drawImage(pg.canvas, 0, 0);
+  cv.width = ov.width = pg.width;
+  cv.height = ov.height = pg.height;
+  cv.getContext('2d').drawImage(pageCanvas(pg), 0, 0);
   $('#pageInfo').textContent = `Seite ${S.page} / ${S.pages.length}`;
   layoutPage();
   draw();
@@ -516,7 +565,7 @@ function layoutPage() {
   if (!pg) return;
   const wrap = $('#canvasWrap');
   const availW = wrap.clientWidth - 28, availH = wrap.clientHeight - 28;
-  const aspect = pg.canvas.width / pg.canvas.height;
+  const aspect = pg.width / pg.height;
   let w = Math.min(availW, availH * aspect);
   if (S.zoom !== 1) w = availW * S.zoom;
   $('#pageBox').style.width = `${Math.round(w)}px`;
@@ -612,7 +661,47 @@ function updateInspector() {
   $('#btnUndo').disabled = !S.undo.length;
 }
 
-function pushUndo() { S.undo.push({ xml: S.xmlText, edited: new Set(S.edited), reviewed: new Set(S.reviewed), boxEdits: { ignore: new Set(S.boxEdits.ignore), merge: new Set(S.boxEdits.merge) } }); if (S.undo.length > 100) S.undo.shift(); }
+function pushUndo() {
+  S.undo.push({
+    xml: S.xmlText, edited: new Set(S.edited), reviewed: new Set(S.reviewed), issueState: new Map(S.issueState),
+    claudeIssues: S.claudeIssues.map((i) => ({ ...i })), boxEdits: { ignore: new Set(S.boxEdits.ignore), merge: new Set(S.boxEdits.merge) },
+  });
+  if (S.undo.length > 100) S.undo.shift();
+}
+
+/**
+ * Nach dem Entfernen eines Notenelements rücken die IDs („Takt:Stimme:Nr“) der folgenden Noten im
+ * selben Takt um eins nach vorn. Alle gespeicherten Bezüge mitziehen, sonst trifft „Übernehmen“
+ * später die falsche Note.
+ */
+function shiftIdsAfterDelete(id) {
+  const [mi, pi, seq] = id.split(':').map(Number);
+  const map = (x) => {
+    if (!x) return x;
+    const [a, b, c] = x.split(':').map(Number);
+    if (a !== mi || b !== pi) return x;
+    if (c === seq) return null;
+    return c > seq ? `${a}:${b}:${c - 1}` : x;
+  };
+  S.edited = new Set([...S.edited].map(map).filter(Boolean));
+  for (const ci of S.claudeIssues) ci.noteId = map(ci.noteId);
+  const st = new Map();
+  for (const [k, v] of S.issueState) {
+    const m = /^px:(\d+:\d+:\d+):(.*)$/.exec(k);
+    if (!m) { st.set(k, v); continue; }
+    const nid = map(m[1]);
+    if (nid) st.set(`px:${nid}:${m[2]}`, v);
+  }
+  S.issueState = st;
+}
+
+/** Wird das Notenelement entfernt (Akkordton) oder nur zur Pause (Einzelnote)? Wie in edit.js. */
+function removesNoteElement(n) {
+  if (n.note.chord) return true;
+  const [mi, pi, seq] = n.id.split(':').map(Number);
+  const next = S.extracted.measures[mi]?.notes.find((x) => x.id === `${mi}:${pi}:${seq + 1}`);
+  return !!next?.chord;
+}
 
 function applyPitch(noteId, p) {
   try {
@@ -642,7 +731,9 @@ function editSelected(kind) {
     applyPitch(n.id, { step: cur.step, octave: cur.octave, alter });
   } else if (kind === 'delete') {
     pushUndo();
+    const removesElement = removesNoteElement(n);
     S.xmlText = applyEdits(S.xmlText, [{ id: n.id, op: 'delete' }]);
+    if (removesElement) shiftIdsAfterDelete(n.id);
     S.selected = { measureIndex: mi, noteId: null };
     recompute(); updateInspector();
   }
@@ -666,12 +757,16 @@ function undo() {
   const u = S.undo.pop();
   if (!u) return;
   S.xmlText = u.xml; S.edited = u.edited; S.reviewed = u.reviewed; S.boxEdits = u.boxEdits;
+  S.issueState = u.issueState; S.claudeIssues = u.claudeIssues;
   recompute(); updateInspector();
 }
 
 window.addEventListener('keydown', (e) => {
+  if (!$('#dlgSettings').hidden) { if (e.key === 'Escape') $('#dlgSettings').hidden = true; return; }
   if (e.target.matches('input, select, textarea')) return;
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); return; }
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); return; }
+  if (e.ctrlKey || e.metaKey || e.altKey) return; // Browser-Kürzel nicht abfangen
+  if (e.key === 'Enter' && e.target.closest('button, a, [role="button"]')) return; // Enter gehört dem Knopf
   const n = selectedNote();
   switch (e.key) {
     case 'ArrowUp': if (n) { e.preventDefault(); editSelected(e.shiftKey ? 'sharp' : 'up'); } break;
@@ -703,15 +798,15 @@ window.addEventListener('keydown', (e) => {
 /** Ausschnitt eines Systems als PNG (optional mit Overlay). */
 function cropSystem(pg, sys, { overlay = false, placed = [] } = {}) {
   const s = sys.spacing;
-  const x0 = Math.max(0, Math.round(sys.x0 - 2 * s)), x1 = Math.min(pg.canvas.width, Math.round(sys.x1 + 1.5 * s));
-  const y0 = Math.max(0, Math.round(sys.top - 4.5 * s)), y1 = Math.min(pg.canvas.height, Math.round(sys.bottom + 4 * s));
+  const x0 = Math.max(0, Math.round(sys.x0 - 2 * s)), x1 = Math.min(pg.width, Math.round(sys.x1 + 1.5 * s));
+  const y0 = Math.max(0, Math.round(sys.top - 4.5 * s)), y1 = Math.min(pg.height, Math.round(sys.bottom + 4 * s));
   const w = x1 - x0, h = y1 - y0;
   const scale = Math.min(1, 1500 / w);
   const c = document.createElement('canvas');
   c.width = Math.round(w * scale); c.height = Math.round(h * scale);
   const ctx = c.getContext('2d');
   ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
-  ctx.drawImage(pg.canvas, x0, y0, w, h, 0, 0, c.width, c.height);
+  ctx.drawImage(pageCanvas(pg), x0, y0, w, h, 0, 0, c.width, c.height);
   if (overlay) {
     ctx.save();
     ctx.scale(scale, scale);
@@ -722,9 +817,11 @@ function cropSystem(pg, sys, { overlay = false, placed = [] } = {}) {
   return { dataUrl: c.toDataURL('image/png'), x0, y0, w, h };
 }
 
+function price(model) { return Object.hasOwn(PRICES, model) ? PRICES[model] : PRICES['claude-sonnet-5-5']; }
+
 function addUsage(r) {
   const u = r.usage || {};
-  const [pi, po] = PRICES[r.model] || PRICES['claude-sonnet-5-5'];
+  const [pi, po] = price(r.model);
   S.usage.in += u.input_tokens || 0;
   S.usage.out += u.output_tokens || 0;
   S.usage.cost += ((u.input_tokens || 0) * pi + (u.output_tokens || 0) * po) / 1e6;
@@ -749,9 +846,12 @@ async function runCheck(pageNums) {
   }
   if (!jobs.length) { toast('Nichts zu prüfen.'); return; }
   const model = $('#selModel').value;
-  const est = jobs.length * (2600 * PRICES[model][0] + 900 * PRICES[model][1]) / 1e6;
+  const est = jobs.length * (2600 * price(model)[0] + 900 * price(model)[1]) / 1e6;
   if (jobs.length > 3 && !confirmCost(`${jobs.length} Systeme mit ${model} prüfen: geschätzt ${euro(est)}. Fortfahren?`)) return;
   S.busy = true; updateButtons();
+  const total = jobs.length;
+  const progress = document.createElement('div');
+  $('#checkMeta').append(progress);
   const staffNames = Array.from({ length: S.extracted.staffCount }, (_, k) => `Zeile ${k + 1}`);
   let done = 0, failed = 0;
   // vorhandene KI-Meldungen dieser Systeme ersetzen
@@ -774,14 +874,16 @@ async function runCheck(pageNums) {
         if (/Schlüssel|Zugang|401/.test(e.message)) { jobs.length = 0; }
       }
       done++;
-      $('#checkMeta').innerHTML += `<br>Geprüft: ${done}${failed ? `, ${failed} fehlgeschlagen` : ''}`;
+      progress.textContent = `Geprüft: ${done} von ${total}${failed ? `, ${failed} fehlgeschlagen` : ''}`;
       rebuildIssues(); draw();
     }
   };
   try { await Promise.all([worker(), worker()]); } finally {
     S.busy = false; updateButtons();
     addUsage({ usage: {}, model });
-    $('#checkMeta').innerHTML += `<br>Fertig: ${done} Systeme geprüft.`;
+    const fin = document.createElement('div');
+    fin.textContent = `Fertig: ${done} Systeme geprüft${failed ? `, ${failed} fehlgeschlagen` : ''}.`;
+    $('#checkMeta').append(fin);
   }
 }
 
@@ -790,25 +892,26 @@ function ingestClaude(job, crop, data) {
   const base = `${job.pn}:${job.si}`;
   (data.issues || []).forEach((iss, k) => {
     const pm = byNumber.get(String(iss.measure)) || null;
-    const x = iss.position >= 0 ? crop.x0 + iss.position * crop.w : pm ? (pm.box.x0 + pm.box.x1) / 2 : crop.x0 + crop.w / 2;
+    const x = typeof iss.position === 'number' && iss.position >= 0 && iss.position <= 1 ? crop.x0 + iss.position * crop.w : pm ? (pm.box.x0 + pm.box.x1) / 2 : crop.x0 + crop.w / 2;
     const staff = pm?.staves[Math.max(0, (iss.staff || 1) - 1)] || pm?.staves[0];
     const y = staff ? (staff.top + staff.bottom) / 2 : crop.y0 + crop.h / 2;
     // passende Note suchen (für „Übernehmen“): gleiche Zeile, erkannte Tonhöhe passt zu „found“, nächstgelegen
     let noteId = null, suggest = null;
     if (pm && ['pitch', 'accidental', 'octave'].includes(iss.kind)) {
-      const found = pitchObj(iss.found);
+      const found = pitchObj(iss.found, 0, { explicit: true });
       const cands = pm.notes.filter((n) => !n.rest && (!iss.staff || n.staff === iss.staff - 1));
       const match = cands.filter((n) => found && n.note.step === found.step && n.note.octave === found.octave);
       const pool = match.length ? match : cands;
       const best = pool.sort((a, b) => Math.abs(a.x - x) - Math.abs(b.x - x))[0];
       if (best) noteId = best.id;
-      const exp = pitchObj(iss.expected, S.extracted.measures[pm.measureIndex]?.keyFifths || 0);
+      const exp = pitchObj(iss.expected, 0, { explicit: true }); // Claude schreibt das klingende Vorzeichen aus
       if (exp && noteId) suggest = exp;
     }
     const kindDe = { pitch: 'Tonhöhe', accidental: 'Vorzeichen', octave: 'Oktave', rhythm: 'Rhythmus', missing_note: 'fehlt', extra_note: 'zu viel', rest: 'Pause', tie: 'Bindung', clef: 'Schlüssel', key: 'Tonart', time: 'Taktart', barline: 'Taktstrich', measure_alignment: 'Zuordnung', chord_symbol: 'Akkord', other: 'Sonstiges' }[iss.kind] || iss.kind;
     S.claudeIssues.push({
-      key: `ai:${base}:${iss.measure}:${iss.kind}:${k}:${iss.found}`, sysKey: base, source: 'claude', kind: kindDe, severity: iss.severity,
+      key: `ai:${base}:${iss.measure}:${iss.kind}:${k}:${iss.found}`, sysKey: base, source: 'claude', kind: kindDe,
       measureIndex: pm ? pm.measureIndex : null, number: iss.measure, page: job.pn, x, y, noteId, suggest,
+      severity: ['low', 'medium', 'high'].includes(iss.severity) ? iss.severity : 'medium',
       title: `Takt ${iss.measure}${iss.staff ? `, Zeile ${iss.staff}` : ''}`,
       description: iss.description,
       fix: [iss.found && `erkannt: ${iss.found}`, iss.expected && `im Bild: ${iss.expected}`].filter(Boolean).join(' · '),
@@ -833,7 +936,12 @@ async function save() {
       open: S.issues.filter((i) => i.state === 'open').length,
     },
   };
-  await putEntry(entry);
+  try {
+    await putEntry(entry);
+  } catch (e) {
+    if (e?.name === 'QuotaExceededError') throw new Error('Browser-Speicher voll. Ältere Werkstatt-Stände löschen (Browser-Einstellungen → Websitedaten für localhost) oder die MusicXML herunterladen.');
+    throw e;
+  }
 }
 
 $('#btnOpenLeggio').onclick = async () => {
@@ -873,6 +981,7 @@ window.addEventListener('dragleave', (e) => { if (!hasFiles(e)) return; dragDept
 window.addEventListener('drop', async (e) => {
   if (!hasFiles(e)) return;
   e.preventDefault(); dragDepth = 0; $('#dropOverlay').hidden = true;
+  if (S.busy) { toast('Bitte warten, bis die laufende Erkennung/Prüfung fertig ist.'); return; }
   const files = [...e.dataTransfer.files];
   const pdf = files.find((f) => /\.pdf$/i.test(f.name) || f.type === 'application/pdf');
   const other = files.find((f) => f !== pdf);

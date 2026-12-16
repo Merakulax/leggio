@@ -7,9 +7,9 @@
  */
 
 import { spawn } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { statSync } from 'node:fs';
 import { readFile, readdir } from 'node:fs/promises';
-import { basename, delimiter, join } from 'node:path';
+import { basename, delimiter, isAbsolute, join } from 'node:path';
 import { extractMxl } from '../src/score/musicxml.js';
 
 export function audiverisCandidates(configured) {
@@ -17,30 +17,71 @@ export function audiverisCandidates(configured) {
   if (configured) c.push(configured);
   if (process.env.AUDIVERIS) c.push(process.env.AUDIVERIS);
   const pf = [process.env.ProgramFiles, process.env['ProgramFiles(x86)'], process.env.LOCALAPPDATA && join(process.env.LOCALAPPDATA, 'Programs')].filter(Boolean);
-  for (const base of pf) c.push(join(base, 'Audiveris', 'Audiveris.exe'), join(base, 'Audiveris', 'bin', 'Audiveris.bat'));
+  // .exe vor .bat: die .exe läuft ohne cmd.exe dazwischen
+  for (const base of pf) c.push(join(base, 'Audiveris', 'Audiveris.exe'), join(base, 'Audiveris', 'bin', 'Audiveris.exe'), join(base, 'Audiveris', 'bin', 'Audiveris.bat'));
   c.push('/opt/audiveris/bin/Audiveris', '/opt/audiveris/bin/audiveris', '/usr/bin/audiveris', '/usr/local/bin/audiveris',
     '/Applications/Audiveris.app/Contents/MacOS/Audiveris');
   for (const dir of (process.env.PATH || '').split(delimiter)) {
     if (!dir) continue;
-    for (const n of ['audiveris', 'Audiveris', 'audiveris.exe', 'Audiveris.exe', 'audiveris.bat', 'Audiveris.bat']) c.push(join(dir, n));
+    for (const n of ['audiveris', 'Audiveris', 'audiveris.exe', 'Audiveris.exe', 'audiveris.bat', 'Audiveris.bat', 'audiveris.cmd', 'Audiveris.cmd']) c.push(join(dir, n));
   }
   return c;
 }
 
-export function findAudiveris(configured) { return audiverisCandidates(configured).find((p) => p && existsSync(p)) || null; }
+const isFile = (p) => { try { return statSync(p).isFile(); } catch { return false; } };
+
+/** Gültiger Audiveris-Pfad? Liefert eine Fehlermeldung oder null. Nur Programme namens „audiveris“. */
+export function checkAudiverisPath(p) {
+  if (!isAbsolute(p)) return 'Bitte den vollständigen Pfad zu Audiveris angeben.';
+  if (!/^audiveris(\.exe|\.bat|\.cmd)?$/i.test(basename(p))) return 'Der Pfad muss auf das Audiveris-Programm zeigen (Audiveris.exe, Audiveris.bat oder audiveris).';
+  if (!isFile(p)) return 'Unter diesem Pfad gibt es keine Datei.';
+  return null;
+}
+
+export function findAudiveris(configured) {
+  return audiverisCandidates(configured).find((p, i) => p && isFile(p) && (i > 0 || !configured || !checkAudiverisPath(p))) || null;
+}
+
+/** Argument für cmd.exe in Anführungszeichen; Zeichen, die cmd auch dort auswertet, werden abgelehnt. */
+export function cmdQuote(a) {
+  if (/["%!\r\n\0]/.test(a)) throw new Error(`Pfad enthält Zeichen, die unter Windows nicht sicher übergeben werden können: ${a}`);
+  return `"${a}"`;
+}
+
+/** Startbefehl: .bat/.cmd laufen über cmd.exe mit vollständig gequoteter Zeile, alles andere ohne Shell. */
+export function spawnSpec(exe, args, platform = process.platform) {
+  if (/\.(bat|cmd)$/i.test(exe)) {
+    if (platform !== 'win32') return { file: exe, args, options: {} };
+    const line = [exe, ...args].map(cmdQuote).join(' ');
+    return { file: process.env.ComSpec || 'cmd.exe', args: ['/d', '/s', '/c', `"${line}"`], options: { windowsVerbatimArguments: true } };
+  }
+  return { file: exe, args, options: {} };
+}
+
+/** Prozess samt Kindern beenden (unter Windows startet die .bat ein java.exe). */
+function killTree(child) {
+  if (!child || child.exitCode !== null) return;
+  if (process.platform === 'win32' && child.pid) {
+    spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true }).on('error', () => child.kill());
+  } else {
+    child.kill('SIGTERM');
+  }
+}
 
 /**
- * @param {{pdfPath:string, outDir:string, exe:string|null, font?:string|null, log?:string[], onChild?:Function, onSheet?:Function}} o
+ * @param {{pdfPath:string, outDir:string, exe:string|null, font?:string|null, log?:string[], onKill?:Function, onSheet?:Function}} o
  */
-export function runAudiveris({ pdfPath, outDir, exe, font, log = [], onChild, onSheet }) {
+export function runAudiveris({ pdfPath, outDir, exe, font, log = [], onKill, onSheet }) {
   if (!exe) return Promise.reject(Object.assign(new Error('Audiveris wurde nicht gefunden. Installieren (github.com/Audiveris/audiveris/releases) oder den Pfad in den Werkstatt-Einstellungen eintragen.'), { status: 503 }));
   const args = ['-batch', '-transcribe', '-export', '-output', outDir];
   if (font) args.push('-constant', `org.audiveris.omr.ui.symbol.MusicFont.defaultMusicFamily=${font}`);
   args.push('--', pdfPath);
   log.push(`$ ${basename(exe)} ${args.join(' ')}`);
   return new Promise((resolve, reject) => {
-    const child = spawn(exe, args, { shell: /\.(bat|cmd)$/i.test(exe), windowsHide: true });
-    onChild?.(child);
+    let spec;
+    try { spec = spawnSpec(exe, args); } catch (e) { reject(e); return; }
+    const child = spawn(spec.file, spec.args, { ...spec.options, shell: false, windowsHide: true });
+    onKill?.(() => killTree(child));
     const onData = (d) => {
       for (const line of String(d).split(/\r?\n/)) {
         if (!line.trim()) continue;
@@ -68,7 +109,7 @@ export async function collectOutput(outDir) {
     }
   }
   await walk(outDir);
-  found.sort();
+  found.sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
   const results = [];
   for (const p of found) {
     const bytes = new Uint8Array(await readFile(p));

@@ -7,7 +7,7 @@ if %errorlevel%==0 (
   rem Einmalig: Claude-SDK für die Werkstatt (KI-Prüfung) installieren
   if not exist node_modules\@anthropic-ai\sdk (
     echo Installiere Abhaengigkeiten fuer die Werkstatt ...
-    call npm install --omit=dev --no-audit --no-fund
+    call npm ci --omit=dev --no-audit --no-fund --fetch-retries=1 --fetch-timeout=20000 || echo Hinweis: Abhaengigkeiten nicht installiert, KI-Pruefung erst nach npm install.
   )
   start "" http://localhost:%PORT%/
   node tools\serve.mjs %PORT%

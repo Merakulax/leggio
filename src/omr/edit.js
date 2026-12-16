@@ -75,6 +75,33 @@ function fifthsAt(part, measure) {
 }
 
 /**
+ * Welches Vorzeichen gilt vor dieser Note für step+octave? Ein früheres Vorzeichen im selben Takt
+ * (gleiche Notenzeile) gilt bis zum Taktstrich, sonst die Tonart.
+ */
+function alterInEffect(part, measure, note, step, octave) {
+  const staffOf = (n) => child(n, 'staff')?.text.trim() || '1';
+  const staff = staffOf(note);
+  let alter = keyAlter(fifthsAt(part, measure), step);
+  for (const n of measure.children) {
+    if (n === note) break;
+    if (n.name !== 'note' || staffOf(n) !== staff) continue;
+    const p = child(n, 'pitch');
+    if (!p || child(p, 'step')?.text.trim() !== step || Number(child(p, 'octave')?.text) !== octave) continue;
+    alter = Number(child(p, 'alter')?.text || 0);
+  }
+  return alter;
+}
+
+/** Alles entfernen, was zu einer klingenden Note gehört, damit eine saubere Pause übrig bleibt. */
+function toRest(note) {
+  const p = child(note, 'pitch') || child(note, 'unpitched');
+  if (p) note.children.splice(note.children.indexOf(p), 1, el('rest'));
+  note.children = note.children.filter((c) => !['accidental', 'stem', 'beam', 'tie', 'notehead', 'lyric'].includes(c.name));
+  for (const n of note.children.filter((c) => c.name === 'notations')) n.children = n.children.filter((c) => !['tied', 'slur', 'arpeggiate'].includes(c.name));
+  note.children = note.children.filter((c) => c.name !== 'notations' || c.children.length);
+}
+
+/**
  * Änderungen anwenden.
  * @param {string} xmlText
  * @param {Array<{id:string, op:'pitch', step:string, alter:number, octave:number} | {id:string, op:'delete'} | {id:string, op:'rest'}>} edits
@@ -98,9 +125,9 @@ export function applyEdits(xmlText, edits) {
       p.children = [el('step', e.step)];
       if (e.alter) p.children.push(el('alter', e.alter));
       p.children.push(el('octave', e.octave));
-      // Vorzeichen-Anzeige: nur wenn es von der Tonart abweicht
+      // Vorzeichen-Anzeige: nur wenn es von dem abweicht, was an dieser Stelle ohnehin gilt
       const acc = child(note, 'accidental');
-      const want = e.alter !== keyAlter(fifthsAt(part, measure), e.step);
+      const want = (e.alter || 0) !== alterInEffect(part, measure, note, e.step, e.octave);
       const name = { 2: 'double-sharp', 1: 'sharp', 0: 'natural', '-1': 'flat', '-2': 'flat-flat' }[e.alter] || 'natural';
       if (want) {
         if (acc) acc.text = name;
@@ -111,12 +138,8 @@ export function applyEdits(xmlText, edits) {
       } else if (acc) {
         note.children.splice(note.children.indexOf(acc), 1);
       }
-      note.attrs['data-leggio'] = 'korrigiert';
     } else if (e.op === 'rest') {
-      const p = child(note, 'pitch');
-      if (p) note.children.splice(note.children.indexOf(p), 1, el('rest'));
-      const acc = child(note, 'accidental');
-      if (acc) note.children.splice(note.children.indexOf(acc), 1);
+      toRest(note);
     } else if (e.op === 'delete') {
       // Akkordton: einfach entfernen; Hauptnote eines Akkords: nächster Akkordton übernimmt
       const idx = measure.children.indexOf(note);
@@ -128,15 +151,10 @@ export function applyEdits(xmlText, edits) {
         measure.children.splice(idx, 1);
       } else {
         // Einzelnote: in Pause umwandeln, damit die Taktdauer stimmt
-        const p = child(note, 'pitch');
-        if (p) note.children.splice(note.children.indexOf(p), 1, el('rest'));
-        for (const n of ['accidental', 'stem', 'beam', 'tie']) { const c = child(note, n); if (c) note.children.splice(note.children.indexOf(c), 1); }
+        toRest(note);
       }
     }
   }
-  // data-leggio ist kein MusicXML-Attribut: vor dem Schreiben entfernen (nur intern genutzt)
-  const strip = (n) => { delete n.attrs['data-leggio']; n.children.forEach(strip); };
-  strip(root);
   return serializeXML(root);
 }
 

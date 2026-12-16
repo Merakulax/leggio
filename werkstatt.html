@@ -46,6 +46,7 @@
             </label>
             <div class="stack">
               <button class="btn primary" id="btnOmr" disabled title="PDF mit Audiveris in MusicXML umwandeln">Mit Audiveris erkennen</button>
+              <button class="btn" id="btnOmrCancel" hidden title="Laufende Erkennung abbrechen">Abbrechen</button>
               <button class="btn" id="btnLoadXml" disabled title="Vorhandene MusicXML (.musicxml, .xml, .mxl) oder MIDI (.mid) zur PDF legen">MusicXML / MIDI dazulegen …</button>
               <button class="btn" id="btnTranscribe" disabled title="Experimentell: Claude liest jedes System (für Handschrift/Real Book)">Mit KI abschreiben <small>experimentell</small></button>
             </div>
@@ -191,7 +192,7 @@
           <input type="text" id="inpAudiveris" placeholder="z. B. C:\Program Files\Audiveris\Audiveris.exe (leer = automatisch suchen)">
         </label>
         <p class="hint" id="audiverisHint"></p>
-        <div class="stack row"><button class="btn primary" id="btnSaveSettings">Speichern</button></div>
+        <div class="stack row"><button class="btn primary" id="btnSaveSettings">Speichern</button><button class="btn" id="btnClearKey" hidden>Gespeicherten Schlüssel entfernen</button></div>
       </div>
     </div>
   </div>

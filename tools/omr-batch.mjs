@@ -10,10 +10,11 @@
  */
 
 import { existsSync } from 'node:fs';
-import { mkdtemp, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { copyFile, lstat, mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, extname } from 'node:path';
 import { findAudiveris, runAudiveris, collectOutput } from './audiveris.mjs';
+import { configDir, loadConfig } from './config.mjs';
 
 const args = process.argv.slice(2);
 const flags = new Set(args.filter((a) => a.startsWith('--')));
@@ -22,11 +23,12 @@ if (!inputs.length) {
   console.log('Aufruf: node tools/omr-batch.mjs <ordner-oder-pdf> [...] [--jazz] [--force]');
   process.exit(1);
 }
-const exe = findAudiveris();
+const exe = findAudiveris((await loadConfig(configDir())).audiverisPath);
 if (!exe) { console.error('Audiveris nicht gefunden. AUDIVERIS=<Pfad zur Audiveris.exe> setzen.'); process.exit(2); }
 
 async function collect(p, out) {
-  const st = await stat(p);
+  const st = await lstat(p);
+  if (st.isSymbolicLink()) return; // keine Verknüpfungen verfolgen (Schleifen)
   if (st.isDirectory()) { for (const e of await readdir(p)) await collect(join(p, e), out); }
   else if (extname(p).toLowerCase() === '.pdf') out.push(p);
 }
@@ -42,8 +44,13 @@ for (const [k, pdf] of pdfs.entries()) {
   const dir = await mkdtemp(join(tmpdir(), 'leggio-batch-'));
   const log = [];
   try {
-    await runAudiveris({ pdfPath: pdf, outDir: dir, exe, font: flags.has('--jazz') ? 'FinaleJazz' : null, log });
-    const res = await collectOutput(dir);
+    // Kopie mit festem Namen: Dateinamen wie „Simon & Garfunkel.pdf“ gelangen so nie in eine Befehlszeile.
+    const input = join(dir, 'input.pdf');
+    await copyFile(pdf, input);
+    const outDir = join(dir, 'out');
+    await mkdir(outDir);
+    await runAudiveris({ pdfPath: input, outDir, exe, font: flags.has('--jazz') ? 'FinaleJazz' : null, log });
+    const res = await collectOutput(outDir);
     if (!res.length) throw new Error('keine MusicXML exportiert');
     await writeFile(target, res[0].musicxml);
     ok++;
@@ -57,3 +64,4 @@ for (const [k, pdf] of pdfs.entries()) {
   }
 }
 console.log(`Fertig: ${ok} erkannt, ${skipped} übersprungen, ${failed} fehlgeschlagen.`);
+process.exitCode = failed ? 1 : 0;
