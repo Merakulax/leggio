@@ -16,6 +16,7 @@
   "optionalDependencies": {
     "@napi-rs/canvas": "^1.2.1",
     "pdfjs-dist": "6.5.438",
-    "pdf-lib": "^1.17.1"
+    "pdf-lib": "^1.17.1",
+    "verovio": "^6.4.1"
   }
 }
