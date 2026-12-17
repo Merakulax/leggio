@@ -44,6 +44,20 @@
             <label class="field">Notenbild
               <select class="sel" id="selStyle"></select>
             </label>
+            <details class="switches" id="swBox">
+              <summary>Erkennungs-Schalter <span class="sw-sum" id="swSum"></span></summary>
+              <p class="hint">Audiveris sucht manches nur, wenn es eingeschaltet ist – ab Werk z. B. keine Vorschlagsnoten und keinen Fingersatz. Claude schaut vorab auf einige Seiten und schlägt die Schalter vor; jedes Häkchen lässt sich von Hand ändern.</p>
+              <div class="sw-scan">
+                <span id="swStatus" class="sw-status">Noch nicht geprüft.</span>
+                <button class="btn small" id="btnPrescan" disabled title="Claude schaut auf bis zu 4 Seiten und erkennt Merkmale">Vorab prüfen</button>
+              </div>
+              <div class="sw-opts">
+                <label class="field">Modell für den Vorabscan <select class="sel" id="selPrescanModel"></select></label>
+                <label class="check"><input type="checkbox" id="chkAutoPrescan"> nach dem Laden einer PDF automatisch prüfen</label>
+              </div>
+              <ul class="sw-list" id="swList"></ul>
+              <button class="btn small" id="btnSwReset" hidden title="Alle Änderungen von Hand verwerfen">Handänderungen zurücksetzen</button>
+            </details>
             <p class="hint">Audiveris liest die Noten aus der PDF (lokal, kostenlos, je Seite ca. 10–30 s).</p>
             <div class="stack">
               <button class="btn primary" id="btnOmr" disabled title="PDF mit Audiveris in MusicXML umwandeln">Noten erkennen (Audiveris)</button>

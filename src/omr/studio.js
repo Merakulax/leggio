@@ -15,6 +15,7 @@ import { transcriptionToMusicXML } from './transcription.js';
 import { getEntry, putEntry } from './store.js';
 import { buildMeasureLayout } from '../score/layout.js';
 import { fetchLibraryFile, saveScoreBeside, rememberRecent } from '../library.js';
+import { pickPages, planBands, limitBands, effectiveSwitches } from './prescan.js';
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
@@ -47,6 +48,7 @@ const S = {
   filter: 'open',
   usage: { in: 0, out: 0, cost: 0 },
   busy: false,
+  prescan: { state: 'idle', result: null, suggested: null, overrides: {}, error: '' }, // Vorabscan → Audiveris-Schalter
 };
 window.leggioWerkstatt = S;
 
@@ -119,10 +121,18 @@ function fillSelects() {
   sm.innerHTML = Object.entries(models).map(([k, v]) => `<option value="${esc(k)}">${esc(v)}</option>`).join('');
   ss.value = Object.hasOwn(styles, keepS) ? keepS : 'engraved';
   sm.value = Object.hasOwn(models, keepM) ? keepM : Object.keys(models)[0];
+  const sp = $('#selPrescanModel');
+  const keepP = sp.value || localStorage.getItem('leggio.ws.prescanModel') || S.status?.claude.prescanModel || 'claude-haiku-5-5';
+  sp.innerHTML = Object.entries(models).map(([k, v]) => `<option value="${esc(k)}">${esc(v)}</option>`).join('');
+  sp.value = Object.hasOwn(models, keepP) ? keepP : Object.keys(models)[0];
+  $('#chkAutoPrescan').checked = localStorage.getItem('leggio.ws.autoPrescan') !== '0';
+  renderSwitches();
 }
 
 $('#selStyle').addEventListener('change', (e) => { localStorage.setItem('leggio.ws.style', e.target.value); updateButtons(); });
 $('#selModel').addEventListener('change', (e) => localStorage.setItem('leggio.ws.model', e.target.value));
+$('#selPrescanModel').addEventListener('change', (e) => localStorage.setItem('leggio.ws.prescanModel', e.target.value));
+$('#chkAutoPrescan').addEventListener('change', (e) => localStorage.setItem('leggio.ws.autoPrescan', e.target.checked ? '1' : '0'));
 $('#btnSettings').onclick = () => {
   $('#inpAudiveris').value = S.status?.audiveris.configured || '';
   $('#btnClearKey').hidden = S.status?.claude.source !== 'Einstellungen';
@@ -163,6 +173,7 @@ function updateButtons() {
   $('#btnLoadXml').disabled = !hasPdf || busy;
   const claudeOk = !!(S.status?.claude.sdk);
   $('#btnTranscribe').disabled = !hasPdf || busy || !claudeOk;
+  $('#btnPrescan').disabled = !hasPdf || busy || !claudeOk || S.prescan.state === 'running';
   $('#btnCheckPage').disabled = !hasXml || busy || !claudeOk;
   $('#btnCheckAll').disabled = !hasXml || busy || !claudeOk;
   for (const id of ['#btnOpenLeggio', '#btnDownload', '#btnReport']) $(id).disabled = !hasXml || busy;
@@ -172,6 +183,129 @@ function updateButtons() {
   $('#btnOmr').classList.toggle('primary', !jazz);
   if (jazz || !S.status?.audiveris.found) $('#altSrc').open = true;
 }
+
+// ---------------------------------------------------------------------------------------------
+// Erkennungs-Schalter: Vorabscan mit Claude, sichtbar und von Hand überschreibbar
+
+const PRESCAN_PAGES = 4, PRESCAN_BANDS = 12;
+const SW_MAIN = ['smallHeads', 'smallBeams', 'fingerings', 'tremolos', 'chordNames', 'lyrics'];
+const prescanKey = () => S.pdf && `leggio.ws.switches.${S.pdf.hash}`;
+
+function savePrescan() {
+  const k = prescanKey();
+  if (!k) return;
+  const { result, suggested, overrides } = S.prescan;
+  try { localStorage.setItem(k, JSON.stringify({ result, suggested, overrides, at: Date.now() })); } catch { /* voll */ }
+}
+
+/** Gespeicherten Vorabscan zu genau dieser PDF laden. @returns {boolean} gefunden */
+function loadPrescan() {
+  const k = prescanKey();
+  S.prescan = { state: 'idle', result: null, suggested: null, overrides: {}, error: '' };
+  try {
+    const v = k && JSON.parse(localStorage.getItem(k) || 'null');
+    if (v && typeof v === 'object') {
+      Object.assign(S.prescan, { result: v.result || null, suggested: v.suggested || null, overrides: v.overrides || {}, state: v.result ? 'done' : 'idle', at: v.at });
+      return !!v.result;
+    }
+  } catch { /* kaputt → ignorieren */ }
+  return false;
+}
+
+function currentSwitches() {
+  const eff = effectiveSwitches(S.status?.switches, S.prescan.suggested, S.prescan.overrides);
+  return Object.fromEntries(Object.entries(eff).map(([k, v]) => [k, v.value]));
+}
+
+function renderSwitches() {
+  const catalog = S.status?.switches;
+  const list = $('#swList');
+  if (!catalog) { list.innerHTML = '<li class="hint">Schalterliste kommt vom Leggio-Server (start.bat).</li>'; $('#swSum').textContent = ''; return; }
+  const eff = effectiveSwitches(catalog, S.prescan.suggested, S.prescan.overrides);
+  const reasons = S.prescan.result?.reasons || {};
+  const item = ([k, c]) => {
+    const e = eff[k];
+    const tag = e.source === 'hand' ? 'von Hand' : e.source === 'claude' ? 'Claude' : (c.audiveris ? 'Standard an' : 'Standard aus');
+    const why = e.source === 'hand' ? (S.prescan.suggested ? `Claude-Vorschlag: ${S.prescan.suggested[k] ? 'an' : 'aus'}` : '') : (reasons[k] || '');
+    return `<li data-source="${e.source}"><label><input type="checkbox" data-sw="${esc(k)}"${e.value ? ' checked' : ''}> ${esc(c.label)} <span class="tag">${esc(tag)}</span></label>${why ? `<span class="why">${esc(why)}</span>` : ''}</li>`;
+  };
+  // Für Klaviernoten Wichtiges oben; Tabulatur, Schlagzeug usw. nur, wenn abweichend, sonst unter „Weitere“
+  const main = Object.entries(catalog).filter(([k]) => SW_MAIN.includes(k) || eff[k].source !== 'standard');
+  const more = Object.entries(catalog).filter(([k]) => !SW_MAIN.includes(k) && eff[k].source === 'standard');
+  const wasOpen = list.querySelector('details')?.open;
+  list.innerHTML = main.map(item).join('') + (more.length ? `<li class="sw-more"><details${wasOpen ? ' open' : ''}><summary>Weitere (${more.length})</summary><ul class="sw-list">${more.map(item).join('')}</ul></details></li>` : '');
+  const on = Object.entries(eff).filter(([k, v]) => v.value !== catalog[k].audiveris).map(([k]) => catalog[k].label.replace(/ \(.*\)$/, ''));
+  $('#swSum').textContent = on.length ? `· ${on.length} abweichend vom Standard` : '· Audiveris-Standard';
+  $('#swSum').title = on.join(', ');
+  $('#btnSwReset').hidden = !Object.keys(S.prescan.overrides).length;
+  const st = $('#swStatus');
+  const p = S.prescan;
+  if (p.state === 'running') st.textContent = 'Claude schaut auf die Seiten …';
+  else if (p.state === 'error') st.innerHTML = `<span class="bad">${esc(p.error)}</span>`;
+  else if (p.result) {
+    const found = Object.entries(p.result.features || {}).filter(([, f]) => f.present).length;
+    st.textContent = `Geprüft mit ${p.result.model || '?'} (${p.result.images} Ausschnitte, ${p.result.cost != null ? euro(p.result.cost) : '?'}): ${found ? `${found} Merkmal${found === 1 ? '' : 'e'} gefunden` : 'nichts Besonderes gefunden'}.${p.result.notes ? ' ' + p.result.notes : ''}`;
+  } else st.textContent = S.status?.claude?.sdk ? 'Noch nicht geprüft.' : 'Ohne Claude-Zugang gelten die Audiveris-Standardwerte (von Hand änderbar).';
+}
+
+$('#swList').addEventListener('change', (e) => {
+  const k = e.target.dataset?.sw;
+  if (!k) return;
+  const ov = { ...S.prescan.overrides };
+  const fromScan = effectiveSwitches(S.status?.switches, S.prescan.suggested, {})[k].value;
+  if (e.target.checked === fromScan) delete ov[k]; else ov[k] = e.target.checked;
+  S.prescan.overrides = ov;
+  savePrescan();
+  renderSwitches();
+});
+$('#btnSwReset').onclick = () => { S.prescan.overrides = {}; savePrescan(); renderSwitches(); };
+
+/** Ausschnitte (Streifen in voller Analyse-Auflösung) als JPEG für den Vorabscan. */
+function prescanImages() {
+  // Nur Seiten mit Notensystemen: Titel- und Leerseiten würden sonst Streifen verbrauchen
+  const withMusic = S.pages.filter((p) => p.analysis.systems.length).map((p) => p.num);
+  const pages = (withMusic.length ? pickPages(withMusic.length, PRESCAN_PAGES).map((i) => withMusic[i - 1]) : pickPages(S.pages.length, PRESCAN_PAGES));
+  const perPage = pages.map((n) => { const pg = S.pages[n - 1]; return { page: n, bands: planBands(pg.height, pg.analysis.systems) }; });
+  return limitBands(perPage, PRESCAN_BANDS).map((b) => {
+    const pg = S.pages[b.page - 1];
+    const c = document.createElement('canvas');
+    c.width = pg.width; c.height = b.y1 - b.y0;
+    const ctx = c.getContext('2d');
+    ctx.drawImage(pageCanvas(pg), 0, b.y0, pg.width, c.height, 0, 0, pg.width, c.height);
+    // JPEG 0.85: Notenbilder bleiben scharf genug, die Anfrage bleibt klein
+    return c.toDataURL('image/jpeg', 0.85);
+  });
+}
+
+async function runPrescan({ auto = false } = {}) {
+  if (!S.pages.length || S.prescan.state === 'running') return;
+  if (!S.status?.claude?.sdk || (auto && !S.status?.claude?.configured)) return;
+  const model = $('#selPrescanModel').value;
+  const hash = S.pdf.hash; // Antwort verwerfen, falls inzwischen eine andere PDF offen ist
+  const stale = () => S.pdf?.hash !== hash;
+  S.prescan.state = 'running'; S.prescan.error = '';
+  renderSwitches(); updateButtons();
+  try {
+    const images = prescanImages();
+    const r = await api('/api/prescan', { method: 'POST', json: { images, model } });
+    if (stale()) return;
+    addUsage({ usage: r.usage, model: r.model || model });
+    const [pi, po] = price(r.model || model);
+    const cost = ((r.usage?.input_tokens || 0) * pi + (r.usage?.output_tokens || 0) * po) / 1e6;
+    S.prescan.result = { features: r.data.features, notes: r.data.notes, reasons: r.reasons, model: r.model || model, images: images.length, cost, usage: r.usage };
+    S.prescan.suggested = r.switches;
+    S.prescan.state = 'done';
+    savePrescan();
+    const changed = Object.entries(r.switches).filter(([k, v]) => S.status.switches[k] && v !== S.status.switches[k].audiveris);
+    if (changed.length) $('#swBox').open = true;
+  } catch (e) {
+    if (stale()) return;
+    S.prescan.state = 'error'; S.prescan.error = `Vorabscan fehlgeschlagen: ${e.message}`;
+  } finally {
+    if (!stale()) { renderSwitches(); updateButtons(); }
+  }
+}
+$('#btnPrescan').onclick = () => runPrescan();
 
 // ---------------------------------------------------------------------------------------------
 // PDF laden und analysieren
@@ -195,6 +329,8 @@ async function openPdf(file) {
     const task = lib.getDocument({ data: bytes.slice(), isEvalSupported: false });
     const doc = await task.promise;
     S.pdf = { name: file.name, hash: await hashBytes(bytes), bytes, doc };
+    S.prescan = { state: 'idle', result: null, suggested: null, overrides: {}, error: '' }; // Schalter der vorigen PDF nicht stehen lassen
+    renderSwitches();
     S.pages = [];
     $('#wsFile').textContent = file.name;
     document.body.dataset.stage = 'pdf';
@@ -225,6 +361,9 @@ async function openPdf(file) {
     meta.innerHTML = `<b>${S.pages.length}</b> Seiten, <b>${sys}</b> Systeme, <b>${meas}</b> Taktkästen gefunden.` + (sys === 0 ? '<br><span class="bad">Keine Notenlinien gefunden – ist das ein Notenblatt? Sehr schiefe Scans erst begradigen.</span>' : '');
     setStep(1, 'done'); setStep(2, 'active');
     showPage(1);
+    // Erkennungs-Schalter: gespeicherten Stand nehmen, sonst (falls gewünscht) Claude vorab schauen lassen
+    if (!loadPrescan() && $('#chkAutoPrescan').checked && sys > 0) runPrescan({ auto: true });
+    renderSwitches();
     // Gibt es schon einen geprüften Stand zu genau dieser PDF?
     const saved = await getEntry(S.pdf.hash);
     if (saved?.xml) {
@@ -306,7 +445,13 @@ $('#btnOmr').onclick = async () => {
   $('#srcMeta').innerHTML = 'Audiveris läuft (ca. 10–60 s pro Seite) …';
   try {
     const style = $('#selStyle').value;
-    const { job } = await api(`/api/omr?name=${encodeURIComponent(S.pdf.name)}&style=${encodeURIComponent(style)}`, { method: 'POST', body: S.pdf.bytes });
+    if (S.prescan.state === 'running') {
+      $('#srcMeta').textContent = 'Warte auf den Vorabscan …';
+      while (S.prescan.state === 'running') await sleep(300);
+    }
+    const switches = S.status?.switches ? currentSwitches() : null;
+    const q = `name=${encodeURIComponent(S.pdf.name)}&style=${encodeURIComponent(style)}` + (switches ? `&switches=${encodeURIComponent(JSON.stringify(switches))}` : '');
+    const { job } = await api(`/api/omr?${q}`, { method: 'POST', body: S.pdf.bytes });
     const cancel = $('#btnOmrCancel');
     cancel.hidden = false;
     cancel.onclick = () => { cancel.disabled = true; api(`/api/omr/${job}`, { method: 'DELETE' }).catch(() => {}); };

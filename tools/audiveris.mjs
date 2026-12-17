@@ -4,6 +4,8 @@
  *
  * Aufruf laut Audiveris-Handbuch (CLI):  Audiveris -batch -transcribe -export -output <ordner> -- <datei.pdf>
  * Für Handschrift-/Jazz-Notensatz: -constant org.audiveris.omr.ui.symbol.MusicFont.defaultMusicFamily=FinaleJazz
+ * Erkennungs-Schalter (Vorschlagsnoten, Fingersatz …): -constant org.audiveris.omr.sheet.ProcessingSwitches.<name>=true|false
+ * (siehe tools/prescan.mjs)
  */
 
 import { spawn } from 'node:child_process';
@@ -11,6 +13,7 @@ import { statSync } from 'node:fs';
 import { readFile, readdir } from 'node:fs/promises';
 import { basename, delimiter, isAbsolute, join } from 'node:path';
 import { extractMxl } from '../src/score/musicxml.js';
+import { switchArgs } from './prescan.mjs';
 
 export function audiverisCandidates(configured) {
   const c = [];
@@ -69,12 +72,13 @@ function killTree(child) {
 }
 
 /**
- * @param {{pdfPath:string, outDir:string, exe:string|null, font?:string|null, log?:string[], onKill?:Function, onSheet?:Function}} o
+ * @param {{pdfPath:string, outDir:string, exe:string|null, font?:string|null, switches?:Record<string,boolean>|null, log?:string[], onKill?:Function, onSheet?:Function}} o
  */
-export function runAudiveris({ pdfPath, outDir, exe, font, log = [], onKill, onSheet }) {
+export function runAudiveris({ pdfPath, outDir, exe, font, switches, log = [], onKill, onSheet }) {
   if (!exe) return Promise.reject(Object.assign(new Error('Audiveris wurde nicht gefunden. Installieren (github.com/Audiveris/audiveris/releases) oder den Pfad in den Werkstatt-Einstellungen eintragen.'), { status: 503 }));
   const args = ['-batch', '-transcribe', '-export', '-output', outDir];
   if (font) args.push('-constant', `org.audiveris.omr.ui.symbol.MusicFont.defaultMusicFamily=${font}`);
+  args.push(...switchArgs(switches));
   args.push('--', pdfPath);
   log.push(`$ ${basename(exe)} ${args.join(' ')}`);
   return new Promise((resolve, reject) => {
