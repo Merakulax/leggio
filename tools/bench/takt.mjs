@@ -544,6 +544,7 @@ function buildLanes(infos) {
       continue;
     }
     if (info.grace && info.rest) continue; // Vorschlag-Pause gibt es nicht
+    if (info.chord && info.rest) continue; // Pause als Akkordton (Stichnote/OMR-Fehler) ergibt keine gültige Lesart
     const g = groupOf(info.staff, info.voice);
     if (info.chord && last && !last.info.rest && last.info.grace === info.grace) {
       (last.run || last.lane.items).push({ info, chord: true });

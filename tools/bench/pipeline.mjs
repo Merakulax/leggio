@@ -15,7 +15,7 @@
  */
 
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { extractMxl } from '../../src/score/musicxml.js';
@@ -33,6 +33,20 @@ import { STYLE_HINTS } from '../prompts.mjs';
 import { hashOf } from './rezept.mjs';
 
 const LEGACY_FOLDERS = ['A', 'B-alle', 'B-vorabscan', 'B-orakel'];
+/** Denk-Token wachsen mit dem Effort; zu knapp → Abbruch „max_tokens erreicht“. */
+const MAX_TOKENS_SCHIEDSRICHTER = { low: 4000, medium: 8000, high: 16000 };
+
+/** Atomar schreiben (tmp + rename): parallele Kandidaten lesen nie eine halbe Datei. */
+async function writeAtomic(file, text) {
+  await mkdir(dirname(file), { recursive: true });
+  const tmp = `${file}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
+  await writeFile(tmp, text);
+  try { await rename(tmp, file); } catch (e) {
+    // Windows: Ziel kurz gesperrt (Virenscanner) – existiert es inzwischen, ist es dasselbe Ergebnis
+    await rm(tmp, { force: true }).catch(() => {});
+    if (!existsSync(file)) throw e;
+  }
+}
 
 async function readScoreFile(file) {
   const bytes = await readFile(file);
@@ -120,8 +134,7 @@ export async function audiverisFor(ctx, switches, env) {
     else if (f === 'A') same = hashOf(fullSwitches(env.sw.switches), 8) === key; // Benchmark-Demo/alte Läufe ohne schalter.json
     if (same) {
       const text = await readFile(xml, 'utf8');
-      await mkdir(dirname(out), { recursive: true });
-      await writeFile(out, text);
+      await writeAtomic(out, text);
       return text;
     }
   }
@@ -129,10 +142,10 @@ export async function audiverisFor(ctx, switches, env) {
   return env.audMutex(async () => {
     if (existsSync(out)) return readFile(out, 'utf8');
     env.log(`    Audiveris läuft für ${ctx.slug} (Schalter ${key}) …`);
+    await mkdir(dirname(out), { recursive: true }); // vorher, damit das Log auch beim ersten/abgestürzten Lauf landet
     const res = await runAudiverisBench({ exe: env.audiverisExe, pdfPath: await ctx.pdfPath(), switches, font: ctx.style === 'jazz' ? 'FinaleJazz' : null, timeoutMs: env.timeoutMs, logFile: out.replace(/\.musicxml$/, '.log') });
-    await mkdir(dirname(out), { recursive: true });
-    await writeFile(out, res.musicxml);
-    await writeFile(out.replace(/\.musicxml$/, '.schalter.json'), JSON.stringify(switches, null, 2));
+    await writeAtomic(out.replace(/\.musicxml$/, '.schalter.json'), JSON.stringify(switches, null, 2));
+    await writeAtomic(out, res.musicxml);
     return res.musicxml;
   });
 }
@@ -148,22 +161,27 @@ export async function homrFor(ctx, env) {
   return env.audMutex(async () => {
     if (existsSync(out)) return readFile(out, 'utf8');
     env.log(`    homr läuft für ${ctx.slug} …`);
+    await mkdir(dirname(out), { recursive: true }); // vorher, damit das Log immer geschrieben werden kann
     const tmp = await mkdtemp(join(tmpdir(), 'leggio-homr-'));
     const logLines = [];
     try {
       const texts = [];
       for (const pg of pages) {
-        if (!pg.analysis.systems.length) continue;
+        // Auch Seiten, auf denen die App keine Systeme findet (z. B. schräge Scans): homr hat eine eigene Liniensuche.
         const img = join(tmp, `seite-${pg.num}.png`);
         await writeFile(img, await pagePng(pg));
         const od = join(tmp, `out-${pg.num}`);
         await mkdir(od, { recursive: true });
-        texts.push(await env.homr.runHomr({ imagePath: img, outDir: od, cmd: env.homr.cmd, log: logLines, timeoutMs: env.timeoutMs }));
+        try {
+          texts.push(await env.homr.runHomr({ imagePath: img, outDir: od, cmd: env.homr.cmd, log: logLines, timeoutMs: env.timeoutMs }));
+        } catch (e) {
+          logLines.push(`Seite ${pg.num}: ${e.message || e}`);
+          if (pg.analysis.systems.length) throw e; // Seite mit Noten: echter Fehler; sonst (leer/Titel) überspringen
+        }
       }
       if (!texts.length) return null;
       const text = texts.length === 1 ? texts[0] : env.homr.mergePages(texts);
-      await mkdir(dirname(out), { recursive: true });
-      await writeFile(out, text);
+      await writeAtomic(out, text);
       return text;
     } finally {
       await writeFile(out.replace(/\.musicxml$/, '.log'), logLines.join('\n') + '\n').catch(() => {});
@@ -333,16 +351,17 @@ export async function runPipeline(ctx, rezept, env) {
         const sys = pg.analysis.systems[j.pm.system];
         const crop = await cropMeasure(pg, sys, j.pm.box, { headerX1: headerEnd(px, j.pm) });
         const textA = safeText(cur, j.mi), textB = safeText(second, diffNow.pairs.get(j.mi));
-        const r = await pieceEnv.ask(rezept.schiedsrichter.modell, { system: STYLE_HINTS.system, content: [crop.image, { type: 'text', text: schiedsrichterPrompt(textA, textB, ctx.style, rezept.schiedsrichter.promptZusatz) }], schema: ARBITER_SCHEMA, maxTokens: 4000, effort: rezept.schiedsrichter.effort });
+        const r = await pieceEnv.ask(rezept.schiedsrichter.modell, { system: STYLE_HINTS.system, content: [crop.image, { type: 'text', text: schiedsrichterPrompt(textA, textB, ctx.style, rezept.schiedsrichter.promptZusatz) }], schema: ARBITER_SCHEMA, maxTokens: MAX_TOKENS_SCHIEDSRICHTER[rezept.schiedsrichter.effort] || 8000, effort: rezept.schiedsrichter.effort });
         return { ...j, verdict: r?.data?.verdict || null };
       }));
       for (const j of results.sort((a, b) => a.mi - b.mi)) {
         if (!j.verdict) continue;
         urteile[j.verdict] = (urteile[j.verdict] || 0) + 1;
+        let geklaert = j.verdict === 'A' || j.verdict === 'both_right';
         if (j.verdict === 'B') {
-          try { cur = replaceMeasure(cur, j.mi, second, diffNow.pairs.get(j.mi)); changed.push(j.mi); } catch (e) { hinweise.push(`Schiedsrichter T.${j.mi + 1}: ${e.message}`); }
+          try { cur = replaceMeasure(cur, j.mi, second, diffNow.pairs.get(j.mi)); changed.push(j.mi); geklaert = true; } catch (e) { hinweise.push(`Schiedsrichter T.${j.mi + 1}: ${e.message}`); }
         }
-        if (j.verdict === 'A' || j.verdict === 'both_right' || j.verdict === 'B') quellen.get(j.mi)?.delete('homr');
+        if (geklaert) quellen.get(j.mi)?.delete('homr');
       }
       stufen.push({ name: 'schiedsrichter', text: cur, geaendert: changed, info: { gefragt: jobs.length, urteile } });
     }
@@ -351,7 +370,19 @@ export async function runPipeline(ctx, rezept, env) {
     if (rezept.korrektur.an && pages) {
       const k = rezept.korrektur;
       let pxK = px;
-      if (stufen.at(-1)?.name === 'schiedsrichter' && stufen.at(-1).geaendert.length) { try { pxK = pixelDetector(cur, pages); } catch { /* alter Stand */ } }
+      if (stufen.at(-1)?.name === 'schiedsrichter' && stufen.at(-1).geaendert.length) {
+        try {
+          pxK = pixelDetector(cur, pages);
+          const regelJetzt = ruleDetector(cur);
+          // ersetzte Takte: Pixel-Verdacht und Befunde auf den neuen Stand bringen (alte homr-/KI-Befunde gelten nicht mehr)
+          for (const mi of stufen.at(-1).geaendert) {
+            const s = quellen.get(mi);
+            if (!s) continue;
+            if (pxK.flagged.has(mi)) { if (rezept.verdacht.pixel) s.add('pixel'); } else s.delete('pixel');
+            befunde.set(mi, [...(regelJetzt.findings.get(mi) || []), ...(pxK.findings.get(mi) || [])]);
+          }
+        } catch { /* alter Stand */ }
+      }
       // Regel neu prüfen (Schiedsrichter kann Takte repariert haben)
       if (rezept.verdacht.regel) {
         try { const r = ruleDetector(cur); for (const [mi, s] of quellen) if (s.has('regel') && !r.flagged.has(mi)) s.delete('regel'); } catch { /* */ }
@@ -386,14 +417,14 @@ export async function runPipeline(ctx, rezept, env) {
         const r = await pieceEnv.ask(k.modell, { system: KORREKTUR_SYSTEM, content, schema: KORREKTUR_SCHEMA, maxTokens: 16000, effort: k.effort });
         return { ...j, r };
       }));
-      const changed = [], abgelehnt = { regel: 0, pixel: 0, unsicher: 0, ungueltig: 0, unveraendert: 0, ohneAntwort: 0 };
+      const changed = [], lesarten = new Map(), abgelehnt = { regel: 0, pixel: 0, unsicher: 0, ungueltig: 0, unveraendert: 0, ohneAntwort: 0 };
       for (const a of antworten.sort((x, y) => x.mi - y.mi)) {
         const d = a.r?.data;
         if (!d) { abgelehnt.ohneAntwort++; continue; }
         if (d.unchanged) { abgelehnt.unveraendert++; continue; }
         if (k.nurSicher && d.confidence === 'low') { abgelehnt.unsicher++; continue; }
-        let next;
-        try { next = applyReading(cur, a.mi, validateReading(d.reading), { missingStaves: 'empty' }); } catch { abgelehnt.ungueltig++; continue; }
+        let next, lesart;
+        try { lesart = validateReading(d.reading); next = applyReading(cur, a.mi, lesart, { missingStaves: 'empty' }); } catch { abgelehnt.ungueltig++; continue; }
         if (k.annahme !== 'immer') {
           try {
             const issues = checkRhythm(next).issues.filter((i) => i.measureIndex === a.mi && i.severity !== 'low');
@@ -402,16 +433,20 @@ export async function runPipeline(ctx, rezept, env) {
         }
         cur = next;
         changed.push(a.mi);
+        lesarten.set(a.mi, lesart);
       }
       if (k.annahme === 'regel+pixel' && changed.length) {
         try {
           const pxA = pixelDetector(before, pages), pxB = pixelDetector(cur, pages);
-          for (const mi of [...changed]) {
-            if (countPixel(pxB, mi) > countPixel(pxA, mi)) {
-              cur = replaceMeasure(cur, mi, before, mi, { missingStaves: 'empty' });
-              changed.splice(changed.indexOf(mi), 1);
-              abgelehnt.pixel++;
-            }
+          const verworfen = changed.filter((mi) => countPixel(pxB, mi) > countPixel(pxA, mi));
+          if (verworfen.length) {
+            // Die übrigen Lesarten neu auf den Stand vor der Korrektur anwenden: verworfene Takte bleiben so exakt
+            // wie vorher (mit default-x, Fingersätzen, Bögen), statt aus der geänderten Fassung zurückgelesen zu werden.
+            let neu = before;
+            for (const mi of changed) if (!verworfen.includes(mi)) neu = applyReading(neu, mi, lesarten.get(mi), { missingStaves: 'empty' });
+            cur = neu;
+            for (const mi of verworfen) changed.splice(changed.indexOf(mi), 1);
+            abgelehnt.pixel += verworfen.length;
           }
         } catch (e) { hinweise.push(`Korrektur Pixel-Annahme: ${e.message}`); }
       }

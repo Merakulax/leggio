@@ -62,7 +62,8 @@ eingefügt oder gelöscht. Darum kann der Bericht je Stufe sagen, wie viele Takt
 richtig und umgekehrt gebracht hat – das sieht auch der Operator.
 
 **Runde.** `--kandidaten K` Operatoren arbeiten parallel, jeder mit eigenem Schwerpunkt (kostenlose
-Stufen, KI-Korrektur, Verdachtsquellen, freie Wahl), damit die Vorschläge verschieden sind. Alle
+Stufen, KI-Korrektur, Verdachtsquellen, freie Wahl, Kontext der Korrektur, häufigste Fehlerart, schwächste
+Kategorie, Kosten senken; Reihenfolge wechselt je Runde), damit die Vorschläge verschieden sind. Alle
 gültigen Kandidaten werden parallel auf dem Training gemessen; Audiveris und homr laufen dabei nur
 nacheinander, KI-Anfragen höchstens `--ki-parallel` gleichzeitig. Angenommen wird der beste Kandidat,
 wenn er mindestens `--min-gewinn` Takte mehr richtig hat (Standard 0,5 % der Takte, mindestens 1);
@@ -102,8 +103,12 @@ Bremsen:
   geändert hat. Gleichzeitige gleiche Anfragen paralleler Kandidaten werden nur einmal gestellt.
 - `--frage-ab 3`: Ist eine Runde teurer geschätzt, hält der Lauf vor dem Messen an (Status „wartet
   auf Freigabe“, Exit-Code 3). Mit `--ja` weiter.
-- `--max-kosten 10`: harte Obergrenze je Aufruf. Wird sie während einer Runde erreicht, wird die
-  Runde nicht gewertet.
+- `--max-kosten 10`: Obergrenze je Aufruf. Geprüft wird vor jeder Anfrage; überschritten werden kann sie
+  nur um die Anfragen, die gerade laufen (höchstens `--ki-parallel`). Wird sie während einer Runde
+  erreicht, wird die Runde nicht gewertet und zählt nicht fürs Plateau; ihre Kandidaten werden beim
+  Fortsetzen neu gemessen. Ein unvollständiger Holdout wird nicht festgeschrieben, sondern nachgeholt.
+- Ein Modell, das für den Schlüssel nicht freigeschaltet ist (403), stoppt nur diesen Schritt, nicht den
+  Lauf; fehlgeschlagene Anfragen stehen mit Grund im Bericht unter „Hinweise“.
 
 ## Ausgaben
 

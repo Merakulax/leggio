@@ -13,7 +13,7 @@
 
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { mkdir, readFile, writeFile, rename } from 'node:fs/promises';
+import { mkdir, readFile, writeFile, rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 
 export function requestKey(model, req, salt = '') {
@@ -47,7 +47,7 @@ export function cachedProvider(provider, dir, { salt = '', stats = null, costOf 
       const file = dir ? join(dir, key.slice(0, 2), `${key}.json`) : null;
       let hit = mem.get(key);
       if (!hit && file && existsSync(file)) {
-        try { hit = JSON.parse(await readFile(file, 'utf8')); } catch { hit = null; }
+        try { hit = JSON.parse(await readFile(file, 'utf8')); mem.set(key, hit); } catch { hit = null; }
       }
       if (hit) {
         st.hits++;
@@ -66,10 +66,13 @@ export function cachedProvider(provider, dir, { salt = '', stats = null, costOf 
         const rec = { data: r.data, usage: r.usage, costUsd: r.costUsd ?? null, model: r.model };
         mem.set(key, rec);
         if (file) {
-          await mkdir(join(dir, key.slice(0, 2)), { recursive: true });
+          // Ein Schreibfehler (z. B. Windows EPERM beim Umbenennen) darf die bezahlte Antwort nicht verwerfen
           const tmp = `${file}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
-          await writeFile(tmp, JSON.stringify(rec));
-          await rename(tmp, file);
+          try {
+            await mkdir(join(dir, key.slice(0, 2)), { recursive: true });
+            await writeFile(tmp, JSON.stringify(rec));
+            await rename(tmp, file);
+          } catch { await rm(tmp, { force: true }).catch(() => {}); }
         }
         return { r, rec };
       })();
@@ -82,6 +85,7 @@ export function cachedProvider(provider, dir, { salt = '', stats = null, costOf 
 
 /** Einfacher Begrenzer für gleichzeitige Aufrufe (z. B. KI-Anfragen über alle Kandidaten). */
 export function limiter(n) {
+  n = Math.max(1, Math.trunc(Number(n)) || 1); // 0/negativ/NaN würde nie etwas starten
   let active = 0;
   const queue = [];
   const next = () => {

@@ -29,8 +29,8 @@
  * („quelle“ und „seiten“ werden bewusst nicht benutzt: die bedeuten in collectPieces „Seiten aus einer
  * Sammel-PDF schneiden“.) Ein Gesamtbericht steht in <ziel>/../synth-bericht.json.
  *
- * Satz: Verovio (npm-Paket „verovio“, LGPL-3.0-only, nicht in package.json – einmal
- * „npm install --no-save verovio“) liest die MusicXML und setzt A4-Seiten mit automatischen Zeilen- und
+ * Satz: Verovio (npm-Paket „verovio“, LGPL-3.0-only, optionale Abhängigkeit in package.json – „npm install“
+ * reicht) liest die MusicXML und setzt A4-Seiten mit automatischen Zeilen- und
  * Seitenumbrüchen. Die SVG-Seiten rastert @napi-rs/canvas mit 300 dpi, pdf-lib legt sie in eine PDF.
  *
  * Ehrlichkeit der Wahrheit (das Wichtigste): Verovios MusicXML-Import kann Inhalt verlieren oder
@@ -100,7 +100,7 @@ export async function loadSynthLibs() {
     vWasm = await import(pathToFileURL(req.resolve('verovio/wasm')).href);
     vEsm = await import(pathToFileURL(req.resolve('verovio/esm')).href);
   } catch (e) {
-    throw new Error(`Paket verovio fehlt (${e.code || e.message}). Einmal „npm install --no-save verovio“ im Leggio-Ordner ausführen.`);
+    throw new Error(`Paket verovio fehlt (${e.code || e.message}). Einmal „npm install“ im Leggio-Ordner ausführen (verovio ist eine optionale Abhängigkeit).`);
   }
   try { canvas = req('@napi-rs/canvas'); } catch (e) {
     throw new Error(`Paket @napi-rs/canvas fehlt (${e.code || e.message}). Einmal „npm install“ im Leggio-Ordner ausführen.`);
@@ -669,7 +669,8 @@ function addAccidentals(root) {
           const grace = kids(el, 'grace').length > 0, chord = kids(el, 'chord').length > 0;
           const dur = grace ? 0 : Math.max(0, Number(txtOf(el, 'duration')) || 0) / divisions;
           const onset = chord ? last : cursor;
-          if (!chord && !grace) { last = cursor; cursor += dur; }
+          if (!chord) last = cursor; // auch Vorschläge: ein Vorschlags-Akkordton gehört zu ihrem Einsatz
+          if (!chord && !grace) cursor += dur;
           const p = kids(el, 'pitch')[0];
           if (!p) continue;
           const tieStop = el.children.some((t) => (t.name === 'tie' && t.attrs.type === 'stop')
@@ -1246,7 +1247,7 @@ export async function checkPdfSystems(pdfBytes, pages) {
   const bad = [];
   rendered.forEach((r, k) => {
     const want = pages[k]?.systeme ?? 0;
-    pages[k].erkannt = r.analysis.systems.length;
+    if (pages[k]) pages[k].erkannt = r.analysis.systems.length;
     if (r.analysis.systems.length !== want) bad.push(`S. ${r.num}: ${r.analysis.systems.length} von ${want}`);
   });
   if (rendered.length !== pages.length) bad.push(`PDF hat ${rendered.length} Seiten statt ${pages.length}`);

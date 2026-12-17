@@ -105,6 +105,8 @@ export function checkValue(spec, raw) {
     return v;
   }
   if (spec.typ === 'int') {
+    // nur Zahlen bzw. Ziffern-Text: Number(true) = 1 und Number([1]) = 1 sollen nicht durchrutschen
+    if (!(typeof v === 'number' || (typeof v === 'string' && /^\s*-?\d+\s*$/.test(v)))) throw new Error(`ganze Zahl ${spec.min}–${spec.max} erwartet, nicht ${JSON.stringify(raw)}`);
     const n = Number(v);
     if (!Number.isInteger(n) || n < spec.min || n > spec.max) throw new Error(`ganze Zahl ${spec.min}–${spec.max} erwartet, nicht ${JSON.stringify(raw)}`);
     return n;
@@ -150,7 +152,7 @@ export function normalize(rezept) {
   const merge = (a, b) => {
     for (const [k, v] of Object.entries(b || {})) {
       if (v && typeof v === 'object' && !Array.isArray(v) && a[k] && typeof a[k] === 'object') merge(a[k], v);
-      else a[k] = v;
+      else a[k] = v && typeof v === 'object' ? clone(v) : v; // Arrays/Objekte nie mit dem Eingang (z. B. START_REZEPT) teilen
     }
     return a;
   };

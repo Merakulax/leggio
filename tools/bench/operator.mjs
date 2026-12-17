@@ -19,6 +19,10 @@ export const SCHWERPUNKTE = [
   'KI-Korrektur je Takt: Welche Takte erreicht sie nicht (fehlerOhneVerdacht, minQuellen, maxTakte), welche verschlechtert sie (Annahmeregel, Kontext, Modell, Prompt-Zusatz)?',
   'Verdachtsquellen und Schiedsrichter: Treffen die Quellen die echten Fehler (Verdacht-Tabelle)? Fehlt eine Quelle, ist eine zu laut, hilft der Schiedsrichter?',
   'Freie Wahl: Größter verbleibender Hebel laut Zahlen – auch eine mutige Änderung, die bisher niemand probiert hat.',
+  'Kontext der KI-Korrektur: Welche Zusatzangaben (homr-Lesart, Befunde, Overlay-Bild, Nachbartakte) helfen dem Modell, welche verwirren es?',
+  'Häufigste Fehlerart im Endstand (Fehlerarten, Fehlerbeispiele): eine Änderung oder ein allgemein formulierter Prompt-Zusatz genau dafür.',
+  'Schwächste Kategorie (je Kategorie): Was hilft dort, ohne die anderen Kategorien zu verschlechtern?',
+  'Kosten senken bei gleicher Genauigkeit: billigeres Modell, weniger Effort, weniger oder gezieltere Takte – ohne richtige Takte zu verlieren.',
 ];
 
 export function operatorSchema(pfade) {

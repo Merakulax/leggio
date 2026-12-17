@@ -232,11 +232,15 @@ export function demoOperator() {
 
 // ---------------------------------------------------------------------------------------------
 
-export async function runDemo(opts = {}, { log = (s) => console.log(s), dir = join(ROOT, '.leggio', 'hillclimb-demo') } = {}) {
+/**
+ * @param {object} opts  Optionen wie runHillclimb (Standard: 4 Runden, 3 Kandidaten, --ja)
+ * @param {{log?:Function, dir?:string, frisch?:boolean, operatorFactory?:Function}} [o]  frisch=false setzt einen vorhandenen Demo-Lauf fort (Tests)
+ */
+export async function runDemo(opts = {}, { log = (s) => console.log(s), dir = join(ROOT, '.leggio', 'hillclimb-demo'), frisch = true, operatorFactory = null } = {}) {
   const { runHillclimb } = await import('../hillclimb.mjs');
-  await rm(dir, { recursive: true, force: true });
+  if (frisch) await rm(dir, { recursive: true, force: true });
   log(`Hill-Climb-Demo in ${dir} (simulierte Erkennungen, KI und Operator; es wird nichts bezahlt)`);
-  const k = await prepareDemoKorpus(dir, log);
+  const k = frisch || !existsSync(join(dir, 'train')) ? await prepareDemoKorpus(dir, log) : { holdout: existsSync(join(dir, 'holdout', 'stuecke')) };
   const usable = (ps) => ps.filter((p) => p.ref && p.pdf);
   const train = usable(await collectPieces(join(dir, 'train'))).map((piece) => ({ dir: join(dir, 'train'), piece }));
   const holdout = k.holdout ? usable(await collectPieces(join(dir, 'holdout'))).map((piece) => ({ dir: join(dir, 'holdout'), piece })) : [];
@@ -256,7 +260,7 @@ export async function runDemo(opts = {}, { log = (s) => console.log(s), dir = jo
     providerFactory: demoProviderFactory(state, refs),
     ask: (real) => (spec, req, ctx) => real(spec, withMeta(req, ctx), ctx),
     provider: (real) => (spec, ctx, kosten) => { const p = real(spec, ctx, kosten); return { ...p, ask: (req) => p.ask(withMeta(req, ctx)) }; },
-    operatorFactory: demoOperator(),
+    operatorFactory: operatorFactory || demoOperator(),
   });
   if (!existsSync(join(res.laufDir, 'bericht.html'))) throw new Error('Demo: Bericht fehlt');
   return res;

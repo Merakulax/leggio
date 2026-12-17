@@ -1,5 +1,5 @@
 // Tests für den synthetischen Testkorpus (tools/bench/synth.mjs): Verovio-Satz → PDF (Druck/Scan)
-// mit geprüfter Wahrheit. Ohne verovio (nicht in package.json, „npm install --no-save verovio“),
+// mit geprüfter Wahrheit. Ohne verovio (optionale Abhängigkeit, „npm install“),
 // @napi-rs/canvas oder pdfjs-dist werden die Satz-Tests übersprungen.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -15,7 +15,7 @@ import { synthAvailable, renderMusicXmlToPdf, verifyRendering, makePrintable, ma
 const DEMO = new URL('../samples/demo-minuet.musicxml', import.meta.url);
 const canSynth = await synthAvailable();
 const canRender = await renderAvailable();
-const SKIP = !canSynth ? 'verovio, @napi-rs/canvas oder pdf-lib nicht installiert (npm install --no-save verovio)'
+const SKIP = !canSynth ? 'verovio, @napi-rs/canvas oder pdf-lib nicht installiert (npm install)'
   : !canRender ? 'pdfjs-dist/@napi-rs/canvas nicht installiert' : false;
 
 test('Zufall ist deterministisch und hängt nur vom Seed ab', () => {

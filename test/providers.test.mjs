@@ -133,7 +133,7 @@ test('Anthropic: Fehlerabbildung', async () => {
   const err = (status, message = 'x') => Object.assign(new Error(message), { status });
   const mk = (reply, error) => createProvider('claude-sonnet-5-5', { anthropicClient: fakeAnthropic(reply, error) });
   await rejectsWith(ask(mk(null, err(401))), 401, /Schlüssel/);
-  await rejectsWith(ask(mk(null, err(403, 'model not enabled'))), 401, /Kein Zugriff auf claude-sonnet-5-5.*403/);
+  await rejectsWith(ask(mk(null, err(403, 'model not enabled'))), 403, /Kein Zugriff auf claude-sonnet-5-5.*403/);
   await rejectsWith(ask(mk(null, err(429))), 429, /Zu viele Anfragen/);
   await rejectsWith(ask(mk(null, err(400, 'schema zu groß'))), 400, /schema zu groß/);
   await rejectsWith(ask(mk(null, err(529, 'overloaded'))), 502, /Claude-API-Fehler 529/);

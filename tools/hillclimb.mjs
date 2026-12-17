@@ -34,7 +34,7 @@
  */
 
 import { existsSync } from 'node:fs';
-import { mkdir, readFile, rm, writeFile, copyFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
@@ -61,10 +61,20 @@ const EST = {
   operator: [14000, 6000],
 };
 
+/** Preis eines Modells, auch mit Anbieter-Präfix („openai:gpt-…“, „anthropic:claude-…“). */
+export function priceFor(spec, prices) {
+  return priceOf(String(spec || '').replace(/^(anthropic|claude|openai|gemini|google):/i, ''), prices);
+}
+
 const num = (v, d) => {
   if (v === undefined || v === true) return d;
   const n = Number(v);
   if (!Number.isFinite(n)) throw new Error(`Zahl erwartet, nicht „${v}“`);
+  return n;
+};
+const int = (v, d, min, name) => {
+  const n = num(v, d);
+  if (!Number.isInteger(n) || n < min) throw new Error(`--${name} braucht eine ganze Zahl ≥ ${min} (bekommen: ${v === true ? 'nichts' : v})`);
   return n;
 };
 const list = (v) => (typeof v === 'string' ? v.split(',').map((s) => s.trim()).filter(Boolean) : null);
@@ -119,9 +129,12 @@ export async function loadSets(opts) {
     }
     hinweis = `Hash-Split nach Basis-Stück (${Math.round(share * 100)} % Holdout)`;
   }
-  const max = opts['max-stuecke'] ? Number(opts['max-stuecke']) : null;
+  const max = opts['max-stuecke'] !== undefined ? int(opts['max-stuecke'], null, 1, 'max-stuecke') : null;
   // stabile Auswahl: „reihenfolge“ aus dem Korpus (alle Varianten eines Stücks gleich), sonst Hash des Werks
-  const ord = (x) => (Number.isFinite(Number(x.piece.meta?.reihenfolge)) ? Number(x.piece.meta.reihenfolge) : h32(basisOf(x.piece)) / 2 ** 32);
+  const ord = (x) => {
+    const r = x.piece.meta?.reihenfolge;
+    return r !== null && r !== undefined && r !== '' && Number.isFinite(Number(r)) ? Number(r) : h32(basisOf(x.piece)) / 2 ** 32;
+  };
   const pick = (xs) => { const s = xs.slice().sort((a, b) => ord(a) - ord(b) || (a.piece.slug < b.piece.slug ? -1 : 1)); return max ? s.slice(0, max) : s; };
   return { train: pick(train), holdout: pick(holdout), trainDir, holdDir, hinweis };
 }
@@ -138,7 +151,7 @@ export async function makeEnv(opts, deps = {}) {
   const config = deps.config || (await loadConfig(configDir()).catch(() => ({})));
   const sw = deps.sw || (await loadSwitches());
   const budget = createBudget(num(opts['max-kosten'], 10));
-  const kiLimit = limiter(num(opts['ki-parallel'], 4));
+  const kiLimit = limiter(int(opts['ki-parallel'], 4, 1, 'ki-parallel'));
   const cacheDir = deps.cacheDir !== undefined ? deps.cacheDir : join(ROOT, '.leggio', 'hillclimb', '_ki-cache');
   const cacheStats = { hits: 0, misses: 0, savedUsd: 0 };
   const mod = deps.providerFactory ? null : await loadProvidersModule();
@@ -153,36 +166,48 @@ export async function makeEnv(opts, deps = {}) {
       const parsed = mod.parseModelSpec(spec);
       base = mod.createProvider(spec, parsed.provider === 'anthropic' && config.apiKey ? { apiKey: config.apiKey } : {});
     }
-    const cached = cachedProvider(base, cacheDir, { stats: cacheStats, costOf: (r) => costOf({ model: base.model }, r, false) });
-    const p = { provider: base.provider, model: base.model, prices, stats: cacheStats, ask: (req) => kiLimit(() => cached.ask(req)) };
+    // Begrenzer nur um den echten Aufruf: Treffer und wartende Dubletten belegen keinen Platz. Die Kostengrenze
+    // wird erst mit freiem Platz geprüft – sonst gingen alle parallel eingereihten Anfragen noch bei 0 $ durch.
+    // Die Kosten werden direkt nach der Antwort gebucht (gebucht: true), damit die nächste Anfrage sie schon sieht.
+    const limited = { ...base, ask: (req) => kiLimit(async () => {
+      if (budget.stopped || budget.spentUsd >= budget.limitUsd) throw budgetStop();
+      const r = await base.ask(req);
+      const c = costOf({ model: base.model }, r);
+      budget.spentUsd += c;
+      return { ...r, costUsd: c, gebucht: true };
+    }) };
+    const cached = cachedProvider(limited, cacheDir, { stats: cacheStats, costOf: (r) => costOf({ model: base.model }, r, false) });
+    const p = { provider: base.provider, model: base.model, prices, stats: cacheStats, ask: (req) => cached.ask(req) };
     providers.set(spec, p);
     return p;
   }
   const costOf = (p, r, zaehlen = true) => {
     if (r.costUsd !== null && r.costUsd !== undefined) return r.costUsd;
-    const pr = priceOf(p.model, prices);
+    const pr = priceFor(p.model, prices);
     if (pr && r.usage) return ((r.usage.input || 0) * pr[0] + (r.usage.output || 0) * pr[1]) / 1e6;
     if (zaehlen) budget.unknownCost++;
     return 0;
   };
   /** Pipeline-KI mit Budget: null bei Grenze/Fehler (die Stufe arbeitet dann ohne Antwort weiter). */
   async function ask(spec, req) {
-    if (budget.stopped || budget.spentUsd >= budget.limitUsd) { budget.stopped = true; budget.skipped++; return null; }
+    if (budget.stopped || budget.spentUsd >= budget.limitUsd) { budget.stopGrund ||= 'Kostengrenze erreicht'; budget.stopped = true; budget.skipped++; return null; }
     try {
       const p = await getProvider(spec);
       const r = await p.ask(req);
       budget.calls++;
-      const c = costOf(p, r);
-      budget.spentUsd += c;
+      const c = costOf(p, r); // Zwischenspeicher-Treffer: 0
+      if (!r.gebucht) budget.spentUsd += c;
       return { ...r, costUsd: c };
     } catch (e) {
+      if (e?.budgetStop) { budget.stopGrund ||= 'Kostengrenze erreicht'; budget.stopped = true; budget.skipped++; return null; }
       budget.failed++;
       budget.errors.push(e.message || String(e));
-      if (/401|Schlüssel|Zugang|api key|credential|authentication/i.test(String(e.message))) budget.stopped = true;
+      // Nur fehlender/ungültiger Schlüssel stoppt alles; 403 (Modell nicht freigeschaltet) trifft nur diesen Schritt
+      if (isAuthError(e)) { budget.stopped = true; budget.stopGrund ||= `KI-Zugang fehlt: ${String(e.message).slice(0, 160)}`; }
       return null;
     }
   }
-  /** Provider-Hülle für kiDetector (zählt die Kosten je Stück mit; das Budget führt kiDetector selbst). */
+  /** Provider-Hülle für kiDetector (zählt die Kosten je Stück mit; schon gebuchte Kosten gibt sie als 0 weiter, sonst bucht kiDetector sie doppelt). */
   function provider(spec, _ctx, kosten) {
     return {
       model: spec, prices,
@@ -191,7 +216,7 @@ export async function makeEnv(opts, deps = {}) {
         const r = await p.ask(req);
         const c = costOf(p, r);
         if (kosten) kosten.usd += c;
-        return { ...r, costUsd: c };
+        return { ...r, costUsd: r.gebucht ? 0 : c };
       },
     };
   }
@@ -255,7 +280,7 @@ export function estimateCost(rezept, bewertungen, prices) {
   let usd = 0, calls = 0;
   const parts = {};
   const add = (name, n, model, tok) => {
-    const p = priceOf(model, prices);
+    const p = priceFor(model, prices);
     const c = p ? (n * (tok[0] * p[0] + tok[1] * p[1])) / 1e6 : 0;
     usd += c; calls += n;
     parts[name] = (parts[name] || 0) + c;
@@ -279,7 +304,7 @@ export function estimateCost(rezept, bewertungen, prices) {
 
 /** Grobe Kostenschätzung für typische nächste Schritte (für --nur-schaetzen und die Freigabe-Frage). */
 export function schaetzung(rezept, bewertungen, prices, { operatorSpec = DEFAULT_OPERATOR, K = 3, runden = 8, holdShare = 0 } = {}) {
-  const opP = priceOf(operatorSpec, prices);
+  const opP = priceFor(operatorSpec, prices);
   const opUsd = opP ? (EST.operator[0] * opP[0] + EST.operator[1] * opP[1]) / 1e6 : null;
   const varianten = [
     ['KI-Korrektur Haiku (low)', { korrektur: { an: true, modell: 'claude-haiku-5-5', effort: 'low' } }],
@@ -334,7 +359,7 @@ export function buildReport(state, kat) {
   B.push({ h: 2, text: 'Runden' });
   B.push({ table: { head: ['Runde', 'Änderung', 'Training richtig', 'Δ Takte', 'Holdout', 'KI-Kosten Training', 'Operator', 'Ergebnis'], rows: statusRows(state) },
     note: 'Holdout steht nur bei angenommenen Kandidaten (und beim Start). Δ = Takte mehr richtig als das bis dahin beste Rezept.' });
-  const d = diffRezept(normalize(START_REZEPT), cur.rezept, kat);
+  const d = diffRezept(normalize(s0.rezept || START_REZEPT), cur.rezept, kat);
   B.push({ h: 2, text: 'Aktuelles Rezept gegenüber dem Start' });
   B.push({ list: d.length ? d : ['(unverändert)'] });
   const st = cur.train.stufen || {};
@@ -386,7 +411,8 @@ export async function runHillclimb(opts = {}, deps = {}) {
   const stateFile = join(laufDir, '_state.json');
   const operatorSpec = opts.operator && opts.operator !== true ? String(opts.operator) : DEFAULT_OPERATOR;
   const ersatzSpec = opts['operator-ersatz'] && opts['operator-ersatz'] !== true ? String(opts['operator-ersatz']) : DEFAULT_OPERATOR_ERSATZ;
-  const K = Math.max(1, Math.min(8, num(opts.kandidaten, 3)));
+  const K = Math.min(SCHWERPUNKTE.length, int(opts.kandidaten, 3, 1, 'kandidaten'));
+  if (num(opts.kandidaten, 3) > K) log(`Hinweis: höchstens ${SCHWERPUNKTE.length} Kandidaten je Runde (so viele Schwerpunkte gibt es).`);
   const holdoutModus = opts['holdout-modus'] === 'ende' ? 'ende' : 'jede';
 
   const mk = (x) => { const c = prepareContext(x.dir, x.piece, { canRender }); return c; };
@@ -418,7 +444,7 @@ export async function runHillclimb(opts = {}, deps = {}) {
     state.start = { rezept: start, hash: hashOf(start), train: slim(tr.summe), holdout: ho ? { ...slim(ho.summe), rezeptHash: hashOf(start) } : null };
     state.aktuell = { rezept: start, hash: hashOf(start), train: slim(tr.summe), holdout: state.start.holdout, runde: 0 };
     state.jeKategorie = tr.jeKategorie;
-    state.minGewinn = opts['min-gewinn'] !== undefined ? Number(opts['min-gewinn']) : Math.max(1, Math.ceil(0.005 * tr.summe.nenner));
+    state.minGewinn = opts['min-gewinn'] !== undefined ? int(opts['min-gewinn'], 1, 0, 'min-gewinn') : Math.max(1, Math.ceil(0.005 * tr.summe.nenner));
     await writeFile(join(laufDir, 'start-bewertung.json'), JSON.stringify(tr.bewertungen, null, 2));
     state._train = tr.bewertungen; // nur im Speicher
     log(`  Training: ${pct(tr.summe.taktGenau)} (${tr.summe.korrekt}/${tr.summe.nenner} Takte), Holdout: ${ho ? pct(ho.summe.taktGenau) : '–'}`);
@@ -449,15 +475,28 @@ export async function runHillclimb(opts = {}, deps = {}) {
     return { state, laufDir };
   }
 
-  const maxRunden = num(opts.runden, 8);
-  const geduld = num(opts.geduld, 3);
+  /** Holdout messen; bei Abbruch an der Kostengrenze nichts festschreiben (wird beim Fortsetzen nachgeholt). */
+  async function measureHoldout(rezept, hash, wann) {
+    const skipped = env.budget.skipped, errs = env.budget.errors.length;
+    const hev = await evaluate(rezept, holdCtx, env, { ausgabeDir: join(laufDir, 'ausgaben', hash, 'holdout') });
+    fehlerMelden(state, env.budget, errs, `${wann}, Holdout`, log);
+    if (env.budget.skipped > skipped) {
+      state.hinweise.push(`${wann}: Holdout-Messung unvollständig (${stopGrund(env.budget)}) – nicht gewertet, wird beim Fortsetzen nachgeholt.`);
+      log(`  Holdout unvollständig (${stopGrund(env.budget)}) – nicht gewertet`);
+      return null;
+    }
+    return { ...slim(hev.summe), rezeptHash: hash };
+  }
+
+  const maxRunden = int(opts.runden, 8, 0, 'runden');
+  const geduld = int(opts.geduld, 3, 1, 'geduld');
   const frageAb = num(opts['frage-ab'], 3);
   let ohneGewinn = state.historie.length ? countTail(state) : 0;
   const operatorFactory = deps.operatorFactory || null;
 
   for (let r = 0; r < maxRunden; r++) {
     if (ohneGewinn >= geduld) { state.status = `Plateau: ${geduld} Runden ohne Verbesserung`; break; }
-    if (env.budget.stopped || env.budget.spentUsd >= env.budget.limitUsd) { state.status = 'Kostengrenze erreicht'; break; }
+    if (env.budget.stopped || env.budget.spentUsd >= env.budget.limitUsd) { state.status = stopGrund(env.budget); break; }
     const runde = state.runde + 1;
     const rdir = join(laufDir, `runde-${String(runde).padStart(2, '0')}`);
     await mkdir(rdir, { recursive: true });
@@ -477,8 +516,9 @@ export async function runHillclimb(opts = {}, deps = {}) {
           if (env.budget.spentUsd >= env.budget.limitUsd) throw new Error('Kostengrenze');
           r = await askOperator(env.getProvider, operatorSpec, ersatzSpec, req, log);
           const p = await env.getProvider(r.ersatz ? ersatzSpec : operatorSpec);
-          const c = r.costUsd ?? ((r.usage?.input || 0) * (priceOf(p.model, env.prices)?.[0] || 0) + (r.usage?.output || 0) * (priceOf(p.model, env.prices)?.[1] || 0)) / 1e6;
-          env.budget.spentUsd += c; operatorJetzt += c;
+          const c = r.costUsd ?? ((r.usage?.input || 0) * (priceFor(p.model, env.prices)?.[0] || 0) + (r.usage?.output || 0) * (priceFor(p.model, env.prices)?.[1] || 0)) / 1e6;
+          if (!r.gebucht) env.budget.spentUsd += c;
+          operatorJetzt += c;
           if (r.ersatz) state.operatorErsatzGenutzt = r.ersatz;
         }
         await writeFile(join(rdir, `operator-${k}.json`), JSON.stringify({ fokus, prompt, antwort: r.data, modell: r.model }, null, 2));
@@ -489,7 +529,8 @@ export async function runHillclimb(opts = {}, deps = {}) {
     }));
 
     // 2. Kandidaten bauen, prüfen, Dubletten entfernen
-    const gesehen = new Set([state.start.hash, ...state.historie.map((h) => h.rezeptHash).filter(Boolean)]);
+    // unvollständig gemessene Rezepte (Abbruch an der Kostengrenze) dürfen später neu gemessen werden
+    const gesehen = new Set([state.start.hash, ...state.historie.filter((h) => !h.unvollstaendig).map((h) => h.rezeptHash).filter(Boolean)]);
     const kandidaten = [];
     for (const v of vorschlaege) {
       const h = { runde, kandidat: v.k, schwerpunkt: v.fokus, operatorModell: v.modell || null, hypothese: v.data?.hypothese || '', erwartung: v.data?.erwartung || '' };
@@ -524,13 +565,14 @@ export async function runHillclimb(opts = {}, deps = {}) {
     if (env.budget.spentUsd + estRunde > env.budget.limitUsd) log('  Achtung: Schätzung über der Kostengrenze – teure Schritte enden an der Grenze, Ergebnisse dann unvollständig.');
 
     // 4. Alle Kandidaten parallel messen
-    const failedBefore = env.budget.skipped;
+    const failedBefore = env.budget.skipped, errBefore = env.budget.errors.length;
     const gemessen = await Promise.all(kandidaten.map(async (c) => {
       const ev = await evaluate(c.rezept, trainCtx, env, { beispiele: true });
       await writeFile(join(rdir, `kandidat-${c.h.kandidat}.bewertung.json`), JSON.stringify(ev.bewertungen, null, 2));
       return { ...c, ev };
     }));
     const budgetCut = env.budget.skipped > failedBefore;
+    fehlerMelden(state, env.budget, errBefore, `Runde ${runde}`, log);
     const cur = state.aktuell.train;
     for (const g of gemessen) {
       const s = g.ev.summe;
@@ -542,9 +584,10 @@ export async function runHillclimb(opts = {}, deps = {}) {
     const best = gemessen.filter((g) => g.ok).sort((a, b) => b.delta - a.delta || a.ev.summe.kostenUsd - b.ev.summe.kostenUsd)[0];
     const accept = best && best.delta >= state.minGewinn;
     for (const g of gemessen) {
-      const ang = accept && g === best;
+      const ang = !!(accept && g === best);
       g.h.angenommen = ang;
-      g.h.grund = ang ? 'angenommen' : budgetCut ? 'unvollständig (Kostengrenze)' : !g.ok ? 'mehr Pipeline-Fehler' : g === best ? `zu kleiner Gewinn (< ${state.minGewinn})` : 'schlechter als der beste Kandidat';
+      g.h.grund = ang ? 'angenommen' : budgetCut ? `unvollständig (${stopGrund(env.budget)})` : !g.ok ? 'mehr Pipeline-Fehler' : g === best ? `zu kleiner Gewinn (< ${state.minGewinn})` : 'schlechter als der beste Kandidat';
+      if (budgetCut) g.h.unvollstaendig = true;
       g.h.ergebnisText = `${g.delta > 0 ? '+' : ''}${g.delta} Takte, KI ${fmtUsd(g.ev.summe.kostenUsd)} → ${ang ? 'angenommen' : 'verworfen'}${g.h.grund && !ang ? ` (${g.h.grund})` : ''}`;
       state.historie.push(g.h);
       log(`  [${g.h.kandidat}] ${g.h.aenderung}: ${g.h.ergebnisText}`);
@@ -553,19 +596,19 @@ export async function runHillclimb(opts = {}, deps = {}) {
       ohneGewinn = 0;
       let ho = null;
       if (holdCtx.length && holdoutModus === 'jede') {
-        const hev = await evaluate(best.rezept, holdCtx, env, { ausgabeDir: join(laufDir, 'ausgaben', best.h.rezeptHash, 'holdout') });
-        ho = { ...slim(hev.summe), rezeptHash: best.h.rezeptHash };
-        best.h.holdout = ho;
-        const d0 = ho.korrekt - (state.aktuell.holdout?.korrekt ?? ho.korrekt);
-        if (d0 < 0) state.hinweise.push(`Runde ${runde}: Training +${best.delta}, aber Holdout ${d0} Takte – mögliche Überanpassung (${best.h.aenderung}).`);
-        log(`  Holdout: ${pct(ho.taktGenau)} (${ho.korrekt}/${ho.nenner})`);
+        ho = await measureHoldout(best.rezept, best.h.rezeptHash, `Runde ${runde}`);
+        if (ho) {
+          best.h.holdout = ho;
+          const d0 = ho.korrekt - (state.aktuell.holdout?.korrekt ?? ho.korrekt);
+          if (d0 < 0) state.hinweise.push(`Runde ${runde}: Training +${best.delta}, aber Holdout ${d0} Takte – mögliche Überanpassung (${best.h.aenderung}).`);
+          log(`  Holdout: ${pct(ho.taktGenau)} (${ho.korrekt}/${ho.nenner})`);
+        }
       }
       state.aktuell = { rezept: best.rezept, hash: best.h.rezeptHash, train: best.h.train, holdout: ho || state.aktuell.holdout, runde };
       state.jeKategorie = best.ev.jeKategorie;
       curTrainBew = best.ev.bewertungen;
-      await mkdir(join(laufDir, 'ausgaben'), { recursive: true });
-    } else ohneGewinn++;
-    if (budgetCut) state.hinweise.push(`Runde ${runde}: Kostengrenze erreicht, Messungen unvollständig – nicht gewertet.`);
+    } else if (!budgetCut) ohneGewinn++; // abgebrochene Runde zählt nicht fürs Plateau
+    if (budgetCut) state.hinweise.push(`Runde ${runde}: ${stopGrund(env.budget)}, Messungen unvollständig – nicht gewertet.`);
     state.runde = runde;
     state.status = 'läuft';
     delete state.offeneSchaetzung;
@@ -575,8 +618,8 @@ export async function runHillclimb(opts = {}, deps = {}) {
   // Abschluss: Holdout für das beste Rezept (falls noch nicht gemessen)
   if (holdCtx.length && state.aktuell.holdout?.rezeptHash !== state.aktuell.hash && !env.budget.stopped) {
     log('\nHoldout für das beste Rezept messen …');
-    const hev = await evaluate(state.aktuell.rezept, holdCtx, env, { ausgabeDir: join(laufDir, 'ausgaben', state.aktuell.hash, 'holdout') });
-    state.aktuell.holdout = { ...slim(hev.summe), rezeptHash: state.aktuell.hash };
+    const ho = await measureHoldout(state.aktuell.rezept, state.aktuell.hash, 'Abschluss');
+    if (ho) state.aktuell.holdout = ho;
   }
   if (state.status === 'läuft') state.status = `beendet nach Runde ${state.runde}`;
   await save();
@@ -586,11 +629,42 @@ export async function runHillclimb(opts = {}, deps = {}) {
   return { state, laufDir };
 }
 
-function countTail(state) {
+/** Runden ohne Gewinn am Ende der Historie; an der Kostengrenze abgebrochene Runden zählen nicht. */
+export function countTail(state) {
   let n = 0;
   const runden = [...new Set(state.historie.map((h) => h.runde))].sort((a, b) => b - a);
-  for (const r of runden) { if (state.historie.some((h) => h.runde === r && h.angenommen)) break; n++; }
+  for (const r of runden) {
+    const eintraege = state.historie.filter((h) => h.runde === r);
+    if (eintraege.some((h) => h.angenommen)) break;
+    if (eintraege.some((h) => h.unvollstaendig)) continue;
+    n++;
+  }
   return n;
+}
+
+function budgetStop() { const e = new Error('Kostengrenze erreicht'); e.budgetStop = true; return e; }
+
+/** 401 bzw. fehlender Schlüssel (nicht 403: das betrifft nur ein Modell). */
+export function isAuthError(e) {
+  if (e?.status === 401) return true;
+  if (e?.status !== undefined) return false;
+  return /\b401\b|Schlüssel ungültig|Kein Claude-Zugang|api key|credential|authentication/i.test(String(e?.message));
+}
+
+function stopGrund(budget) {
+  return budget.stopGrund || (budget.spentUsd >= budget.limitUsd ? 'Kostengrenze erreicht' : 'KI gestoppt');
+}
+
+/** Neue KI-Fehler seit Index `ab` ins Log und in die Hinweise (zusammengefasst). */
+function fehlerMelden(state, budget, ab, wann, log) {
+  const neu = budget.errors.slice(ab);
+  if (!neu.length) return;
+  const zaehl = new Map();
+  for (const m of neu) { const k = String(m).slice(0, 200); zaehl.set(k, (zaehl.get(k) || 0) + 1); }
+  const teile = [...zaehl].slice(0, 3).map(([m, n]) => `${n}× ${m}`);
+  const text = `${wann}: ${neu.length} KI-Anfrage(n) fehlgeschlagen – ${teile.join(' | ')}${zaehl.size > 3 ? ' …' : ''}`;
+  state.hinweise.push(text);
+  log(`  ${text}`);
 }
 
 function roundRobin(lists, max) {
