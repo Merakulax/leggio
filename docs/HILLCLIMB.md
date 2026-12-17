@@ -102,7 +102,8 @@ Bremsen:
   Ändert ein Kandidat nur eine frühe Stufe, werden nur die Takte neu gefragt, deren Eingabe sich
   geändert hat. Gleichzeitige gleiche Anfragen paralleler Kandidaten werden nur einmal gestellt.
 - `--frage-ab 3`: Ist eine Runde teurer geschätzt, hält der Lauf vor dem Messen an (Status „wartet
-  auf Freigabe“, Exit-Code 3). Mit `--ja` weiter.
+  auf Freigabe“, Exit-Code 3). Mit `--ja` weiter. Nutzt ein Kandidat ein Modell ohne bekannten Preis
+  (z. B. über `--modelle openai:…`), kann die Runde nicht geschätzt werden und wartet immer auf `--ja`.
 - `--max-kosten 10`: Obergrenze je Aufruf. Geprüft wird vor jeder Anfrage; überschritten werden kann sie
   nur um die Anfragen, die gerade laufen (höchstens `--ki-parallel`). Wird sie während einer Runde
   erreicht, wird die Runde nicht gewertet und zählt nicht fürs Plateau; ihre Kandidaten werden beim

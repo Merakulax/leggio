@@ -279,8 +279,10 @@ export async function evaluate(rezept, ctxs, env, { beispiele = false, ausgabeDi
 export function estimateCost(rezept, bewertungen, prices) {
   let usd = 0, calls = 0;
   const parts = {};
+  const unbekannt = new Set();
   const add = (name, n, model, tok) => {
     const p = priceFor(model, prices);
+    if (!p && n > 0) unbekannt.add(model);
     const c = p ? (n * (tok[0] * p[0] + tok[1] * p[1])) / 1e6 : 0;
     usd += c; calls += n;
     parts[name] = (parts[name] || 0) + c;
@@ -299,7 +301,7 @@ export function estimateCost(rezept, bewertungen, prices) {
       }
     }
   }
-  return { usd, calls, parts };
+  return { usd, calls, parts, unbekannt: [...unbekannt] };
 }
 
 /** Grobe Kostenschätzung für typische nächste Schritte (für --nur-schaetzen und die Freigabe-Frage). */
@@ -325,6 +327,8 @@ export function schaetzung(rezept, bewertungen, prices, { operatorSpec = DEFAULT
     `  Eine Runde mit ${K} Kandidaten kostet höchstens ≈ ${fmtUsd(rundeMax)} (alle mit der teuersten Variante, Holdout eingerechnet);`,
     `  ${runden} Runden also höchstens ≈ ${fmtUsd(rundeMax * runden)}. Kostenlose Kandidaten (Schalter, Konsens, Auto-Fix) kosten nur den Operator.`,
   ];
+  const unbekannt = [...new Set(je.flatMap((x) => x.unbekannt))];
+  if (unbekannt.length) zeilen.push(`  Achtung: kein Preis für ${unbekannt.join(', ')} – als 0 $ gerechnet; Kandidaten damit warten immer auf --ja.`);
   return { stuecke: n, operatorUsd: opUsd, varianten: je.map(({ name, usd, calls }) => ({ name, usd, calls })), rundeMaxUsd: rundeMax, laufMaxUsd: rundeMax * runden, zeilen };
 }
 
@@ -552,8 +556,11 @@ export async function runHillclimb(opts = {}, deps = {}) {
     const estRunde = kandidaten.reduce((a, c) => a + c.est.usd, 0) + Math.max(0, ...kandidaten.map((c) => c.est.usd)) * holdShare;
     log(`  ${kandidaten.length} Kandidat(en): ${kandidaten.map((c) => `[${c.h.kandidat}] ${c.h.aenderung} (≈ ${fmtUsd(c.est.usd)})`).join(' | ')}`);
     log(`  Geschätzte KI-Kosten dieser Runde ≈ ${fmtUsd(estRunde)} (ohne Zwischenspeicher-Treffer); bisher ${fmtUsd(env.budget.spentUsd)} von ${fmtUsd(env.budget.limitUsd)}`);
-    if (estRunde > frageAb && !opts.ja) {
-      state.status = `wartet auf Freigabe: Runde ${runde} kostet geschätzt ${fmtUsd(estRunde)} (> --frage-ab ${frageAb} $). Mit --ja fortsetzen.`;
+    const ohnePreis = [...new Set(kandidaten.flatMap((c) => c.est.unbekannt))];
+    if ((estRunde > frageAb || ohnePreis.length) && !opts.ja) {
+      state.status = ohnePreis.length
+        ? `wartet auf Freigabe: Runde ${runde} nutzt ${ohnePreis.join(', ')} ohne bekannten Preis, Kosten nicht schätzbar (Rest ≈ ${fmtUsd(estRunde)}). Mit --ja fortsetzen.`
+        : `wartet auf Freigabe: Runde ${runde} kostet geschätzt ${fmtUsd(estRunde)} (> --frage-ab ${frageAb} $). Mit --ja fortsetzen.`;
       // Die Runde zählt nicht: Beim Fortsetzen mit --ja stellt der Operator dieselbe Anfrage, die Antwort
       // kommt aus dem Zwischenspeicher (kostenlos, gleiche Vorschläge). Ungültige/doppelte Vorschläge dieser Runde verwerfen.
       state.historie = state.historie.filter((x) => x.runde !== runde);

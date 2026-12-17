@@ -272,6 +272,10 @@ test('Bewertung und Schätzung: Summen, Pipeline-Fehler zählen als 0 richtig, K
   const mitPraefix = estimateCost(normalize({ korrektur: { an: true, modell: 'anthropic:claude-sonnet-5-5' } }), bew, prices);
   assert.equal(mitPraefix.usd, e.usd, 'Präfix hebelt die Kostenschätzung nicht aus');
   assert.ok(schaetzung(normalize(START_REZEPT), bew, prices, { operatorSpec: 'anthropic:claude-fable-5-2' }).operatorUsd > 0.3);
+  // Modell ohne Preis: als 0 $ gerechnet, aber gemeldet (Kandidaten damit warten auf --ja)
+  const fremd = estimateCost(normalize({ korrektur: { an: true, modell: 'openai:gpt-x' } }), bew, prices);
+  assert.deepEqual(fremd.unbekannt, ['openai:gpt-x']);
+  assert.deepEqual(e.unbekannt, []);
   // 401 stoppt alles, 403 (Modell nicht freigeschaltet) nicht
   assert.equal(isAuthError(Object.assign(new Error('x'), { status: 401 })), true);
   assert.equal(isAuthError(Object.assign(new Error('Kein Zugriff auf claude-fable-5-2 mit diesem Claude-Schlüssel (403 permission_error)'), { status: 403 })), false);
