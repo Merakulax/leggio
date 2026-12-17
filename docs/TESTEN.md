@@ -38,9 +38,26 @@ ohne Noten) oder „nachbessern“ (es liegt schon eine gleichnamige .musicxml d
 Bleibt die Stelle beim Zoomen erhalten? Ist der Text bei starkem Zoom scharf, bleibt die Seite
 nie leer? Wird es auf einem großen Monitor träge?
 
+### A3. Spielansicht: Takte, Zeilen, Tempo, Notizen
+PDF mit MusicXML öffnen (Demo PDF-Modus oder ein eingelesenes Stück). Beim ersten Öffnen werden die
+Takte im Notenbild gesucht (dauert pro Seite etwa eine Sekunde, danach gespeichert).
+- **D** drückt die Fehlersuche ein: rote Taktrahmen mit Nummern, blaue Systembänder, grüner Kopf
+  (Schlüssel + Tonart), unten links eine Infotafel. Stimmen die Nummern mit dem Druck überein?
+- **H** und auf einen Takt klicken: wird genau dieser Takt markiert? Die Infotafel zeigt, was getroffen wurde.
+- Darstellung oben rechts: **Seiten · auf Höhe** (auf breiten Bildschirmen bis zu drei Seiten
+  nebeneinander), **Seiten · auf Breite** (scrollt beim Spielen mit), **Zeilen** (Takte neu
+  umbrochen, so viele wie in die Breite passen; Notengröße mit + und −). Mit dem Simulator abspielen
+  und schauen, ob die Ansicht rechtzeitig mitkommt.
+- Tempo unten: Bezugsnote wählen (♪, ♪., ♩, ♩. …) und Zahl eintippen (Pfeiltasten ±1, Umschalt ±5).
+  Wird pro Stück gespeichert.
+- **Notiz**: in der Leiste unter den Werkzeugen die Art wählen (Text, p/mf/f…, Ped./✱, ’, Kreis, ♯♭♮,
+  r.H./l.H., Zählhilfe), dann in die Noten klicken. Fingersätze (**G**, Ziffern 1–5) sind so groß wie gedruckte.
+- **Seiten ↔ Takte** zeigt, ob die Takte gefunden wurden; nur wenn nicht, muss man dort etwas eintragen.
+
 ### B. Blattwender mit Mikrofon am Klavier
-Demo-Stück (oder eigenes Stück mit MusicXML) laden, Eingabe **Mikrofon**, Mikro erlauben, Enter,
-spielen. Darauf achten:
+Unten links auf die Eingabe klicken → **Mikrofon** → ggf. **Mikrofon erlauben** → Gerät wählen →
+**Testen** und ein paar Töne spielen (Pegel und erkannte Töne erscheinen). Dann Demo-Stück (oder
+eigenes Stück mit MusicXML) laden, Enter, spielen. Darauf achten:
 - Bewegt sich der Pegel? Folgt die Markierung? Ab wann verliert sie dich (schnelle Läufe, Pedal, leise Stellen)?
 - Blättert sie zu früh, zu spät oder gar nicht? Einstellungen (E): **Vorlauf** und **Empfindlichkeit** ausprobieren.
 - Fängt sie sich nach einem Verspieler oder wenn du mittendrin neu anfängst? Wenn nicht: **H** und den Takt anklicken.

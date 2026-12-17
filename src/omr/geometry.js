@@ -187,9 +187,10 @@ export function layoutNotes(xml, pages, images, assignment) {
       cols.forEach((c, i) => { colX.set(c, left + (acc / total) * Math.max(s, right - left)); acc += w[i]; });
     }
     const notes = [];
-    // 1. Soll-Lage jeder Note
+    const graces = [];
+    // 1. Soll-Lage jeder Note (Vorschlagsnoten danach, relativ zu ihrer Hauptnote)
     for (const n of m.notes) {
-      if (n.grace) continue;
+      if (n.grace) { graces.push(n); continue; }
       const stIdx = staffMismatch ? Math.min(staves.length - 1, n.staff) : n.staff;
       const st = staves[stIdx];
       if (!st) continue;
@@ -262,10 +263,45 @@ export function layoutNotes(xml, pages, images, assignment) {
         });
       }
     }
+    // 3. Vorschlagsnoten: kleine Köpfe links vor ihrer Hauptnote (gleiche Zeile, gleicher Einsatz).
+    //    Die Pixelprüfung ist hier nur ein Hinweis: gefunden → ok, sonst „unsicher“, nie ein Fehlerbefund –
+    //    kleine Köpfe schwärzen das Prüffenster für normale Köpfe zu wenig für ein sicheres „fehlt“.
+    if (graces.length) {
+      const seqs = new Map(); // Hauptnote → Vorschläge in Reihenfolge
+      for (const g of graces) {
+        const stIdx = staffMismatch ? Math.min(staves.length - 1, g.staff) : g.staff;
+        const main = notes.filter((o) => !o.rest && o.staff === stIdx && Math.abs(o.note.onset - g.onset) < 1e-6)
+          .sort((a, b) => (a.note.voice === g.voice ? 0 : 1) - (b.note.voice === g.voice ? 0 : 1))[0];
+        const key = main ? main.id : `${stIdx}@${g.onset}`;
+        if (!seqs.has(key)) seqs.set(key, { main, stIdx, list: [] });
+        seqs.get(key).list.push(g);
+      }
+      for (const { main, stIdx, list } of seqs.values()) {
+        const st = staves[stIdx];
+        if (!st) continue;
+        // ohne Hauptnote (z. B. Vorschlag am Taktende): an die Stelle des Einsatzes
+        const anchor = main ? main.x : (colX.get(Math.round(list[0].onset * 960) / 960) ?? right) + 0.6 * s;
+        list.forEach((g, k) => {
+          const fromSource = g.defaultX !== null && m.widthTenths;
+          const x = fromSource ? box.x0 + (g.defaultX / m.widthTenths) * (box.x1 - box.x0) + 0.4 * s : anchor - (list.length - k) * 1.3 * s;
+          const out = { id: g.id, staff: stIdx, x, rest: g.rest, note: g, grace: true, fromSource };
+          if (g.rest) return;
+          out.y = pitchToY(st, g.step, g.octave, g.clef || m.clefs[g.staff]);
+          if (img) {
+            // Suchfenster endet vor dem Kopf der Hauptnote, sonst „findet“ man deren Kopf
+            const lo = x - 0.7 * s, hi = main ? Math.min(x + 0.7 * s, main.x - 1.25 * s) : x + 0.7 * s;
+            const here = hi > lo ? noteheadEvidence(img, st, (lo + hi) / 2, out.y, (hi - lo) / 2) : { score: 0, x };
+            out.evidence = Math.round(here.score * 100) / 100;
+            if (here.score >= 0.25) { out.check = 'ok'; out.x = here.x; } else out.check = 'weak';
+          }
+          notes.push(out);
+        });
+      }
+    }
     // Akkordnachbarn: eine Stufe daneben ist oft der Nachbarton im Akkord, nicht ein Fehler
     for (const a of notes) {
       if (a.check !== 'offstep') continue;
-      const neighbour = notes.find((b) => b !== a && !b.rest && b.staff === a.staff && Math.abs(b.x - a.x) < s * 1.5 && Math.abs(Math.abs(b.y - a.y) - s / 2) < s * 0.2);
+      const neighbour = notes.find((b) => b !== a && !b.rest && !b.grace && b.staff === a.staff && Math.abs(b.x - a.x) < s * 1.5 && Math.abs(Math.abs(b.y - a.y) - s / 2) < s * 0.2);
       if (neighbour) a.check = 'weak';
     }
     // Nur ein Kopf von mehreren im Akkord fehlt und der Rest passt: oft verdeckt, daher abschwächen
@@ -275,8 +311,9 @@ export function layoutNotes(xml, pages, images, assignment) {
       if (mates.length >= 2 && a.evidence > 0.1) a.check = 'weak';
     }
     const bad = notes.filter((n) => n.check === 'offstep' || n.check === 'nohead').length;
-    const weak = notes.filter((n) => n.check === 'weak').length;
-    const pitched = notes.filter((n) => !n.rest).length;
+    // Vorschläge zählen für den Taktstatus nicht mit (siehe oben)
+    const weak = notes.filter((n) => n.check === 'weak' && !n.grace).length;
+    const pitched = notes.filter((n) => !n.rest && !n.grace).length;
     const status = staffMismatch ? 'staves' : bad ? 'suspect' : pitched && weak / pitched > 0.4 ? 'weak' : 'ok';
     placed.push({
       measureIndex: mi, number: m.number, page: box.page, system: box.system,

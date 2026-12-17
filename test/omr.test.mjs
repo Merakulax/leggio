@@ -240,3 +240,31 @@ test('Überzählige Kästen: Auswahl nach Taktbreiten', async () => {
   // weniger oder gleich viele Kästen: unverändert
   assert.equal(chooseBoxes(bx.slice(0, 2), ms).length, 2);
 });
+
+test('Vorschlagsnoten: Overlay vor der Hauptnote, nur Hinweis bei der Pixelprüfung, im Validator-Text', () => {
+  const img = drawPage();
+  const page = analyzePage(img);
+  let xmlText = scoreXml();
+  // Vorschlag a' vor die erste Note von Takt 2
+  const m2 = xmlText.indexOf('<measure number="2"');
+  const n1 = xmlText.indexOf('<note', m2);
+  xmlText = xmlText.slice(0, n1) + '<note><grace slash="yes"/><pitch><step>A</step><octave>4</octave></pitch><voice>1</voice><type>eighth</type></note>' + xmlText.slice(n1);
+  const xml = extractNotes(xmlText);
+  const placed = layoutNotes(xml, [page], [img], assignMeasures([page], xml));
+  const pm = placed[1];
+  const g = pm.notes.find((n) => n.grace);
+  assert.ok(g, 'Vorschlag ist im Overlay');
+  const main = pm.notes.find((n) => !n.grace && n.note.onset === 0);
+  assert.ok(g.x < main.x, 'links vor der Hauptnote');
+  assert.equal(g.check, 'weak', 'kein gedruckter Kopf → nur „unsicher“, kein Fehlerbefund');
+  const base = layoutNotes(extractNotes(scoreXml()), [page], [img], assignMeasures([page], extractNotes(scoreXml())))[1];
+  assert.equal(pm.status, base.status, 'Taktstatus unverändert');
+  assert.equal(pm.counts.pitched, 4);
+  assert.match(measureToText(xml.measures[1]), /Vorschlag\(A4\/8\) G4\/4/);
+  // gedruckter kleiner Kopf an der Stelle → gefunden
+  const st = page.staves[0];
+  const y = pitchToY(st, 'A', 4, { sign: 'G', line: 2 });
+  for (let yy = -SP * 0.3; yy <= SP * 0.3; yy++) for (let xx = -SP * 0.42; xx <= SP * 0.42; xx++) img.data[Math.round(y + yy) * W + Math.round(g.x + xx)] = 0;
+  const again = layoutNotes(xml, [page], [img], assignMeasures([page], xml))[1].notes.find((n) => n.grace);
+  assert.equal(again.check, 'ok');
+});
