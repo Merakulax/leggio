@@ -10,7 +10,7 @@
 const DEFAULTS = {
   leadBeats: 2,            // turn this many beats before the first note on the other page
   minConfidence: 0.6,
-  spread: 1,               // 1 = single page, 2 = two-page spread
+  spread: 1,               // pages shown side by side: 1 = single page, 2 = two-page spread, 3 = three pages …
   firstSpreadSingle: false, // spread 2 only: page 1 stands alone (cover layout), pairs are 2-3, 4-5, …
   lockoutMs: 4000,         // no automatic turn for this long after a manual one
   rearmBeats: 2,           // distance beyond leadBeats at which a handled boundary may fire again
@@ -61,6 +61,8 @@ function performedMeasures(score) {
   return out;
 }
 
+function normSpread(v) { const n = Math.round(Number(v)); return n >= 2 && n <= 6 ? n : 1; }
+
 export class PageTurner {
   /**
    * @param {object} score Score model
@@ -82,9 +84,9 @@ export class PageTurner {
   /** Replace the page map (e.g. after the user edited it or the layout changed). */
   setPageMap(pageMap) { this.pageMap = normalisePageMap(pageMap); this._build(); this._done = -1; }
 
-  /** Switch between single pages (1) and two-page spreads (2). */
+  /** Switch between single pages (1), two-page spreads (2) or more pages side by side. */
   setSpread(spread, firstSpreadSingle = this.opts.firstSpreadSingle) {
-    this.opts.spread = spread === 2 ? 2 : 1;
+    this.opts.spread = normSpread(spread);
     this.opts.firstSpreadSingle = !!firstSpreadSingle;
     this._build();
     this._done = -1;
@@ -92,15 +94,18 @@ export class PageTurner {
 
   /** Identifier of the view (page or spread) showing `page`. */
   viewOf(page) {
-    if (this.opts.spread !== 2) return page;
-    return Math.floor((page - 1 + (this.opts.firstSpreadSingle ? 1 : 0)) / 2);
+    const n = normSpread(this.opts.spread);
+    if (n === 1) return page;
+    return Math.floor((page - 1 + this._offset()) / n);
   }
+
+  _offset() { return this.opts.firstSpreadSingle && normSpread(this.opts.spread) === 2 ? 1 : 0; }
 
   /** First page of the spread containing `page` (the page itself for single-page view). */
   spreadStart(page) {
-    if (this.opts.spread !== 2) return page;
-    const off = this.opts.firstSpreadSingle ? 1 : 0;
-    return Math.max(1, this.viewOf(page) * 2 + 1 - off);
+    const n = normSpread(this.opts.spread);
+    if (n === 1) return page;
+    return Math.max(1, this.viewOf(page) * n + 1 - this._offset());
   }
 
   _build() {

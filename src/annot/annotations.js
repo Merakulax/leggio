@@ -6,6 +6,11 @@
 //   view.annotationLayers()                → HTMLElement[]  (alle aktuell sichtbaren Layer)
 // und ruft nach jedem Neuzeichnen manager.render() auf (bzw. die App tut es).
 
+const KIND_TITLE = {
+  finger: 'Fingersatz', text: 'Notiz', dynamic: 'Dynamik', pedal: 'Pedal', breath: 'Atemzeichen',
+  circle: 'Markierung', accidental: 'Vorzeichen-Erinnerung', hand: 'Hand', count: 'Zählhilfe',
+};
+
 let idCounter = 0;
 const newId = () => `a${Date.now().toString(36)}${(idCounter++).toString(36)}`;
 
@@ -21,6 +26,7 @@ export class AnnotationManager {
     this.doc = null;
     this.mode = 'none';            // 'none' | 'finger' | 'text'
     this.digit = '1';
+    this.stamp = { kind: 'text', value: '' }; // was ein Klick im Notiz-Modus setzt
     this.selectedId = null;
     this.elements = new Map();     // id → element
     this._drag = null;
@@ -58,11 +64,12 @@ export class AnnotationManager {
     this.select(null);
     const item = this.mode === 'finger'
       ? { id: newId(), kind: 'finger', value: this.digit, anchor }
-      : { id: newId(), kind: 'text', value: '', anchor };
+      : { id: newId(), kind: this.stamp.kind || 'text', value: this.stamp.value || '', anchor };
     this.doc.items.push(item);
     this._changed();
     this.render();
-    if (item.kind === 'text') { this.select(item.id); this.edit(item.id, true); }
+    if (item.kind === 'text' && !item.value) { this.select(item.id); this.edit(item.id, true); }
+    else if (item.kind === 'count') { this.select(item.id); this.edit(item.id, false); }
     else this._flash(item.id);
     return true;
   }
@@ -93,6 +100,7 @@ export class AnnotationManager {
       this._fingerEdit = id;
       return;
     }
+    if (item.kind === 'circle') return; // nichts zu schreiben
     el.contentEditable = 'plaintext-only';
     if (el.contentEditable !== 'plaintext-only') el.contentEditable = 'true';
     el.classList.add('editing');
@@ -107,7 +115,7 @@ export class AnnotationManager {
       el.classList.remove('editing');
       const text = el.textContent.trim();
       if (commit && text) { item.value = text; this._changed(); }
-      if (!item.value) this.remove(id); else { this.select(null); this.render(); }
+      if (!item.value && item.kind !== 'circle') this.remove(id); else { this.select(null); this.render(); }
     };
     const onBlur = () => finish(true);
     const onKey = (e) => {
@@ -155,7 +163,7 @@ export class AnnotationManager {
     const el = document.createElement('div');
     el.className = `annot annot-${item.kind}`;
     el.dataset.id = item.id;
-    el.title = item.kind === 'finger' ? 'Fingersatz – ziehen zum Verschieben, Rechtsklick/Entf zum Löschen' : 'Notiz – Doppelklick zum Bearbeiten';
+    el.title = (KIND_TITLE[item.kind] || 'Notiz') + ' – ziehen zum Verschieben, Doppelklick zum Bearbeiten, Rechtsklick/Entf zum Löschen';
     el.addEventListener('pointerdown', (e) => this._pointerDown(e, item.id));
     el.addEventListener('dblclick', (e) => { e.stopPropagation(); this.edit(item.id); });
     el.addEventListener('contextmenu', (e) => { e.preventDefault(); e.stopPropagation(); this.remove(item.id); });
