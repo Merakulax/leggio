@@ -261,7 +261,9 @@ $('#btnSwReset').onclick = () => { S.prescan.overrides = {}; savePrescan(); rend
 
 /** Ausschnitte (Streifen in voller Analyse-Auflösung) als JPEG für den Vorabscan. */
 function prescanImages() {
-  const pages = pickPages(S.pages.length, PRESCAN_PAGES);
+  // Nur Seiten mit Notensystemen: Titel- und Leerseiten würden sonst Streifen verbrauchen
+  const withMusic = S.pages.filter((p) => p.analysis.systems.length).map((p) => p.num);
+  const pages = (withMusic.length ? pickPages(withMusic.length, PRESCAN_PAGES).map((i) => withMusic[i - 1]) : pickPages(S.pages.length, PRESCAN_PAGES));
   const perPage = pages.map((n) => { const pg = S.pages[n - 1]; return { page: n, bands: planBands(pg.height, pg.analysis.systems) }; });
   return limitBands(perPage, PRESCAN_BANDS).map((b) => {
     const pg = S.pages[b.page - 1];
@@ -278,11 +280,15 @@ async function runPrescan({ auto = false } = {}) {
   if (!S.pages.length || S.prescan.state === 'running') return;
   if (!S.status?.claude?.sdk || (auto && !S.status?.claude?.configured)) return;
   const model = $('#selPrescanModel').value;
+  const hash = S.pdf.hash; // Antwort verwerfen, falls inzwischen eine andere PDF offen ist
+  const stale = () => S.pdf?.hash !== hash;
   S.prescan.state = 'running'; S.prescan.error = '';
   renderSwitches(); updateButtons();
   try {
     const images = prescanImages();
     const r = await api('/api/prescan', { method: 'POST', json: { images, model } });
+    if (stale()) return;
+    addUsage({ usage: r.usage, model: r.model || model });
     const [pi, po] = price(r.model || model);
     const cost = ((r.usage?.input_tokens || 0) * pi + (r.usage?.output_tokens || 0) * po) / 1e6;
     S.prescan.result = { features: r.data.features, notes: r.data.notes, reasons: r.reasons, model: r.model || model, images: images.length, cost, usage: r.usage };
@@ -292,9 +298,10 @@ async function runPrescan({ auto = false } = {}) {
     const changed = Object.entries(r.switches).filter(([k, v]) => S.status.switches[k] && v !== S.status.switches[k].audiveris);
     if (changed.length) $('#swBox').open = true;
   } catch (e) {
+    if (stale()) return;
     S.prescan.state = 'error'; S.prescan.error = `Vorabscan fehlgeschlagen: ${e.message}`;
   } finally {
-    renderSwitches(); updateButtons();
+    if (!stale()) { renderSwitches(); updateButtons(); }
   }
 }
 $('#btnPrescan').onclick = () => runPrescan();
@@ -321,6 +328,8 @@ async function openPdf(file) {
     const task = lib.getDocument({ data: bytes.slice(), isEvalSupported: false });
     const doc = await task.promise;
     S.pdf = { name: file.name, hash: await hashBytes(bytes), bytes, doc };
+    S.prescan = { state: 'idle', result: null, suggested: null, overrides: {}, error: '' }; // Schalter der vorigen PDF nicht stehen lassen
+    renderSwitches();
     S.pages = [];
     $('#wsFile').textContent = file.name;
     document.body.dataset.stage = 'pdf';

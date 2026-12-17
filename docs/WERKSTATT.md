@@ -92,6 +92,9 @@ Abstände am besten zu den Taktbreiten der Quelle (`<measure width>`) passen.
   gesetzt. Darum Standard: Haiku, effort medium. Echte Scans sind noch nicht gemessen.
   Stapelbetrieb: `node tools/omr-batch.mjs <ordner> --on=smallHeads,smallBeams`.
   Messung der Erkennung: `node tools/eval-prescan.mjs <ordner> [--model …] [--effort …] [--runs N]`.
+  Vorschlagsnoten aus Audiveris erscheinen danach auch im Overlay (kleine Geisterköpfe links vor der
+  Hauptnote) und im Text für die KI-Prüfung als `Vorschlag(E5/16 F#5/16)`. Die Pixelprüfung meldet
+  bei ihnen nur „gefunden“ oder „unsicher“, nie einen Fehler, und sie zählen nicht für den Taktstatus.
 - **Vorhandene MusicXML oder MIDI** zur PDF legen.
 - **KI-Abschrift (experimentell)**: Claude liest jedes System als Bild und gibt Noten, Taktgrenzen
   und Akkordsymbole als JSON zurück (`/api/transcribe`), daraus wird MusicXML. Gedacht für

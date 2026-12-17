@@ -2,7 +2,7 @@
 /**
  * Leggio – Messstand für den Vorabscan: Wie zuverlässig erkennt ein Modell die Notationsmerkmale?
  *
- *   node tools/eval-prescan.mjs <ordner> [--model claude-haiku-5-5] [--effort low] [--runs 1]
+ *   node tools/eval-prescan.mjs <ordner> [--model claude-haiku-5-5] [--effort medium] [--runs 1] [--only fall1,fall2]
  *
  * <ordner> enthält je Testfall Bilder `<fall>.<irgendwas>.jpg|png` (z. B. Seitenstreifen) und
  * `<fall>.expected.json` = Liste der Merkmale, die vorkommen (Namen wie in tools/prescan.mjs FEATURES),
@@ -26,7 +26,7 @@ function arg(name, def) {
 }
 
 const dir = process.argv[2];
-if (!dir || dir.startsWith('--')) { console.error('Aufruf: node tools/eval-prescan.mjs <ordner> [--model …] [--effort low|medium|high] [--runs N]'); process.exit(2); }
+if (!dir || dir.startsWith('--')) { console.error('Aufruf: node tools/eval-prescan.mjs <ordner> [--model …] [--effort low|medium|high] [--runs N] [--only fall1,fall2]'); process.exit(2); }
 const model = arg('model', 'claude-haiku-5-5');
 const effort = arg('effort', 'medium');
 const runs = Number(arg('runs', 1));
