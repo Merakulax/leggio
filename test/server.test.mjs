@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { createServer as createNetServer } from 'node:net';
 import { get as httpGet } from 'node:http';
 import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { createServer, hostAllowed, originAllowed, resolveStatic } from '../tools/serve.mjs';
 import { _test as apiT } from '../tools/api.mjs';
 import { spawnSpec, cmdQuote, checkAudiverisPath, collectOutput } from '../tools/audiveris.mjs';
@@ -92,7 +93,7 @@ test('Einstellungen liegen außerhalb des Programmordners, Rechte 600, alte Date
 });
 
 test('HTTP: Host, Kopf, Origin, JSON, Größenlimit, Einstellungen', async (t) => {
-  const root = resolve(new URL('..', import.meta.url).pathname);
+  const root = resolve(fileURLToPath(new URL('..', import.meta.url))); // .pathname ergäbe unter Windows „/C:/…“
   const cfgDir = await mkdtemp(join(tmpdir(), 'leggio-cfg-'));
   await saveConfig(cfgDir, { audiverisPath: '/nicht/da/audiveris' });
   const free = await new Promise((r) => { const s = createNetServer().listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => r(p)); }); });

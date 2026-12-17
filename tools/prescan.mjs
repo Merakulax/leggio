@@ -26,6 +26,7 @@ export const SWITCHES = {
   crossHeads:           { label: 'Kreuz-Notenköpfe (x)', audiveris: false, feature: 'cross_noteheads' },
   chordNames:           { label: 'Akkordsymbole (Cmaj7, F#m …)', audiveris: false, feature: 'chord_symbols' },
   lyrics:               { label: 'Liedtext unter den Noten', audiveris: true, feature: 'lyrics' },
+  // Wird vom Vorabscan kaum erkannt (Messung: 0 von 4) – meist von Hand setzen.
   implicitTuplets:      { label: 'Triolen ohne gedruckte „3“', audiveris: false, feature: 'implicit_tuplets' },
   sixStringTablatures:  { label: 'Gitarren-Tabulatur (6 Linien)', audiveris: false, feature: 'guitar_tablature' },
   fourStringTablatures: { label: 'Bass-Tabulatur (4 Linien)', audiveris: false, feature: 'bass_tablature' },

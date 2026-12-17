@@ -190,8 +190,9 @@ export function createApi(root, { cfgDir = configDir() } = {}) {
     images.forEach((img, i) => { content.push({ type: 'text', text: `Image ${i + 1}:` }, imageBlock(img)); });
     content.push({ type: 'text', text: prescanPrompt({ images: images.length }) });
     const m = isModel(model) ? model : (isModel(config.prescanModel) ? config.prescanModel : DEFAULT_PRESCAN_MODEL);
-    // Effort „low“: Es geht ums Hinsehen, nicht ums Nachdenken; hält den Scan bei Bruchteilen eines Cents.
-    const r = await askClaude({ model: m, system: PRESCAN_SYSTEM, content, schema: PRESCAN_SCHEMA, maxTokens: 4000, effort: 'low' });
+    // Effort „medium“: gemessen an 12 Testseiten (docs/WERKSTATT.md) ohne Aussetzer, „low“ verpasste einmal
+    // seltenen Fingersatz. Mit Haiku trotzdem rund 0,1 Cent je PDF.
+    const r = await askClaude({ model: m, system: PRESCAN_SYSTEM, content, schema: PRESCAN_SCHEMA, maxTokens: 6000, effort: 'medium' });
     const { switches, reasons } = switchesFromFeatures(r.data.features);
     return { ...r, switches, reasons };
   }

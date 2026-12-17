@@ -84,7 +84,12 @@ Abstände am besten zu den Taktbreiten der Quelle (`<measure width>`) passen.
   Übergeben werden alle verwalteten Schalter ausdrücklich:
   `-constant org.audiveris.omr.sheet.ProcessingSwitches.smallHeads=true` (geprüft am
   Audiveris-Quelltext: `ProcessingSwitch.java`/`ProcessingSwitches.java`; gilt nur für den Lauf).
-  Kosten mit Haiku: rund 20 000 Eingabe-Token je PDF, also deutlich unter 1 Cent.
+  Kosten mit Haiku: rund 20 000 Eingabe-Token je PDF, also etwa 0,1 Cent.
+  **Messung (17.12.2026, 12 synthetische Testseiten mit bekannten Merkmalen, Verovio-Satz):**
+  Haiku 5.5 effort low 32/36 Fälle exakt (3 Läufe), kein Fehlalarm, einmal seltenen Fingersatz
+  verpasst; Haiku effort medium 11/12; Sonnet 5.5 effort low 11/12 bei etwa 20-fachen Kosten.
+  Alle Modelle verpassen „Triolen ohne gedruckte 3“ – dieser Schalter wird praktisch nur von Hand
+  gesetzt. Darum Standard: Haiku, effort medium. Echte Scans sind noch nicht gemessen.
   Stapelbetrieb: `node tools/omr-batch.mjs <ordner> --on=smallHeads,smallBeams`.
   Messung der Erkennung: `node tools/eval-prescan.mjs <ordner> [--model …] [--effort …] [--runs N]`.
 - **Vorhandene MusicXML oder MIDI** zur PDF legen.

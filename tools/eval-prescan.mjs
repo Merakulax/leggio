@@ -28,7 +28,7 @@ function arg(name, def) {
 const dir = process.argv[2];
 if (!dir || dir.startsWith('--')) { console.error('Aufruf: node tools/eval-prescan.mjs <ordner> [--model …] [--effort low|medium|high] [--runs N]'); process.exit(2); }
 const model = arg('model', 'claude-haiku-5-5');
-const effort = arg('effort', 'low');
+const effort = arg('effort', 'medium');
 const runs = Number(arg('runs', 1));
 const only = arg('only', null);
 
@@ -63,7 +63,7 @@ for (const [name, c] of Object.entries(cases)) {
     }
     content.push({ type: 'text', text: prescanPrompt({ images: c.images.length }) });
     const res = await client.messages.stream({
-      model, max_tokens: 4000, system: PRESCAN_SYSTEM,
+      model, max_tokens: 6000, system: PRESCAN_SYSTEM,
       messages: [{ role: 'user', content }],
       output_config: { effort, format: { type: 'json_schema', schema: PRESCAN_SCHEMA } },
     }).finalMessage();
