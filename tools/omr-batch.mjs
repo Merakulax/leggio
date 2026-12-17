@@ -1,7 +1,10 @@
 /**
  * Leggio – viele PDFs auf einmal mit Audiveris in MusicXML umwandeln (über Nacht laufen lassen).
  *
- *   node tools/omr-batch.mjs <ordner-oder-pdf> [...] [--jazz] [--force]
+ *   node tools/omr-batch.mjs <ordner-oder-pdf> [...] [--jazz] [--force] [--on=smallHeads,smallBeams] [--off=lyrics]
+ *
+ * --on/--off setzen Audiveris-Erkennungsschalter (Namen in tools/prescan.mjs), z. B. --on=smallHeads,smallBeams
+ * für Vorschlagsnoten. Einen Claude-Vorabscan macht das Stapelwerkzeug nicht.
  *
  * Legt neben jede PDF eine gleichnamige .musicxml. Vorhandene werden übersprungen (außer --force).
  * Geprüft wird hier nichts: Die Kontrolle (Overlay, Pixelprüfung, KI) passiert danach in der
@@ -15,13 +18,23 @@ import { tmpdir } from 'node:os';
 import { join, extname } from 'node:path';
 import { findAudiveris, runAudiveris, collectOutput } from './audiveris.mjs';
 import { configDir, loadConfig } from './config.mjs';
+import { SWITCHES } from './prescan.mjs';
 
 const args = process.argv.slice(2);
 const flags = new Set(args.filter((a) => a.startsWith('--')));
 const inputs = args.filter((a) => !a.startsWith('--'));
 if (!inputs.length) {
-  console.log('Aufruf: node tools/omr-batch.mjs <ordner-oder-pdf> [...] [--jazz] [--force]');
+  console.log('Aufruf: node tools/omr-batch.mjs <ordner-oder-pdf> [...] [--jazz] [--force] [--on=smallHeads,smallBeams] [--off=lyrics]');
   process.exit(1);
+}
+const switches = {};
+for (const a of args) {
+  const m = /^--(on|off)=(.*)$/.exec(a);
+  if (!m) continue;
+  for (const k of m[2].split(',').filter(Boolean)) {
+    if (!Object.hasOwn(SWITCHES, k)) { console.error(`Unbekannter Schalter „${k}“. Bekannt: ${Object.keys(SWITCHES).join(', ')}`); process.exit(1); }
+    switches[k] = m[1] === 'on';
+  }
 }
 const exe = findAudiveris((await loadConfig(configDir())).audiverisPath);
 if (!exe) { console.error('Audiveris nicht gefunden. AUDIVERIS=<Pfad zur Audiveris.exe> setzen.'); process.exit(2); }
@@ -49,7 +62,7 @@ for (const [k, pdf] of pdfs.entries()) {
     await copyFile(pdf, input);
     const outDir = join(dir, 'out');
     await mkdir(outDir);
-    await runAudiveris({ pdfPath: input, outDir, exe, font: flags.has('--jazz') ? 'FinaleJazz' : null, log });
+    await runAudiveris({ pdfPath: input, outDir, exe, font: flags.has('--jazz') ? 'FinaleJazz' : null, switches, log });
     const res = await collectOutput(outDir);
     if (!res.length) throw new Error('keine MusicXML exportiert');
     await writeFile(target, res[0].musicxml);

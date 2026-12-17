@@ -75,7 +75,8 @@ export function drawOverlay(ctx, placed, opts = {}) {
       // Kopf (Ellipse, leicht gedreht wie im Notenstich), hohl für Halbe/Ganze
       const hollow = ['half', 'whole', 'breve'].includes(n.note?.type);
       ctx.beginPath();
-      ctx.ellipse(n.x, n.y, s * 0.62, s * 0.44, -0.35, 0, Math.PI * 2);
+      const k = n.grace ? 0.62 : 1; // Vorschlagsnoten klein wie im Druck
+      ctx.ellipse(n.x, n.y, s * 0.62 * k, s * 0.44 * k, -0.35, 0, Math.PI * 2);
       if (hollow) { ctx.lineWidth = Math.max(1.5, s * 0.16); ctx.strokeStyle = rgba(col, alpha); ctx.stroke(); }
       else { ctx.fillStyle = rgba(col, alpha * 0.85); ctx.fill(); }
       if (sel) {

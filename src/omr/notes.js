@@ -208,22 +208,30 @@ const TYPE_SHORT = { whole: '1', half: '2', quarter: '4', eighth: '8', '16th': '
 /**
  * Kompakte Textfassung eines Takts für das Sprachmodell, je Notenzeile:
  * "T. 12 | Zeile 1: D5/4 [G4 B4 D5]/2 rest/4 | Zeile 2: G2/2. "
+ * Vorschlagsnoten stehen vor ihrer Hauptnote als „Vorschlag(E5/16 F#5/16)“.
  */
 export function measureToText(m, staffNames) {
   const parts = [];
   const byStaff = new Map();
   for (const n of m.notes) {
-    if (n.grace) continue;
     if (!byStaff.has(n.staff)) byStaff.set(n.staff, []);
     byStaff.get(n.staff).push(n);
   }
   for (const [staff, notes] of [...byStaff.entries()].sort((a, b) => a[0] - b[0])) {
     const groups = [];
-    for (const n of notes.slice().sort((a, b) => a.onset - b.onset || (a.voice > b.voice ? 1 : -1))) {
-      const g = groups.find((x) => Math.abs(x.onset - n.onset) < 1e-6 && x.voice === n.voice && x.rest === n.rest);
+    // stabile Sortierung: Vorschläge vor der Hauptnote mit gleichem Einsatz, in Notenreihenfolge
+    for (const n of notes.slice().sort((a, b) => a.onset - b.onset || (a.grace === b.grace ? 0 : a.grace ? -1 : 1) || (a.voice > b.voice ? 1 : -1))) {
+      if (n.grace) {
+        const last = groups[groups.length - 1];
+        if (last?.grace && Math.abs(last.onset - n.onset) < 1e-6 && last.voice === n.voice) last.notes.push(n);
+        else groups.push({ onset: n.onset, voice: n.voice, grace: true, notes: [n] });
+        continue;
+      }
+      const g = groups.find((x) => !x.grace && Math.abs(x.onset - n.onset) < 1e-6 && x.voice === n.voice && x.rest === n.rest);
       if (g && !n.rest) g.notes.push(n); else groups.push({ onset: n.onset, voice: n.voice, rest: n.rest, notes: [n] });
     }
     const tokens = groups.map((g) => {
+      if (g.grace) return `Vorschlag(${g.notes.map((n) => `${noteSci(n)}/${TYPE_SHORT[n.type] || '?'}`).join(' ')})`;
       const n = g.notes[0];
       const dur = (TYPE_SHORT[n.type] || (n.measureRest ? 'Takt' : '?')) + '.'.repeat(n.dots || 0);
       const head = g.notes.length > 1 ? `[${g.notes.map(noteSci).join(' ')}]` : noteSci(n);

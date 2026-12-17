@@ -71,6 +71,30 @@ Abstände am besten zu den Taktbreiten der Quelle (`<measure width>`) passen.
   in den üblichen Installationsordnern oder über den Pfad in den Einstellungen.
   Für viele PDFs auf einmal: `node tools/omr-batch.mjs <ordner> [--jazz]` (legt `.musicxml` neben
   jede PDF; danach PDF + MusicXML zusammen in die Werkstatt ziehen und prüfen).
+- **Erkennungs-Schalter (Vorabscan):** Audiveris sucht manche Zeichen nur, wenn ein „Processing
+  switch“ an ist; ab Werk aus sind u. a. *Small heads* und *Small beams* (Vorschlags- und
+  Stichnoten), *Fingerings*, *Tremolos*, *Cross heads*, *Chord names*. Darum fehlten z. B.
+  Vorschlags-Sechzehntel durchgehend. Nach dem Laden einer PDF schaut Claude (Standard: Haiku 5.5,
+  einstellbar) auf bis zu 4 Seiten, in Streifen von höchstens 1100 px Höhe bei voller
+  Analysebreite, damit kleine Köpfe nicht weggerechnet werden, und meldet je Merkmal
+  vorhanden/Konfidenz/Fundstelle (`/api/prescan`, `tools/prescan.mjs`). Eingeschaltet wird bei
+  Konfidenz „mittel“ oder „hoch“; „unsicher“ steht nur als Hinweis da. Die Schalter stehen in
+  Schritt 2 unter „Erkennungs-Schalter“, mit Herkunft (Claude / Standard / von Hand) und Begründung,
+  und lassen sich ankreuzen; Handänderungen und Ergebnis werden je PDF im Browser gemerkt.
+  Übergeben werden alle verwalteten Schalter ausdrücklich:
+  `-constant org.audiveris.omr.sheet.ProcessingSwitches.smallHeads=true` (geprüft am
+  Audiveris-Quelltext: `ProcessingSwitch.java`/`ProcessingSwitches.java`; gilt nur für den Lauf).
+  Kosten mit Haiku: rund 20 000 Eingabe-Token je PDF, also etwa 0,1 Cent.
+  **Messung (17.12.2026, 12 synthetische Testseiten mit bekannten Merkmalen, Verovio-Satz):**
+  Haiku 5.5 effort low 32/36 Fälle exakt (3 Läufe), kein Fehlalarm, einmal seltenen Fingersatz
+  verpasst; Haiku effort medium 11/12; Sonnet 5.5 effort low 11/12 bei etwa 20-fachen Kosten.
+  Alle Modelle verpassen „Triolen ohne gedruckte 3“ – dieser Schalter wird praktisch nur von Hand
+  gesetzt. Darum Standard: Haiku, effort medium. Echte Scans sind noch nicht gemessen.
+  Stapelbetrieb: `node tools/omr-batch.mjs <ordner> --on=smallHeads,smallBeams`.
+  Messung der Erkennung: `node tools/eval-prescan.mjs <ordner> [--model …] [--effort …] [--runs N]`.
+  Vorschlagsnoten aus Audiveris erscheinen danach auch im Overlay (kleine Geisterköpfe links vor der
+  Hauptnote) und im Text für die KI-Prüfung als `Vorschlag(E5/16 F#5/16)`. Die Pixelprüfung meldet
+  bei ihnen nur „gefunden“ oder „unsicher“, nie einen Fehler, und sie zählen nicht für den Taktstatus.
 - **Vorhandene MusicXML oder MIDI** zur PDF legen.
 - **KI-Abschrift (experimentell)**: Claude liest jedes System als Bild und gibt Noten, Taktgrenzen
   und Akkordsymbole als JSON zurück (`/api/transcribe`), daraus wird MusicXML. Gedacht für
@@ -258,6 +282,7 @@ mit. Wer sie weitergeben will, fragt AICoevolution vorher nach einer Lizenz (z. 
 | `src/score/midifile.js`, `src/score/writer.js` | MIDI lesen, MusicXML schreiben (inkl. Akkordsymbole) |
 | `tools/api.mjs`, `tools/prompts.mjs`, `tools/audiveris.mjs` | lokale API, Prompts/Schemata, Audiveris-Aufruf |
 | `tools/omr-batch.mjs` | viele PDFs auf einmal erkennen |
+| `tools/prescan.mjs`, `src/omr/prescan.js`, `tools/eval-prescan.mjs` | Vorabscan: Merkmale → Audiveris-Schalter, Seitenstreifen, Messstand |
 | `src/score/rhythmcheck.js` | Taktlängen-Prüfung |
 | `src/score/skeleton.js` | Taktgerüst (Eckdaten, Spielreihenfolge, Takte je System) |
 | `src/score/compare.js`, `tools/pruefstand.mjs` | Vergleich mit Referenznoten, Prüfstand |
