@@ -172,19 +172,50 @@ body.no-highlight .hl-layer { display: none; }
   border-radius: 4px;
   touch-action: none;
 }
-.annot-finger {
-  font: 700 calc(19px * var(--annot-scale, 1)) / 1 Georgia, "Times New Roman", serif;
-  color: var(--annot-finger);
-  min-width: 1.2em; padding: 0.1em 0.18em; text-align: center;
-  text-shadow: 0 0 2px var(--paper), 0 0 3px var(--paper);
+/* Größen: --annot-scale = 1 heißt Linienabstand 8 px. Fingersätze sind so groß wie gedruckte
+   (gut 1½ Linienabstände), Notizen klein wie Bleistiftnotizen. Ziffern mit Normalhöhe (keine
+   Mediävalziffern wie bei Georgia, deren 3/4/5/7/9 nach unten hängen). */
+.annot {
+  --halo: 0 0 1.5px var(--paper), 0 0 2.5px var(--paper), 0 0 3.5px var(--paper);
+  text-shadow: var(--halo);
+  font-variant-numeric: lining-nums;
 }
-.annot-text {
-  font: italic 600 calc(15px * var(--annot-scale, 1)) / 1.2 Georgia, "Times New Roman", serif;
+.annot-finger {
+  font: 700 calc(13px * var(--annot-scale, 1)) / 1 "Times New Roman", Times, "Liberation Serif", serif;
+  font-variant-numeric: lining-nums tabular-nums;
+  color: var(--annot-finger);
+  min-width: 0.9em; padding: 0.05em 0.12em; text-align: center;
+}
+.annot-text, .annot-count, .annot-hand {
+  font: italic 400 calc(9.5px * var(--annot-scale, 1)) / 1.15 "Times New Roman", Times, "Liberation Serif", serif;
   color: var(--annot-text);
-  padding: 0.15em 0.35em;
+  padding: 0.05em 0.2em;
   transform: translate(0, -50%);
-  background: color-mix(in srgb, var(--paper) 75%, transparent);
-  min-width: 2em; min-height: 1.3em;
+  white-space: pre;
+  min-width: 1em; min-height: 1.1em;
+}
+.annot-text { max-width: 22em; white-space: pre-wrap; }
+.annot-count { font-style: normal; font-weight: 600; letter-spacing: 0.08em; color: var(--annot-finger); }
+.annot-hand { font-size: calc(10.5px * var(--annot-scale, 1)); color: var(--annot-finger); }
+.annot-dynamic {
+  /* wie gestochene Dynamik: fett-kursive Serifenschrift, eng */
+  font: italic 700 calc(15px * var(--annot-scale, 1)) / 1 "Times New Roman", Times, "Liberation Serif", serif;
+  letter-spacing: -0.03em;
+  color: var(--annot-text);
+  padding: 0 0.1em;
+}
+.annot-pedal {
+  font: italic 400 calc(13px * var(--annot-scale, 1)) / 1 "Times New Roman", Times, serif;
+  color: var(--annot-text);
+}
+.annot-breath { font: 700 calc(22px * var(--annot-scale, 1)) / 1 "Times New Roman", Times, serif; color: var(--annot-text); }
+.annot-accidental { font: 400 calc(16px * var(--annot-scale, 1)) / 1 "Segoe UI Symbol", "Times New Roman", serif; color: var(--annot-text); }
+.annot-circle {
+  width: calc(26px * var(--annot-scale, 1)); height: calc(26px * var(--annot-scale, 1));
+  border: calc(1.4px * var(--annot-scale, 1)) solid var(--annot-text);
+  border-radius: 50%;
+  opacity: 0.85;
+  text-shadow: none;
 }
 .annot:hover { outline: 1.5px dashed color-mix(in srgb, currentColor 55%, transparent); outline-offset: 1px; }
 .annot.selected { outline: 2px solid var(--accent); outline-offset: 1px; background: var(--accent-soft); }
@@ -246,12 +277,31 @@ body[data-theme="dark"] .btn.seg.active { color: var(--accent); }
   max-width: 220px;
 }
 .tools { gap: 2px; }
-.palette { display: none; gap: 2px; margin: 0 4px; }
-body[data-annot-mode="finger"] .palette { display: inline-flex; }
+.palette { display: none; gap: 2px; margin: 0 4px; align-items: center; }
+body[data-annot-mode="finger"] #fingerPalette { display: inline-flex; }
+body[data-annot-mode="text"] #stampPalette { display: inline-flex; }
+/* Notiz-Arten: eigene Leiste unter der oberen Leiste (passt nicht neben die Werkzeuge) */
+.stamps {
+  position: fixed; top: 58px; left: 50%; transform: translateX(-50%); z-index: 25;
+  flex-wrap: wrap; justify-content: center; max-width: calc(100vw - 24px);
+  padding: 5px 8px; margin: 0;
+  background: var(--bar); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow);
+  backdrop-filter: blur(8px);
+}
+body.chrome-hidden .stamps { display: none !important; }
+.stamps .sep { width: 1px; height: 22px; background: var(--line); margin: 0 3px; }
+.stamp {
+  min-width: 30px; height: 30px; padding: 0 6px; border-radius: 7px;
+  border: 1px solid var(--line); background: var(--paper); cursor: pointer;
+  font: 400 15px/1 "Times New Roman", Times, serif; color: var(--annot-text);
+}
+.stamp.dyn { font-style: italic; font-weight: 700; }
+.stamp.ped, .stamp.hand { font-style: italic; }
+.stamp.active { background: var(--annot-text); color: var(--paper); border-color: transparent; }
 .digit {
   width: 34px; height: 34px; border-radius: 50%;
   border: 1px solid var(--line); background: var(--paper); cursor: pointer;
-  font: 700 16px/1 Georgia, serif; color: var(--annot-finger);
+  font: 700 17px/1 "Times New Roman", Times, serif; color: var(--annot-finger);
 }
 .digit.active { background: var(--annot-finger); color: var(--paper); border-color: transparent; }
 
@@ -413,7 +463,7 @@ legend { font-weight: 650; margin-bottom: 8px; font-size: 14px; color: var(--mut
   .topbar > .bar-group:first-child .title-block { display: none; }
 }
 @media (max-width: 860px) {
-  #selDevice { max-width: 110px; }
+  .input-dev { display: none; }
   .stat-label { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -423,9 +473,6 @@ legend { font-weight: 650; margin-bottom: 8px; font-size: 14px; color: var(--mut
 /* Simulator-Steuerung in der Statusleiste (nur bei Eingabe „Simulator“) */
 .sim-ctl { display: inline-flex; align-items: center; gap: 6px; }
 .sim-ctl[hidden] { display: none; }
-.sim-tempo { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; color: var(--muted); white-space: nowrap; }
-.sim-tempo input { width: 110px; accent-color: var(--accent); }
-.sim-tempo b { color: var(--bar-ink); font-variant-numeric: tabular-nums; min-width: 8.5em; font-weight: 600; }
 #btnSimSound .snd-off, body.sim-muted #btnSimSound .snd-on { display: none; }
 body.sim-muted #btnSimSound .snd-off { display: block; }
 .field-row { display: flex; align-items: center; gap: 10px; margin: 6px 0; font-size: 14px; }
@@ -448,3 +495,103 @@ body.sim-muted #btnSimSound .snd-off { display: block; }
 .lib-meta { font-size: 12.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .btn.small { min-height: 28px; padding: 0 10px; font-size: 12.5px; }
 .lib-act { text-decoration: none; flex: none; }
+
+/* --- PDF: Markierung des aktuellen Takts (dezent) ------------------------------------- */
+.hl-pdf {
+  position: absolute; left: 0; top: 0;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--hl) 75%, transparent);
+  box-shadow: inset 0 -2px 0 color-mix(in srgb, var(--hl-border) 70%, transparent);
+  transition: transform 0.12s ease-out, width 0.12s ease-out, height 0.12s ease-out;
+  mix-blend-mode: multiply;
+}
+body[data-theme="dark"] .hl-pdf { mix-blend-mode: screen; }
+.hl-pdf-beat {
+  position: absolute; left: 0; bottom: 0; width: 2px; height: 22%;
+  margin-left: -1px; border-radius: 2px;
+  background: var(--hl-beat); opacity: 0.55;
+  transition: transform 0.12s linear;
+}
+.hl-layer.uncertain .hl-pdf { background: transparent; box-shadow: inset 0 -2px 0 color-mix(in srgb, var(--hl-border) 50%, transparent); }
+.hl-layer.uncertain .hl-pdf-beat { opacity: 0.15; }
+
+/* --- PDF: Zeilen (Takte neu umbrochen) ------------------------------------------------- */
+.pdf-rows {
+  display: flex; flex-direction: column; align-items: center; gap: 10px;
+  padding: 60px 8px 40vh; /* oben Platz für die Leiste, unten Luft, damit auch die letzte Zeile nach oben scrollen kann */
+}
+.pdf-row {
+  position: relative; flex: none;
+  background: #fff;
+  border-radius: 3px;
+  box-shadow: 0 1px 2px rgba(0,0,0,.08);
+  contain: layout paint;
+}
+body[data-theme="sepia"] .pdf-row { background: var(--paper); }
+body[data-theme="dark"] .pdf-row { background: #1b1d20; }
+.row-num {
+  position: absolute; left: 4px; top: 2px;
+  font: 600 11px/1 var(--font); color: var(--muted); opacity: 0.7;
+  pointer-events: none;
+}
+
+/* --- Fehlersuche ------------------------------------------------------------------------ */
+.dbg-layer { position: absolute; inset: 0; pointer-events: none; }
+.dbg-box {
+  position: absolute; box-sizing: border-box;
+  border: 1.5px solid rgba(220, 38, 38, 0.75); background: rgba(220, 38, 38, 0.05);
+}
+.dbg-box > span, .dbg-band > span {
+  position: absolute; left: 2px; top: -1.35em;
+  font: 700 12px/1.2 var(--font); color: #b91c1c; background: rgba(255,255,255,.85);
+  padding: 0 3px; border-radius: 3px; white-space: nowrap;
+}
+.dbg-band { position: absolute; box-sizing: border-box; border-top: 1px dashed rgba(37, 99, 235, .6); border-bottom: 1px dashed rgba(37, 99, 235, .6); background: rgba(37, 99, 235, .035); }
+.dbg-band > span { left: auto; right: 4px; top: 2px; color: #1d4ed8; font-weight: 600; }
+.dbg-head { position: absolute; box-sizing: border-box; background: rgba(16, 185, 129, .12); border: 1px dashed rgba(5, 150, 105, .7); }
+.debug-panel {
+  position: fixed; left: 12px; bottom: 64px; z-index: 40;
+  width: min(460px, calc(100vw - 24px)); max-height: 60vh; overflow: auto;
+  background: rgba(20, 22, 26, 0.9); color: #e5e7eb;
+  border-radius: 10px; padding: 10px 12px;
+  font: 12px/1.45 ui-monospace, "Cascadia Mono", Consolas, monospace;
+  box-shadow: var(--shadow);
+}
+.debug-panel[hidden] { display: none; }
+.debug-panel .dbg-head { position: static; border: 0; background: none; font: 700 12px/1.4 var(--font); display: flex; justify-content: space-between; margin-bottom: 4px; }
+.debug-panel .dbg-head span { font-weight: 400; color: #9ca3af; }
+.debug-panel dl { display: grid; grid-template-columns: max-content 1fr; gap: 2px 10px; margin: 0; }
+.debug-panel dt { color: #9ca3af; }
+.debug-panel dd { margin: 0; word-break: break-word; }
+.debug-panel small { color: #9ca3af; }
+
+/* --- Tempo mit Bezugsnote ---------------------------------------------------------------- */
+.tempo-ctl { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.tempo-ctl[hidden] { display: none; }
+.tempo-ctl .stat-label { color: var(--muted); font-size: 14px; margin-right: 2px; }
+.unit-sel { min-height: 34px; width: 62px; max-width: 62px; padding: 0 2px 0 6px; font: 400 18px/1 "Segoe UI Symbol", "Times New Roman", serif; }
+.tempo-ctl .eq { color: var(--muted); }
+.stat-input.bpm { width: 3.6em; text-align: center; font-weight: 600; }
+.btn.icon.tiny { min-width: 26px; min-height: 26px; width: 26px; height: 26px; padding: 0; font: 600 16px/1 var(--font); }
+
+/* --- Eingabe-Knopf und -Panel ---------------------------------------------------------- */
+.input-btn { display: inline-flex; align-items: center; gap: 6px; max-width: 300px; }
+.input-btn .input-kind { font-weight: 600; }
+.input-btn .input-dev { color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.input-btn .caret { width: 16px; height: 16px; flex: none; }
+.input-panel { left: 12px; right: auto; top: auto; bottom: 64px; width: min(420px, calc(100vw - 24px)); max-height: calc(100vh - 140px); }
+.input-panel .panel-body { min-height: 0; flex: 1 1 auto; }
+.input-panel section[hidden] { display: none; }
+.in-status { font-size: 14px; margin: 10px 0 8px; }
+.dev-list { display: flex; flex-direction: column; gap: 4px; margin: 8px 0 12px; }
+.dev-opt { display: flex; gap: 8px; align-items: center; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; cursor: pointer; font-size: 14px; }
+.dev-opt.active, .dev-opt:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
+.dev-opt input { accent-color: var(--accent); }
+.mic-test { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 6px 0 12px; }
+.meter.big { width: 140px; height: 10px; }
+.mic-notes { flex-basis: 100%; font: 600 14px/1.4 var(--font); color: var(--accent); min-height: 1.4em; }
+
+/* Seitenzuordnung */
+.pm-status { font-size: 14px; margin: 4px 0 10px; }
+.pm-range { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.btn.active { border-color: var(--accent); color: var(--accent); }

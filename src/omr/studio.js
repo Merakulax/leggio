@@ -13,6 +13,7 @@ import { drawOverlay, hitTest } from './overlay.js';
 import { applyEdits, shiftStep } from './edit.js';
 import { transcriptionToMusicXML } from './transcription.js';
 import { getEntry, putEntry } from './store.js';
+import { buildMeasureLayout } from '../score/layout.js';
 import { fetchLibraryFile, saveScoreBeside, rememberRecent } from '../library.js';
 import { pickPages, planBands, limitBands, effectiveSwitches } from './prescan.js';
 
@@ -1275,11 +1276,19 @@ function ingestClaude(job, crop, data) {
 // ---------------------------------------------------------------------------------------------
 // Übernehmen
 
+/** Schlüssel, an dem die Spielansicht erkennt, ob ein gespeichertes Layout zur MusicXML passt. */
+async function layoutKey(text) {
+  return hashBytes(new TextEncoder().encode(text || ''));
+}
+
 async function save() {
   const entry = {
     hash: S.pdf.hash, name: S.pdf.name, pdf: new Blob([S.pdf.bytes], { type: 'application/pdf' }),
     xml: S.xmlText, source: S.source, sourceName: S.sourceName,
     pageMap: S.assignment.pageMap,
+    // Wo jeder Takt auf den Seiten steht (inkl. Korrekturen an den Taktkästen): für Markierung,
+    // „Hier bin ich“, Mitscrollen und die Zeilen-Ansicht im Spielmodus
+    layout: buildMeasureLayout(S.adjPages, S.assignment, S.extracted, { source: 'einlesen', scoreKey: await layoutKey(S.xmlText) }),
     review: {
       reviewed: [...S.reviewed], edited: [...S.edited], issueState: [...S.issueState],
       boxEdits: { ignore: [...S.boxEdits.ignore], merge: [...S.boxEdits.merge] }, claudeIssues: S.claudeIssues,
