@@ -112,7 +112,9 @@ function anthropicProvider({ model, apiKey, env, anthropicClient }) {
       // Streaming + finalMessage: große max_tokens laufen so nicht in HTTP-Zeitlimits.
       res = await c.messages.stream(params).finalMessage();
     } catch (e) {
-      if (e?.status === 401 || e?.status === 403) { client = anthropicClient || null; throw httpError(401, 'Claude-API-Schlüssel ungültig oder fehlt (console.anthropic.com → API Keys).'); }
+      // 403 heißt meist: Schlüssel gültig, aber kein Zugriff auf dieses Modell (z. B. nicht für die Organisation freigeschaltet)
+      if (e?.status === 403) throw httpError(403, `Kein Zugriff auf ${model} mit diesem Claude-Schlüssel (403 permission_error): ${e.message}`);
+      if (e?.status === 401) { client = anthropicClient || null; throw httpError(401, 'Claude-API-Schlüssel ungültig oder fehlt (console.anthropic.com → API Keys).'); }
       if (e?.status === 429) throw httpError(429, 'Zu viele Anfragen an Claude – kurz warten und erneut versuchen.');
       if (e?.status === 400) throw httpError(400, `Anfrage von Claude abgelehnt: ${e.message}`);
       if (/credential|api key|apiKey|authentication/i.test(`${e?.name} ${e?.message}`)) {

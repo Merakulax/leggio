@@ -1,0 +1,334 @@
+// Tests für den Hill-Climb (tools/hillclimb.mjs, tools/bench/{rezept,llmcache,operator,pipeline,hcdemo}.mjs)
+// – ohne Audiveris, ohne homr, ohne Netz, ohne KI-Kosten.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, readFile, rm, readdir } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { START_REZEPT, katalog, applyChanges, checkValue, normalize, hashOf, diffRezept, llmSchritte } from '../tools/bench/rezept.mjs';
+import { cachedProvider, limiter, requestKey } from '../tools/bench/llmcache.mjs';
+import { askOperator, operatorPrompt, operatorSchema } from '../tools/bench/operator.mjs';
+import { bewerte, summiere } from '../tools/bench/pipeline.mjs';
+import { runHillclimb, estimateCost, schaetzung, basisOf, priceFor, countTail, isAuthError } from '../tools/hillclimb.mjs';
+import { readingFromMeasure } from '../tools/bench/takt.mjs';
+import { loadSwitches } from '../tools/bench/audiveris-run.mjs';
+import { renderAvailable } from '../tools/bench/render.mjs';
+import { synthAvailable } from '../tools/bench/synth.mjs';
+import { parseXML } from '../src/score/musicxml.js';
+import { serializeXML } from '../src/omr/edit.js';
+
+const ROOT = fileURLToPath(new URL('..', import.meta.url));
+const kat = katalog({ schalter: ['smallHeads', 'smallBeams'] });
+
+test('Rezept: gültige Änderungen, Katalog-Prüfung, Hash unabhängig von der Schlüsselreihenfolge', () => {
+  const r0 = normalize(START_REZEPT);
+  const { rezept, fehler, geaendert } = applyChanges(r0, [
+    { pfad: 'korrektur.an', wert: 'true' },
+    { pfad: 'korrektur.modell', wert: '"claude-opus-5-5"' },
+    { pfad: 'korrektur.maxTakteProStueck', wert: '12' },
+    { pfad: 'erkennung.liste', wert: '["smallHeads","smallHeads"]' },
+    { pfad: 'korrektur.promptZusatz', wert: 'Watch dotted rhythms.' },
+  ], kat);
+  assert.deepEqual(fehler, []);
+  assert.equal(geaendert.length, 5);
+  assert.equal(rezept.korrektur.modell, 'claude-opus-5-5');
+  assert.deepEqual(rezept.erkennung.liste, ['smallHeads']);
+  assert.equal(r0.korrektur.an, false, 'Original bleibt unverändert');
+  assert.deepEqual(diffRezept(r0, rezept, kat).length, 5);
+  const bad = applyChanges(r0, [
+    { pfad: 'korrektur.gibtEsNicht', wert: '1' },
+    { pfad: 'korrektur.modell', wert: '"gpt-irgendwas"' },
+    { pfad: 'korrektur.maxTakteProStueck', wert: '0' },
+    { pfad: 'erkennung.liste', wert: '["unbekannt"]' },
+    { pfad: 'korrektur.an', wert: 'vielleicht' },
+    { pfad: 'basis', wert: 'audiveris' }, // unverändert → keine Änderung, kein Fehler
+  ], kat);
+  assert.equal(bad.fehler.length, 5);
+  assert.equal(bad.geaendert.length, 0);
+  assert.throws(() => checkValue(kat['schiedsrichter.promptZusatz'], 'x'.repeat(2000)), /zu lang/);
+  assert.equal(checkValue(kat['konsens.modus'], 'regel'), 'regel', 'enum auch ohne JSON-Anführungszeichen');
+  assert.equal(hashOf({ a: 1, b: { c: 2, d: 3 } }), hashOf({ b: { d: 3, c: 2 }, a: 1 }));
+  assert.notEqual(hashOf(r0), hashOf(rezept));
+  assert.deepEqual(llmSchritte(rezept).map((s) => s.schritt), ['korrektur']);
+  // int: Wahrheitswerte/Listen rutschen nicht als 1 durch
+  assert.throws(() => checkValue(kat['korrektur.minQuellen'], 'true'), /ganze Zahl/);
+  assert.throws(() => checkValue(kat['korrektur.minQuellen'], '[1]'), /ganze Zahl/);
+  assert.equal(checkValue(kat['korrektur.minQuellen'], '2'), 2);
+  // normalize teilt keine Arrays mit dem Eingang
+  const n1 = normalize(START_REZEPT);
+  n1.erkennung.liste.push('smallHeads');
+  assert.deepEqual(START_REZEPT.erkennung.liste, []);
+  // ältere Zustände ohne neue Felder werden aufgefüllt
+  const alt = normalize({ korrektur: { an: true } });
+  assert.equal(alt.korrektur.an, true);
+  assert.equal(alt.autofix.nurOhneKopf, true);
+});
+
+test('KI-Zwischenspeicher: Treffer kosten nichts, gleichzeitige gleiche Anfragen nur einmal, meta trennt', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'leggio-cache-'));
+  try {
+    let calls = 0;
+    const base = { model: 'm', async ask(req) { calls++; await new Promise((r) => setTimeout(r, 20)); return { data: { echo: req.content[0].text }, usage: { input: 100, output: 10 }, costUsd: 0.5, model: 'm' }; } };
+    const stats = { hits: 0, misses: 0, savedUsd: 0 };
+    const p = cachedProvider(base, dir, { stats });
+    const req = { system: 's', content: [{ type: 'text', text: 'hallo' }], schema: {}, effort: 'low' };
+    const [a, b] = await Promise.all([p.ask(req), p.ask(req)]);
+    assert.equal(calls, 1, 'gleichzeitige gleiche Anfrage nur einmal gestellt');
+    assert.equal(a.costUsd + b.costUsd, 0.5);
+    const c = await p.ask(req);
+    assert.equal(c.cached, true);
+    assert.equal(c.costUsd, 0);
+    assert.deepEqual(c.data, { echo: 'hallo' });
+    // von der Platte (neuer Provider, gleicher Ordner)
+    const p2 = cachedProvider(base, dir, {});
+    assert.equal((await p2.ask(req)).cached, true);
+    assert.equal(calls, 1);
+    await p.ask({ ...req, meta: { slug: 'x' } });
+    await p.ask({ ...req, effort: 'high' });
+    assert.equal(calls, 3);
+    assert.equal(stats.hits, 2);
+    assert.equal(stats.savedUsd, 1);
+    // Bilder gehen als Hash in den Schlüssel
+    const img = (d) => ({ type: 'image', mediaType: 'image/png', data: d });
+    assert.notEqual(requestKey('m', { content: [img('AAAA')] }), requestKey('m', { content: [img('AAAB')] }));
+    // Schreibfehler auf der Platte: Antwort trotzdem zurückgeben (bezahlt ist bezahlt)
+    const blocker = join(dir, 'datei-statt-ordner');
+    await (await import('node:fs/promises')).writeFile(blocker, 'x');
+    const p3 = cachedProvider(base, blocker, {});
+    const r3 = await p3.ask({ ...req, meta: 'schreibfehler' });
+    assert.deepEqual(r3.data, { echo: 'hallo' });
+    assert.equal((await p3.ask({ ...req, meta: 'schreibfehler' })).cached, true, 'im Speicher trotzdem gemerkt');
+    // Begrenzer (0 würde sonst nie etwas starten)
+    assert.equal(await limiter(0)(async () => 7), 7);
+    const lim = limiter(2);
+    let active = 0, peak = 0;
+    await Promise.all(Array.from({ length: 6 }, () => lim(async () => { active++; peak = Math.max(peak, active); await new Promise((r) => setTimeout(r, 5)); active--; })));
+    assert.equal(peak, 2);
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+test('Operator: Ersatzmodell bei 404/403/Ablehnung, nicht bei Überlast', async () => {
+  const mk = (failFor) => async (spec) => ({ model: spec, async ask() { if (failFor[spec]) throw new Error(failFor[spec]); return { data: { ok: spec }, usage: {}, costUsd: 0, model: spec }; } });
+  const log = [];
+  let r = await askOperator(mk({ 'claude-fable-5-2': 'Claude-API-Fehler 404: model: claude-fable-5-2 not_found_error' }), 'claude-fable-5-2', 'claude-opus-5-5', {}, (s) => log.push(s));
+  assert.equal(r.data.ok, 'claude-opus-5-5');
+  assert.match(r.ersatz, /fable.*→.*opus/);
+  r = await askOperator(mk({ 'claude-fable-5-2': 'Kein Zugriff auf claude-fable-5-2 mit diesem Claude-Schlüssel (403 permission_error): x' }), 'claude-fable-5-2', 'claude-opus-5-5', {});
+  assert.equal(r.data.ok, 'claude-opus-5-5');
+  r = await askOperator(mk({ 'claude-fable-5-2': 'Claude hat die Anfrage abgelehnt.' }), 'claude-fable-5-2', 'claude-opus-5-5', {});
+  assert.equal(r.data.ok, 'claude-opus-5-5');
+  await assert.rejects(askOperator(mk({ 'claude-fable-5-2': 'Zu viele Anfragen an Claude' }), 'claude-fable-5-2', 'claude-opus-5-5', {}), /Zu viele/);
+  r = await askOperator(mk({}), 'claude-fable-5-2', 'claude-opus-5-5', {});
+  assert.equal(r.data.ok, 'claude-fable-5-2');
+  assert.equal(r.ersatz, undefined);
+  // Prompt/Schema: nur Katalog-Pfade, keine Holdout-Angaben
+  const schema = operatorSchema(Object.keys(kat));
+  assert.deepEqual(schema.properties.aenderungen.items.properties.pfad.enum, Object.keys(kat));
+  const text = operatorPrompt({ rezept: START_REZEPT, kat, stand: { taktGenau: 0.9, korrekt: 90, nenner: 100, notenF1: 0.95, stufen: { erkennung: { korrekt: 90, nenner: 100 } } }, beispiele: [], historie: [], fokus: 'F', kostenGrenzeProStueck: 0.5, runde: 1 });
+  assert.match(text, /90 von 100 Takten richtig \(Ausgangsstand\)/);
+  assert.doesNotMatch(text, /holdout/i);
+});
+
+// --- Schleife mit simulierter Erkennung (ohne Rendering: Konsens wirkt, KI-Stufen brauchen Bilder) ---
+
+const SAMPLES = ['demo-minuet', 'demo-rondo', 'demo-wiegenlied'];
+const piece = (slug, split) => ({ slug, pdf: join(ROOT, 'samples', `${slug}.musicxml`), ref: join(ROOT, 'samples', `${slug}.musicxml`), meta: { kategorie: 'Test', stil: 'engraved', split } });
+
+/** „Audiveris“: jeder 5. Takt doppelt so lange erste Note; „homr“: Referenz (liest diese Takte richtig). */
+function fakeRecognize() {
+  const calls = { audiveris: 0, homr: 0 };
+  const fn = async (ctx, { kind }) => {
+    calls[kind]++;
+    const ref = await ctx.refText();
+    if (kind === 'homr') return ref;
+    const root = parseXML(ref);
+    for (const part of root.children.filter((c) => c.name === 'part')) {
+      part.children.filter((c) => c.name === 'measure').forEach((m, mi) => {
+        if (mi % 5 !== 2) return;
+        const n = m.children.find((c) => c.name === 'note' && !c.children.some((x) => ['grace', 'chord', 'rest'].includes(x.name)));
+        const d = n?.children.find((c) => c.name === 'duration');
+        if (d) d.text = String(Number(d.text) * 2);
+      });
+    }
+    return serializeXML(root);
+  };
+  fn.calls = calls;
+  return fn;
+}
+
+function scriptedOperator(plan) {
+  const seen = [];
+  const fn = async ({ runde, k }) => {
+    seen.push(`${runde}.${k}`);
+    const v = plan[runde - 1]?.[k];
+    return { data: { hypothese: 'Test', aenderungen: v ? [v] : [], erwartung: '', risiko: '' }, model: 'test-operator', costUsd: 0 };
+  };
+  fn.seen = seen;
+  return fn;
+}
+
+async function loop(opts, extra = {}) {
+  const dir = extra.dir || await mkdtemp(join(tmpdir(), 'leggio-hc-'));
+  const sets = { train: [piece('demo-minuet', 'train'), piece('demo-rondo', 'train')].map((p) => ({ dir, piece: p })), holdout: [{ dir, piece: piece('demo-wiegenlied', 'holdout') }], trainDir: dir, holdDir: null, hinweis: 'Test' };
+  const logs = [];
+  const res = await runHillclimb({ kandidaten: 2, runden: 2, geduld: 2, ...opts }, {
+    sets, laufDir: join(dir, 'lauf'), cacheDir: join(dir, 'cache'), canRender: false, config: {}, sw: await loadSwitches(), homr: null, audiverisExe: null,
+    recognize: extra.recognize || fakeRecognize(), operatorFactory: extra.operator, log: (s) => logs.push(s),
+    providerFactory: async (spec) => ({ provider: 'test', model: spec, async ask() { throw new Error('keine KI im Test'); } }),
+  });
+  return { ...res, dir, logs };
+}
+
+test('Schleife: Konsens wird angenommen, Holdout gemessen, ungültige Vorschläge und Dubletten verworfen', async () => {
+  const op = scriptedOperator([
+    [{ pfad: 'konsens.modus', wert: '"regel"' }, { pfad: 'korrektur.gibtEsNicht', wert: '1' }],
+    [{ pfad: 'konsens.modus', wert: '"regel"' }, { pfad: 'verdacht.pixel', wert: 'false' }],
+  ]);
+  const { state, laufDir, dir } = await loop({}, { operator: op });
+  try {
+    assert.ok(state.start.train.korrekt < state.start.train.nenner, 'Start hat Fehler');
+    const ang = state.historie.filter((h) => h.angenommen);
+    assert.equal(ang.length, 1);
+    assert.match(ang[0].aenderung, /konsens\.modus="regel"/);
+    // homr repariert alle Rhythmusfehler, außer im Schlusstakt (dort meldet die Taktlängen-Regel „zu lang“ nur schwach)
+    assert.equal(state.aktuell.train.korrekt, state.aktuell.train.nenner - 1);
+    assert.ok(ang[0].holdout, 'Holdout nach Annahme gemessen');
+    assert.equal(state.aktuell.holdout.korrekt, state.aktuell.holdout.nenner - 1);
+    assert.ok(state.start.holdout.korrekt < state.start.holdout.nenner);
+    assert.ok(state.historie.some((h) => /ungültig: Pfad/.test(h.grund)));
+    assert.ok(state.historie.some((h) => h.grund === 'schon gemessen' || h.ergebnisText === 'Dublette' || /keine wirksame/.test(h.aenderung)), 'zweimal derselbe Vorschlag wird nicht neu gemessen');
+    assert.equal(state.kosten.gesamtUsd, 0);
+    for (const f of ['bericht.md', 'bericht.html', '_state.json', 'bestes-rezept.json']) assert.ok(existsSync(join(laufDir, f)), f);
+    const md = await readFile(join(laufDir, 'bericht.md'), 'utf8');
+    assert.match(md, /Holdout \(vom Operator nie gesehen\)/);
+    assert.match(md, /konsens\.modus: "aus" → "regel"/);
+    // Der Operator sieht keine Holdout-Stücke
+    const prompts = (await readdir(join(laufDir, 'runde-01'))).filter((f) => f.startsWith('operator-'));
+    for (const f of prompts) assert.doesNotMatch(await readFile(join(laufDir, 'runde-01', f), 'utf8'), /wiegenlied/i);
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+test('Schleife: Kostenbremse hält vor einer teuren Runde an, --ja setzt mit denselben Vorschlägen fort', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'leggio-hc-'));
+  try {
+    const plan = [[{ pfad: 'korrektur.an', wert: 'true' }, { pfad: 'konsens.modus', wert: '"regel"' }]];
+    const op1 = scriptedOperator(plan);
+    const r1 = await loop({ 'frage-ab': 0.000001, runden: 1 }, { dir, operator: op1 });
+    assert.equal(r1.wartet, true);
+    assert.ok(r1.schaetzungUsd > 0);
+    assert.match(r1.state.status, /wartet auf Freigabe/);
+    assert.equal(r1.state.runde, 0, 'Runde zählt nicht');
+    assert.equal(r1.state.historie.length, 0);
+    assert.equal(r1.state.offeneSchaetzung.kandidaten.length, 2);
+    const op2 = scriptedOperator(plan);
+    const r2 = await loop({ 'frage-ab': 0.000001, runden: 1, ja: true }, { dir, operator: op2 });
+    assert.equal(r2.wartet, undefined);
+    assert.equal(r2.state.runde, 1);
+    assert.deepEqual(op2.seen, ['1.0', '1.1']);
+    assert.ok(r2.logs.some((l) => /Lauf wird fortgesetzt/.test(l)));
+    assert.equal(r2.state.historie.filter((h) => h.angenommen).length, 1);
+    assert.equal(r2.state.offeneSchaetzung, undefined);
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+test('Schleife: geänderte Stückauswahl beim Fortsetzen wird abgelehnt; Plateau beendet', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'leggio-hc-'));
+  try {
+    const op = scriptedOperator([[{ pfad: 'verdacht.pixel', wert: 'false' }], [{ pfad: 'verdacht.homr', wert: 'false' }], [{ pfad: 'basis', wert: '"homr"' }]]);
+    const r = await loop({ kandidaten: 1, runden: 5, geduld: 2 }, { dir, operator: op });
+    assert.match(r.state.status, /Plateau/);
+    assert.equal(r.state.runde, 2);
+    const sets2 = { train: [{ dir, piece: piece('demo-minuet', 'train') }], holdout: [], trainDir: dir, holdDir: null, hinweis: 'x' };
+    await assert.rejects(runHillclimb({}, { sets: sets2, laufDir: join(dir, 'lauf'), cacheDir: null, canRender: false, config: {}, sw: await loadSwitches(), homr: null, audiverisExe: null, recognize: fakeRecognize(), operatorFactory: op, log: () => {}, providerFactory: async () => ({}) }), /Stückauswahl/);
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+test('Bewertung und Schätzung: Summen, Pipeline-Fehler zählen als 0 richtig, Kosten je Variante', async () => {
+  const ref = await readFile(join(ROOT, 'samples', 'demo-minuet.musicxml'), 'utf8');
+  const b = bewerte(ref, ref);
+  assert.equal(b.korrekt, b.nenner);
+  const s = summiere([{ korrekt: 8, nenner: 10, fehlend: 0, extra: 0, notenF1: 1, stufen: [{ name: 'erkennung', korrekt: 6, nenner: 10, geaendert: 0 }, { name: 'konsens', korrekt: 8, nenner: 10, geaendert: 3, repariert: 2, verschlechtert: 0, falschGeblieben: 1 }] }, { fehler: 'kaputt', nennerFallback: 10, kostenUsd: 0.2 }]);
+  assert.equal(s.korrekt, 8);
+  assert.equal(s.nenner, 20);
+  assert.equal(s.fehlerhafteLaeufe, 1);
+  assert.equal(s.stufen.konsens.repariert, 2);
+  assert.equal(s.stufen.erkennung.korrekt, 6);
+  const prices = { 'claude-sonnet-5-5': [2, 10], 'claude-haiku-5-5': [0.1, 0.5], 'claude-opus-5-5': [4, 20], 'claude-fable-5-2': [8, 40] };
+  const bew = [{ profil: { systeme: 10, verdachtAb: [12, 5, 1, 0], widersprueche: 6 } }];
+  const kor = normalize({ korrektur: { an: true } });
+  const e = estimateCost(kor, bew, prices);
+  assert.equal(e.calls, 12);
+  assert.ok(e.usd > 0.3 && e.usd < 1, `Sonnet-Korrektur von 12 Takten ≈ 0,5 $ (war ${e.usd})`);
+  assert.equal(estimateCost(normalize(START_REZEPT), bew, prices).usd, 0, 'Start-Rezept kostet nichts');
+  const sz = schaetzung(normalize(START_REZEPT), bew, prices, { operatorSpec: 'claude-fable-5-2', K: 3, runden: 4 });
+  assert.ok(sz.operatorUsd > 0.3 && sz.operatorUsd < 0.5, `Fable-Vorschlag ≈ 0,35 $ (war ${sz.operatorUsd})`);
+  assert.equal(sz.varianten.length, 5);
+  assert.ok(sz.laufMaxUsd > sz.rundeMaxUsd);
+  // Modelle mit Anbieter-Präfix haben denselben Preis
+  assert.deepEqual(priceFor('anthropic:claude-opus-5-5', prices), [4, 20]);
+  assert.deepEqual(priceFor('claude-opus-5-5', prices), [4, 20]);
+  const mitPraefix = estimateCost(normalize({ korrektur: { an: true, modell: 'anthropic:claude-sonnet-5-5' } }), bew, prices);
+  assert.equal(mitPraefix.usd, e.usd, 'Präfix hebelt die Kostenschätzung nicht aus');
+  assert.ok(schaetzung(normalize(START_REZEPT), bew, prices, { operatorSpec: 'anthropic:claude-fable-5-2' }).operatorUsd > 0.3);
+  // Modell ohne Preis: als 0 $ gerechnet, aber gemeldet (Kandidaten damit warten auf --ja)
+  const fremd = estimateCost(normalize({ korrektur: { an: true, modell: 'openai:gpt-x' } }), bew, prices);
+  assert.deepEqual(fremd.unbekannt, ['openai:gpt-x']);
+  assert.deepEqual(e.unbekannt, []);
+  // 401 stoppt alles, 403 (Modell nicht freigeschaltet) nicht
+  assert.equal(isAuthError(Object.assign(new Error('x'), { status: 401 })), true);
+  assert.equal(isAuthError(Object.assign(new Error('Kein Zugriff auf claude-fable-5-2 mit diesem Claude-Schlüssel (403 permission_error)'), { status: 403 })), false);
+  assert.equal(isAuthError(new Error('Could not resolve authentication method.')), true);
+  // Plateau-Zählung: an der Kostengrenze abgebrochene Runden zählen nicht
+  assert.equal(countTail({ historie: [{ runde: 1, angenommen: true }, { runde: 2 }, { runde: 3, unvollstaendig: true }, { runde: 4 }] }), 2);
+  assert.equal(basisOf({ slug: 'menuett-synth-scan', meta: {} }), 'menuett');
+  assert.equal(basisOf({ slug: 'x', meta: { basis: 'lied-7' } }), 'lied-7');
+});
+
+const demoSkip = !(await renderAvailable()) ? 'pdfjs-dist/@napi-rs/canvas nicht installiert' : !(await synthAvailable()) ? 'verovio nicht installiert' : false;
+test('Demo Ende zu Ende: echte PDFs, simulierte Erkennung/KI/Operator, eine Runde', { skip: demoSkip, timeout: 180000 }, async () => {
+  const { runDemo } = await import('../tools/bench/hcdemo.mjs');
+  const dir = await mkdtemp(join(tmpdir(), 'leggio-hcdemo-'));
+  try {
+    const { state, laufDir } = await runDemo({ runden: 1, kandidaten: 3 }, { log: () => {}, dir });
+    assert.equal(state.demo, true);
+    assert.equal(state.split.train.length, 2);
+    assert.equal(state.split.holdout.length, 1);
+    assert.equal(state.historie.length, 3);
+    assert.ok(state.aktuell.train.korrekt > state.start.train.korrekt, 'mindestens ein Kandidat verbessert');
+    assert.ok(state.kosten.cacheHits >= 0);
+    const md = await readFile(join(laufDir, 'bericht.md'), 'utf8');
+    assert.match(md, /Demo-Lauf/);
+    assert.match(md, /simuliert/);
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+test('Takt-Lesart: Pause mit <chord/> (Stichnote/OMR-Fehler) wird übersprungen statt die Lesart zu zerstören', () => {
+  const xml = '<?xml version="1.0"?><score-partwise version="4.0"><part-list><score-part id="P1"><part-name>K</part-name></score-part></part-list><part id="P1"><measure number="1"><attributes><divisions>1</divisions><key><fifths>0</fifths></key><time><beats>2</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>'
+    + '<note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type></note>'
+    + '<note><chord/><rest/><duration>1</duration><voice>1</voice><type>quarter</type></note>'
+    + '<note><pitch><step>D</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type></note></measure></part></score-partwise>';
+  const r = readingFromMeasure(xml, 0);
+  const noten = r.staves.flatMap((st) => st.voices.flat());
+  assert.deepEqual(noten.map((n) => n.pitch), ['C4', 'D4']);
+});
+
+test('Demo: Abbruch an der Kostengrenze wird nicht gewertet, Fortsetzen misst dieselben Kandidaten neu', { skip: demoSkip, timeout: 180000 }, async () => {
+  const { runDemo } = await import('../tools/bench/hcdemo.mjs');
+  const dir = await mkdtemp(join(tmpdir(), 'leggio-hcdemo-'));
+  const op = () => async ({ k }) => ({ data: { hypothese: 'Test', aenderungen: [k === 0 ? { pfad: 'korrektur.an', wert: 'true' } : { pfad: 'konsens.modus', wert: '"regel"' }], erwartung: '', risiko: '' }, model: 'test-operator', costUsd: 0 });
+  try {
+    const r1 = await runDemo({ runden: 1, kandidaten: 2, 'max-kosten': 0.2 }, { log: () => {}, dir, operatorFactory: op() });
+    assert.equal(r1.state.historie.length, 2);
+    assert.ok(r1.state.historie.every((h) => h.unvollstaendig && !h.angenommen), 'Runde wegen Kostengrenze nicht gewertet');
+    assert.ok(r1.state.hinweise.some((h) => /Kostengrenze erreicht, Messungen unvollständig/.test(h)));
+    assert.equal(countTail(r1.state), 0);
+    const r2 = await runDemo({ runden: 1, kandidaten: 2, 'max-kosten': 50 }, { log: () => {}, dir, frisch: false, operatorFactory: op() });
+    const runde2 = r2.state.historie.filter((h) => h.runde === 2);
+    assert.equal(runde2.length, 2);
+    assert.ok(runde2.every((h) => h.ergebnisText !== 'Dublette'), 'unvollständig gemessene Rezepte werden neu gemessen');
+    assert.equal(runde2.filter((h) => h.angenommen).length, 1);
+    assert.equal(r2.state.aktuell.holdout.rezeptHash, r2.state.aktuell.hash, 'Holdout zum aktuellen Rezept gemessen');
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});

@@ -125,6 +125,9 @@ Bericht, Demo, homr echt (Demo-Menuett und drei OSMD-Drucke: 224/224 Noten beim 
 - alles unter Windows: `@napi-rs/canvas`-Rendering, homr-Installation, Abbruch per `taskkill`;
 - echte IMSLP-Scans (Schräglage, Rauschen) – genau dafür ist der Benchmark da.
 
+Die Einlese-Kette auf diesen Messungen automatisch verbessern lassen: `npm run hillclimb`, siehe
+[HILLCLIMB.md](HILLCLIMB.md).
+
 Bekannte Grenzen: Die Wahrheit hängt am Vergleich mit der Referenz. Weicht die Referenz vom Druck ab
 (ausgeschriebene Wiederholungen, Ossia), erscheint das als Audiveris-Fehler. Exportiert Audiveris
 mehrere Sätze, wird nur der erste bewertet. Der homr-Abgleich vergleicht nur Tonhöhen und Einsätze,
