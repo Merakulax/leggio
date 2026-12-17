@@ -3,7 +3,8 @@
  *
  *   GET  /api/status            Was ist verfügbar? (Audiveris gefunden, Claude-Zugang eingerichtet)
  *   POST /api/config            Audiveris-Pfad, API-Schlüssel, Modell speichern (tools/config.mjs: außerhalb des Programmordners)
- *   POST /api/omr               PDF (Rohbytes) → Audiveris-Auftrag starten → { job }
+ *   POST /api/prescan           Seitenausschnitte → erkannte Merkmale + vorgeschlagene Audiveris-Schalter (Claude, Standard Haiku)
+ *   POST /api/omr?switches=…    PDF (Rohbytes) → Audiveris-Auftrag starten → { job }; switches = JSON {smallHeads:true,…}
  *   GET  /api/omr/<job>         Fortschritt/Ergebnis { state, log, musicxml? }
  *   POST /api/validate          Ausschnitt + Overlay + erkannte Noten → Auffälligkeiten (Claude)
  *   POST /api/transcribe        Ausschnitt → Noten als JSON (Claude; für handschriftliche Lead Sheets)
@@ -31,6 +32,7 @@ import { findAudiveris as findAud, runAudiveris as runAud, collectOutput, checkA
 import { configDir, loadConfig as readConfig, saveConfig } from './config.mjs';
 import { defaultLibraryDir, listLibrary, readLibraryFile, writeScoreBeside, revealLibrary, validLibraryDir } from './library.mjs';
 import { VALIDATE_SCHEMA, TRANSCRIBE_SCHEMA, validatePrompt, transcribePrompt, STYLE_HINTS } from './prompts.mjs';
+import { PRESCAN_SCHEMA, PRESCAN_SYSTEM, prescanPrompt, switchesFromFeatures, sanitizeSwitches, SWITCHES } from './prescan.mjs';
 
 export const MODELS = {
   'claude-sonnet-5-5': 'Sonnet 5.5 (Standard, gut und günstig)',
@@ -38,6 +40,9 @@ export const MODELS = {
   'claude-opus-5-5': 'Opus 5.5 (genauer, teurer)',
 };
 const DEFAULT_MODEL = 'claude-sonnet-5-5';
+// Der Vorabscan fragt nur „kommt X vor?“ – dafür reicht das kleinste Modell meist (siehe docs/WERKSTATT.md).
+const DEFAULT_PRESCAN_MODEL = 'claude-haiku-5-5';
+const PRESCAN_MAX_IMAGES = 16;
 const isModel = (m) => typeof m === 'string' && Object.hasOwn(MODELS, m);
 const OMR_TIMEOUT_MS = 30 * 60e3;
 
@@ -81,13 +86,13 @@ export function createApi(root, { cfgDir = configDir() } = {}) {
   // Audiveris
 
   const findAudiveris = () => findAud(config.audiverisPath);
-  const runAudiveris = (job, pdfPath, outDir, style) => runAud({ pdfPath, outDir, font: Object.hasOwn(STYLE_HINTS, style) ? STYLE_HINTS[style].audiverisFont : null, exe: findAudiveris(), log: job.log, onKill: (k) => { job.kill = k; }, onSheet: (n) => { job.sheet = n; } });
+  const runAudiveris = (job, pdfPath, outDir, style) => runAud({ pdfPath, outDir, font: Object.hasOwn(STYLE_HINTS, style) ? STYLE_HINTS[style].audiverisFont : null, switches: job.switches, exe: findAudiveris(), log: job.log, onKill: (k) => { job.kill = k; }, onSheet: (n) => { job.sheet = n; } });
 
   const running = () => [...jobs.values()].some((j) => j.state === 'running');
 
-  async function startOmr(bytes, name, style) {
+  async function startOmr(bytes, name, style, switches = {}) {
     const id = randomUUID();
-    const job = { id, state: 'running', log: [], started: Date.now(), name, style };
+    const job = { id, state: 'running', log: [], started: Date.now(), name, style, switches };
     jobs.set(id, job);
     (async () => {
       let dir = null, timer = null;
@@ -177,6 +182,20 @@ export function createApi(root, { cfgDir = configDir() } = {}) {
     return askClaude({ model, system: STYLE_HINTS.system, content, schema: VALIDATE_SCHEMA });
   }
 
+  async function prescan(body) {
+    const { images, model } = body;
+    if (!Array.isArray(images) || !images.length) throw httpError(400, 'Bilder fehlen');
+    if (images.length > PRESCAN_MAX_IMAGES) throw httpError(400, `Höchstens ${PRESCAN_MAX_IMAGES} Bilder`);
+    const content = [];
+    images.forEach((img, i) => { content.push({ type: 'text', text: `Image ${i + 1}:` }, imageBlock(img)); });
+    content.push({ type: 'text', text: prescanPrompt({ images: images.length }) });
+    const m = isModel(model) ? model : (isModel(config.prescanModel) ? config.prescanModel : DEFAULT_PRESCAN_MODEL);
+    // Effort „low“: Es geht ums Hinsehen, nicht ums Nachdenken; hält den Scan bei Bruchteilen eines Cents.
+    const r = await askClaude({ model: m, system: PRESCAN_SYSTEM, content, schema: PRESCAN_SCHEMA, maxTokens: 4000, effort: 'low' });
+    const { switches, reasons } = switchesFromFeatures(r.data.features);
+    return { ...r, switches, reasons };
+  }
+
   async function transcribe(body) {
     const { image, style = 'jazz', model, hints } = body;
     if (!image) throw httpError(400, 'Bild fehlt');
@@ -204,7 +223,8 @@ export function createApi(root, { cfgDir = configDir() } = {}) {
         return sendJson(res, 200, {
           audiveris: { found: !!exe, path: exe, configured: config.audiverisPath || null },
           library: { dir: config.libraryDir || defaultLibraryDir() },
-          claude: { configured: !!claudeSource(), source: claudeSource(), sdk: !!(await getSdk()), model: config.model || DEFAULT_MODEL },
+          claude: { configured: !!claudeSource(), source: claudeSource(), sdk: !!(await getSdk()), model: config.model || DEFAULT_MODEL, prescanModel: config.prescanModel || DEFAULT_PRESCAN_MODEL },
+          switches: Object.fromEntries(Object.entries(SWITCHES).map(([k, v]) => [k, { label: v.label, audiveris: v.audiveris }])),
           models: MODELS,
           styles: Object.fromEntries(Object.entries(STYLE_HINTS).filter(([k]) => k !== 'system').map(([k, v]) => [k, v.label])),
         });
@@ -224,6 +244,7 @@ export function createApi(root, { cfgDir = configDir() } = {}) {
           next.audiverisPath = pth || undefined;
         }
         if (isModel(body.model)) next.model = body.model;
+        if (isModel(body.prescanModel)) next.prescanModel = body.prescanModel;
         if (typeof body.libraryDir === 'string') {
           let d = body.libraryDir.trim();
           if (d === '~' || d.startsWith('~/') || d.startsWith('~\\')) d = join(homedir(), d.slice(1));
@@ -239,7 +260,11 @@ export function createApi(root, { cfgDir = configDir() } = {}) {
         if (!(bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46)) throw httpError(400, 'Keine PDF-Datei');
         if (running()) throw httpError(409, 'Es läuft bereits eine Erkennung. Bitte warten oder abbrechen.');
         if (!findAudiveris()) throw httpError(503, 'Audiveris wurde nicht gefunden. Installieren (github.com/Audiveris/audiveris/releases) oder den Pfad unter „Noten einlesen“ → Einstellungen eintragen.');
-        const job = await startOmr(bytes, url.searchParams.get('name') || 'noten.pdf', url.searchParams.get('style') || 'engraved');
+        let switches = {};
+        if (url.searchParams.has('switches')) {
+          try { switches = sanitizeSwitches(JSON.parse(url.searchParams.get('switches'))); } catch { throw httpError(400, 'Ungültige Schalter'); }
+        }
+        const job = await startOmr(bytes, url.searchParams.get('name') || 'noten.pdf', url.searchParams.get('style') || 'engraved', switches);
         return sendJson(res, 202, { job: job.id });
       }
       const jm = /^\/api\/omr\/([\w-]+)$/.exec(p);
@@ -252,7 +277,7 @@ export function createApi(root, { cfgDir = configDir() } = {}) {
         }
         return sendJson(res, 200, {
           state: job.state, log: job.log.slice(-60), error: job.error, sheet: job.sheet, seconds: Math.round(((job.finished || Date.now()) - job.started) / 1000),
-          results: job.state === 'done' ? job.results : undefined,
+          switches: job.switches, results: job.state === 'done' ? job.results : undefined,
         });
       }
       const libDir = config.libraryDir || defaultLibraryDir();
@@ -272,6 +297,7 @@ export function createApi(root, { cfgDir = configDir() } = {}) {
       }
       if (req.method === 'POST' && p === '/api/library/reveal') { await revealLibrary(libDir); return sendJson(res, 200, { ok: true }); }
       if (req.method === 'POST' && p === '/api/validate') return sendJson(res, 200, await validate(await readJson(req)));
+      if (req.method === 'POST' && p === '/api/prescan') return sendJson(res, 200, await prescan(await readJson(req)));
       if (req.method === 'POST' && p === '/api/transcribe') return sendJson(res, 200, await transcribe(await readJson(req)));
       throw httpError(404, 'Unbekannter Endpunkt');
     } catch (e) {
