@@ -96,6 +96,17 @@ export function validLayout(layout, { measureCount, pageCount } = {}) {
   if (!layout || layout.version !== LAYOUT_VERSION || !Array.isArray(layout.systems) || !Array.isArray(layout.measures)) return false;
   if (measureCount != null && layout.measures.length !== measureCount) return false;
   if (pageCount != null && layout.pages !== pageCount) return false;
+  const S = layout.systems.length, P = layout.pages;
+  // aus dem Speicher geladen: kaputte Verweise nicht erst beim Zeichnen bemerken
+  for (const s of layout.systems) {
+    if (!s || !Number.isInteger(s.page) || s.page < 1 || (Number.isInteger(P) && s.page > P)) return false;
+    if (![s.top, s.bottom, s.x0, s.x1, s.bandTop, s.bandBottom, s.spacing].every(Number.isFinite)) return false;
+  }
+  for (const m of layout.measures) {
+    if (m == null) continue;
+    if (!Number.isInteger(m.system) || m.system < 0 || m.system >= S) return false;
+    if (!Number.isFinite(m.x0) || !Number.isFinite(m.x1) || m.x1 <= m.x0) return false;
+  }
   return layout.measures.some(Boolean);
 }
 

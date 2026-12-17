@@ -69,10 +69,15 @@ export function naturalUnit([num, den] = [4, 4]) {
   return { beatUnit: 'quarter', dots: 0 };
 }
 
-/** Erste Metronomangabe aus MusicXML-Text (<metronome><beat-unit>…<per-minute>…). */
+/**
+ * Metronomangabe am Stückanfang aus MusicXML-Text (<metronome><beat-unit>…<per-minute>…).
+ * Nur der erste Takt zählt: ein Tempowechsel in Takt 50 ist nicht das Tempo des Stücks.
+ */
 export function metronomeFromXml(xmlText) {
   if (!xmlText) return null;
-  const m = /<metronome\b[^>]*>([\s\S]*?)<\/metronome>/.exec(xmlText);
+  const end = xmlText.indexOf('</measure>');
+  const head = end >= 0 ? xmlText.slice(0, end) : xmlText;
+  const m = /<metronome\b[^>]*>([\s\S]*?)<\/metronome>/.exec(head);
   if (!m) return null;
   const unit = /<beat-unit>\s*([a-z0-9]+)\s*<\/beat-unit>/.exec(m[1])?.[1];
   const dots = (m[1].match(/<beat-unit-dot\s*\/>/g) || []).length;

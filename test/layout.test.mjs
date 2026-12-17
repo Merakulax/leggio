@@ -46,6 +46,9 @@ test('Layout: Seitenanteile, Systembänder ohne Überlappung, Kopf aus der Tonar
   const s0 = L.systems[0], s1 = L.systems[1];
   assert.ok(s0.bandBottom <= s1.bandTop + 1e-9, 'Bänder überlappen nicht');
   assert.ok(Math.abs(s0.x0 - 0.1) < 1e-6 && s0.headerX1 > s0.x0);
+  // kaputte Verweise (z. B. aus altem Speicherstand) gelten nicht als gültiges Layout
+  assert.ok(!validLayout({ ...L, measures: L.measures.map((m, i) => (i === 3 ? { ...m, system: 99 } : m)) }, { measureCount: 13, pageCount: 2 }));
+  assert.ok(!validLayout({ ...L, systems: L.systems.map((s, i) => (i === 0 ? { ...s, page: 7 } : s)) }, { measureCount: 13, pageCount: 2 }));
   const r = measureRect(L, 5);
   assert.equal(r.page, 1);
   assert.deepEqual(measureBoxes(L)[5], { measureIndex: 5, page: 1, x0: r.x0, x1: r.x1, top: r.top, bottom: r.bottom });
@@ -114,7 +117,9 @@ test('Tempo: Bezugsnote mit Punkt, Umrechnung, Vorschlag aus Taktart und Metrono
   assert.deepEqual(naturalUnit([2, 2]), { beatUnit: 'half', dots: 0 });
   assert.deepEqual(defaultTempo({ tempoBpm: 90, measures: [{ timeSig: [6, 8] }] }), { bpm: 60, beatUnit: 'quarter', dots: 1 });
   const xml = '<direction><direction-type><metronome><beat-unit>eighth</beat-unit><beat-unit-dot/><per-minute>92</per-minute></metronome></direction-type></direction>';
-  assert.deepEqual(metronomeFromXml(xml), { bpm: 92, beatUnit: 'eighth', dots: 1 });
+  assert.deepEqual(metronomeFromXml(`<measure number="1">${xml}</measure>`), { bpm: 92, beatUnit: 'eighth', dots: 1 });
+  // ein Tempowechsel später im Stück ist nicht das Stücktempo
+  assert.equal(metronomeFromXml(`<measure number="1"><note/></measure><measure number="50">${xml}</measure>`), null);
   assert.equal(tempoLabel({ bpm: 92, beatUnit: 'eighth', dots: 1 }), '♪. = 92');
   const minuet = parseMusicXML(readFileSync(new URL('../samples/demo-minuet.musicxml', import.meta.url), 'utf8'));
   const t = defaultTempo(minuet);

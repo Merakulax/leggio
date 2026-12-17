@@ -404,7 +404,7 @@ export class PdfView {
     const limit = this.zoom > 1 ? 4 : CACHE_LIMIT;
     if (this.cache.size <= limit) return;
     const visible = new Set(this.slots.map((s) => this._key(s.page, s.w, s.h)));
-    for (const e of this._pinned || []) visible.add(e);
+    for (const [k, n] of this._pinned || []) if (n > 0) visible.add(k); // Zeilen warten noch auf diese Seiten
     const entries = [...this.cache.values()].filter((e) => e.done && !visible.has(e.key)).sort((a, b) => a.used - b.used);
     while (this.cache.size > limit && entries.length) {
       const e = entries.shift();
@@ -475,7 +475,7 @@ export class PdfView {
   _teardownRows() {
     this._io?.disconnect(); this._io = null;
     this.rows = [];
-    this._pinned = null;
+    this._pinned = new Map(); // Seitenbild-Schlüssel → Zahl der Zeilen, die noch darauf warten
     const old = this.stage.querySelector('.pdf-rows');
     if (old) old.remove();
   }
@@ -525,7 +525,15 @@ export class PdfView {
     const epoch = this._epoch;
     const pages = [...new Set(row.cells.map((c) => c.page))];
     const entries = pages.map((p) => { const s = this._rowPageSize(p); return [p, this._enqueue(p, s.w, s.h, true)]; });
-    this._pinned = new Set([...(this._pinned || []), ...entries.map(([, e]) => e.key)]);
+    // Seitenbilder festhalten, bis diese Zeile gezeichnet ist (Referenzzähler: mehrere Zeilen teilen Seiten)
+    const pins = this._pinned || (this._pinned = new Map());
+    for (const [, e] of entries) pins.set(e.key, (pins.get(e.key) || 0) + 1);
+    const unpin = () => {
+      for (const [, e] of entries) {
+        const n = (pins.get(e.key) || 0) - 1;
+        if (n > 0) pins.set(e.key, n); else pins.delete(e.key);
+      }
+    };
     Promise.all(entries.map(([, e]) => e.promise)).then(() => {
       if (epoch !== this._epoch) return;
       const dpr = Math.min(3, window.devicePixelRatio || 1);
@@ -535,18 +543,18 @@ export class PdfView {
       const ctx = c.getContext('2d');
       ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
       const map = new Map(entries);
+      let missing = false;
       for (const cell of row.cells) {
         const src = map.get(cell.page)?.canvas;
-        if (!src || !src.width) continue;
+        if (!src || !src.width) { missing = true; continue; }
         const sx = cell.sx0 * src.width, sy = cell.sy0 * src.height;
         const sw = (cell.sx1 - cell.sx0) * src.width, sh = (cell.sy1 - cell.sy0) * src.height;
         ctx.drawImage(src, sx, sy, sw, sh, cell.x * dpr, cell.y * dpr, cell.w * dpr, cell.h * dpr);
       }
       const prev = row.el.querySelector('canvas');
       if (prev) prev.replaceWith(c); else row.el.prepend(c);
-      // Seitenbilder dürfen jetzt wieder aus dem Zwischenspeicher fallen
-      for (const [, e] of entries) this._pinned?.delete(e.key);
-    }, () => { row.drawn = false; });
+      if (missing) row.drawn = false; // beim nächsten Sichtbarwerden erneut versuchen
+    }, () => { row.drawn = false; }).finally(unpin);
   }
 
   _rowsVisiblePages() {
@@ -729,10 +737,17 @@ export class PdfView {
         const r = row.el.getBoundingClientRect();
         if (clientY < r.top || clientY > r.bottom || clientX < r.left || clientX > r.right) continue;
         const lx = clientX - r.left, ly = clientY - r.top;
-        const cells = row.cells.filter((c) => lx >= c.x && lx <= c.x + c.w);
-        const c = cells.find((x) => x.kind === 'measure') || cells[0];
-        if (!c) return null;
-        const fx = (lx - c.x) / c.w, fy = Math.max(0, Math.min(1, (ly - c.y) / c.h));
+        // Kopfzellen (Schlüssel + Tonart vor einer Zeile mitten im System) zeigen Seitenbereich vom
+        // Systemanfang – ein Klick dort meint den ersten Takt dieser Zeile, nicht Takt 1 des Systems.
+        let c = row.cells.find((x) => x.kind === 'measure' && lx >= x.x && lx <= x.x + x.w);
+        let fx;
+        if (c) fx = (lx - c.x) / c.w;
+        else {
+          c = row.cells.find((x) => x.kind === 'measure' && x.x >= lx) || row.cells.find((x) => x.kind === 'measure');
+          if (!c) return null;
+          fx = 0;
+        }
+        const fy = Math.max(0, Math.min(1, (ly - c.y) / c.h));
         return { mode: 'pdf', page: c.page, x: round4(c.sx0 + fx * (c.sx1 - c.sx0)), y: round4(c.sy0 + fy * (c.sy1 - c.sy0)) };
       }
       return null;

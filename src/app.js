@@ -213,7 +213,7 @@ async function loadScore({ pdf, xml, xmlKeep = false, pageMapDefault = null }) {
     destroyView();
     S.score = score; S.xmlText = xmlText;
     S.files = { pdf: pdfFile, xml: xmlFile };
-    S.state = null; S.heardNote = false;
+    S.state = null; S.heardNote = false; S.lastClick = null;
 
     let savedEntry = null;
     if (pdf) {
@@ -330,7 +330,7 @@ function showEmpty() {
   stopListening();
   destroyView();
   S.kind = 'empty'; S.score = null; S.doc = null; S.follower = null; S.turner = null;
-  S.layout = null; S.layoutStatus = 'none'; S.tempo = null;
+  S.layout = null; S.layoutStatus = 'none'; S.layoutError = ''; S.layoutJob = null; S.tempo = null; S.lastClick = null;
   updateTempoUi();
   body.dataset.view = 'empty';
   annots.setDoc(null);
@@ -476,12 +476,16 @@ function learnOnTurn(fromPages) {
  * berechnen (Notenlinien und Taktstriche in der PDF suchen, Takte zuordnen). Läuft im Hintergrund.
  */
 async function resolveLayout(token, saved) {
-  S.layout = null; S.layoutStatus = 'none';
+  // eigener Auftrag je Aufruf: eine neue Partitur zur selben PDF bricht die laufende Suche ab
+  const job = (S.layoutJob = {});
+  const stale = () => token !== S.pending || job !== S.layoutJob;
+  S.layout = null; S.layoutStatus = 'none'; S.layoutError = ''; S.layoutProgress = 0;
   S.view?.setMeasureLayout?.(null);
   updateLayoutUi();
   if (S.kind !== 'pdf' || !S.score || !S.xmlText || !S.view?.doc) return;
-  const key = await hashBytes(new TextEncoder().encode(S.xmlText));
-  if (token !== S.pending) return;
+  const xmlText = S.xmlText;
+  const key = await hashBytes(new TextEncoder().encode(xmlText));
+  if (stale()) return;
   const want = { measureCount: S.score.measures.length, pageCount: S.view.pageCount };
   let lay = null;
   if (saved?.layout?.scoreKey === key && validLayout(saved.layout, want)) lay = saved.layout;
@@ -490,9 +494,9 @@ async function resolveLayout(token, saved) {
     S.layoutStatus = 'searching'; S.layoutProgress = 0; updateLayoutUi();
     try {
       const mod = await import('./view/pageanalysis.js');
-      lay = await mod.analyzePdfLayout(S.view.doc, S.xmlText, {
+      lay = await mod.analyzePdfLayout(S.view.doc, xmlText, {
         scoreKey: key,
-        isCancelled: () => token !== S.pending,
+        isCancelled: stale,
         onProgress: (d, n) => { S.layoutProgress = d / n; updateLayoutUi(); },
       });
     } catch (e) {
@@ -500,7 +504,7 @@ async function resolveLayout(token, saved) {
       S.layoutError = e.message || String(e);
       lay = null;
     }
-    if (token !== S.pending) return;
+    if (stale()) return;
     if (!lay || !validLayout(lay, want)) {
       S.layoutStatus = 'failed';
       if (lay && !S.layoutError) S.layoutError = `Layout passt nicht (${lay.measures.length} Takte im Layout, ${want.measureCount} in der Partitur).`;
@@ -621,7 +625,8 @@ function applyTempo(save = true) {
   if (!S.score || !S.tempo) return;
   const q = quarterBpm(S.tempo);
   S.score.tempoBpm = q; // Follower, Simulator und Blätterer rechnen in Vierteln pro Minute
-  if (S.follower && !S.listening) S.follower.tempo = q;
+  // auch während des Hörens: eine bewusste Tempoänderung soll der Follower sofort erwarten
+  if (S.follower) S.follower.tempo = q;
   S.input?.sim?.setTempo?.(q);
   if (save && S.doc) { S.doc.tempo = { ...S.tempo }; scheduleSave(); }
   updateTempoUi();
@@ -960,6 +965,7 @@ let micDevices = [];      // [{deviceId,label}]
 let micPermission = 'unknown'; // 'granted' | 'prompt' | 'denied' | 'unknown'
 let midiInputs = null;    // null = noch nicht gesucht
 let micTest = null;       // laufender Test { h, notes[] }
+let micTestError = '';    // Fehler des letzten Testversuchs (bleibt sichtbar, bis man es erneut versucht)
 
 /** Texte für Mikrofonfehler – so konkret wie möglich, mit dem, was man tun kann. */
 function micErrorText(e) {
@@ -1057,7 +1063,7 @@ function renderInputPanel() {
     else if (micPermission === 'denied') status.innerHTML = '<b>Mikrofon ist im Browser gesperrt.</b> Schloss-Symbol links in der Adresszeile → Mikrofon → Zulassen, dann die Seite neu laden.';
     else if (needAllow) status.textContent = 'Der Browser zeigt die Mikrofone erst nach einer Freigabe. Einmal erlauben, dann erscheinen alle Geräte mit Namen.';
     else status.textContent = micDevices.length ? 'Gerät wählen und mit „Testen“ prüfen.' : 'Kein Mikrofon gefunden. Ist eines angeschlossen und in Windows aktiviert?';
-    if (micTest?.error) status.textContent = micTest.error;
+    if (micTestError) status.textContent = micTestError;
     const list = $('#micList');
     list.textContent = '';
     const cur = settings.audioDeviceId || '';
@@ -1120,7 +1126,8 @@ async function startMicTest() {
   if (micTest) return;
   const notes = [];
   const bus = new FallbackBus();
-  micTest = { h: null, notes, error: '' };
+  micTest = { h: null, notes };
+  micTestError = '';
   const NAMES = ['C', 'Cis', 'D', 'Es', 'E', 'F', 'Fis', 'G', 'As', 'A', 'B', 'H'];
   bus.subscribe((ev) => {
     if (ev.type !== 'on' || !micTest) return;
@@ -1137,11 +1144,10 @@ async function startMicTest() {
     micTest.h = h;
     $('#micTestNotes').textContent = `Hört zu: ${h.deviceLabel}. Spielen Sie ein paar Töne …`;
   } catch (e) {
-    micTest = { error: micErrorText(e) };
+    micTest = null; // zuerst: sonst zeigt der Knopf weiter „Test beenden“
+    micTestError = micErrorText(e);
     $('#micTestNotes').textContent = '';
     renderInputPanel();
-    micTest = null;
-    $('#micStatus').textContent = micErrorText(e);
     return;
   }
   renderInputPanel();
