@@ -79,6 +79,13 @@ Am Ende steht der Pfad zum Bericht (`.leggio\benchmark\berichte\<zeit>\bericht.h
   sie erreicht ist. KI-Prüfung aller Systeme mit Sonnet: grob 1–2 $ für die 9 Stücke, Vorabscan mit
   Haiku unter 1 Cent je Stück. Ohne KI: `--ki aus`.
 
+## Mehr Stücke: Eval-Korpus
+
+`npm run korpus` legt unter `.leggio\korpus\train` und `.leggio\korpus\holdout` zwei weitere
+Benchmark-Ordner an (OLiMPiC-Scans, OpenScore Lieder, gerenderte Fassungen mit Scan-Störungen; fester
+Holdout). Aufruf dann `node tools/benchmark.mjs .leggio\korpus\train`. Details, Quellen und Lizenzen:
+[docs/KORPUS.md](KORPUS.md).
+
 ## Optionen
 
 | Option | Wirkung |
