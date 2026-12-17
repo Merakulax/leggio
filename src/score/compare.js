@@ -116,13 +116,13 @@ export function compareScores(refText, candText, opts = {}) {
     const a = ri === null ? [] : rn[ri];
     const b = ci === null ? [] : cn[ci];
     refNotes += a.length; candNotes += b.length;
-    if (ri === null) { extra++; perMeasure.push({ ref: null, cand: cand.measures[ci].number, f1: 0, note: 'zusätzlicher Takt' }); continue; }
-    if (ci === null) { missing++; perMeasure.push({ ref: ref.measures[ri].number, cand: null, f1: 0, note: 'Takt fehlt' }); continue; }
+    if (ri === null) { extra++; perMeasure.push({ ref: null, cand: cand.measures[ci].number, refIndex: null, candIndex: ci, f1: 0, note: 'zusätzlicher Takt' }); continue; }
+    if (ci === null) { missing++; perMeasure.push({ ref: ref.measures[ri].number, cand: null, refIndex: ri, candIndex: null, f1: 0, note: 'Takt fehlt' }); continue; }
     matched++;
     const m = matchNotes(a, b, tol);
     exact += m.exact; pitchOnly += m.pitchOnly;
     const f1 = a.length + b.length ? (2 * m.exact) / (a.length + b.length) : 1;
-    perMeasure.push({ ref: ref.measures[ri].number, cand: cand.measures[ci].number, f1, exact: m.exact, pitchOnly: m.pitchOnly, refNotes: a.length, candNotes: b.length });
+    perMeasure.push({ ref: ref.measures[ri].number, cand: cand.measures[ci].number, refIndex: ri, candIndex: ci, f1, exact: m.exact, pitchOnly: m.pitchOnly, refNotes: a.length, candNotes: b.length });
   }
   // ohne Noten auf beiden Seiten (z. B. nur Pausen) gilt das als Übereinstimmung
   const precision = candNotes ? exact / candNotes : refNotes ? 0 : 1;

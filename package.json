@@ -6,10 +6,16 @@
   "type": "module",
   "scripts": {
     "start": "node tools/serve.mjs",
-    "test": "node --test test/*.test.mjs"
+    "test": "node --test test/*.test.mjs",
+    "benchmark": "node tools/benchmark.mjs"
   },
   "license": "MIT",
   "dependencies": {
     "@anthropic-ai/sdk": "^1.21.0"
+  },
+  "optionalDependencies": {
+    "@napi-rs/canvas": "^1.2.1",
+    "pdfjs-dist": "6.5.438",
+    "pdf-lib": "^1.17.1"
   }
 }
