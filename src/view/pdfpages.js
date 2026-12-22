@@ -38,5 +38,8 @@ export class PdfPages {
     return bmp;
   }
 
+  /** Die PDF selbst (Kopie), z. B. zum Weitergeben ans Tablet. */
+  async getData() { return (await this.doc.getData()).slice(); }
+
   destroy() { this.doc?.loadingTask.destroy(); this.doc = null; }
 }

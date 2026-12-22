@@ -29,15 +29,18 @@ export class AnnotationManager {
    * @param {() => object} opts.getView
    * @param {(doc) => void} opts.onChange   Speichern (Autosave)
    * @param {() => void} [opts.onHistory]   Rückgängig/Wiederholen hat sich geändert (Knöpfe)
+   * @param {(size:number) => void} [opts.onSize]  A− / A+ gedrückt (für die nächste Sitzung merken)
    */
-  constructor({ getView, onChange, onHistory }) {
+  constructor({ getView, onChange, onHistory, onSize }) {
     this.getView = getView;
     this.onChange = onChange || (() => {});
     this.onHistory = onHistory || (() => {});
+    this.onSize = onSize || (() => {});
     this.history = new History();
     this.doc = null;
     this.mode = 'none';            // 'none' | 'finger' | 'text' | 'ink' | 'erase'
     this.digit = '1';
+    this.size = 1;                 // Größe neuer Fingersätze und Notizen (A− / A+)
     this.stamp = { kind: 'text', value: '' }; // was ein Klick im Notiz-Modus setzt
     this.selectedId = null;
     this.elements = new Map();     // id → element
@@ -83,9 +86,12 @@ export class AnnotationManager {
     const anchor = view?.anchorFromPoint(ev.clientX, ev.clientY);
     if (!anchor) return true;
     this.select(null);
+    const size = this.size !== 1 ? { size: this.size } : {}; // zuletzt gewählte Größe gilt weiter
     const item = this.mode === 'finger'
-      ? { id: newId(), kind: 'finger', value: this.digit, anchor }
-      : { id: newId(), kind: this.stamp.kind || 'text', value: this.stamp.value || '', anchor };
+      ? { id: newId(), kind: 'finger', value: this.digit, anchor, ...size }
+      : { id: newId(), kind: this.stamp.kind || 'text', value: this.stamp.value || '', anchor, ...size };
+    // Notiz anlegen und Text eintippen ist ein Schritt; endet beim Schließen des Textfelds
+    if (item.kind === 'text' && !item.value) this.history.begin();
     this._add(item);
     this.render();
     if (item.kind === 'text' && !item.value) { this.select(item.id); this.edit(item.id, true); }
@@ -218,6 +224,8 @@ export class AnnotationManager {
   _resize(item, f) {
     const size = Math.round(Math.max(SIZE_MIN, Math.min(SIZE_MAX, (item.size || 1) * f)) * 100) / 100;
     this._change(item, { size });
+    this.size = size;
+    this.onSize(size);
     this.render();
   }
 
@@ -262,9 +270,10 @@ export class AnnotationManager {
       this._editEnd = performance.now();
       const text = el.textContent.trim();
       const it = this.items.find((x) => x.id === id); // inzwischen evtl. ersetzt oder gelöscht
-      if (!it) { this.render(); return; }
+      if (!it) { this.history.end(); this.onHistory(); this.render(); return; }
       if (commit && text && text !== it.value) this._change(it, { value: text });
       if (!it.value) this.remove(id); else { this.select(null); this.render(); }
+      if (isNew) { this.history.end(); this.onHistory(); }
     };
     const onBlur = () => finish(true);
     const onKey = (e) => {

@@ -64,6 +64,17 @@ Code von Hand eingeben), am Laptop ein Stück öffnen. Darauf achten:
 - WLAN am Tablet kurz aus und wieder an: Anzeige „getrennt“, danach geht es von selbst weiter.
 Seite lädt nicht: siehe [TABLET.md](TABLET.md#wenn-die-seite-nicht-lädt).
 
+### A5. Wischen und Schreiben auf dem Tablet
+Bisher nur mit nachgebildetem Touchscreen geprüft, nicht auf einem echten Gerät. Am besten mit einem gescannten PDF testen.
+- **Wischen:** Folgt die Seite dem Finger ohne Ruckeln? Kommt je die leere Seite vor der fertigen?
+- **Tippen:** links/rechts am Rand blättert, in der Mitte erscheinen und verschwinden die Leisten.
+- **Zwei Finger:** zoomen und verschieben. Wird das Bild nach dem Loslassen scharf?
+- **Stift** (Werkzeug „Stift“): Stift oder Marker, Farbe, Dicke wählen und schreiben. Hängt die Linie hinterher?
+- **S Pen**, falls vorhanden: Er schreibt sofort, auch bei „Ansehen“. Hinterlässt der aufliegende Handballen Striche?
+  Radiert die Seitentaste? Danach wischen Finger nur noch; das lässt sich in der Stift-Leiste umstellen.
+- **Radierer, Rückgängig**: über die Leiste. Fingersatz oder Notiz antippen zeigt A−, A+ und Löschen.
+Zurückmelden: Tablet-Modell, Browser, Stück (Scan oder Druck).
+
 ### B. Blattwender mit Mikrofon am Klavier
 Unten links auf die Eingabe klicken → **Mikrofon** → ggf. **Mikrofon erlauben** → Gerät wählen →
 **Testen** und ein paar Töne spielen (Pegel und erkannte Töne erscheinen). Dann Demo-Stück (oder

@@ -11,7 +11,8 @@ const workerDocument = {
   },
 };
 
-// Filter (Graustufen-Masken u. Ä.) macht pdf.js mit SVG-Elementen; ohne Seite entfallen sie.
+// Filter (Graustufen-Masken u. Ä.) macht pdf.js mit SVG-Elementen, die es ohne Seite nicht gibt. Bei
+// 'none' rechnet es dasselbe Pixel für Pixel.
 class NoFilters {
   addFilter() { return 'none'; }
   addHCMFilter() { return 'none'; }
@@ -37,7 +38,7 @@ class Fetcher {
 
 let pages = null;
 self.onmessage = async (e) => {
-  const { open, id, page, scale } = e.data;
+  const { open, id, page, scale, bytes } = e.data;
   try {
     if (open) {
       if (!self.fonts) throw new Error('keine Schriften im Worker');
@@ -45,8 +46,8 @@ self.onmessage = async (e) => {
       self.postMessage({ sizes: pages.sizes });
       return;
     }
-    const bitmap = await pages.render(page, scale);
-    self.postMessage({ id, bitmap }, [bitmap]);
+    const result = bytes ? await pages.getData() : await pages.render(page, scale);
+    self.postMessage({ id, result }, [bytes ? result.buffer : result]);
   } catch (err) {
     self.postMessage({ id, error: err?.message || String(err) });
   }

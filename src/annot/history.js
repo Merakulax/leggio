@@ -14,8 +14,17 @@ export class History {
   get canRedo() { return this.undone.length > 0; }
 
   /** Mehrere Änderungen (z. B. eine Radierbewegung) zu einem Schritt zusammenfassen. */
-  begin() { this.group = []; }
-  end() { const g = this.group; this.group = null; if (g?.length) this._push(g); }
+  begin() { this.end(); this.group = []; }
+  end() {
+    const g = this.group;
+    this.group = null;
+    if (!g) return;
+    // je Eintrag nur Anfang und Ende; angelegt und gleich wieder verworfen ist kein Schritt
+    const byId = new Map();
+    for (const c of g) { const m = byId.get(c.id); if (m) m.after = c.after; else byId.set(c.id, { ...c }); }
+    const step = [...byId.values()].filter((c) => c.before || c.after);
+    if (step.length) this._push(step);
+  }
 
   record(before, after) {
     const c = { id: (after || before).id, before: copy(before), after: copy(after) };

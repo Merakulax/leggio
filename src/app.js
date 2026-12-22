@@ -93,7 +93,9 @@ const annots = new AnnotationManager({
   getView: () => S.view,
   onChange: () => scheduleSave(),
   onHistory: () => updateUndoUi(),
+  onSize: (size) => { settings.annotSize = size; persistSettings(); },
 });
+annots.size = Number(settings.annotSize) || 1;
 annots.onDigit = (d) => setDigit(d);
 
 // ---------------------------------------------------------------------------

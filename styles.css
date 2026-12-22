@@ -524,8 +524,9 @@ legend { font-weight: 650; margin-bottom: 8px; font-size: 14px; color: var(--mut
   #viewOpts .sel { max-width: none; }
 }
 @media (max-width: 860px) {
-  .input-dev { display: none; }
-  .stat-label { display: none; }
+  .input-dev, .stat-label, .input-btn .caret { display: none; }
+  /* Hochkant zählt: starten, Tempo, Takt, blättern. Pegel und Ton stehen auch unter „Eingabe“ */
+  .statusbar :is(#meter, #simCtl), .stats .stat:has(#statConf, #statTempo) { display: none; }
 }
 /* Finger brauchen größere Ziele als die Maus */
 @media (pointer: coarse) {

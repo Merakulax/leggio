@@ -33,7 +33,7 @@ Follower kennt nur `NoteEvent`s und weiß über `source`/`confidence`, wie sehr 
 | `src/turn/pageturner.js` | Blätterlogik (Seiten-Mapping, Vorlauf, Halten bei Unsicherheit) | Following |
 | `src/view/*` | PDF-Ansicht (pdf.js), MusicXML-Ansicht (OSMD), Layout | UI |
 | `src/remote/*`, `tools/tablet.mjs` | Tablet im Heimnetz: Abgleich, Verbindung, eigener Server (Details: `docs/TABLET.md`) | Tablet |
-| `src/annot/*` | Fingersatz- und Textannotationen, Speicherung | UI |
+| `src/annot/*` | Fingersätze, Notizen, Stift-Striche, Rückgängig, Speicherung | UI |
 | `src/app.js`, `index.html`, `styles.css` | Verdrahtung, Oberfläche | UI |
 | `test/*.test.mjs` | `node --test` | alle |
 
@@ -133,6 +133,30 @@ Gespeichert getrennt von den Noten, als JSON (Export/Import) und automatisch in 
 ```js
 { version: 1, file: { name, hash }, pageMap: [...], items: [
   { id, kind: 'finger', value: '1'..'5', anchor: { mode: 'pdf', page, x, y } },   // x,y relativ 0..1
-  { id, kind: 'text', value: 'cresc.', anchor: { mode: 'xml', measureIndex, beat, dx, dy } }
+  { id, kind: 'text', value: 'cresc.', anchor: { mode: 'xml', measureIndex, beat, dx, dy }, size: 1.2 },  // size optional
+  { id, kind: 'ink', value: '', anchor, tool: 'pen'|'marker', color: 'red'|'blue'|'green'|'ink', size, points: [x, y, druck, …] }
 ] }
 ```
+
+`points` sind ganze Zahlen relativ zum Anker, in Zehnteln einer Einheit; eine Einheit ist 1/1000 der Seitenbreite
+(PDF) bzw. 1/10 Linienabstand (MusicXML), Druck 0..100. `locateAnchor().unit` sagt, wie viele Pixel das gerade sind.
+
+Alle Änderungen gehen durch `AnnotationManager._add/_change/_drop`. Daran hängen Speichern, Rückgängig
+(`src/annot/history.js`, nach `id`, nicht nach Position) und der Abgleich mit dem Tablet.
+
+### Ansicht und Gesten (`src/view/`)
+
+Ziel: Der Hauptthread bleibt frei, solange jemand wischt, schreibt oder spielt.
+
+- **Seiten zeichnen:** `pdfhost.js` öffnet die PDF in einem eigenen Worker, in dem pdf.js komplett läuft. Heraus kommen
+  fertige `ImageBitmap`s. Der eingebaute Weg von pdf.js reicht nicht: Dekodierte Scans laufen dort über den
+  Hauptthread. Ohne `OffscreenCanvas` im Worker zeichnet dieselbe Klasse (`pdfpages.js`) im Hauptthread.
+- **Decoder:** `vendor/pdfjs/wasm/` (JBIG2, JPEG 2000, Farbprofile). Ohne sie bleiben viele gescannte PDFs weiß. Muss zur
+  pdf.js-Version passen; beim Aktualisieren mit austauschen.
+- **Blättern:** `pager.js` legt alle Seiten in einen Scroll-Container mit `scroll-snap`. Wischen macht der Browser
+  selbst, ohne JavaScript pro Bild. `onUserSettle` meldet, wenn jemand von Hand geblättert hat.
+- **Vorrat:** Aktuelle Seite scharf, Nachbarn vorgezeichnet, weitere als kleine Vorschau. Obergrenze `CACHE_PIXELS`.
+- **Takte suchen:** `analysis.js` rechnet in einem Worker und wartet, solange Seiten zu zeichnen sind.
+- **Gesten:** `gestures.js` regelt Stift gegen Finger gegen Handballen, Zwei-Finger-Zoom und Radierer.
+- **Kein secure context voraussetzen:** Das Tablet lädt die Seite über `http://192.168…`. Dort fehlen u. a.
+  `getCoalescedEvents`, `crypto.randomUUID` und Wake Lock.
