@@ -1,5 +1,12 @@
 // MusicXML-Ansicht (OpenSheetMusicDisplay): endlos gesetzte Partitur, in Bildschirm-"Seiten" aus
 // ganzen Systemen zerlegt. Takt-Zoom (N Takte pro System), Taktmarkierung, Anker für Annotationen.
+//
+// OSMD setzt alles in ein einziges, sehr hohes SVG. Daraus werden je Bildschirmseite eigene SVGs
+// (die Gruppen werden umgehängt, nicht kopiert) und nebeneinander in den Pager gelegt: So wischt man
+// wie in der PDF-Ansicht, und der Browser muss nie die ganze Partitur auf einmal zeichnen.
+// Alle Koordinaten (measures, systems, pages) bleiben Pixel im gesamten Satz („Inhalt“).
+
+import { Pager } from './pager.js';
 
 const OSMD_URL = new URL('../../vendor/osmd/opensheetmusicdisplay.min.js', import.meta.url).href;
 const UNIT = 10;     // OSMD: 1 Einheit = 10 px bei Zoom 1
@@ -24,7 +31,7 @@ export function loadOsmd() {
 export class XmlView {
   /**
    * @param {HTMLElement} host
-   * @param {object} opts { onRendered(), onPageChange(page), onLayout(pageMap) }
+   * @param {object} opts { onRendered(), onPageChange(page), onUserTurn(fromPages, toPages), onLayout(pageMap) }
    */
   constructor(host, opts = {}) {
     this.mode = 'xml';
@@ -42,23 +49,22 @@ export class XmlView {
 
     this.viewport = document.createElement('div');
     this.viewport.className = 'xml-viewport';
-    this.content = document.createElement('div');
-    this.content.className = 'xml-content';
-    this.osmdHost = document.createElement('div');
+    this.osmdHost = document.createElement('div'); // hier setzt OSMD, unsichtbar
     this.osmdHost.className = 'xml-osmd';
-    this.hlLayer = document.createElement('div');
-    this.hlLayer.className = 'hl-layer';
-    this.annotLayer = document.createElement('div');
-    this.annotLayer.className = 'annot-layer';
-    this.content.append(this.osmdHost, this.hlLayer, this.annotLayer);
-    this.viewport.appendChild(this.content);
+    this.viewport.appendChild(this.osmdHost);
     host.appendChild(this.viewport);
+    this.pager = new Pager(this.viewport, {
+      onChange: (i) => { this.page = i + 1; this.opts.onPageChange?.(this.page); },
+      onUserSettle: (from, to) => this.opts.onUserTurn?.([from + 1], [to + 1]),
+    });
+    this.sheets = [];            // je Seite { pane, el, svg, hl, annot }
+    this._nodes = [];            // oberste SVG-Gruppen von OSMD: { node, y }
+    this.barsInset = false;
 
     this.hlBox = document.createElement('div');
     this.hlBox.className = 'hl-measure';
     this.hlLine = document.createElement('div');
     this.hlLine.className = 'hl-beat';
-    this.hlLayer.append(this.hlBox, this.hlLine);
 
     this._ro = new ResizeObserver(() => this._onResize());
     this._ro.observe(host);
@@ -95,6 +101,35 @@ export class XmlView {
   pagesFor(page) { return [Math.max(1, Math.min(this.pageCount || 1, page))]; }
   visiblePages() { return [this.page]; }
 
+  /** true, solange gerade gewischt wird: automatisches Blättern soll dann warten. */
+  get busy() { return this.pager.busy; }
+
+  /** Beim Schreiben verdecken die Leisten nichts: PAD_TOP und PAD_BOTTOM halten den Platz immer frei. */
+  setBarsInset() {}
+
+  previewZoom(f, x, y, dx = 0, dy = 0) {
+    const el = this.sheets[this.page - 1]?.el;
+    if (!el) return;
+    if (!this._pinch) {
+      const r = el.getBoundingClientRect();
+      this._pinch = { el, base: el.style.transform };
+      el.style.transformOrigin = `${x - r.left}px ${y - r.top}px`;
+    }
+    el.style.transform = `translate3d(${dx}px,${dy}px,0) ${this._pinch.base} scale(${this._clampZoom(this.zoom * f) / this.zoom})`;
+  }
+
+  commitZoom(f) {
+    const p = this._pinch;
+    this._pinch = null;
+    if (p) { p.el.style.transform = p.base; p.el.style.transformOrigin = ''; }
+    const z = this._clampZoom(this.zoom * f);
+    // erst den Finger loslassen lassen, dann neu setzen (das dauert bei langen Stücken)
+    if (z !== this.zoom) this.setTaktZoom({ zoom: z });
+    return this.zoom;
+  }
+
+  _clampZoom(z) { return Math.round(Math.max(0.4, Math.min(3, z)) * 100) / 100; }
+
   setTaktZoom({ zoom, measuresPerSystem } = {}) {
     if (zoom != null) this.zoom = zoom;
     if (measuresPerSystem != null) this.measuresPerSystem = measuresPerSystem;
@@ -120,20 +155,62 @@ export class XmlView {
     this.effectiveZoom = zoom;
     this.osmd.Zoom = zoom;
     this.osmdHost.style.width = `${width}px`;
-    this.content.style.width = `${width}px`;
+    this.width = width;
     this.osmd.render();
+    this._collectNodes();
     this._measureLayout();
-    const p = this.pageOfMeasure(keepMeasure);
-    this.page = 0;
-    this._show(p || 1, 0);
+    this._buildSheets(keepMeasure);
+  }
+
+  /** Oberste Gruppen des OSMD-SVG einsammeln: Notensysteme, Klammern, Taktnummern, Titel. */
+  _collectNodes() {
+    const svg = this.osmdHost.querySelector('svg');
+    this._nodes = [];
+    if (!svg) return;
+    const vb = svg.viewBox.baseVal;
+    this._svgH = parseFloat(svg.getAttribute('height')) || svg.getBoundingClientRect().height;
+    this._k = vb?.height ? this._svgH / vb.height : 1; // SVG-Einheit → Pixel
+    this._vbW = vb?.width || this.width / this._k;
+    this._nodes = [...svg.children].map((node) => { const b = node.getBBox(); return { node, y: (b.y + b.height / 2) * this._k }; });
+  }
+
+  /** Je Bildschirmseite ein eigenes SVG mit den Gruppen, die dort hingehören. */
+  _buildSheets(keepMeasure) {
+    const NS = 'http://www.w3.org/2000/svg';
+    const layer = (cls) => { const d = document.createElement('div'); d.className = cls; return d; };
+    this.sheets = this.pages.map((p) => {
+      const pane = document.createElement('section');
+      pane.className = 'pane';
+      const el = layer('xml-content');
+      el.style.width = `${this.width}px`;
+      el.style.transform = `translateY(${PAD_TOP - p.top}px)`;
+      const h = Math.max(1, p.bottom - p.top);
+      const svg = document.createElementNS(NS, 'svg');
+      svg.setAttribute('class', 'xml-sheet');
+      svg.setAttribute('width', this.width);
+      svg.setAttribute('height', h);
+      svg.setAttribute('viewBox', `0 ${p.top / this._k} ${this._vbW} ${h / this._k}`);
+      svg.style.top = `${p.top}px`;
+      const hl = layer('hl-layer'), annot = layer('annot-layer');
+      el.append(svg, hl, annot);
+      pane.appendChild(el);
+      return { pane, el, svg, hl, annot };
+    });
+    for (const { node, y } of this._nodes) {
+      let best = 0, bestD = Infinity;
+      this.pages.forEach((p, i) => { const d = y < p.top ? p.top - y : y > p.bottom ? y - p.bottom : 0; if (d < bestD) { bestD = d; best = i; } });
+      this.sheets[best]?.svg.appendChild(node);
+    }
+    this.page = this.pages.length ? this.pageOfMeasure(keepMeasure) || 1 : 1;
+    this.pager.setPanes(this.sheets.map((s) => s.pane), this.page - 1);
+    this.opts.onRendered?.();
+    this.opts.onPageChange?.(this.page);
     this.opts.onLayout?.(this.pageMap());
   }
 
   _measureLayout() {
     const z = this.effectiveZoom * UNIT;
     const gs = this.osmd.GraphicSheet;
-    const svg = this.osmdHost.querySelector('svg');
-    const totalH = svg ? svg.getBoundingClientRect().height : 0;
     this.measures = [];
     this.systems = [];
     const sysIndex = new Map();
@@ -208,7 +285,6 @@ export class XmlView {
         p.top = Math.min(mid, this.systems[p.systems[0]].staffTop - 4);
       }
     }
-    this.totalHeight = totalH;
   }
 
   /** Seitenzuordnung im Format des PageTurners (1-basiert). */
@@ -232,54 +308,23 @@ export class XmlView {
   next() { return this.showPage(this.page + 1); }
   prev() { return this.showPage(this.page - 1); }
 
-  showPage(page, { animate = true } = {}) {
-    if (!this.pages.length || page < 1 || page > this.pageCount || page === this.page) return false;
-    this._show(page, animate ? (page > this.page ? 1 : -1) : 0);
-    return true;
-  }
-
-  _show(page, dir) {
-    const p = this.pages[page - 1];
-    if (!p) return;
-    const old = this.page;
-    this.page = page;
-    const apply = () => {
-      const totalH = this.content.offsetHeight || p.bottom;
-      this.content.style.transform = `translate3d(0, ${PAD_TOP - p.top}px, 0)`;
-      this.content.style.clipPath = `inset(${Math.max(0, p.top)}px 0 ${Math.max(0, totalH - p.bottom)}px 0)`;
-      this.opts.onRendered?.();
-    };
-    if (dir && old && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      // kurzer Überblend-Effekt: nur Opacity/Transform (GPU)
-      this.viewport.classList.add('turning');
-      this.viewport.style.setProperty('--turn-dir', String(dir));
-      clearTimeout(this._turnT);
-      this._turnT = setTimeout(() => {
-        apply();
-        this.viewport.classList.remove('turning');
-      }, 110);
-    } else {
-      apply();
-    }
-    this.opts.onPageChange?.(page);
-  }
+  showPage(page, { animate = true } = {}) { return this.pager.goTo(page - 1, { animate }); }
 
   _onResize() {
     const w = this.host.clientWidth, h = this.host.clientHeight;
     if (w === this._lastW && h === this._lastH) return;
     const widthChanged = Math.abs(w - this._lastW) > 2;
+    // Bildschirmtastatur beim Notizschreiben: nicht neu setzen, sonst verliert das Textfeld den Fokus
+    if (!widthChanged && document.activeElement?.isContentEditable) return;
     this._lastW = w; this._lastH = h;
     if (!this.osmd) return;
+    this.pager.realign();
     clearTimeout(this._rt);
     this._rt = setTimeout(() => {
-      if (widthChanged) this.render();
-      else {
-        const keep = this.pages[this.page - 1]?.firstMeasureIndex ?? 0;
-        this._measureLayout();
-        this.page = 0;
-        this._show(this.pageOfMeasure(keep), 0);
-        this.opts.onLayout?.(this.pageMap());
-      }
+      if (widthChanged) { this.render(); return; }
+      const keep = this.pages[this.page - 1]?.firstMeasureIndex ?? 0;
+      this._measureLayout();
+      this._buildSheets(keep);
     }, 200);
   }
 
@@ -314,7 +359,7 @@ export class XmlView {
 
   /** Client-Punkt → Inhaltskoordinaten (px) */
   _toContent(clientX, clientY) {
-    const r = this.content.getBoundingClientRect();
+    const r = this.sheets[this.page - 1].el.getBoundingClientRect();
     return { x: clientX - r.left, y: clientY - r.top };
   }
 
@@ -360,41 +405,42 @@ export class XmlView {
     if (anchor?.mode !== 'xml') return null;
     const m = this.measures[anchor.measureIndex];
     if (!m) return null;
-    const page = this.pages[this.page - 1];
-    if (!page || !page.systems.includes(m.sys)) return null;
+    const sheet = this.sheets[this.pageOfMeasure(anchor.measureIndex) - 1];
+    if (!sheet) return null;
     const u = this.effectiveZoom * UNIT;
     const y0 = anchor.ref === 'bottom' ? m.bottom : m.top;
-    return { layer: this.annotLayer, x: this.beatX(m, anchor.beat || 0) + (anchor.dx || 0) * u, y: y0 + (anchor.dy || 0) * u, scale: this.effectiveZoom };
+    return { layer: sheet.annot, x: this.beatX(m, anchor.beat || 0) + (anchor.dx || 0) * u, y: y0 + (anchor.dy || 0) * u, scale: this.effectiveZoom, unit: this.effectiveZoom };
   }
 
-  annotationLayers() { return [this.annotLayer]; }
+  annotationLayers() { return this.sheets.map((s) => s.annot); }
 
   /** Markierung der aktuellen Stelle (billig: nur zwei absolut positionierte Divs). */
   setHighlight(info) {
-    if (!info || info.measureIndex == null || !this.measures[info.measureIndex]) {
-      this.hlLayer.classList.remove('on');
-      return;
-    }
-    const m = this.measures[info.measureIndex];
-    const s = this.systems[m.sys];
+    const m = info && info.measureIndex != null ? this.measures[info.measureIndex] : null;
+    const layer = m ? this.sheets[this.pageOfMeasure(info.measureIndex) - 1]?.hl : null;
+    if (this._hlOn && this._hlOn !== layer) this._hlOn.classList.remove('on');
+    this._hlOn = layer;
+    if (!layer) return;
+    if (this.hlBox.parentNode !== layer) layer.append(this.hlBox, this.hlLine);
     const padY = 1.5 * UNIT * this.effectiveZoom;
-    this.hlBox.style.transform = `translate3d(${m.x - 2}px, ${m.top - padY}px, 0)`;
-    this.hlBox.style.width = `${m.w + 4}px`;
-    this.hlBox.style.height = `${m.bottom - m.top + 2 * padY}px`;
-    if (info.beat != null) {
-      const bx = this.beatX(m, info.beat);
-      this.hlLine.style.transform = `translate3d(${bx}px, ${m.top - padY}px, 0)`;
-      this.hlLine.style.height = `${m.bottom - m.top + 2 * padY}px`;
-      this.hlLine.style.display = '';
-    } else this.hlLine.style.display = 'none';
-    this.hlLayer.classList.add('on');
-    this.hlLayer.classList.toggle('uncertain', !!info.uncertain);
-    void s;
+    const y = m.top - padY, h = m.bottom - m.top + 2 * padY;
+    const key = `${m.x}|${y}|${m.w}|${h}`;
+    if (this._hlKey !== key) { // nur beim Taktwechsel: Breite und Höhe lösen ein Layout aus
+      this._hlKey = key;
+      this.hlBox.style.transform = `translate(${m.x - 2}px, ${y}px)`;
+      this.hlBox.style.width = `${m.w + 4}px`;
+      this.hlBox.style.height = this.hlLine.style.height = `${h}px`;
+    }
+    this.hlLine.hidden = info.beat == null;
+    if (info.beat != null) this.hlLine.style.transform = `translate(${this.beatX(m, info.beat).toFixed(1)}px, ${y}px)`;
+    layer.classList.add('on');
+    layer.classList.toggle('uncertain', !!info.uncertain);
   }
 
   destroy() {
     this._ro.disconnect();
-    clearTimeout(this._rt); clearTimeout(this._turnT);
+    clearTimeout(this._rt);
+    this.pager.destroy();
     try { this.osmd?.clear(); } catch { /* egal */ }
     this.viewport.remove();
   }

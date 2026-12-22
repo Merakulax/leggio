@@ -1,0 +1,58 @@
+// Eine geöffnete PDF: Seitengrößen und fertige Seitenbilder.
+//
+// Die ganze Arbeit mit pdf.js läuft in einem eigenen Worker (pdfhost.worker.js), der Hauptthread bekommt
+// nur fertige Bilder. Grund: Selbst wenn pdf.js im Worker zeichnet, laufen dekodierte Scans sonst über den
+// Hauptthread und blockieren ihn auf einem Tablet pro Seite fast eine Sekunde. Kann der Browser das nicht
+// (kein OffscreenCanvas im Worker), übernimmt dieselbe Logik den Hauptthread.
+
+import { PdfPages } from './pdfpages.js';
+
+class RemotePages {
+  constructor(worker, info) {
+    this.worker = worker;
+    this.numPages = info.sizes.length;
+    this.sizes = info.sizes;
+    this.waiting = new Map();
+    this.n = 0;
+    worker.onmessage = (e) => {
+      const w = this.waiting.get(e.data.id);
+      this.waiting.delete(e.data.id);
+      if (e.data.error) w?.reject(new Error(e.data.error)); else if (w) w.resolve(e.data.bitmap); else e.data.bitmap?.close();
+    };
+    worker.onerror = (e) => this._fail(e.message || 'PDF-Worker abgestürzt');
+  }
+  render(page, scale) {
+    if (!this.worker) return Promise.reject(new Error('PDF geschlossen'));
+    return new Promise((resolve, reject) => {
+      this.waiting.set(++this.n, { resolve, reject });
+      this.worker.postMessage({ id: this.n, page, scale });
+    });
+  }
+  _fail(msg) { for (const w of this.waiting.values()) w.reject(new Error(msg)); this.waiting.clear(); }
+  destroy() { this.worker?.terminate(); this.worker = null; this._fail('PDF geschlossen'); }
+}
+
+function openRemote(bytes) {
+  return new Promise((resolve, reject) => {
+    const worker = new Worker(new URL('./pdfhost.worker.js', import.meta.url), { type: 'module' });
+    worker.onerror = (e) => { worker.terminate(); reject(new Error(e.message || 'PDF-Worker startet nicht')); };
+    worker.onmessage = (e) => {
+      if (e.data.sizes) { resolve(new RemotePages(worker, e.data)); return; }
+      worker.terminate();
+      reject(new Error(e.data.error || 'PDF-Worker startet nicht'));
+    };
+    worker.postMessage({ open: bytes });
+  });
+}
+
+/**
+ * @param {Uint8Array} bytes
+ * @returns {Promise<{numPages:number, sizes:Array<{w:number,h:number}>,
+ *   render(page:number, scale:number):Promise<ImageBitmap>, destroy():void}>}
+ */
+export async function openPdf(bytes) {
+  if (typeof Worker !== 'undefined' && typeof OffscreenCanvas !== 'undefined') {
+    try { return await openRemote(bytes); } catch (e) { console.warn('PDF wird im Hauptthread gezeichnet:', e.message); }
+  }
+  return PdfPages.open(bytes);
+}

@@ -2,12 +2,14 @@
 <html lang="de">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-visual">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="theme-color" content="#eceae6">
   <title>Leggio</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%232f6f73'/%3E%3Cpath d='M40 12v28a8 8 0 1 1-4-7V18l-14 4v22a8 8 0 1 1-4-7V18z' fill='%23fff'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="styles.css">
 </head>
-<body data-theme="light" data-view="empty" data-annot-mode="none">
+<body data-theme="light" data-view="empty" data-annot-mode="none" data-palette="none">
   <!-- Notenfläche: nimmt immer den ganzen Bildschirm ein -->
   <main id="stage" aria-label="Noten"></main>
 
@@ -48,39 +50,14 @@
     <div class="bar-group tools" role="toolbar" aria-label="Werkzeuge">
       <button class="btn seg active" data-tool="none" title="Ansehen / Blättern (Esc)">Ansehen</button>
       <button class="btn seg" data-tool="finger" title="Fingersatz setzen (G), Ziffer mit 1–5">Fingersatz</button>
-      <span class="palette" id="fingerPalette" aria-label="Finger wählen">
-        <button class="digit active" data-digit="1">1</button><button class="digit" data-digit="2">2</button><button class="digit" data-digit="3">3</button><button class="digit" data-digit="4">4</button><button class="digit" data-digit="5">5</button>
-      </span>
       <button class="btn seg" data-tool="text" title="Notiz setzen (N): Text, Dynamik, Pedal, Zeichen">Notiz</button>
-      <span class="palette stamps" id="stampPalette" aria-label="Art der Notiz">
-        <button class="stamp active" data-kind="text" data-value="" title="Text (danach tippen)">Text</button>
-        <button class="stamp dyn" data-kind="dynamic" data-value="pp" title="pianissimo">pp</button>
-        <button class="stamp dyn" data-kind="dynamic" data-value="p" title="piano">p</button>
-        <button class="stamp dyn" data-kind="dynamic" data-value="mp" title="mezzopiano">mp</button>
-        <button class="stamp dyn" data-kind="dynamic" data-value="mf" title="mezzoforte">mf</button>
-        <button class="stamp dyn" data-kind="dynamic" data-value="f" title="forte">f</button>
-        <button class="stamp dyn" data-kind="dynamic" data-value="ff" title="fortissimo">ff</button>
-        <button class="stamp dyn" data-kind="dynamic" data-value="cresc." title="crescendo">cresc.</button>
-        <button class="stamp dyn" data-kind="dynamic" data-value="dim." title="diminuendo">dim.</button>
-        <span class="sep"></span>
-        <button class="stamp ped" data-kind="pedal" data-value="Ped." title="Pedal treten">Ped.</button>
-        <button class="stamp ped" data-kind="pedal" data-value="✱" title="Pedal aufheben">✱</button>
-        <button class="stamp" data-kind="breath" data-value="’" title="Atemzeichen / kurz absetzen">’</button>
-        <button class="stamp" data-kind="circle" data-value="" title="Kreis: Stelle markieren">◯</button>
-        <button class="stamp" data-kind="text" data-value="!" title="Achtung">!</button>
-        <span class="sep"></span>
-        <button class="stamp acc" data-kind="accidental" data-value="♯" title="Kreuz (Erinnerung)">♯</button>
-        <button class="stamp acc" data-kind="accidental" data-value="♭" title="b (Erinnerung)">♭</button>
-        <button class="stamp acc" data-kind="accidental" data-value="♮" title="Auflösungszeichen (Erinnerung)">♮</button>
-        <span class="sep"></span>
-        <button class="stamp hand" data-kind="hand" data-value="r.H." title="rechte Hand">r.H.</button>
-        <button class="stamp hand" data-kind="hand" data-value="l.H." title="linke Hand">l.H.</button>
-        <button class="stamp" data-kind="count" data-value="1 + 2 +" title="Zählhilfe (danach anpassen)">1+2+</button>
-      </span>
+      <button class="btn seg" data-tool="ink" title="Freihand schreiben (S), mit Stift oder Finger">Stift</button>
       <button class="btn seg" data-tool="position" title="Takt anklicken: hier bin ich (H)">Hier bin ich</button>
     </div>
 
     <div class="bar-group">
+      <button class="btn" id="btnView" title="Ansicht: Seiten, Größe, Zoom">Ansicht</button>
+      <div id="viewOpts">
       <span class="pdf-only">
         <select id="selSpread" class="sel" title="Seitenansicht">
           <option value="auto">Seiten: auto</option>
@@ -110,11 +87,56 @@
         <button class="btn icon" id="btnZoomOut" title="Verkleinern (−)" aria-label="Verkleinern"><svg viewBox="0 0 24 24"><path d="M5 11h14v2H5z"/></svg></button>
         <button class="btn icon" id="btnZoomIn" title="Vergrößern (+, Strg + Mausrad)" aria-label="Vergrößern"><svg viewBox="0 0 24 24"><path d="M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z"/></svg></button>
       </span>
+      </div>
       <button class="btn icon" id="btnMenu" title="Menü" aria-label="Menü" aria-haspopup="true">
         <svg viewBox="0 0 24 24"><path d="M4 6h16v2H4zm0 5h16v2H4zm0 5h16v2H4z"/></svg>
       </button>
     </div>
   </header>
+
+  <!-- Zweite Leiste: gehört zum gewählten Schreibwerkzeug -->
+  <div id="subbar" class="subbar chrome" role="toolbar" aria-label="Schreiben">
+      <span class="palette" id="fingerPalette" aria-label="Finger wählen">
+        <button class="digit active" data-digit="1">1</button><button class="digit" data-digit="2">2</button><button class="digit" data-digit="3">3</button><button class="digit" data-digit="4">4</button><button class="digit" data-digit="5">5</button>
+      </span>
+      <span class="palette" id="stampPalette" aria-label="Art der Notiz">
+        <button class="stamp active" data-kind="text" data-value="" title="Text (danach tippen)">Text</button>
+        <button class="stamp dyn" data-kind="dynamic" data-value="pp" title="pianissimo">pp</button>
+        <button class="stamp dyn" data-kind="dynamic" data-value="p" title="piano">p</button>
+        <button class="stamp dyn" data-kind="dynamic" data-value="mp" title="mezzopiano">mp</button>
+        <button class="stamp dyn" data-kind="dynamic" data-value="mf" title="mezzoforte">mf</button>
+        <button class="stamp dyn" data-kind="dynamic" data-value="f" title="forte">f</button>
+        <button class="stamp dyn" data-kind="dynamic" data-value="ff" title="fortissimo">ff</button>
+        <button class="stamp dyn" data-kind="dynamic" data-value="cresc." title="crescendo">cresc.</button>
+        <button class="stamp dyn" data-kind="dynamic" data-value="dim." title="diminuendo">dim.</button>
+        <span class="sep"></span>
+        <button class="stamp ped" data-kind="pedal" data-value="Ped." title="Pedal treten">Ped.</button>
+        <button class="stamp ped" data-kind="pedal" data-value="✱" title="Pedal aufheben">✱</button>
+        <button class="stamp" data-kind="breath" data-value="’" title="Atemzeichen / kurz absetzen">’</button>
+        <button class="stamp" data-kind="circle" data-value="" title="Kreis: Stelle markieren">◯</button>
+        <button class="stamp" data-kind="text" data-value="!" title="Achtung">!</button>
+        <span class="sep"></span>
+        <button class="stamp acc" data-kind="accidental" data-value="♯" title="Kreuz (Erinnerung)">♯</button>
+        <button class="stamp acc" data-kind="accidental" data-value="♭" title="b (Erinnerung)">♭</button>
+        <button class="stamp acc" data-kind="accidental" data-value="♮" title="Auflösungszeichen (Erinnerung)">♮</button>
+        <span class="sep"></span>
+        <button class="stamp hand" data-kind="hand" data-value="r.H." title="rechte Hand">r.H.</button>
+        <button class="stamp hand" data-kind="hand" data-value="l.H." title="linke Hand">l.H.</button>
+        <button class="stamp" data-kind="count" data-value="1 + 2 +" title="Zählhilfe (danach anpassen)">1+2+</button>
+      </span>
+      <span class="palette" id="inkPalette" aria-label="Stift">
+        <button class="stamp" data-ink-tool="pen" title="Stift">Stift</button><button class="stamp" data-ink-tool="marker" title="Textmarker">Marker</button>
+        <span class="sep"></span>
+        <button class="swatch" data-color="red" title="Rot" aria-label="Rot"></button><button class="swatch" data-color="blue" title="Blau" aria-label="Blau"></button><button class="swatch" data-color="green" title="Grün" aria-label="Grün"></button><button class="swatch" data-color="ink" title="Schwarz" aria-label="Schwarz"></button>
+        <span class="sep"></span>
+        <button class="stamp nib" data-size="0" title="fein" aria-label="fein"><i></i></button><button class="stamp nib" data-size="1" title="mittel" aria-label="mittel"><i></i></button><button class="stamp nib" data-size="2" title="breit" aria-label="breit"><i></i></button>
+        <button class="stamp" id="btnFingerDraws" hidden title="An: auch der Finger schreibt. Aus: nur der Stift schreibt, der Finger wischt.">Finger schreibt</button>
+      </span>
+      <span class="sep"></span>
+      <button class="btn icon" id="btnErase" title="Radierer (R)" aria-label="Radierer"><svg viewBox="0 0 24 24"><path d="M8.5 20H20M5 14.5l8.6-9a1.8 1.8 0 0 1 2.6 0l3.3 3.3a1.8 1.8 0 0 1 0 2.6L11.5 20h-3L5 16.9a1.7 1.7 0 0 1 0-2.4zM9.6 9.8l5.900 5.900" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/></svg></button>
+      <button class="btn icon" id="btnUndo" title="Rückgängig (Strg+Z)" aria-label="Rückgängig"><svg viewBox="0 0 24 24"><path d="M8 5L4 9l4 4M4 9h10a5.5 5.5 0 0 1 0 11h-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></svg></button>
+      <button class="btn icon" id="btnRedo" title="Wiederholen (Strg+Y)" aria-label="Wiederholen"><svg viewBox="0 0 24 24"><path d="M16 5l4 4-4 4M20 9H10a5.5 5.5 0 0 0 0 11h4" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></svg></button>
+  </div>
 
   <!-- Menü -->
   <div id="menu" class="menu" hidden role="menu">
@@ -248,12 +270,16 @@
       <div class="help-grid">
         <div><kbd>→</kbd> <kbd>Bild ↓</kbd> <kbd>Leertaste</kbd></div><div>Weiterblättern (auch Bluetooth-Pedal)</div>
         <div><kbd>←</kbd> <kbd>Bild ↑</kbd></div><div>Zurückblättern</div>
-        <div>Klick links / rechts</div><div>Zurück / weiter (im Modus „Ansehen“)</div>
+        <div>Wischen</div><div>Blättern; zwei Finger vergrößern</div>
+        <div>Tippen am Rand / in der Mitte</div><div>Blättern / Leisten ein- und ausblenden</div>
+        <div>Klick links / rechts</div><div>Zurück / weiter (Maus, im Modus „Ansehen“)</div>
         <div><kbd>Pos1</kbd> <kbd>Ende</kbd></div><div>Erste / letzte Seite</div>
         <div><kbd>Enter</kbd></div><div>Zuhören starten / stoppen</div>
         <div><kbd>H</kbd></div><div>„Hier bin ich“: Takt anklicken, Verfolgung springt dorthin</div>
         <div><kbd>G</kbd></div><div>Fingersatz setzen, Ziffer mit <kbd>1</kbd>–<kbd>5</kbd></div>
         <div><kbd>N</kbd></div><div>Notiz setzen</div>
+        <div><kbd>S</kbd> / <kbd>R</kbd></div><div>Stift / Radierer (ein Eingabestift schreibt jederzeit)</div>
+        <div><kbd>Strg</kbd>+<kbd>Z</kbd> / <kbd>Y</kbd></div><div>Rückgängig / wiederholen</div>
         <div><kbd>Esc</kbd></div><div>Zurück zu „Ansehen“, Dialoge schließen</div>
         <div><kbd>Entf</kbd> / Rechtsklick</div><div>Ausgewählte Annotation löschen</div>
         <div>Doppelklick</div><div>Annotation bearbeiten</div>

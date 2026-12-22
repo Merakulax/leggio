@@ -45,6 +45,9 @@ export const DEFAULT_SETTINGS = Object.freeze({
   autoTurn: true,
   showHighlight: true,
   fingerDigit: '1',
+  ink: null,               // zuletzt benutzter Stift { tool, color, pen, marker }
+  penSeen: false,          // ein Eingabestift war schon da: Finger wischen dann, statt zu schreiben
+  fingerDraws: false,      // trotzdem auch mit dem Finger schreiben
 });
 
 export function loadSettings() {
