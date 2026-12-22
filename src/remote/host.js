@@ -1,0 +1,243 @@
+/**
+ * Leggio – Laptop-Seite der Tablet-Anzeige: meldet Stück, Position und Annotationen an den Server und
+ * nimmt Zuhören an/aus, „Hier bin ich“, Annotationen und Tempo vom Tablet entgegen.
+ * Dazu das Panel „Tablet verbinden“ mit QR-Code.
+ */
+
+import { Link, randomId } from './link.js';
+import { DocSync, HOST_FIELDS } from './docsync.js';
+import { keepAwake } from './awake.js';
+
+const STATE_MS = 60; // höchstens so oft wird die Position gemeldet
+
+const api = async (path, opts = {}) => {
+  const r = await fetch(`/api/tablet${path}`, { ...opts, headers: { 'X-Leggio': '1', ...(opts.headers || {}) } });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`);
+  return data;
+};
+
+/**
+ * @param {object} app
+ * @param {() => {kind:string, title:string, files:object, doc:object, pdf:()=>Promise<Uint8Array>, xmlText:string|null}|null} app.getPiece
+ * @param {() => object} app.getState             Position für das Tablet (ohne t/jump)
+ * @param {(changed:{items:boolean, fields:string[]}) => void} app.onDocChanged
+ * @param {(on:boolean) => void} app.onListen
+ * @param {(perfIndex:number) => void} app.onJump
+ * @param {(msg:string, o?:object) => void} app.toast
+ */
+export function createHost(app) {
+  const id = randomId();
+  const sync = new DocSync(id, HOST_FIELDS);
+  const $ = (s) => document.querySelector(s);
+  let link = null, status = null, tablets = 0;
+  let pieceId = null, published = false, jump = 0;
+  let publishing = 0, stateTimer = 0, lastSent = 0;
+
+  // ---- Verbindung ---------------------------------------------------------
+
+  function connect() {
+    if (link) return;
+    link = new Link({
+      get streamUrl() { return `/api/tablet/stream?host=${id}${published && pieceId ? `&piece=${pieceId}` : ''}`; },
+      sendUrl: `/api/tablet/msg?host=${id}`,
+      onMessage,
+      onDown: () => { tablets = 0; renderChip(); },
+    });
+    link.open();
+  }
+
+  function disconnect() {
+    link?.close(); link = null;
+    tablets = 0; published = false;
+    keepAwake(false);
+    renderChip();
+  }
+
+  function onMessage(m) {
+    if (m.t === 'hello') {
+      if (!m.running) { disconnect(); refresh(); return; } // Server neu gestartet: Freigabe ist wieder aus
+      setTablets(m.tablets);
+      if (published && pieceId && m.piece?.id === pieceId) {
+        const p = app.getPiece();
+        if (p) { app.onDocChanged(sync.resync(p.doc, m.piece.doc)); for (const patch of sync.outbox) sendPatch(patch); }
+        sendState();
+      } else publish();
+    } else if (m.t === 'tablets') { setTablets(m.n); sendState(); }
+    else if (m.t === 'paired') refresh();
+    else if (m.t === 'replaced') { disconnect(); app.toast('Das Tablet wird jetzt von einem anderen Leggio-Fenster versorgt.', { ms: 5000 }); }
+    else if (m.t === 'listen') app.onListen(m.on);
+    else if (m.t === 'jump') { if (m.piece === pieceId) app.onJump(m.perfIndex); }
+    else if (m.t === 'doc' && m.piece === pieceId) {
+      const p = app.getPiece();
+      if (!p) return;
+      const ch = sync.remote(p.doc, m.patch);
+      if (ch.items || ch.fields.length) app.onDocChanged(ch);
+    }
+  }
+
+  function setTablets(n) {
+    if (n > tablets) app.toast('Tablet verbunden.', { ms: 2500 });
+    tablets = n || 0;
+    keepAwake(tablets > 0); // sonst geht der Laptop mitten im Stück schlafen
+    renderChip(); renderPanel();
+  }
+
+  // ---- Stück, Position, Annotationen --------------------------------------
+
+  /** Stück (neu) anmelden: nach dem Laden, nach dem Schließen, nach Neustart des Servers. */
+  async function publish() {
+    if (!link) return;
+    const run = ++publishing;
+    published = false;
+    const p = app.getPiece();
+    try {
+      if (!p) { pieceId = null; published = link.send({ t: 'piece', piece: null }); return; }
+      const newId = randomId();
+      const put = (part, body) => api(`/file?piece=${newId}&part=${part}`, { method: 'POST', body });
+      if (p.kind === 'pdf') await put('pdf', await p.pdf());
+      if (p.xmlText) await put('xml', new TextEncoder().encode(p.xmlText));
+      if (run !== publishing || !link) return; // inzwischen anderes Stück
+      pieceId = newId;
+      sync.reset(p.doc);
+      published = link.send({ t: 'piece', piece: { id: newId, kind: p.kind, title: p.title, files: p.files, doc: p.doc }, state: stateMsg() });
+    } catch (e) {
+      if (run === publishing) app.toast(`Tablet: Stück konnte nicht übertragen werden (${e.message}).`, { error: true });
+    }
+  }
+
+  const stateMsg = () => ({ t: 'state', piece: pieceId, jump, ...app.getState() });
+
+  function sendState() {
+    clearTimeout(stateTimer); stateTimer = 0;
+    if (!link || !published || !tablets) return;
+    lastSent = performance.now();
+    link.send(stateMsg(), 'state');
+  }
+
+  /** Position hat sich geändert (kommt beim Zuhören etwa 20-mal je Sekunde). */
+  function positionChanged() {
+    if (!tablets || stateTimer) return;
+    const wait = STATE_MS - (performance.now() - lastSent);
+    if (wait <= 0) sendState(); else stateTimer = setTimeout(sendState, wait);
+  }
+
+  function sendPatch(patch) { link?.send({ t: 'doc', piece: pieceId, patch }); }
+
+  /** Annotationen, Tempo, Layout oder Seitenzuordnung geändert. */
+  function docChanged() {
+    const p = published && app.getPiece();
+    if (!p) return;
+    const patch = sync.local(p.doc);
+    if (patch) sendPatch(patch);
+  }
+
+  // ---- Panel ---------------------------------------------------------------
+
+  let qrMod = null;
+  async function drawQr(url) {
+    const box = $('#tabQr');
+    if (box.dataset.url === url) return;
+    box.dataset.url = url;
+    box.textContent = '';
+    qrMod ||= await import('../../vendor/qrcode/qrcode.mjs');
+    if (box.dataset.url !== url) return;
+    const qr = qrMod.qrcode(0, 'M');
+    qr.addData(url); qr.make();
+    const n = qr.getModuleCount(), q = 4; // 4 Module Ruhezone, sonst lesen manche Kameras den Code nicht
+    let d = '';
+    for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (qr.isDark(r, c)) d += `M${c + q} ${r + q}h1v1h-1z`;
+    const NS = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(NS, 'svg');
+    svg.setAttribute('viewBox', `0 0 ${n + 2 * q} ${n + 2 * q}`);
+    svg.setAttribute('shape-rendering', 'crispEdges');
+    const path = document.createElementNS(NS, 'path');
+    path.setAttribute('d', d);
+    svg.append(path); box.append(svg);
+  }
+
+  function renderPanel() {
+    if ($('#tabletPanel').hidden) return;
+    const on = !!status?.running;
+    $('#tabOff').hidden = on; $('#tabOn').hidden = !on;
+    $('#tabUnpair').hidden = !status?.paired;
+    if (!on) return;
+    const n = tablets;
+    $('#tabCount').textContent = n ? (n === 1 ? 'Ein Tablet ist verbunden.' : `${n} Tablets sind verbunden.`) : 'Noch kein Tablet verbunden.';
+    $('#tabCount').classList.toggle('ok', n > 0);
+    const urls = status.urls;
+    const sel = $('#tabAddr');
+    const cur = urls.some((u) => u.url === sel.value) ? sel.value : urls[0]?.url || '';
+    sel.textContent = '';
+    for (const u of urls) sel.appendChild(new Option(`${u.url.replace(/^http:\/\/|\/$/g, '')} (${u.name})`, u.url));
+    sel.value = cur;
+    $('#tabAddrRow').hidden = urls.length < 2;
+    $('#tabNoNet').hidden = urls.length > 0;
+    const pair = status.pairing;
+    $('#tabPair').hidden = !cur || !pair;
+    if (cur && pair) {
+      $('#tabUrl').textContent = cur.replace(/^http:\/\/|\/$/g, '');
+      $('#tabCode').textContent = `${pair.code.slice(0, 3)} ${pair.code.slice(3)}`;
+      drawQr(cur + pair.path);
+    }
+  }
+
+  function renderChip() {
+    const c = $('#tabletChip');
+    c.hidden = !link;
+    c.dataset.on = String(tablets > 0);
+    c.title = tablets ? 'Tablet verbunden' : 'Tablet-Freigabe an, kein Tablet verbunden';
+  }
+
+  async function refresh() {
+    try { status = await api(''); } catch { status = null; }
+    renderPanel();
+  }
+
+  /** Der angezeigte Code läuft ab; solange das Panel offen ist, rechtzeitig einen neuen holen. */
+  let renewTimer = 0;
+  function renew() {
+    clearTimeout(renewTimer);
+    if ($('#tabletPanel').hidden || !status?.running) return;
+    const left = status.pairing ? status.pairing.until - Date.now() - 20e3 : 0;
+    renewTimer = setTimeout(async () => {
+      if ($('#tabletPanel').hidden) return;
+      try { status = await api('/pair', { method: 'POST' }); renderPanel(); renew(); } catch { refresh(); }
+    }, Math.max(0, left));
+  }
+
+  async function act(path) {
+    try {
+      status = await api(path, { method: 'POST' });
+      if (status.running) connect(); else disconnect();
+    } catch (e) { app.toast(e.message, { error: true, ms: 6000 }); }
+    renderPanel(); renew();
+  }
+
+  $('#tabStart').onclick = () => act('/start');
+  $('#tabStop').onclick = () => act('/stop');
+  $('#tabUnpair').onclick = () => { if (confirm('Alle gekoppelten Tablets vergessen? Sie müssen danach neu gekoppelt werden.')) act('/unpair'); };
+  $('#tabAddr').onchange = (e) => { e.target.blur(); renderPanel(); };
+
+  // Nach dem Neuladen der Seite: läuft die Freigabe noch und versorgt sie kein anderes Fenster?
+  // (Zweimal fragen: die Verbindung der alten Seite kann noch einen Moment als offen gelten.)
+  async function resume(again) {
+    try { status = await api(''); } catch { return; } // Python-Notbehelf ohne API: Menüpunkt bleibt verborgen
+    document.body.classList.add('has-tablet');
+    if (link || !status.running) return;
+    if (!status.host) connect();
+    else if (again) setTimeout(() => resume(false), 1500);
+  }
+  resume(true);
+
+  return {
+    publish() { if (link) publish(); else if (status?.running) connect(); },
+    positionChanged,
+    stateChanged: sendState,
+    jumped() { jump++; sendState(); },
+    docChanged,
+    note(text, error = false) { if (tablets) link?.send({ t: 'note', text, error }); },
+    async openPanel() { await refresh(); if (status?.running && !status.pairing) await act('/pair'); else { renderPanel(); renew(); } },
+    get debug() { return { id, pieceId, published, tablets, outbox: sync.outbox.length }; },
+  };
+}
