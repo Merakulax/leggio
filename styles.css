@@ -595,3 +595,26 @@ body[data-theme="dark"] .pdf-row { background: #1b1d20; }
 .pm-status { font-size: 14px; margin: 4px 0 10px; }
 .pm-range { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .btn.active { border-color: var(--accent); color: var(--accent); }
+
+/* --- Tablet im Heimnetz ------------------------------------------------------------------- */
+body:not(.has-tablet) .host-only { display: none !important; } /* nur mit Node-Server */
+.tab-qr { width: min(240px, 100%); aspect-ratio: 1; margin: 8px auto; background: #fff; border-radius: 10px; }
+.tab-qr svg { display: block; width: 100%; height: 100%; fill: #000; }
+.tab-code { font: 700 32px/1.2 ui-monospace, "Cascadia Mono", Consolas, monospace; letter-spacing: 0.08em; text-align: center; margin: 6px 0 14px; }
+.tab-count { font-weight: 600; color: var(--muted); }
+.tab-count.ok { color: var(--ok); }
+.tablet-chip { position: relative; }
+.tablet-chip[hidden] { display: none; }
+.tablet-chip .chip-dot { position: absolute; right: 5px; top: 5px; width: 9px; height: 9px; border-radius: 50%; background: var(--muted); }
+.tablet-chip[data-on="true"] .chip-dot { background: var(--ok); }
+.tablet-wait, .tablet-off { display: none; }
+/* Auf dem Tablet: nur, was dort Sinn hat. Dateien, Eingabegeräte und Seitenzuordnung gehören dem Laptop */
+body.tablet :is(#btnOpen, #btnPageMap, #btnInput, #simCtl, #meter, #libSettings, #library, .empty-actions, .empty .hint, .empty .lead,
+  #menu [data-act="open"], #menu [data-act="attachXml"], #menu [data-act="werkstatt"], #menu [data-act="import"], #menu [data-act="close"]) { display: none !important; }
+body.tablet .settings-laptop, body.tablet #menu hr:is(:first-of-type, :last-of-type) { display: none; }
+body.tablet .tablet-wait { display: block; }
+body.tablet.offline .tablet-wait { display: none; }
+body.tablet.offline .tablet-off { display: block; }
+.state-chip[data-state="offline"] { background: var(--bad); color: #fff; }
+.mini-status[data-state="offline"] .mini-dot { background: var(--bad); }
+.awake-video { position: fixed; inset: 0; width: 100vw; height: 100vh; object-fit: fill; z-index: -1; opacity: 0.01; pointer-events: none; }
