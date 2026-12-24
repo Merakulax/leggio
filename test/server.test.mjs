@@ -120,8 +120,8 @@ test('HTTP: Host, Kopf, Origin, JSON, Größenlimit, Einstellungen', async (t) =
   // Vorabscan: Schalterliste im Status, Modell einstellbar, kaputte Anfragen abgewiesen
   assert.equal(st.switches.smallHeads.audiveris, false);
   assert.equal(st.claude.prescanModel, 'claude-haiku-5-5');
-  assert.equal((await req('/api/config', { method: 'POST', headers: H, body: '{"prescanModel":"claude-sonnet-5-5"}' })).status, 200);
-  assert.equal((await (await req('/api/status', { headers: H })).json()).claude.prescanModel, 'claude-sonnet-5-5');
+  assert.equal((await req('/api/config', { method: 'POST', headers: H, body: '{"prescanModel":"claude-sonnet-5-6"}' })).status, 200);
+  assert.equal((await (await req('/api/status', { headers: H })).json()).claude.prescanModel, 'claude-sonnet-5-6');
   assert.equal((await req('/api/prescan', { method: 'POST', headers: H, body: '{"images":[]}' })).status, 400);
   assert.equal((await req('/api/prescan', { method: 'POST', headers: H, body: JSON.stringify({ images: Array(17).fill('data:image/jpeg;base64,AA==') }) })).status, 400);
 });

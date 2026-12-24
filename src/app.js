@@ -6,6 +6,9 @@ import {
   normalizeDoc, downloadJSON,
 } from './annot/storage.js';
 import { AnnotationManager } from './annot/annotations.js';
+import { InkLayer } from './annot/inklayer.js';
+import { INK_COLORS, INK_SIZES } from './annot/ink.js';
+import { Gestures } from './view/gestures.js';
 import { PdfView } from './view/pdfview.js';
 import { XmlView } from './view/xmlview.js';
 import { validLayout, hitMeasure, pageMapFromLayout, layoutCoverage, describeLayout, measureRect } from './score/layout.js';
@@ -13,6 +16,8 @@ import {
   BEAT_UNITS, quarterBpm, convertTempo, unitKey, parseUnitKey, unitGlyph, unitName, unitQuarters, defaultTempo, roundBpm,
 } from './score/tempo.js';
 import { normalizeTempo } from './annot/storage.js';
+import { createHost } from './remote/host.js';
+import { createTablet, isTablet } from './remote/tablet.js';
 
 // ---------------------------------------------------------------------------
 // Module der anderen Teile defensiv laden (fehlende Module legen die UI nicht lahm)
@@ -77,12 +82,20 @@ const S = {
   debug: false,
   lastClick: null,       // Fehlersuche: letzter Klick „Hier bin ich“
 };
+// Tablet im Heimnetz (src/remote/): Auf dem Laptop meldet `host` Stück und Position, auf dem Tablet kommt
+// beides von dort. Je Gerät gibt es nur eines von beiden.
+const TABLET = isTablet();
+let host = null, tablet = null;
 window.leggio = S; // für Fehlersuche in der Konsole
 
+const inkLayer = new InkLayer(stage);
 const annots = new AnnotationManager({
   getView: () => S.view,
   onChange: () => scheduleSave(),
+  onHistory: () => updateUndoUi(),
+  onSize: (size) => { settings.annotSize = size; persistSettings(); },
 });
+annots.size = Number(settings.annotSize) || 1;
 annots.onDigit = (d) => setDigit(d);
 
 // ---------------------------------------------------------------------------
@@ -99,8 +112,24 @@ function toast(msg, { error = false, ms = 3200 } = {}) {
 let saveTimer = 0;
 function scheduleSave() {
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => { if (S.doc) saveAnnotationDoc(S.doc); }, 300);
+  // Beim Schreiben erst in einer Pause speichern: das Dokument als JSON abzulegen darf keinen Strich stören
+  saveTimer = setTimeout(() => (gestures.busy ? scheduleSave() : flushSave()), 600);
 }
+/** Auf dem Laptop gespeichert, auf dem Tablet an den Laptop geschickt – dort liegt der einzige Bestand. */
+function saveNow() {
+  if (!S.doc) return;
+  if (tablet) { tablet.docChanged(); return; }
+  saveAnnotationDoc(S.doc);
+  host?.docChanged();
+}
+function flushSave() {
+  if (!saveTimer) return;
+  clearTimeout(saveTimer); saveTimer = 0;
+  saveNow();
+}
+// Tablets beenden Hintergrund-Tabs ohne Vorwarnung
+document.addEventListener('visibilitychange', () => { if (document.hidden) flushSave(); });
+window.addEventListener('pagehide', flushSave);
 function persistSettings() { saveSettings(settings); }
 
 const stem = (name) => (name || '').replace(/\.[^.]+$/, '').toLowerCase().replace(/[^a-z0-9äöüß]+/g, '');
@@ -191,9 +220,10 @@ function parseScore(text, name) {
 }
 
 /**
- * @param {{pdf?, xml?, xmlKeep?, pageMapDefault?}} p  Dateien als {name, bytes, kind}
+ * @param {{pdf?, xml?, xmlKeep?, pageMapDefault?, remote?}} p  Dateien als {name, bytes, kind};
+ *   remote: Annotationsdokument vom Laptop (nur auf dem Tablet), Dateien bringen dann ihren Hash mit
  */
-async function loadScore({ pdf, xml, xmlKeep = false, pageMapDefault = null }) {
+async function loadScore({ pdf, xml, xmlKeep = false, pageMapDefault = null, remote = null }) {
   const token = (S.pending = {});
   body.classList.add('loading');
   stopListening();
@@ -203,11 +233,11 @@ async function loadScore({ pdf, xml, xmlKeep = false, pageMapDefault = null }) {
     if (xml) {
       xmlText = await xmlTextFrom(xml);
       score = parseScore(xmlText, xml.name);
-      xmlFile = { name: xml.name, hash: await hashBytes(xml.bytes) };
+      xmlFile = { name: xml.name, hash: xml.hash || await hashBytes(xml.bytes) };
     }
-    const pdfFile = pdf ? { name: pdf.name, hash: await hashBytes(pdf.bytes) } : null;
+    const pdfFile = pdf ? { name: pdf.name, hash: pdf.hash || await hashBytes(pdf.bytes) } : null;
     const libPath = (pdf || xml)?.libPath || null;
-    if (pdfFile || xml) libMod?.rememberRecent({ name: (pdf || xml).name, hash: pdfFile?.hash, libPath: libPath || undefined, kind: pdf ? 'pdf' : 'xml' });
+    if (!remote && (pdfFile || xml)) libMod?.rememberRecent({ name: (pdf || xml).name, hash: pdfFile?.hash, libPath: libPath || undefined, kind: pdf ? 'pdf' : 'xml' });
     if (token !== S.pending) return;
 
     destroyView();
@@ -217,16 +247,16 @@ async function loadScore({ pdf, xml, xmlKeep = false, pageMapDefault = null }) {
 
     let savedEntry = null;
     if (pdf) {
-      const view = new PdfView(stage, { onRendered: onViewRendered, onPageChange: onPageChanged });
+      const view = new PdfView(stage, { onRendered: onViewRendered, onPageChange: onPageChanged, onUserTurn });
       view.labelFor = (mi) => measureLabel(mi);
       view.setLayout({ fit: settings.fit, spread: settings.spread, zoom: settings.fit === 'rows' ? settings.rowZoom || 1 : settings.pdfZoom || 1 });
       S.view = view; S.kind = 'pdf';
       body.dataset.view = 'pdf';
       await view.load(pdf.bytes);
       if (token !== S.pending) return;
-      S.doc = loadAnnotationDoc(pdfFile.hash, pdfFile.name);
+      S.doc = remote ? normalizeDoc(remote, pdfFile) : loadAnnotationDoc(pdfFile.hash, pdfFile.name);
       // In der Werkstatt erkannte und geprüfte Noten zu genau dieser PDF? Dann gleich verbinden.
-      if (!score && omrStore?.getEntry) {
+      if (!remote && !score && omrStore?.getEntry) {
         const saved = await omrStore.getEntry(pdfFile.hash).catch(() => null);
         if (token !== S.pending) return;
         if (saved?.xml) {
@@ -251,11 +281,11 @@ async function loadScore({ pdf, xml, xmlKeep = false, pageMapDefault = null }) {
         S.doc.pageMapAuto = !validPageMap(pageMapDefault, view.pageCount);
       }
     } else {
-      const view = new XmlView(stage, { onRendered: onViewRendered, onPageChange: onPageChanged, onLayout: onXmlLayout });
+      const view = new XmlView(stage, { onRendered: onViewRendered, onPageChange: onPageChanged, onUserTurn, onLayout: onXmlLayout });
       view.setTaktZoom({ zoom: settings.xmlZoom, measuresPerSystem: settings.xmlMeasuresPerSystem });
       S.view = view; S.kind = 'xml';
       body.dataset.view = 'xml';
-      S.doc = loadAnnotationDoc(xmlFile.hash, xmlFile.name);
+      S.doc = remote ? normalizeDoc(remote, xmlFile) : loadAnnotationDoc(xmlFile.hash, xmlFile.name);
       await view.load(xmlText, xml?.name?.replace(/\.[^.]+$/, ''));
       if (token !== S.pending) return;
     }
@@ -266,9 +296,11 @@ async function loadScore({ pdf, xml, xmlKeep = false, pageMapDefault = null }) {
     updatePageIndicator();
     renderPageMapTable();
     if (S.kind === 'pdf') resolveLayout(token, savedEntry);
-    if (S.kind === 'pdf' && !S.score) toast('PDF geladen. Für automatisches Blättern die passende MusicXML-Datei dazuladen (Menü).', { ms: 5000 });
+    host?.publish();
+    if (S.kind === 'pdf' && !S.score && !remote) toast('PDF geladen. Für automatisches Blättern die passende MusicXML-Datei dazuladen (Menü).', { ms: 5000 });
   } catch (e) {
     console.error(e);
+    if (remote) throw e; // das Tablet meldet es selbst und versucht es später erneut
     toast(`Laden fehlgeschlagen: ${e.message}`, { error: true, ms: 6000 });
     if (!S.view) showEmpty();
   } finally {
@@ -292,6 +324,7 @@ async function attachScoreToPdf(xml) {
     updateTitle();
     renderPageMapTable();
     resolveLayout(S.pending, null);
+    host?.publish();
     toast(`Partitur „${score.title || xml.name}“ verbunden – PDF-Modus mit Partitur.`);
   } catch (e) {
     toast(`MusicXML konnte nicht geladen werden: ${e.message}`, { error: true });
@@ -322,6 +355,7 @@ async function loadDemo(withPdf = false) {
 }
 
 function destroyView() {
+  flushSave(); // solange S.doc noch zu dieser Ansicht gehört
   if (S.view) { S.view.destroy(); S.view = null; }
   stage.textContent = '';
 }
@@ -336,6 +370,7 @@ function showEmpty() {
   annots.setDoc(null);
   setTool('none');
   refreshLibrary();
+  host?.publish();
 }
 
 // Startseite: zuletzt geöffnet + Noten-Ordner
@@ -352,7 +387,7 @@ async function openStoredScore(hash) {
   await loadScore({ pdf: { kind: 'pdf', name: e.name, bytes: new Uint8Array(await e.pdf.arrayBuffer()) } });
 }
 function refreshLibrary() {
-  if (!libMod || S.kind !== 'empty') return;
+  if (TABLET || !libMod || S.kind !== 'empty') return;
   libMod.renderLibrary($('#library'), { openLib: openLibraryFile, openStored: openStoredScore, listStored: omrStore?.listEntries, toast }).catch((e) => console.warn(e));
 }
 
@@ -483,12 +518,19 @@ async function resolveLayout(token, saved) {
   S.view?.setMeasureLayout?.(null);
   updateLayoutUi();
   if (S.kind !== 'pdf' || !S.score || !S.xmlText || !S.view?.doc) return;
+  const want = { measureCount: S.score.measures.length, pageCount: S.view.pageCount };
+  if (TABLET) {
+    // Der Laptop hat die Takte schon gesucht oder ist dabei; das Ergebnis kommt als Teil des Dokuments.
+    // Ohne await davor: sonst käme eine Meldung „nicht gefunden“ vom Laptop zu früh und ginge verloren.
+    if (validLayout(S.doc?.layout, want)) applyLayout(S.doc.layout);
+    else { S.layoutStatus = 'searching'; updateLayoutUi(); }
+    return;
+  }
   const xmlText = S.xmlText;
   const key = await hashBytes(new TextEncoder().encode(xmlText));
   if (stale()) return;
-  const want = { measureCount: S.score.measures.length, pageCount: S.view.pageCount };
   let lay = null;
-  if (saved?.layout?.scoreKey === key && validLayout(saved.layout, want)) lay = saved.layout;
+  if (saved?.layout?.scoreKey === key && validLayout(saved.layout, want)) { lay = saved.layout; if (host && S.doc.layout?.scoreKey !== key) { S.doc.layout = lay; scheduleSave(); } }
   else if (S.doc?.layout?.scoreKey === key && validLayout(S.doc.layout, want)) lay = S.doc.layout;
   if (!lay) {
     S.layoutStatus = 'searching'; S.layoutProgress = 0; updateLayoutUi();
@@ -497,6 +539,7 @@ async function resolveLayout(token, saved) {
       lay = await mod.analyzePdfLayout(S.view.doc, xmlText, {
         scoreKey: key,
         isCancelled: stale,
+        beforePage: () => S.view?.whenIdle?.(), // erst die sichtbaren Seiten zeichnen
         onProgress: (d, n) => { S.layoutProgress = d / n; updateLayoutUi(); },
       });
     } catch (e) {
@@ -507,6 +550,7 @@ async function resolveLayout(token, saved) {
     if (stale()) return;
     if (!lay || !validLayout(lay, want)) {
       S.layoutStatus = 'failed';
+      host?.stateChanged();
       if (lay && !S.layoutError) S.layoutError = `Layout passt nicht (${lay.measures.length} Takte im Layout, ${want.measureCount} in der Partitur).`;
       updateLayoutUi();
       toast('Die Takte wurden im Notenbild nicht gefunden. Markierung und „Hier bin ich“ sind deshalb nur grob (Taste D zeigt Details).', { error: true, ms: 6000 });
@@ -689,8 +733,9 @@ function setupFollower() {
   const FollowerClass = followMod?.ScoreFollower || followMod?.default;
   if (!FollowerClass) { toast('Mitverfolgen nicht verfügbar (follower.js fehlt).', { error: true }); updateTitle(); return; }
   try {
-    S.follower = new FollowerClass(S.score);
-    S.follower.onPosition?.((st) => onFollowerState(st));
+    // Auf dem Tablet verfolgt der Laptop; „Hier bin ich“ geht dorthin
+    S.follower = TABLET ? { state: null, jumpTo: (pi) => tablet.jump(pi) } : new FollowerClass(S.score);
+    S.follower.onPosition?.((st) => { onFollowerState(st); host?.positionChanged(); });
   } catch (e) {
     console.error(e);
     S.follower = null;
@@ -732,13 +777,14 @@ function onFollowerState(st) {
   if (!st) return;
   S.state = { ...st };
   // Automatisch umblättern
-  if (S.turner && settings.autoTurn && S.listening && !S.learn && !S.view.continuous) {
+  const handsOn = S.view.busy || gestures.busy; // gerade wischt oder schreibt jemand
+  if (S.turner && settings.autoTurn && S.listening && !S.learn && !S.view.continuous && !handsOn) {
     let r = null;
     try { r = S.turner.update(S.state); } catch (e) { console.warn(e); }
     if (r && r.page && !S.view.visiblePages().includes(r.page)) S.view.showPage(r.page);
   }
   // Mitscrollen (Zeilen, Breite, Zoom): aktueller Takt und ein paar Schläge voraus sollen sichtbar sein
-  if (S.kind === 'pdf' && S.layout && settings.autoTurn && S.listening && !S.learn && S.heardNote && !st.lost) {
+  if (S.kind === 'pdf' && S.layout && settings.autoTurn && S.listening && !S.learn && S.heardNote && !st.lost && !handsOn) {
     S.view.followMeasure?.(st.measureIndex, measureAhead(st, Math.max(2, settings.leadBeats + 2)));
   }
   // Hinweis an die Audioerkennung (informierte Transkription), nur bei neuer Position
@@ -781,26 +827,31 @@ function eventById(id) {
 }
 
 function followState(st) {
+  if (TABLET && !tablet?.connected) return 'offline';
   if (!S.listening && !st) return 'idle';
   if (!st || !S.heardNote) return S.listening ? 'wait' : 'idle';
   if (st.lost) return 'lost';
   if ((st.confidence ?? 0) < 0.6) return 'unsure';
   return 'follow';
 }
-const STATE_TEXT = { idle: 'bereit', wait: 'wartet …', follow: 'folgt', unsure: 'unsicher', lost: 'verloren' };
+const STATE_TEXT = { idle: 'bereit', wait: 'wartet …', follow: 'folgt', unsure: 'unsicher', lost: 'verloren', offline: 'getrennt' };
+
+/** Text nur schreiben, wenn er sich ändert: beim Spielen läuft das bis zu 60-mal pro Sekunde. */
+function setText(el, t) { if (el._text !== t) { el._text = t; el.textContent = t; } }
+function setState(el, st) { if (el.dataset.state !== st) el.dataset.state = st; }
 
 function updateStatus() {
   const st = S.state;
   const fs = followState(st);
   const chip = $('#stateChip');
-  chip.dataset.state = fs; chip.textContent = STATE_TEXT[fs];
-  const mini = $('#miniStatus'); mini.dataset.state = fs;
+  setState(chip, fs); setText(chip, STATE_TEXT[fs]);
+  setState($('#miniStatus'), fs);
   const inp = $('#inpMeasure');
   const mtxt = st && st.measureIndex != null ? measureLabel(st.measureIndex) : '–';
-  if (document.activeElement !== inp) inp.value = mtxt;
-  $('#statConf').textContent = st && S.heardNote ? `${Math.round((st.confidence ?? 0) * 100)} %` : '–';
-  $('#statTempo').textContent = tempoStatText(st);
-  $('#miniText').textContent = `Takt ${mtxt} · ${STATE_TEXT[fs]}`;
+  if (document.activeElement !== inp && inp.value !== mtxt) inp.value = mtxt;
+  setText($('#statConf'), st && S.heardNote ? `${Math.round((st.confidence ?? 0) * 100)} %` : '–');
+  setText($('#statTempo'), tempoStatText(st));
+  setText($('#miniText'), S.listening ? `Takt ${mtxt} · ${STATE_TEXT[fs]}` : `Seite ${$('#pageInd').textContent}`);
   if (S.debug) updateDebug();
   // Markierung (nur MusicXML-Modus kennt Taktpositionen)
   if (S.view && st && S.heardNote && settings.showHighlight) {
@@ -833,6 +884,26 @@ let tickTimer = 0;
 let unsubNotes = null;
 let unsubLevel = null;
 
+/** Anzeige „hört zu“ auf dem Tablet; ein- und ausgeschaltet wird am Laptop. */
+function showRemoteListening(on) {
+  if (S.listening === on) return;
+  S.listening = on;
+  body.classList.toggle('listening', on);
+  $('#btnListen .label').textContent = on ? 'Stopp' : 'Zuhören';
+  if (on) armAutoHide(); else showChrome();
+}
+
+/** Zustand vom Laptop (nur Tablet): läuft durch dieselbe Blätter- und Markierungslogik wie dort. */
+function onRemoteState(m, jumped) {
+  showRemoteListening(m.listening);
+  S.heardNote = m.heard;
+  if (m.layout === 'failed' && S.layoutStatus === 'searching') { S.layoutStatus = 'failed'; updateLayoutUi(); }
+  // Uhrzeit des Tablets eintragen: die Blättersperre rechnet mit der eigenen Uhr
+  const st = m.st ? { ...m.st, timeMs: performance.now() } : null;
+  if (!st) { S.state = null; updateStatus(); return; }
+  if (jumped) { S.state = st; showPosition(st.measureIndex); updateStatus(); } else onFollowerState(st);
+}
+
 let starting = false; // verhindert zwei Eingaben bei schnellem Doppelklick
 async function startListening() {
   if (S.listening || starting || !S.follower) return;
@@ -845,6 +916,7 @@ async function startListening() {
   } catch (e) {
     console.warn('Eingabe konnte nicht gestartet werden:', e?.message || e);
     toast(inputErrorText(kind, e), { error: true, ms: 6000 });
+    host?.note(`Laptop: ${inputErrorText(kind, e)}`, true);
     return;
   } finally {
     starting = false;
@@ -872,6 +944,7 @@ async function startListening() {
   }, 50);
   armAutoHide();
   updateStatus();
+  host?.stateChanged();
 }
 
 function inputErrorText(kind, e) {
@@ -882,6 +955,7 @@ function inputErrorText(kind, e) {
 
 function stopListening() {
   if (!S.listening) return;
+  if (TABLET) { showRemoteListening(false); updateStatus(); return; }
   S.listening = false;
   clearInterval(tickTimer);
   unsubNotes?.(); unsubNotes = null;
@@ -893,9 +967,13 @@ function stopListening() {
   showChrome();
   setMeter(0);
   updateStatus();
+  host?.stateChanged();
 }
 
-function toggleListening() { if (S.listening) stopListening(); else startListening(); }
+function toggleListening() {
+  if (TABLET) { if (!tablet.listen(!S.listening)) toast('Keine Verbindung zum Laptop.', { error: true }); return; }
+  if (S.listening) stopListening(); else startListening();
+}
 
 /** Erzeugt die gewählte Eingabe; gibt { kind, stop() } zurück. */
 async function createInput(kind) {
@@ -1200,13 +1278,8 @@ $('#btnMidiScan').onclick = async () => {
 
 function manualTurn(dir) {
   if (!S.view) return;
-  // Bei "Breite einpassen" zuerst innerhalb der Seite scrollen
-  if (S.kind === 'pdf' && settings.fit === 'width') {
-    const sc = S.view.stage;
-    const step = sc.clientHeight * 0.85;
-    if (dir > 0 && sc.scrollTop + sc.clientHeight < sc.scrollHeight - 4) { sc.scrollBy({ top: step, behavior: 'smooth' }); return; }
-    if (dir < 0 && sc.scrollTop > 4) { sc.scrollBy({ top: -step, behavior: 'smooth' }); return; }
-  }
+  // Bei „Breite einpassen“ und Zoom zuerst innerhalb der Seite scrollen
+  if (S.kind === 'pdf' && !S.view.continuous && S.view.scrollStep(dir)) return;
   const from = S.view.visiblePages();
   const ok = dir > 0 ? S.view.next() : S.view.prev();
   if (ok) {
@@ -1215,16 +1288,25 @@ function manualTurn(dir) {
   }
 }
 
+/** Mit dem Finger geblättert (schon geschehen): wie Blättern per Taste melden. */
+function onUserTurn(from, to) {
+  notifyTurnerManual(to[0]);
+  if (to[0] > from[0]) learnOnTurn(from);
+  if (body.dataset.annotMode === 'none') hideChrome();
+}
+
 function manualShow(page) {
   if (S.view?.showPage(page)) notifyTurnerManual(page);
 }
 
 function onPageChanged() {
+  annots.select(null);
   updatePageIndicator();
   renderPageMapTableHighlight();
 }
 
 function onViewRendered() {
+  S.view.setBarsInset(WRITING.has(body.dataset.annotMode));
   annots.render();
   rebuildTurner();
   updateStatus();
@@ -1242,6 +1324,7 @@ function updatePageIndicator() {
   $('#pageInd').textContent = v.length > 1 ? `${v[0]}–${v[v.length - 1]} / ${n}` : `${v[0]} / ${n}`;
   $('#btnPrev').disabled = !S.view.canPrev();
   $('#btnNext').disabled = !S.view.canNext();
+  if (!S.listening) setText($('#miniText'), `Seite ${$('#pageInd').textContent}`);
 }
 
 function renderPageMapTableHighlight() {
@@ -1285,6 +1368,11 @@ function jumpToMeasure(measureIndex, beat = 0) {
   if (!S.follower) { toast('Zum Mitverfolgen wird eine MusicXML-Partitur benötigt.', { error: true }); return; }
   const pi = perfIndexFor(measureIndex, beat);
   if (pi == null) return;
+  jumpToPerf(pi);
+}
+
+function jumpToPerf(pi) {
+  if (!S.follower || !S.score?.performance[pi]) return;
   try {
     S.follower.jumpTo(pi);
   } catch (e) { console.warn(e); }
@@ -1292,13 +1380,18 @@ function jumpToMeasure(measureIndex, beat = 0) {
   const st = S.follower.state ? { ...S.follower.state } : null;
   S.state = st && st.perfIndex === pi ? st : { ...(st || {}), perfIndex: pi, eventId: pe.eventId, measureIndex: pe.measureIndex, perfBeat: pe.perfBeat, confidence: st?.confidence ?? 1, lost: false };
   S.heardNote = true;
-  // Ansicht nachziehen
-  if (S.kind === 'xml') { const p = S.view.pageOfMeasure(pe.measureIndex); if (!S.view.visiblePages().includes(p)) manualShow(p); }
-  else if (S.layout && S.view.revealMeasure?.(pe.measureIndex)) { /* Ansicht folgt dem Takt */ }
-  else { const p = pdfPageOfMeasure(pe.measureIndex); if (!S.view.visiblePages().includes(p)) manualShow(p); }
-  notifyTurnerManual(S.view.visiblePages()[0]);
+  showPosition(pe.measureIndex);
   updateStatus();
+  host?.jumped();
   toast(`Position: Takt ${measureLabel(pe.measureIndex)}`, { ms: 1500 });
+}
+
+/** Ansicht nach einem Sprung zum Takt nachziehen. */
+function showPosition(mi) {
+  if (S.kind === 'xml') { const p = S.view.pageOfMeasure(mi); if (!S.view.visiblePages().includes(p)) manualShow(p); }
+  else if (S.layout && S.view.revealMeasure?.(mi)) { /* Ansicht folgt dem Takt */ }
+  else { const p = pdfPageOfMeasure(mi); if (!S.view.visiblePages().includes(p)) manualShow(p); }
+  notifyTurnerManual(S.view.visiblePages()[0]);
 }
 
 function handlePositionClick(ev) {
@@ -1339,11 +1432,71 @@ function handlePositionClick(ev) {
 // ---------------------------------------------------------------------------
 // Werkzeuge, Bedienung
 
+const WRITING = new Set(['finger', 'text', 'ink', 'erase']); // Werkzeuge, die etwas in die Noten setzen
+let toolBeforeErase = 'ink';
+
 function setTool(tool) {
-  $$('[data-tool]').forEach((b) => b.classList.toggle('active', b.dataset.tool === tool));
-  annots.setMode(tool === 'finger' || tool === 'text' ? tool : 'none');
+  if (tool === 'erase' && body.dataset.annotMode !== 'erase') toolBeforeErase = WRITING.has(body.dataset.annotMode) ? body.dataset.annotMode : 'ink';
+  const shown = tool === 'erase' ? toolBeforeErase : tool;
+  $$('[data-tool]').forEach((b) => b.classList.toggle('active', b.dataset.tool === shown));
+  $('#btnErase').classList.toggle('active', tool === 'erase');
+  body.dataset.palette = WRITING.has(shown) ? shown : 'none';
   body.dataset.annotMode = tool;
+  annots.setMode(tool === 'position' ? 'none' : tool);
+  S.view?.setBarsInset(WRITING.has(tool));
+  showChrome();
 }
+
+// ---- Stift ----
+
+const ink = { tool: 'pen', color: 'red', pen: 1, marker: 1, ...settings.ink };
+if (!INK_COLORS.includes(ink.color)) ink.color = 'red';
+function inkStyle() { return { tool: ink.tool, color: ink.color, size: INK_SIZES[ink.tool][ink[ink.tool]] }; }
+function updateInkUi() {
+  settings.ink = { ...ink }; persistSettings();
+  $$('#inkPalette [data-ink-tool]').forEach((b) => b.classList.toggle('active', b.dataset.inkTool === ink.tool));
+  $$('#inkPalette [data-color]').forEach((b) => b.classList.toggle('active', b.dataset.color === ink.color));
+  $$('#inkPalette [data-size]').forEach((b) => b.classList.toggle('active', +b.dataset.size === ink[ink.tool]));
+  const f = $('#btnFingerDraws');
+  f.hidden = !settings.penSeen;
+  f.classList.toggle('active', !!settings.fingerDraws);
+}
+$('#inkPalette').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  if (b.dataset.inkTool) ink.tool = b.dataset.inkTool;
+  else if (b.dataset.color) ink.color = b.dataset.color;
+  else if (b.dataset.size) ink[ink.tool] = +b.dataset.size;
+  else if (b.id === 'btnFingerDraws') settings.fingerDraws = !settings.fingerDraws;
+  if (body.dataset.annotMode === 'erase') setTool('ink');
+  updateInkUi();
+});
+function updateUndoUi() {
+  $('#btnUndo').disabled = !annots.history.canUndo;
+  $('#btnRedo').disabled = !annots.history.canRedo;
+}
+$('#btnUndo').onclick = () => annots.undo();
+$('#btnRedo').onclick = () => annots.redo();
+$('#btnErase').onclick = () => setTool(body.dataset.annotMode === 'erase' ? toolBeforeErase : 'erase');
+
+function rememberZoom(z) {
+  if (S.kind === 'xml') settings.xmlZoom = z; else if (S.view.continuous) settings.rowZoom = z; else settings.pdfZoom = z;
+  persistSettings();
+}
+
+const gestures = new Gestures(stage, {
+  getView: () => S.view,
+  getMode: () => body.dataset.annotMode,
+  penOnly: () => !!settings.penSeen && !settings.fingerDraws,
+  getStyle: inkStyle,
+  ink: inkLayer,
+  annots,
+  onPen: () => { if (!settings.penSeen) { settings.penSeen = true; updateInkUi(); } },
+  onInkStart: () => setTool('ink'),
+  onTap: (e) => tapStage(e),
+  onZoom: rememberZoom,
+  onSwipe: (dir) => manualTurn(dir),
+});
 
 function setDigit(d) {
   settings.fingerDigit = String(d);
@@ -1352,17 +1505,26 @@ function setDigit(d) {
   $$('#fingerPalette .digit').forEach((b) => b.classList.toggle('active', b.dataset.digit === String(d)));
 }
 
-stage.addEventListener('click', (ev) => {
-  if (!S.view || ev.button !== 0) return;
-  if (closeOverlays()) return;
+// Der Stift kommt über onTap (oben); sein click wäre dasselbe Antippen ein zweites Mal
+stage.addEventListener('click', (ev) => { if (ev.button === 0 && ev.pointerType !== 'pen') tapStage(ev); });
+function tapStage(ev) {
+  if (!S.view || closeOverlays()) return;
   const tool = body.dataset.annotMode;
   if (tool === 'finger' || tool === 'text') { annots.handleScoreClick(ev); return; }
   if (tool === 'position') { handlePositionClick(ev); return; }
-  if (ev.target.closest('.annot')) return;
-  // Klick links/rechts blättert
-  const w = window.innerWidth;
-  if (ev.clientX < w * 0.5) manualTurn(-1); else manualTurn(1);
-});
+  if (tool !== 'none') return; // Stift und Radierer: siehe gestures.js
+  const type = ev.pointerType || 'mouse';
+  if (type === 'mouse' && ev.target.closest('.annot')) return;
+  tapScore(ev.clientX, type);
+}
+/** Antippen beim Ansehen. Maus: linke/rechte Hälfte blättert. Finger/Stift: Rand blättert, Mitte zeigt die Leisten. */
+function tapScore(x, type) {
+  const f = x / window.innerWidth;
+  if (type === 'mouse') { manualTurn(f < 0.5 ? -1 : 1); return; }
+  if (f > 0.3 && f < 0.7) { if (body.classList.contains('chrome-hidden')) showChrome(); else hideChrome(); return; }
+  hideChrome();
+  manualTurn(f < 0.5 ? -1 : 1);
+}
 stage.addEventListener('contextmenu', (ev) => { if (!ev.target.closest('.annot')) ev.preventDefault(); });
 
 $$('[data-tool]').forEach((b) => b.addEventListener('click', () => setTool(b.dataset.tool)));
@@ -1389,6 +1551,8 @@ $('#btnNext').onclick = () => manualTurn(1);
 $('#btnListen').onclick = () => toggleListening();
 
 let attachNext = false;
+$('#btnTabletEmpty').onclick = () => { openPanel('#tabletPanel'); host?.openPanel(); };
+$('#tabletChip').onclick = (e) => { e.stopPropagation(); openPanel('#tabletPanel'); host?.openPanel(); };
 function openDialog(attach = false) { attachNext = attach; $('#fileInput').value = ''; $('#fileInput').click(); }
 $('#fileInput').addEventListener('change', (e) => { const a = attachNext; attachNext = false; openFiles(e.target.files, { attachXml: a }); });
 
@@ -1433,6 +1597,8 @@ function zoomBy(f) {
   persistSettings();
   S.view.setTaktZoom({ zoom: settings.xmlZoom });
 }
+// Schmale Bildschirme: Ansichts-Knöpfe klappen aus der Leiste auf
+$('#btnView').onclick = (e) => { e.stopPropagation(); const open = $('#viewOpts').classList.contains('open'); closeOverlays(); $('#viewOpts').classList.toggle('open', !open); };
 $('#btnZoomIn').onclick = () => zoomBy(1.15);
 $('#btnZoomOut').onclick = () => zoomBy(1 / 1.15);
 
@@ -1463,6 +1629,7 @@ $('#menu').addEventListener('click', (e) => {
   ({
     open: () => openDialog(),
     attachXml: () => openDialog(true),
+    tablet: () => { openPanel('#tabletPanel'); host?.openPanel(); },
     werkstatt: () => { location.href = 'einlesen.html'; },
     export: exportAnnotations,
     import: () => { $('#importInput').value = ''; $('#importInput').click(); },
@@ -1476,6 +1643,7 @@ $('#menu').addEventListener('click', (e) => {
 });
 document.addEventListener('click', (e) => {
   if (!$('#menu').hidden && !e.target.closest('#menu') && !e.target.closest('#btnMenu')) $('#menu').hidden = true;
+  if (!e.target.closest('#viewOpts, #btnView')) $('#viewOpts').classList.remove('open');
 });
 
 function openPanel(sel) {
@@ -1486,8 +1654,9 @@ function openPanel(sel) {
 }
 /** Schließt offene Menüs/Panels; true, wenn etwas offen war. */
 function closeOverlays() {
-  let any = false;
-  for (const sel of ['#menu', '#settings', '#pageMapPanel', '#help', '#inputPanel']) {
+  let any = $('#viewOpts').classList.contains('open');
+  $('#viewOpts').classList.remove('open');
+  for (const sel of ['#menu', '#settings', '#pageMapPanel', '#help', '#inputPanel', '#tabletPanel']) {
     if (!$(sel).hidden) { $(sel).hidden = true; any = true; }
   }
   stopMicTest();
@@ -1538,7 +1707,7 @@ $('#importInput').addEventListener('change', async (e) => {
     if (!validPageMap(doc.pageMap, S.kind === 'pdf' ? S.view.pageCount : -1)) doc.pageMap = S.doc.pageMap;
     S.doc = doc;
     annots.setDoc(doc);
-    saveAnnotationDoc(doc);
+    saveNow();
     rebuildTurner(true);
     renderPageMapTable();
     toast(`${doc.items.length} Annotationen importiert.`);
@@ -1650,12 +1819,14 @@ window.addEventListener('keydown', (e) => {
   if (k === '?' || (k === 'F1')) { e.preventDefault(); $('#help').hidden ? openPanel('#help') : ($('#help').hidden = true); return; }
   if (k === 'Enter' && has) { e.preventDefault(); toggleListening(); return; }
   const lower = k.toLowerCase();
-  if (lower === 'o') { openDialog(); return; }
+  if (lower === 'o') { if (!TABLET) openDialog(); return; }
   if (lower === 'v') { toggleFullscreen(); return; }
   if (lower === 'e') { $('#settings').hidden ? openPanel('#settings') : ($('#settings').hidden = true); return; }
   if (!has) return;
   if (lower === 'g') setTool(body.dataset.annotMode === 'finger' ? 'none' : 'finger');
   else if (lower === 'n') setTool(body.dataset.annotMode === 'text' ? 'none' : 'text');
+  else if (lower === 's') setTool(body.dataset.annotMode === 'ink' ? 'none' : 'ink');
+  else if (lower === 'r') setTool(body.dataset.annotMode === 'erase' ? toolBeforeErase : 'erase');
   else if (lower === 'h') setTool(body.dataset.annotMode === 'position' ? 'none' : 'position');
   else if (lower === 'd') setDebug(!S.debug);
   else if (k === '+' || k === '=') zoomBy(1.15);
@@ -1668,19 +1839,27 @@ window.addEventListener('keydown', (e) => {
 
 let hideTimer = 0;
 function showChrome() { body.classList.remove('chrome-hidden'); clearTimeout(hideTimer); if (S.listening) armAutoHide(); }
+function hideChrome() {
+  if (WRITING.has(body.dataset.annotMode)) return;
+  closeOverlays();
+  body.classList.add('chrome-hidden');
+}
+const canHover = matchMedia('(hover: hover)'); // auf Touch-Geräten bleibt :hover nach dem Antippen hängen
 function armAutoHide() {
   clearTimeout(hideTimer);
   hideTimer = setTimeout(() => {
     if (!S.listening) return;
-    if (!$('#menu').hidden || !$('#settings').hidden || !$('#pageMapPanel').hidden || !$('#help').hidden || !$('#inputPanel').hidden) { armAutoHide(); return; }
-    if (document.querySelector('.bar:hover') || document.activeElement?.matches?.('.bar input, .bar select')) { armAutoHide(); return; }
+    if (!$('#menu').hidden || !$('#settings').hidden || !$('#pageMapPanel').hidden || !$('#help').hidden || !$('#inputPanel').hidden || !$('#tabletPanel').hidden) { armAutoHide(); return; }
+    if (WRITING.has(body.dataset.annotMode) || $('#viewOpts').classList.contains('open')) { armAutoHide(); return; }
+    if ((canHover.matches && document.querySelector('.bar:hover')) || document.activeElement?.matches?.('.bar input, .bar select')) { armAutoHide(); return; }
     document.activeElement?.blur?.();
     body.classList.add('chrome-hidden');
   }, 2500);
 }
 function showChromeIfIdle() { /* Pedale sollen die Leisten nicht einblenden */ }
 let lastMove = { x: -1, y: -1 };
-window.addEventListener('mousemove', (e) => {
+window.addEventListener('pointermove', (e) => {
+  if (e.pointerType !== 'mouse') return; // Finger und Stift: Leisten kommen beim Tippen in die Mitte
   if (Math.abs(e.clientX - lastMove.x) + Math.abs(e.clientY - lastMove.y) < 4) return;
   lastMove = { x: e.clientX, y: e.clientY };
   showChrome();
@@ -1697,6 +1876,7 @@ window.addEventListener('dragleave', (e) => { if (!hasFiles(e)) return; dragDept
 window.addEventListener('drop', (e) => {
   if (!hasFiles(e)) return;
   e.preventDefault(); dragDepth = 0; $('#dropOverlay').hidden = true;
+  if (TABLET) return;
   openFiles(e.dataTransfer.files);
 });
 
@@ -1704,12 +1884,15 @@ window.addEventListener('drop', (e) => {
 // Start
 
 applyTheme();
+updateInkUi();
+updateUndoUi();
 setDigit(settings.fingerDigit || '1');
-refreshDevices();
+if (TABLET) startTablet(); else startHost();
+if (!TABLET) refreshDevices();
 updateStatus();
-navigator.mediaDevices?.addEventListener?.('devicechange', () => refreshDevices());
+if (!TABLET) navigator.mediaDevices?.addEventListener?.('devicechange', () => refreshDevices());
 // PDF-Demo anbieten, wenn vorhanden (HEAD-Anfrage, still)
-fetch(DEMO.pdf, { method: 'HEAD' }).then((r) => { if (r.ok) $('#btnDemoPdf').hidden = false; }).catch(() => {});
+if (!TABLET) fetch(DEMO.pdf, { method: 'HEAD' }).then((r) => { if (r.ok) $('#btnDemoPdf').hidden = false; }).catch(() => {});
 
 // Aus der Werkstatt kommend: PDF + geprüfte Noten aus IndexedDB öffnen
 {
@@ -1727,7 +1910,7 @@ fetch(DEMO.pdf, { method: 'HEAD' }).then((r) => { if (r.ok) $('#btnDemoPdf').hid
 refreshLibrary();
 window.addEventListener('focus', refreshLibrary);
 // Noten-Ordner in den Einstellungen (nur mit Node-Server)
-fetch('/api/status', { headers: { 'X-Leggio': '1' } }).then((r) => (r.ok ? r.json() : null)).then((st) => {
+if (!TABLET) fetch('/api/status', { headers: { 'X-Leggio': '1' } }).then((r) => (r.ok ? r.json() : null)).then((st) => {
   if (!st?.library) { $('#libSettings').hidden = true; return; }
   $('#inpLibDir').value = st.library.dir;
 }).catch(() => { $('#libSettings').hidden = true; });
@@ -1736,5 +1919,60 @@ $('#btnLibDir').onclick = async () => {
   catch (e) { toast(e.message, { error: true }); }
 }; // neue Dateien im Ordner nach Rückkehr ins Fenster zeigen
 
+// ---------------------------------------------------------------------------
+// Tablet im Heimnetz
+
+/** Fremde Änderungen am Dokument (Annotationen, Tempo, Layout, Seitenzuordnung) anzeigen. */
+function onDocChanged({ items, fields }) {
+  if (items) annots.render();
+  if (fields.includes('tempo')) initTempo();
+  if (TABLET && fields.includes('layout')) resolveLayout(S.pending, null);
+  if (TABLET && (fields.includes('pageMap') || fields.includes('pageMapAuto'))) { rebuildTurner(true); updateStatus(); }
+  // Auf dem Laptop sofort speichern: das Tablet hält die Änderung schon für angekommen
+  if (!TABLET) saveAnnotationDoc(S.doc);
+}
+
+function startHost() {
+  host = createHost({
+    // S.doc gehört erst nach dem Laden zur Ansicht – vorher ist nichts anzumelden
+    getPiece: () => (S.view && S.doc && S.doc.file.hash === (S.files.pdf || S.files.xml)?.hash ? {
+      kind: S.kind, title: S.score?.title || '', files: S.files, doc: S.doc, xmlText: S.xmlText, pdf: () => S.view.doc.getData(),
+    } : null),
+    getState: () => {
+      const st = S.state;
+      return {
+        listening: S.listening, heard: S.heardNote, layout: S.layoutStatus,
+        st: st ? { perfIndex: st.perfIndex, eventId: st.eventId, measureIndex: st.measureIndex, perfBeat: st.perfBeat, confidence: st.confidence, tempoBpm: st.tempoBpm, lost: st.lost } : null,
+      };
+    },
+    onDocChanged,
+    onListen: (on) => { if (on) startListening(); else stopListening(); },
+    onJump: jumpToPerf,
+    toast,
+  });
+}
+
+function startTablet() {
+  body.classList.add('tablet');
+  tablet = createTablet({
+    openPiece: async (p, load) => {
+      const has = { pdf: p.kind === 'pdf', xml: !!p.files.xml };
+      const [pdf, xml] = await Promise.all([has.pdf ? load('pdf') : null, has.xml ? load('xml') : null]);
+      await loadScore({
+        pdf: pdf && { kind: 'pdf', bytes: pdf, ...p.files.pdf },
+        xml: xml && { kind: 'xml', bytes: xml, ...p.files.xml },
+        remote: p.doc,
+      });
+    },
+    closePiece: showEmpty,
+    getDoc: () => S.doc,
+    onDocChanged,
+    onState: onRemoteState,
+    onConnection: (on) => { body.classList.toggle('offline', !on); updateStatus(); },
+    toast,
+  });
+}
+
 // Für automatisierte Tests
-window.leggioApi = { openFiles, loadDemo, jumpToMeasure, manualTurn, setTool, startListening, stopListening, get state() { return S; } };
+window.leggioApi = {
+  get remote() { return (host || tablet)?.debug; }, openFiles, loadDemo, jumpToMeasure, manualTurn, setTool, startListening, stopListening, get state() { return S; } };

@@ -3,6 +3,8 @@
  * Eigene Datei, damit man Formulierungen ändern kann, ohne die Server-Logik anzufassen.
  */
 
+import { READING_SCHEMA, READING_TEXT_LEGEND } from '../src/score/takt.js';
+
 export const STYLE_HINTS = {
   system: [
     'You are a meticulous music engraver and proof-reader helping a pianist check optical music recognition (OMR) results.',
@@ -71,6 +73,57 @@ export function validatePrompt({ text, style, pageInfo }) {
     'Task: list every discrepancy between image 1 and the transcription. Check pitches (including accidentals and octave), rhythms/durations, missing or extra notes, rests, ties, clef/key/time changes, and whether the measure boundaries match.',
     'If a measure in the transcription is completely different from the image, report one "measure_alignment" issue instead of many note issues.',
     'Return an empty issues list if everything matches.',
+  ].filter(Boolean).join('\n');
+}
+
+export const CORRECT_SYSTEM = [
+  'You are a meticulous music engraver transcribing printed piano music for a pianist who needs an exact copy.',
+  'You read pitches from staff position, clef, key signature and accidentals (including accidentals carried through the measure), and rhythms from noteheads, stems, flags, beams, dots and tuplet marks.',
+  'Never guess silently: if the image is ambiguous, say so in "note" and lower "confidence".',
+].join(' ');
+
+/** Korrekturvorschlag für genau einen Takt (gleiche Idee wie im Hill-Climb, tools/bench/korrektur.mjs in PR 10). */
+export const CORRECT_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['measure_match', 'unchanged', 'confidence', 'reading', 'note'],
+  properties: {
+    measure_match: { type: 'string', enum: ['same', 'other', 'unsure'], description: 'Does the framed measure in image 1 correspond to the current transcription? "same" = yes, even if it contains errors; "other" = the frame shows a different measure (e.g. the previous or next one), or cuts through a measure or spans several; "unsure" = cannot tell.' },
+    unchanged: { type: 'boolean', description: 'true if the current transcription of this measure already matches the image exactly (then "reading" repeats it).' },
+    confidence: { type: 'string', enum: ['high', 'medium', 'low'], description: 'How sure you are that "reading" matches the printed measure.' },
+    reading: READING_SCHEMA,
+    note: { type: 'string', description: 'One short German sentence for the pianist: what was wrong, or why you are unsure.' },
+  },
+};
+
+const CLEF_EN = (c) => `${{ G: 'treble', F: 'bass', C: 'C' }[c?.sign] || c?.sign || 'unknown'}${c?.line && !(c.sign === 'G' && c.line === 2) && !(c.sign === 'F' && c.line === 4) ? ` on line ${c.line}` : ''}${c?.octaveChange ? ` (octave ${c.octaveChange > 0 ? '+' : ''}${c.octaveChange})` : ''}`;
+
+export function correctPrompt({ style, number, timeSig, keyFifths = 0, clefs = [], current, findings = [], prev, next, header, overlay }) {
+  const s = STYLE_HINTS[style] || STYLE_HINTS.engraved;
+  const key = keyFifths ? `${Math.abs(keyFifths)} ${keyFifths > 0 ? 'sharp(s)' : 'flat(s)'}` : 'no sharps or flats';
+  return [
+    s.prompt,
+    `Image 1 shows measure ${number} of a piano score, enlarged. The measure lies between the two blue markers above and below the staves; what is outside them belongs to neighbouring measures.`,
+    header ? 'The strip left of the thick blue bar is the beginning of the system (clefs, key signature), for orientation only.' : '',
+    overlay ? 'Image 2 shows the same crop with the CURRENT transcription drawn on top (coloured dots = transcribed noteheads). A dot on a different line/space than the printed head is a pitch error; a printed head without a dot is a missing note.' : '',
+    `Context: time signature ${timeSig?.join('/') || '?'}, key signature ${key}, clefs at the start of the measure: ${clefs.map((c, i) => `staff ${i + 1} ${CLEF_EN(c)}`).join(', ')}.`,
+    '',
+    READING_TEXT_LEGEND,
+    '',
+    `Current machine transcription of measure ${number} (may contain errors):\n${current}`,
+    findings.length ? `\nEarlier checks flagged this measure (hints, may be false alarms):\n${findings.map((f) => `- ${f}`).join('\n')}` : '',
+    prev ? `\nPrevious measure in the transcription (context only):\n${prev}` : '',
+    next ? `\nNext measure in the transcription (context only):\n${next}` : '',
+    '',
+    'First decide "measure_match": the frame comes from automatic barline detection and may be off by a measure. If the frame clearly shows the previous or next measure instead, answer "other".',
+    'Then transcribe exactly what is printed between the markers, staff by staff, voice by voice, as "reading".',
+    '- Pitches are sounding pitches including the key signature and any accidental printed earlier in the same measure on the same staff position.',
+    '- Each voice starts at the beginning of the measure; its durations should add up to the measure length unless the print really leaves the voice incomplete. Write rests the way they are printed.',
+    '- Grace notes get grace=true and come right before the note they belong to; chord notes follow their main note with chord=true.',
+    '- Tuplets: tuplet = number of notes in the group, also when the number is not printed but the rhythm is obviously a tuplet.',
+    '- Ties: "start" on the first note, "stop" on the continuation, also across the barline.',
+    '- Staff 1 is the top staff of the system. Return every staff; keep the division into voices of the current transcription where it fits the print, so that only real corrections differ.',
+    'If the current transcription is already exactly right, set unchanged=true and repeat it.',
   ].filter(Boolean).join('\n');
 }
 

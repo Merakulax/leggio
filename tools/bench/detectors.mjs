@@ -6,6 +6,7 @@
  *
  *   regel          Taktlängen-Prüfung (src/score/rhythmcheck.js), kostenlos
  *   pixel          Geisterköpfe gegen gedruckte Köpfe (src/omr/geometry.js), kostenlos
+ *   verdacht       alle kostenlosen Hinweise zu einer Zahl verbunden (src/omr/suspicion.js), kostenlos
  *   ki             Validator wie in der App: System-Ausschnitt + Overlay + Text (tools/prompts.mjs)
  *   ki-gezielt     NEU, optional: nur verdächtige Takte, Takt-Ausschnitt in hoher Auflösung und die
  *                  Befunde von Regel/Pixel/homr im Prompt
@@ -16,11 +17,28 @@
 import { checkRhythm } from '../../src/score/rhythmcheck.js';
 import { compareScores } from '../../src/score/compare.js';
 import { extractNotes, measureToText, noteLabel } from '../../src/omr/notes.js';
-import { assignMeasures, layoutNotes } from '../../src/omr/geometry.js';
+import { assignMeasures, layoutNotes, refineAssignment } from '../../src/omr/geometry.js';
+import { assessMeasures } from '../../src/omr/suspicion.js';
 import { STYLE_HINTS, VALIDATE_SCHEMA, validatePrompt } from '../prompts.mjs';
 import { cropSystem, cropMeasure } from './render.mjs';
 
 const addFinding = (map, mi, text) => { if (!map.has(mi)) map.set(mi, []); map.get(mi).push(text); };
+
+/**
+ * Fehlerverdacht: Regel-, Pixel- und Gegenprobe zu einer Zahl je Takt verbunden.
+ * @param {ReturnType<typeof pixelDetector>} px
+ */
+export function suspicionDetector(candText, pages, px) {
+  const flagged = new Set(), findings = new Map();
+  const measures = assessMeasures(px.extracted, checkRhythm(candText), pages.map((p) => p.analysis), pages.map((p) => p.gray), px.placed);
+  measures.forEach((m, mi) => {
+    if (!m.level) return;
+    flagged.add(mi);
+    for (const h of m.hints) addFinding(findings, mi, `Verdacht: ${h.text}`);
+    if (!m.hints.length) addFinding(findings, mi, `Verdacht: ${Math.round(100 * m.p)} %`);
+  });
+  return { flagged, findings, measures };
+}
 
 // ---------------------------------------------------------------------------------------------
 // Kostenlose Prüfungen
@@ -45,8 +63,9 @@ export function ruleDetector(candText) {
 export function pixelDetector(candText, pages) {
   const extracted = extractNotes(candText);
   const analyses = pages.map((p) => p.analysis);
-  const assignment = assignMeasures(analyses, extracted);
-  const placed = layoutNotes(extracted, analyses, pages.map((p) => p.gray), assignment);
+  const images = pages.map((p) => p.gray);
+  const assignment = refineAssignment(extracted, analyses, images, assignMeasures(analyses, extracted));
+  const placed = layoutNotes(extracted, analyses, images, assignment);
   const flagged = new Set(), findings = new Map();
   let notesAll = 0, notesOk = 0;
   for (const pm of placed) {

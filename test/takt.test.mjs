@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import {
   READING_SCHEMA, READING_TEXT_LEGEND, applyReading, measureCount, readingFromMeasure, readingToText, replaceMeasure, validateReading,
-} from '../tools/bench/takt.mjs';
+} from '../src/score/takt.js';
 import { parseXML, parseMusicXML } from '../src/score/musicxml.js';
 import { extractNotes } from '../src/omr/notes.js';
 import { compareScores } from '../src/score/compare.js';

@@ -1,5 +1,7 @@
 // Speicherung: Einstellungen und Annotationen (localStorage), Datei-Hash, Export/Import.
 
+import { sha256Hex } from '../core/sha256.js';
+
 const SETTINGS_KEY = 'leggio.settings.v1';
 const ANNOT_PREFIX = 'leggio.annot.v1.';
 // Schlüssel aus der Zeit vor der Umbenennung in Leggio (ehemals PSheetHero): werden weiter gelesen,
@@ -45,6 +47,10 @@ export const DEFAULT_SETTINGS = Object.freeze({
   autoTurn: true,
   showHighlight: true,
   fingerDigit: '1',
+  ink: null,               // zuletzt benutzter Stift { tool, color, pen, marker }
+  penSeen: false,          // ein Eingabestift war schon da: Finger wischen dann, statt zu schreiben
+  annotSize: 1,            // Größe neuer Fingersätze und Notizen
+  fingerDraws: false,      // trotzdem auch mit dem Finger schreiben
 });
 
 export function loadSettings() {
@@ -68,14 +74,8 @@ export async function hashBytes(bytes) {
     const digest = await crypto.subtle.digest('SHA-256', buf);
     return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
   }
-  // Fallback (sollte auf localhost nicht nötig sein): FNV-1a 64 über die Bytes
-  const u8 = new Uint8Array(buf);
-  let h1 = 0x811c9dc5, h2 = 0x01000193;
-  for (let i = 0; i < u8.length; i++) {
-    h1 = Math.imul(h1 ^ u8[i], 16777619) >>> 0;
-    h2 = Math.imul(h2 ^ u8[(u8.length - 1 - i)], 2246822519) >>> 0;
-  }
-  return 'fnv' + h1.toString(16).padStart(8, '0') + h2.toString(16).padStart(8, '0');
+  // Ohne secure context (Tablet über http://192.168.…) fehlt crypto.subtle – derselbe Hash, nur langsamer
+  return sha256Hex(new Uint8Array(buf));
 }
 
 export function emptyAnnotationDoc(file) {

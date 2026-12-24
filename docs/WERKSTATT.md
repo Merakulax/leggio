@@ -44,7 +44,10 @@ lassen (unten).
                                           KI-Prüfung je System (Claude, optional, kostet)
                                                           │
                                                           ▼
-                                 Prüfliste: übernehmen / korrigieren / als passend markieren
+                       Korrekturvorschlag je fehlerhaftem Takt (Claude liest den Takt neu) + lokale Prüfung
+                                                          │
+                                                          ▼
+                                 Prüfliste: bestätigen / ablehnen / selbst korrigieren / „passt“
                                                           │
                                                           ▼
                      Speichern (IndexedDB, Schlüssel = SHA-256 der PDF) ──► Leggio verbindet beim
@@ -115,6 +118,10 @@ Demo-Menuett: 0 Fehlalarme bei korrekter MusicXML, 3 von 3 absichtlich eingebaut
 Nebenprodukt: die **Seitenzuordnung** (welcher Takt auf welcher Seite) ergibt sich automatisch –
 am Demo identisch mit der Referenz.
 
+**Fehlerverdacht**: Taktlängen, Pixelprüfung, übersehene Köpfe, Vorzeichen und Haltebögen ergeben je Takt eine
+Zahl. Verdächtige Takte stehen in der Liste, auch wenn keine Prüfung eine einzelne Stelle nennen kann. Trefferquote und
+Grenzen: [VERDACHT.md](VERDACHT.md).
+
 **Taktlängen-Prüfung** (Regel, `src/score/rhythmcheck.js`): Jeder Takt muss rhythmisch aufgehen.
 Eine Stimme, die in 3/4 mehr als drei Viertel enthält, hat einen falsch gelesenen Notenwert, Punkt
 oder eine Triole. Das sieht die Pixelprüfung nicht. Gemeldet wird:
@@ -161,9 +168,12 @@ strukturiertes JSON (Takt, Zeile, Art, Schwere, Lage im Bild, „erkannt“ vs. 
 selben Note wie die Pixelprüfung werden zu einem Eintrag zusammengeführt („Pixel + KI“); bei
 Tonhöhenfehlern gibt es einen „Übernehmen“-Knopf.
 
-- Modell wählbar: **Sonnet 5.5** (Standard), Haiku 5.5 (sehr billig, liest schlechter), Opus 5.5
-  (genauer, teurer). Kosten werden vorab geschätzt und mitgezählt; Größenordnung mit Sonnet:
-  ~1 Cent pro System, eine typische Klavierseite (5–6 Systeme) ~5 Cent.
+- Standard ist **Sonnet 5.6**, zum Prüfen, zum Korrigieren und für die KI-Abschrift. Prüf- und
+  Korrekturmodell sind getrennt wählbar: Opus 5.6 ist stärker und kostet das Doppelte, Haiku 5.5 ist
+  sehr billig, liest aber schlechter. Gründlichkeit **mittel** (Standard) oder **niedrig** (billiger, schneller). Kosten
+  werden vorab geschätzt und mitgezählt; die Schätzung ist noch nicht an echten Läufen geeicht.
+- Opus 5.6 setzt voraus, dass Anthropic Anfragen 30 Tage aufbewahren darf. Ist für den API-Zugang
+  „Zero Data Retention“ vereinbart, lehnt die API ab; dann bei Sonnet 5.6 bleiben.
 - „nur Systeme mit Pixel-Auffälligkeiten“ spart Geld, übersieht aber Rhythmusfehler, die die
   Pixelprüfung nicht sehen kann.
 - Der Schlüssel liegt nur lokal in der Einstellungsdatei des Benutzers, außerhalb des
@@ -173,6 +183,26 @@ Tonhöhenfehlern gibt es einen „Übernehmen“-Knopf.
   `localhost`, verlangt den Kopf `X-Leggio: 1` und lehnt fremde Origins ab.
 - Mit dem Python-Ersatzserver (ohne Node) gibt es keine Werkstatt-API und keinen Pfadschutz; er
   liefert den ganzen Programmordner aus (inkl. `.git`). Schlüssel liegen dort aber nicht mehr.
+
+#### Korrekturvorschläge
+Für Takte mit offenem Befund (von Claude, Pixel- oder Taktlängen-Prüfung) liest Claude den Takt neu ab.
+Das passiert nach der KI-Prüfung von selbst (abschaltbar) oder über „Korrekturen vorschlagen“. Claude
+bekommt den Ausschnitt mit blauen Marken an den Taktgrenzen, die bisherigen Noten und den Befund,
+und liefert den ganzen Takt als „Lesung“ (Schema in `src/score/takt.js`).
+
+**An der MusicXML ändert sich nichts, bevor der Vorschlag bestätigt ist.** Die Karte in der Prüfliste zeigt:
+- die Änderungen in Worten („Zeile 1, Zählzeit 1: fis'' statt h'“),
+- drei Bilder desselben Ausschnitts: Original, jetzige Partitur, Partitur nach der Korrektur,
+- lokale Prüfungen: Gehört der Ausschnitt laut Claude und laut Pixelvergleich zu diesem Takt? Geht die
+  Taktlänge auf? Liegen danach alle Notenköpfe auf dem Druck?
+
+Fällt eine Prüfung durch, heißt der Knopf „Trotzdem übernehmen“ und Enter bestätigt nicht. Nach jeder
+Bestätigung wird gespeichert (Browser und `<name>.musicxml` im Noten-Ordner), Strg+Z nimmt sie samt
+Datei zurück. Das Protokoll (vorher, nachher, Modell, Warnungen) steht im Prüfbericht.
+
+Grenzen: Reine Tonhöhen-Änderungen lassen Bögen und Balken stehen; ändern sich Rhythmus oder
+Notenzahl, wird der Takt neu geschrieben und **verliert Bögen und Balken**. Schlüssel, Vorzeichnung,
+Taktart, Taktstriche und Akkordsymbole werden nur gemeldet, nicht vorgeschlagen.
 
 ### 5. Korrigieren und übernehmen
 Geisterkopf anklicken → ↑/↓ eine Stufe, Umschalt+↑/↓ Halbton, Entf löschen, Enter „Takt passt“,
@@ -236,15 +266,16 @@ mit. Wer sie weitergeben will, fragt AICoevolution vorher nach einer Lizenz (z. 
   echte Lauf auf deinem Rechner ist der eigentliche Test. Falls Audiveris unter Windows anders heißt
   oder liegt: Pfad in den Werkstatt-Einstellungen eintragen.
 - **Die Claude-Aufrufe sind ohne echten Schlüssel getestet** (Antworten simuliert). Schema und
-  Ablauf stimmen; wie gut Sonnet Notenbilder liest, zeigt erst der echte Betrieb. Erwartung:
+  Ablauf stimmen; wie gut Sonnet 5.6 Notenbilder liest und
+  wie oft die Korrekturvorschläge stimmen, zeigt erst der echte Betrieb. Erwartung:
   Tonhöhen und fehlende Noten gut, dichte Akkorde und Rhythmen schwächer.
 - **Regel- und KI-Befunde**: Eine KI-Prüfung ohne Befund hakt nur Pixel-Meldungen ab, nie
   Taktlängen-Meldungen. Diese schließt nur „Takt passt“ (Enter) oder ein Klick in der Prüfliste.
 - **Pixelprüfung** sieht nur Notenköpfe auf der richtigen Höhe. Rhythmen, Bindebögen, Pausen und
   Vorzeichen prüft sie nicht. Rhythmen fängt teilweise die Taktlängen-Prüfung (siehe oben). Hohle Köpfe (Halbe/Ganze) in engen Akkorden werden bewusst nachsichtig
   bewertet, um Fehlalarme zu vermeiden.
-- **Takterkennung** setzt halbwegs gerade Notenlinien voraus (Schräglage > ~1° stört), und die
-  Taktzuordnung geht von „ein Takt der Partitur = ein Kasten auf der Seite“ aus. Ausgeschriebene
+- **Takterkennung** folgt schiefen und gewellten Notenlinien bis etwa 4° (Messwerte:
+  [TAKTERKENNUNG.md](TAKTERKENNUNG.md)). Die Taktzuordnung geht von „ein Takt der Partitur = ein Kasten auf der Seite“ aus. Ausgeschriebene
   Mehrtaktpausen, Auftakte über den Zeilenumbruch oder Coda-Sprünge im Layout können die Zuordnung
   verschieben – die Werkstatt meldet die Abweichung, korrigiert wird per „Kasten ignorieren/verbinden“.
 - **MIDI-Import**: eine Stimme pro System, keine Triolen, Tonart geschätzt. Gut fürs Blättern, nicht
@@ -275,8 +306,12 @@ mit. Wer sie weitergeben will, fragt AICoevolution vorher nach einer Lizenz (z. 
 | `src/omr/staffdetect.js` | Notenlinien, Systeme, Taktstriche, Tonhöhe↔Höhe, Kopf-Nachweis |
 | `src/omr/notes.js` | MusicXML → Noten mit Lage, Beschriftungen, Textfassung für die KI |
 | `src/omr/geometry.js` | Takte ↔ Kästen, Noten platzieren, Pixelprüfung, Seitenzuordnung |
+| `src/omr/inkcheck.js`, `accnet.js` | Gegenprobe: übersehene Köpfe, Vorzeichen im Bild |
+| `src/omr/suspicion.js` | Fehlerverdacht je Takt, siehe [VERDACHT.md](VERDACHT.md) |
 | `src/omr/overlay.js` | Geisterköpfe zeichnen, Klicktreffer |
 | `src/omr/edit.js` | Korrekturen in die MusicXML schreiben |
+| `src/omr/correct.js` | Korrekturvorschlag: anwenden, Unterschied in Worten, lokale Prüfungen |
+| `src/score/takt.js` | „Lesung“ eines Takts (JSON) prüfen und in die MusicXML schreiben |
 | `src/omr/transcription.js` | KI-Abschrift (JSON) → MusicXML |
 | `src/omr/store.js` | Ablage im Browser (IndexedDB) |
 | `src/score/midifile.js`, `src/score/writer.js` | MIDI lesen, MusicXML schreiben (inkl. Akkordsymbole) |
@@ -287,4 +322,5 @@ mit. Wer sie weitergeben will, fragt AICoevolution vorher nach einer Lizenz (z. 
 | `src/score/skeleton.js` | Taktgerüst (Eckdaten, Spielreihenfolge, Takte je System) |
 | `src/score/compare.js`, `tools/pruefstand.mjs` | Vergleich mit Referenznoten, Prüfstand |
 | `test/pruefung.test.mjs` | Tests für Taktlängen, Taktgerüst und Vergleich |
+| `test/correct.test.mjs`, `test/takt.test.mjs` | Tests für Korrekturvorschläge und Takt-Lesung |
 | `test/midi-import.test.mjs`, `test/omr.test.mjs` | Tests (synthetische Notenseite, MIDI, Schreiber, Korrekturen) |
