@@ -78,9 +78,11 @@ eines Werks zusammen; `tools/bench/annahme.mjs`), und ein Kandidat muss mehrere 
    mindestens 1), und der Gewinn muss sich über die Werke verteilen: Ein exakter Vorzeichentest je Werk
    rechnet aus, wie oft ein solcher Gewinn ohne echte Wirkung herauskäme. Dieses **Zufallsrisiko**, mal
    Zahl der geprüften Kandidaten der Runde, darf höchstens `--alpha` sein (Standard 5 %).
-3. **Bestätigung bei KI-Schritten:** Der beste Kandidat wird auf dem Prüf-Teil noch einmal gemessen, am
-   Zwischenspeicher vorbei mit neu gestellten Anfragen. Auch diese Messung muss Hürde 2 nehmen. So
-   gewinnt kein Rezept, das nur Glück mit den Antworten hatte.
+3. **Bestätigung bei KI-Schritten:** Der beste Kandidat wird auf dem Prüf-Teil noch einmal gemessen, mit einem
+   zweiten Satz KI-Antworten. Auch diese Messung muss Hürde 2 nehmen und darf nicht mehr Pipeline-Fehler
+   haben als das bisherige Rezept. So gewinnt kein Rezept, das nur Glück mit den Antworten hatte. Schaltet ein
+   Kandidat die KI ab, gibt es nichts zu wiederholen; er muss dann auch die zweite Messung des bisherigen
+   Rezepts schlagen.
 
 Bestehen mehrere, gewinnt der größte Gewinn, bei Gleichstand der billigere.
 
@@ -136,7 +138,11 @@ Bremsen:
 - **Zwischenspeicher** (`.leggio\hillclimb\_ki-cache`): Gleiche Anfrage → gespeicherte Antwort, 0 $.
   Ändert ein Kandidat nur eine frühe Stufe, werden nur die Takte neu gefragt, deren Eingabe sich
   geändert hat. Gleichzeitige gleiche Anfragen paralleler Kandidaten werden nur einmal gestellt. Die
-  Bestätigungsmessung hat einen eigenen Speicher, kostet also einmal je Rezept.
+  Bestätigungsmessung hat einen eigenen Speicher für ihren zweiten Satz Antworten. Auch der gilt über Runden
+  und Läufe hinweg: Ändert ein Kandidat nur die Auswertung (z. B. `korrektur.nurSicher`) oder startet ein
+  neuer Lauf, kommen schon gestellte Anfragen von dort und werden nicht noch einmal gestellt. Das hält den
+  Vergleich fair (beide Rezepte haben dieselben Antworten) und spart Geld, ein neuer `--lauf` ist damit aber
+  keine unabhängige Wiederholung. Dafür den Ordner `_ki-cache` vorher löschen.
 - `--frage-ab 3`: Ist eine Runde teurer geschätzt, hält der Lauf vor dem Messen an (Status „wartet
   auf Freigabe“, Exit-Code 3). Mit `--ja` weiter. Geschätzt wird die Obergrenze: jeder Kandidat auf beiden
   Teilen samt Bestätigung, obwohl die meisten schon im Zeige-Teil ausscheiden. Nutzt ein Kandidat ein Modell ohne bekannten Preis
@@ -145,6 +151,9 @@ Bremsen:
   nur um die Anfragen, die gerade laufen (höchstens `--ki-parallel`). Wird sie während einer Runde
   erreicht, wird die Runde nicht gewertet und zählt nicht fürs Plateau; ihre Kandidaten werden beim
   Fortsetzen neu gemessen. Ein unvollständiger Holdout wird nicht festgeschrieben, sondern nachgeholt.
+  Reicht das Geld schon für die Start-Messung nicht (Startrezept mit KI-Schritten), bricht der Lauf mit einer
+  Meldung ab und legt nichts an. Bekommt eine Runde gar keinen Vorschlag, weil Geld, Zugang oder der
+  Operator fehlt, zählt sie ebenfalls nicht fürs Plateau.
 - Ein Modell, das für den Schlüssel nicht freigeschaltet ist (403), stoppt nur diesen Schritt, nicht den
   Lauf; fehlgeschlagene Anfragen stehen mit Grund im Bericht unter „Hinweise“.
 

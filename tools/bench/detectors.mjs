@@ -80,8 +80,10 @@ export function createBudget(limitUsd) {
 /** Grobe Preise ($ je 1 Mio. Token rein/raus) als Rückfall, wenn der Provider keine Kosten liefert. */
 const FALLBACK_PRICES = { 'claude-sonnet-5-6': [2, 10], 'claude-opus-5-6': [4, 20], 'claude-sonnet-5-5': [2, 10], 'claude-haiku-5-5': [0.1, 0.5], 'claude-opus-5-5': [4, 20] };
 
+/** Preis eines Modells, auch mit Anbieter-Präfix („openai:gpt-…“, „anthropic:claude-…“). */
 export function priceOf(model, providerPrices = {}) {
-  return providerPrices[model] || FALLBACK_PRICES[model] || null;
+  const name = String(model || '').replace(/^(anthropic|claude|openai|gemini|google):/i, '');
+  return providerPrices[name] || FALLBACK_PRICES[name] || null;
 }
 
 async function askBudgeted(provider, budget, req) {

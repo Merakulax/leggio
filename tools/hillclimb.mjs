@@ -47,7 +47,7 @@ import { findAudiveris } from './audiveris.mjs';
 import { configDir, loadConfig } from './config.mjs';
 import { loadSwitches } from './bench/audiveris-run.mjs';
 import { renderAvailable } from './bench/render.mjs';
-import { createBudget, priceOf } from './bench/detectors.mjs';
+import { createBudget, priceOf as priceFor } from './bench/detectors.mjs';
 import { toMarkdown, toHtml, fmtPct, fmtUsd } from './bench/report.mjs';
 import { START_REZEPT, PIPELINE_MODELLE, katalog, applyChanges, normalize, hashOf, diffRezept, llmSchritte } from './bench/rezept.mjs';
 import { prepareContext, runPipeline, bewertePipeline, bewerte, summiere } from './bench/pipeline.mjs';
@@ -65,10 +65,7 @@ const EST = {
   operator: [14000, 6000],
 };
 
-/** Preis eines Modells, auch mit Anbieter-Präfix („openai:gpt-…“, „anthropic:claude-…“). */
-export function priceFor(spec, prices) {
-  return priceOf(String(spec || '').replace(/^(anthropic|claude|openai|gemini|google):/i, ''), prices);
-}
+export { priceFor };
 
 const num = (v, d) => {
   if (v === undefined || v === true) return d;
@@ -247,7 +244,13 @@ export async function makeEnv(opts, deps = {}) {
     audMutex: limiter(1), timeoutMs: num(opts.timeout, 30) * 60e3,
     ...ki(''), recognize: deps.recognize || null,
   };
-  /** Dieselbe Umgebung, aber alle KI-Anfragen werden neu gestellt (misst die Streuung des Modells mit). */
+  /**
+   * Dieselbe Umgebung, aber mit einem zweiten Satz KI-Antworten (misst die Streuung des Modells mit).
+   * Der Salt ist absichtlich fest: Beide Rezepte eines Vergleichs sollen sich auch die zweiten Antworten teilen, und
+   * nach einem Abbruch soll nichts doppelt bezahlt werden. Folge: Eine Anfrage, die schon eine frühere
+   * Bestätigung (auch in einem anderen Lauf) gestellt hat, kommt aus dem Zwischenspeicher und wird nicht noch
+   * einmal gestellt. Ausgewählt wird nur nach dem ersten Satz, der zweite bleibt also eine Gegenprobe.
+   */
   env.wiederholung = () => ({ ...env, ...ki('wiederholung') });
   return env;
 }
@@ -356,13 +359,16 @@ export function schaetzung(rezept, bewertungen, prices, { operatorSpec = DEFAULT
 // ---------------------------------------------------------------------------------------------
 // Bericht
 
+/** Zweiter Vergleich: eigene Wiederholungsmessung oder (Kandidat ohne KI) nur das bisherige Rezept zum zweiten Mal. */
+const zweitName = (w) => (w.neu === false ? 'gegen die zweite Messung des bisherigen Rezepts' : 'Wiederholung');
+
 function statusRows(state) {
   const teil = (t) => (t ? `${t.korrekt}/${t.nenner} (${pct(t.taktGenau)})` : '–');
   const rows = [['0', 'Start', teil(state.start.zeige), '–', '–', '–', state.start.holdout ? pct(state.start.holdout.taktGenau) : '–', fmtUsd(state.start.train.kostenUsd), '–', 'Start']];
   for (const h of state.historie) {
     const d = h.entscheid, w = h.bestaetigung; // Vergleiche auf dem Teil, der entscheidet
     rows.push([`${h.runde}.${h.kandidat}`, h.aenderung, teil(h.zeige), Number.isFinite(h.delta) ? plus(h.delta) : '–',
-      d ? `${plus(d.delta)} (${d.besser} Werke besser, ${d.schlechter} schlechter)${w ? `; Wiederholung ${plus(w.delta)} (${w.besser}, ${w.schlechter})` : ''}` : '–',
+      d ? `${plus(d.delta)} (${d.besser} Werke besser, ${d.schlechter} schlechter)${w ? `; ${zweitName(w)} ${plus(w.delta)} (${w.besser}, ${w.schlechter})` : ''}` : '–',
       `${fmtRisiko(d?.risiko)}${w ? `; ${fmtRisiko(w.risiko)}` : ''}`,
       h.holdout ? pct(h.holdout.taktGenau) : '', h.kiUsd === undefined ? '–' : fmtUsd(h.kiUsd), h.operatorModell || '', h.angenommen ? '**angenommen**' : (h.grund || 'verworfen')]);
   }
@@ -371,7 +377,7 @@ function statusRows(state) {
 
 /** Satz zur Annahme-Regel des Laufs (Bericht, Log). */
 function regelText(a, minGewinn) {
-  const ki = 'Bei Rezepten mit KI-Schritten muss der Gewinn zweimal bestehen, beim zweiten Mal mit neu gestellten Anfragen.';
+  const ki = 'Bei Rezepten mit KI-Schritten muss der Gewinn zweimal bestehen, beim zweiten Mal mit einem zweiten Satz KI-Antworten.';
   if (a.modus === 'pruefteil') return `Annahme: Der Operator sieht ${a.werke.zeige} Trainingswerke, über die Annahme entscheiden ${a.werke.pruef} andere. Dort braucht ein Kandidat mindestens ${minGewinn} Takt(e) mehr und ein Zufallsrisiko von höchstens ${komma(100 * a.alpha)} % je Runde. ${ki}`;
   return `Annahme ohne Absicherung über Werke: ${a.werke.zeige} Trainingswerke sind zu wenige für einen verdeckten Prüf-Teil (nötig: ${a.mindestWerke + 2}). Es zählt nur die Schwelle von ${minGewinn} Takt(en) auf dem ganzen Training; Gewinne können Zufall oder Überanpassung sein. ${ki}`;
 }
@@ -416,7 +422,7 @@ export function buildReport(state, kat) {
   B.push({ list: [
     'Entscheidend ist der Holdout: Steigt nur das Training, hat der Operator sich an die Trainingsstücke angepasst (Überanpassung).',
     'Das Zufallsrisiko gilt je Runde. Über viele Runden kann trotzdem einmal ein Glückstreffer durchrutschen; darum entscheidet am Ende der Holdout.',
-    'KI-Antworten werden zwischengespeichert; dieselbe Anfrage kostet nur einmal. Nur die Bestätigungsmessung vor einer Annahme fragt bewusst neu, damit eine glückliche Antwort allein nicht reicht.',
+    'KI-Antworten werden zwischengespeichert; dieselbe Anfrage kostet nur einmal. Die Bestätigungsmessung vor einer Annahme nutzt einen zweiten Satz Antworten, damit eine glückliche Antwort allein nicht reicht. Auch dieser Satz wird gespeichert und von späteren Runden und Läufen wiederverwendet.',
     'Bei wenigen Stücken schwanken die Zahlen stark. Erst mit Dutzenden Stücken im Holdout ist ein Unterschied von wenigen Prozentpunkten belastbar.',
     'Die Wahrheit ist die Referenz-MusicXML. Weicht sie vom Druck ab (Editionsunterschiede, ausgeschriebene Wiederholungen), zählt das als Fehler.',
   ] });
@@ -517,9 +523,18 @@ export async function runHillclimb(opts = {}, deps = {}) {
     log('\nRunde 0: Start-Rezept messen …');
     const [zeigeCtx, pruefCtx] = teilen(state, trainCtx);
     const outDir = join(laufDir, 'ausgaben', hashOf(start), 'train');
-    const ze = await evaluate(start, zeigeCtx, env, { beispiele: true, ausgabeDir: outDir });
-    const pr = pruefCtx.length ? await evaluate(start, pruefCtx, env, { ausgabeDir: outDir }) : null;
-    const ho = holdCtx.length ? await evaluate(start, holdCtx, env, { ausgabeDir: join(laufDir, 'ausgaben', hashOf(start), 'holdout') }) : null;
+    // Eine angebrochene Start-Messung wäre für den ganzen Lauf ein zu niedriger Ausgangswert: lieber gar nicht anfangen.
+    const skipped = env.budget.skipped, errs = env.budget.errors.length;
+    const messen = async (ctxs, o) => {
+      const ev = await evaluate(start, ctxs, env, o);
+      if (abgebrochen(env.budget, skipped)) throw new Error(`Start-Messung unvollständig (${stopGrund(env.budget)}) – der Lauf wurde nicht angelegt. Mit höherem --max-kosten bzw. gültigem KI-Zugang noch einmal starten; bezahlte Antworten (${fmtUsd(env.budget.spentUsd)}) kommen dann aus dem Zwischenspeicher.`);
+      return ev;
+    };
+    const ze = await messen(zeigeCtx, { beispiele: true, ausgabeDir: outDir });
+    const pr = pruefCtx.length ? await messen(pruefCtx, { ausgabeDir: outDir }) : null;
+    const ho = holdCtx.length ? await messen(holdCtx, { ausgabeDir: join(laufDir, 'ausgaben', hashOf(start), 'holdout') }) : null;
+    fehlerMelden(state, env.budget, errs, 'Runde 0', log);
+    state.status = 'läuft';
     state.start = { rezept: start, hash: hashOf(start), ...stand(ze, pr), holdout: ho ? { ...teilStand(ho), rezeptHash: hashOf(start) } : null };
     state.aktuell = { ...state.start, runde: 0 };
     state.jeKategorie = ze.jeKategorie;
@@ -563,7 +578,7 @@ export async function runHillclimb(opts = {}, deps = {}) {
     const skipped = env.budget.skipped, errs = env.budget.errors.length;
     const hev = await evaluate(rezept, holdCtx, env, { ausgabeDir: join(laufDir, 'ausgaben', hash, 'holdout') });
     fehlerMelden(state, env.budget, errs, `${wann}, Holdout`, log);
-    if (env.budget.skipped > skipped) {
+    if (abgebrochen(env.budget, skipped)) {
       state.hinweise.push(`${wann}: Holdout-Messung unvollständig (${stopGrund(env.budget)}) – nicht gewertet, wird beim Fortsetzen nachgeholt.`);
       log(`  Holdout unvollständig (${stopGrund(env.budget)}) – nicht gewertet`);
       return null;
@@ -596,7 +611,7 @@ export async function runHillclimb(opts = {}, deps = {}) {
         let r;
         if (operatorFactory) r = await operatorFactory({ runde, k, fokus, prompt, rezept: state.aktuell.rezept });
         else {
-          if (env.budget.spentUsd >= env.budget.limitUsd) throw new Error('Kostengrenze');
+          if (env.budget.spentUsd >= env.budget.limitUsd) throw budgetStop();
           r = await askOperator(env.getProvider, operatorSpec, ersatzSpec, req, log, { ersatzEffort: operatorEffort || 'medium' });
           const p = await env.getProvider(r.ersatz ? ersatzSpec : operatorSpec);
           const c = r.costUsd ?? ((r.usage?.input || 0) * (priceFor(p.model, env.prices)?.[0] || 0) + (r.usage?.output || 0) * (priceFor(p.model, env.prices)?.[1] || 0)) / 1e6;
@@ -607,7 +622,8 @@ export async function runHillclimb(opts = {}, deps = {}) {
         await writeFile(join(rdir, `operator-${k}.json`), JSON.stringify({ fokus, prompt, antwort: r.data, modell: r.model }, null, 2));
         return { k, fokus, data: r.data, modell: r.model };
       } catch (e) {
-        return { k, fokus, fehler: e.message || String(e) };
+        const abbruch = e?.budgetStop ? 'Kostengrenze erreicht' : isAuthError(e) ? `KI-Zugang fehlt: ${String(e.message).slice(0, 160)}` : null;
+        return { k, fokus, fehler: e.message || String(e), abbruch };
       }
     }));
 
@@ -630,7 +646,20 @@ export async function runHillclimb(opts = {}, deps = {}) {
       kandidaten.push({ h: { ...h, aenderung, rezeptHash: hash }, rezept, est });
       await writeFile(join(rdir, `kandidat-${v.k}.rezept.json`), JSON.stringify(rezept, null, 2));
     }
-    if (!kandidaten.length) { state.runde = runde; ohneGewinn++; log('  keine gültigen neuen Kandidaten'); await save(); continue; }
+    if (!kandidaten.length) {
+      state.runde = runde;
+      const abbruch = vorschlaege.find((v) => v.abbruch)?.abbruch;
+      if (abbruch || vorschlaege.every((v) => v.fehler)) {
+        // Nicht gefragt ist nicht erfolglos: Die Runde zählt nicht fürs Plateau, auch nicht beim Fortsetzen (countTail).
+        for (const h of state.historie) if (h.runde === runde && h.ergebnisText === 'Operator-Fehler') h.unvollstaendig = true;
+        const grund = abbruch || `Operator nicht erreichbar: ${vorschlaege[0].fehler.slice(0, 160)}`;
+        state.hinweise.push(`Runde ${runde}: ${grund} – kein Vorschlag, nicht gewertet.`);
+        log(`  kein Vorschlag (${grund}) – Runde nicht gewertet`);
+        if (abbruch) { state.status = abbruch; await save(); break; }
+      } else { ohneGewinn++; log('  keine gültigen neuen Kandidaten'); }
+      await save();
+      continue;
+    }
 
     // 3. Kostenbremse
     const holdShare = holdCtx.length && holdoutModus === 'jede' ? holdCtx.length / Math.max(1, trainCtx.length) : 0;
@@ -654,7 +683,7 @@ export async function runHillclimb(opts = {}, deps = {}) {
 
     // 4. Alle Kandidaten parallel messen
     const failedBefore = env.budget.skipped, errBefore = env.budget.errors.length;
-    const gekappt = () => env.budget.skipped > failedBefore;
+    const gekappt = () => abgebrochen(env.budget, failedBefore);
     const cur = state.aktuell;
     const gemessen = await Promise.all(kandidaten.map(async (c) => ({ ...c, zeige: await evaluate(c.rezept, zeigeCtx, env, { beispiele: true }) })));
     for (const g of gemessen) {
@@ -675,21 +704,24 @@ export async function runHillclimb(opts = {}, deps = {}) {
       const v = vergleiche(alt[i] || alt[0], g.messungen[i]);
       const u = urteil(v, { minGewinn: state.minGewinn, alpha: streng ? state.annahme.alpha : null, tests });
       g.h[feld] = { delta: v.delta, besser: v.besser, schlechter: v.schlechter, risiko: u.risiko };
-      if (!u.ok) g.grund = feld === 'bestaetigung' ? `mit neuen KI-Antworten nicht bestätigt: ${u.grund}` : u.grund;
+      if (feld === 'bestaetigung') g.h[feld].neu = !!g.wdh;
+      if (!u.ok) g.grund = feld !== 'bestaetigung' ? u.grund : `${g.wdh ? 'mit dem zweiten Satz KI-Antworten nicht bestätigt' : 'gegen die zweite Messung des bisherigen Rezepts nicht belegt'}: ${u.grund}`;
       return u.ok;
     };
     // Erste Hürde. Verglichen wird mit der ersten Messung des bisherigen Rezepts: Beide teilen sich dieselben
     // gespeicherten KI-Antworten, der Unterschied kommt also von der Änderung.
     for (const g of vorne) if (g.heil && !gekappt()) { g.messungen = [jeWerk((g.pruef || g.zeige).bewertungen)]; g.ok = pruefe(g, 0, 'entscheid', vorne.length); }
-    // Der beste belegte Kandidat gewinnt. Sind KI-Schritte im Spiel, erst wenn der Gewinn auch mit neuen Antworten
+    // Der beste belegte Kandidat gewinnt. Sind KI-Schritte im Spiel, erst wenn der Gewinn auch mit anderen Antworten
     // besteht: Die erste Messung wurde ja ausgewählt, weil sie gut war, und kann Glück mit den Antworten sein.
     let best = null;
     for (const g of vorne.filter((x) => x.ok).sort((a, b) => b.h.entscheid.delta - a.h.entscheid.delta || kiUsd(a) - kiUsd(b))) {
       const mitKi = llmSchritte(g.rezept).length > 0;
       if (mitKi) {
-        log(`  [${g.h.kandidat}] Bestätigung mit neuen KI-Antworten messen …`);
+        log(`  [${g.h.kandidat}] Bestätigung mit einem zweiten Satz KI-Antworten messen …`);
         g.wdh = await evaluate(g.rezept, streng ? pruefCtx : zeigeCtx, env.wiederholung());
         if (gekappt()) break;
+        g.heil = g.wdh.summe.fehlerhafteLaeufe <= (streng ? cur.pruef : cur.zeige).fehlerhafteLaeufe;
+        if (!g.heil) continue;
       }
       if (mitKi || alt.length > 1) {
         g.messungen.push(g.wdh ? jeWerk(g.wdh.bewertungen) : g.messungen[0]);
@@ -713,7 +745,7 @@ export async function runHillclimb(opts = {}, deps = {}) {
       g.h.ergebnisText = `${plus(g.h.delta)} Takte, KI ${fmtUsd(g.zeige.summe.kostenUsd)} → ${ang ? 'angenommen' : `verworfen (${verdeckt})`}`;
       state.historie.push(g.h);
       const e = g.h.entscheid, w = g.h.bestaetigung;
-      log(`  [${g.h.kandidat}] ${g.h.aenderung}: ${plus(g.h.delta)} Takte${streng ? ' im Zeige-Teil' : ''}${streng && e ? `, ${plus(e.delta)} im Prüf-Teil (Zufallsrisiko ${fmtRisiko(e.risiko)})` : ''}${w ? `, Wiederholung ${plus(w.delta)}${streng ? ` (${fmtRisiko(w.risiko)})` : ''}` : ''}, KI ${fmtUsd(g.h.kiUsd)} → ${ang ? 'angenommen' : `verworfen (${g.h.grund})`}`);
+      log(`  [${g.h.kandidat}] ${g.h.aenderung}: ${plus(g.h.delta)} Takte${streng ? ' im Zeige-Teil' : ''}${streng && e ? `, ${plus(e.delta)} im Prüf-Teil (Zufallsrisiko ${fmtRisiko(e.risiko)})` : ''}${w ? `, ${zweitName(w)} ${plus(w.delta)}${streng ? ` (${fmtRisiko(w.risiko)})` : ''}` : ''}, KI ${fmtUsd(g.h.kiUsd)} → ${ang ? 'angenommen' : `verworfen (${g.h.grund})`}`);
     }
     if (accept) {
       ohneGewinn = 0;
@@ -772,6 +804,9 @@ export function countTail(state) {
   }
   return n;
 }
+
+/** Sind seit `vorher` (= budget.skipped davor) KI-Antworten ausgefallen, weil Geld oder Zugang fehlt? Ein 401 zählt selbst nicht als ausgelassen, stoppt aber alles. */
+const abgebrochen = (budget, vorher) => budget.stopped || budget.skipped > vorher;
 
 function budgetStop() { const e = new Error('Kostengrenze erreicht'); e.budgetStop = true; return e; }
 

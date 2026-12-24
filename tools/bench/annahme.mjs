@@ -8,7 +8,7 @@
  *   2. Auf dem Prüf-Teil muss der Gewinn über die Werke hinweg belegt sein (Vorzeichentest unten), nicht
  *      nur in der Summe. Gezählt wird je Werk, nicht je Takt oder Variante: Fehler häufen sich in einem
  *      Stück, und zwei Drucke desselben Werks sind keine zwei unabhängigen Belege.
- * Bei Rezepten mit KI-Schritten misst tools/hillclimb.mjs den Gewinner mit neu gestellten Anfragen nach;
+ * Bei Rezepten mit KI-Schritten misst tools/hillclimb.mjs den Gewinner mit einem zweiten Satz Antworten nach;
  * auch diese zweite Messung muss die Hürde 2 nehmen.
  */
 

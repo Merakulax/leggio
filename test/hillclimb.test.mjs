@@ -7,6 +7,7 @@ import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { priceOf } from '../tools/bench/detectors.mjs';
 import { START_REZEPT, katalog, applyChanges, checkValue, normalize, hashOf, diffRezept, llmSchritte } from '../tools/bench/rezept.mjs';
 import { cachedProvider, limiter, requestKey } from '../tools/bench/llmcache.mjs';
 import { askOperator, operatorPrompt, operatorSchema } from '../tools/bench/operator.mjs';
@@ -184,7 +185,7 @@ async function loop(opts, extra = {}) {
   const res = await runHillclimb({ kandidaten: 2, runden: 2, geduld: 2, ...opts }, {
     sets, laufDir: join(dir, 'lauf'), cacheDir: join(dir, 'cache'), canRender: false, config: {}, sw: await loadSwitches(), homr: null, audiverisExe: null,
     recognize: extra.recognize || fakeRecognize(), operatorFactory: extra.operator, log: (s) => logs.push(s),
-    providerFactory: async (spec) => ({ provider: 'test', model: spec, async ask() { throw new Error('keine KI im Test'); } }),
+    providerFactory: extra.providerFactory || (async (spec) => ({ provider: 'test', model: spec, async ask() { throw new Error('keine KI im Test'); } })),
   });
   return { ...res, dir, logs };
 }
@@ -307,6 +308,27 @@ test('Annahme: Gewinn, der im Prüf-Teil nur an wenigen Werken hängt, wird verw
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
 
+test('Schleife: Ohne Geld, Zugang oder erreichbaren Operator zählt eine Runde nicht fürs Plateau', async () => {
+  const wirft = (fehler) => async (spec) => ({ provider: 'test', model: spec, async ask() { throw fehler(); } });
+  const faelle = [
+    // [Name, Optionen, Provider, Status, Runden]
+    ['Zugang', {}, wirft(() => Object.assign(new Error('Claude-API-Schlüssel ungültig oder fehlt'), { status: 401 })), /^KI-Zugang fehlt/, 1],
+    ['Überlast', {}, wirft(() => Object.assign(new Error('Zu viele Anfragen an Claude'), { status: 429 })), /^beendet nach Runde 3/, 3],
+    // Der erste Operator verbraucht das ganze Budget mit einem wirkungslosen Vorschlag, der zweite kommt nicht mehr dran
+    ['Geld', { 'max-kosten': 1, 'ki-parallel': 1 }, async (spec) => ({ provider: 'test', model: spec, async ask() { return { data: { aenderungen: [] }, usage: null, costUsd: 2, model: spec }; } }), /^Kostengrenze erreicht/, 1],
+  ];
+  for (const [name, opts, providerFactory, status, runden] of faelle) {
+    const { state, dir } = await loop({ runden: 3, geduld: 1, ...opts }, { providerFactory });
+    try {
+      assert.match(state.status, status, name);
+      assert.equal(state.runde, runden, name);
+      assert.ok(state.historie.some((h) => h.ergebnisText === 'Operator-Fehler' && h.unvollstaendig), name);
+      assert.equal(countTail(state), 0, `${name}: auch beim Fortsetzen kein Plateau`);
+      assert.ok(state.hinweise.some((h) => /kein Vorschlag, nicht gewertet/.test(h)), name);
+    } finally { await rm(dir, { recursive: true, force: true }); }
+  }
+});
+
 test('Annahme: Lauf einer älteren Fassung wird nicht fortgesetzt', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'leggio-hc-'));
   try {
@@ -363,6 +385,9 @@ test('Bewertung und Schätzung: Summen, Pipeline-Fehler zählen als 0 richtig, K
   const fremd = estimateCost(normalize({ korrektur: { an: true, modell: 'openai:gpt-x' } }), bew, prices);
   assert.deepEqual(fremd.unbekannt, ['openai:gpt-x']);
   assert.deepEqual(e.unbekannt, []);
+  // Preis auch mit Anbieter-Präfix, aus der Preisliste wie aus dem Rückfall
+  assert.deepEqual(priceOf('anthropic:claude-sonnet-5-6'), [2, 10]);
+  assert.deepEqual(priceOf('openai:gpt-x', { 'gpt-x': [1, 2] }), [1, 2]);
   // 401 stoppt alles, 403 (Modell nicht freigeschaltet) nicht
   assert.equal(isAuthError(Object.assign(new Error('x'), { status: 401 })), true);
   assert.equal(isAuthError(Object.assign(new Error('Kein Zugriff auf claude-fable-5-2 mit diesem Claude-Schlüssel (403 permission_error)'), { status: 403 })), false);
@@ -398,28 +423,40 @@ test('Demo Ende zu Ende: echte PDFs, simulierte Erkennung/KI/Operator, eine Rund
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
 
-test('Annahme: Glück mit den KI-Antworten hält der Wiederholung nicht stand', { skip: demoSkip, timeout: 180000 }, async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'leggio-hcglueck-'));
+/**
+ * Acht Werke mit PDF und eine „KI“, die jede Anfrage zählt: antwort(mi, mal) sagt, ob sie Takt mi beim mal-ten
+ * Mal richtig liest (1 = erster, 2 = zweiter Satz Antworten); sonst ändert sie nichts.
+ */
+async function mitKi(opts, { antwort, operator, dir, ask = null, costUsd = 0.001, holdout = [] }) {
   const pdf = (p) => ({ ...p, pdf: join(ROOT, 'samples', 'demo-wiegenlied.pdf') });
-  const train = WERKE.slice(0, 8).map(pdf);
-  const ref = await readFile(train[0].ref, 'utf8');
-  // Beim ersten Mal liest die „KI“ jeden Takt richtig, bei der Wiederholung ändert sie nichts.
-  const gestellt = new Set();
+  const mk = (p) => ({ dir, piece: pdf(p) });
+  const ref = await readFile(WERKE[0].ref, 'utf8');
+  const takte = extractNotes(ref).measures;
+  const gestellt = new Map();
   const providerFactory = async (spec) => ({ provider: 'test', model: spec, async ask(req) {
-    const key = requestKey(spec, req), neu = !gestellt.has(key);
-    gestellt.add(key);
+    const key = requestKey(spec, req), mal = (gestellt.get(key) || 0) + 1;
+    gestellt.set(key, mal);
     const text = req.content.filter((b) => b.type === 'text').map((b) => b.text).join('\n');
     const nr = /measure (\S+)\) of a piano score/.exec(text)[1];
-    const mi = extractNotes(ref).measures.findIndex((m) => String(m.number) === nr); // Auftakt: Nummer ≠ Index
-    return { data: { unchanged: !neu, confidence: 'high', reading: readingFromMeasure(ref, mi), note: '' }, usage: null, costUsd: 0.001, model: spec };
+    const mi = takte.findIndex((m) => String(m.number) === nr); // Auftakt: Nummer ≠ Index
+    return { data: { unchanged: !antwort(mi, mal), confidence: 'high', reading: readingFromMeasure(ref, mi), note: '' }, usage: null, costUsd, model: spec };
   } });
+  const logs = [];
+  const res = await runHillclimb({ kandidaten: 1, runden: 1, ja: true, ...opts }, {
+    sets: { train: WERKE.slice(0, 8).map(mk), holdout: holdout.map(mk), trainDir: dir, holdDir: null, hinweis: 'Test' },
+    laufDir: join(dir, 'lauf'), cacheDir: join(dir, 'cache'), config: {}, sw: await loadSwitches(), homr: null, audiverisExe: null, log: (s) => logs.push(s),
+    recognize: fakeRecognize(), operatorFactory: operator, providerFactory,
+    ask: (real) => async (spec, req, ctx) => { ask?.(ctx, logs); return real(spec, { ...req, meta: { slug: ctx.slug } }, ctx); },
+  });
+  return { ...res, logs };
+}
+const KORREKTUR_AN = [[{ pfad: 'korrektur.an', wert: 'true' }]];
+
+test('Annahme: Glück mit den KI-Antworten hält der Wiederholung nicht stand', { skip: demoSkip, timeout: 180000 }, async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'leggio-hcglueck-'));
   try {
-    const { state } = await runHillclimb({ kandidaten: 1, runden: 1, ja: true }, {
-      sets: { train: train.map((p) => ({ dir, piece: p })), holdout: [], trainDir: dir, holdDir: null, hinweis: 'Test' },
-      laufDir: join(dir, 'lauf'), cacheDir: null, config: {}, sw: await loadSwitches(), homr: null, audiverisExe: null, log: () => {},
-      recognize: fakeRecognize(), operatorFactory: scriptedOperator([[{ pfad: 'korrektur.an', wert: 'true' }]]), providerFactory,
-      ask: (real) => (spec, req, ctx) => real(spec, { ...req, meta: { slug: ctx.slug } }, ctx),
-    });
+    // Beim ersten Mal liest die „KI“ jeden Takt richtig, bei der Wiederholung ändert sie nichts.
+    const { state } = await mitKi({}, { dir, antwort: (mi, mal) => mal === 1, operator: scriptedOperator(KORREKTUR_AN) });
     const h = state.historie[0];
     assert.equal(state.annahme.modus, 'pruefteil');
     assert.ok(h.entscheid.delta > 0 && h.entscheid.risiko <= 0.05, 'erste Messung sieht überzeugend aus');
@@ -427,6 +464,63 @@ test('Annahme: Glück mit den KI-Antworten hält der Wiederholung nicht stand', 
     assert.equal(h.angenommen, false);
     assert.match(h.grund, /nicht bestätigt/);
     assert.equal(state.aktuell.hash, state.start.hash);
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+test('Annahme: Pipeline-Fehler nur in der Wiederholung verhindert die Annahme', { skip: demoSkip, timeout: 180000 }, async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'leggio-hcfehler-'));
+  let opfer = null; // das erste Stück, das in der Wiederholung an die Reihe kommt
+  const ask = (ctx, logs) => {
+    if (logs.some((l) => /Bestätigung mit/.test(l)) && (opfer ??= ctx.slug) === ctx.slug) throw new Error('Stück kaputt');
+  };
+  try {
+    const { state } = await mitKi({}, { dir, antwort: () => true, ask, operator: scriptedOperator(KORREKTUR_AN) });
+    const h = state.historie[0];
+    assert.ok(opfer, 'Wiederholung lief');
+    assert.ok(h.entscheid.delta > 0 && h.entscheid.risiko <= 0.05);
+    assert.equal(h.angenommen, false);
+    assert.equal(h.grund, 'mehr Pipeline-Fehler');
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+test('Annahme: Ein Kandidat ohne KI muss auch die zweite Messung des bisherigen Rezepts schlagen; der Grund sagt das so', { skip: demoSkip, timeout: 180000 }, async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'leggio-hcohneki-'));
+  const plan = [
+    [{ pfad: 'korrektur.an', wert: 'true' }],
+    [{ pfad: 'korrektur.an', wert: 'false' }, { pfad: 'konsens.modus', wert: '"regel"' }],
+  ];
+  const operator = async ({ runde }) => ({ data: { hypothese: 'Test', aenderungen: plan[runde - 1], erwartung: '', risiko: '' }, model: 'test-operator', costUsd: 0 });
+  try {
+    // Erster Satz Antworten: nur ein Takt richtig; zweiter Satz: alle. Der Konsens schlägt also nur die erste Messung.
+    const { state, logs, laufDir } = await mitKi({ runden: 2 }, { dir, antwort: (mi, mal) => mal > 1 || mi === 2, operator });
+    const [a, b] = state.historie;
+    assert.equal(a.angenommen, true);
+    assert.equal(a.bestaetigung.neu, true);
+    assert.ok(b.entscheid.delta > 0 && b.entscheid.risiko <= 0.05, 'gegen die erste Messung klar besser');
+    assert.equal(b.angenommen, false);
+    assert.equal(b.bestaetigung.neu, false);
+    assert.match(b.grund, /^gegen die zweite Messung des bisherigen Rezepts nicht belegt/);
+    assert.equal(logs.filter((l) => /Bestätigung mit einem zweiten Satz KI-Antworten messen/.test(l)).length, 1, 'für den Kandidaten ohne KI lief keine Wiederholung');
+    const zeile = (await readFile(join(laufDir, 'bericht.md'), 'utf8')).split('\n').find((l) => l.startsWith('| 2.0 '));
+    assert.doesNotMatch(zeile, /Wiederholung/);
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+test('Runde 0: Eine an Geld oder Zugang gescheiterte Start-Messung wird nicht festgeschrieben', { skip: demoSkip, timeout: 180000 }, async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'leggio-hcstart-'));
+  const start = join(dir, 'start.json'), stateFile = join(dir, 'lauf', '_state.json');
+  await writeFile(start, JSON.stringify({ korrektur: { an: true } }));
+  const o = { dir, antwort: () => true, operator: scriptedOperator([]) };
+  try {
+    await assert.rejects(mitKi({ start, runden: 0, 'max-kosten': 0.002 }, o), /Start-Messung unvollständig \(Kostengrenze erreicht\).*--max-kosten/);
+    assert.equal(existsSync(stateFile), false);
+    // 401 schon bei der ersten Anfrage, danach wird nichts mehr gefragt
+    const ohneZugang = { ...o, antwort: () => { throw Object.assign(new Error('Schlüssel ungültig'), { status: 401 }); } };
+    await assert.rejects(mitKi({ start, runden: 0 }, ohneZugang), /Start-Messung unvollständig \(KI-Zugang fehlt/);
+    assert.equal(existsSync(stateFile), false);
+    const { state } = await mitKi({ start, runden: 0 }, o);
+    assert.equal(state.start.train.korrekt, state.start.train.nenner);
+    assert.ok(state.kosten.cacheHits > 0, 'bezahlte Antworten werden weiterverwendet');
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
 
