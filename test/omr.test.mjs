@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { analyzePage, pitchToY, bottomLineDiatonic, yToPitch } from '../src/omr/staffdetect.js';
+import { analyzePage, staffAt, pitchToY, bottomLineDiatonic, yToPitch } from '../src/omr/staffdetect.js';
 import { extractNotes, measureToText, noteLabel } from '../src/omr/notes.js';
 import { assignMeasures, layoutNotes } from '../src/omr/geometry.js';
 import { applyEdits } from '../src/omr/edit.js';
@@ -91,6 +91,44 @@ test('Zuordnung überspringt den Kopfbereich, Pixelprüfung bestätigt richtige 
   const placed = layoutNotes(xml, [page], [img], asg);
   const checks = placed.flatMap((p) => p.notes.map((n) => n.check));
   assert.equal(checks.filter((c) => c === 'ok').length, 24);
+});
+
+/** Bild scheren: jede Spalte um dy(x) nach unten schieben, jede Zeile um dx(y) zur Seite (≈ Drehung). */
+function warp(img, dy, dx = () => 0) {
+  const out = blank();
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const sx = Math.round(x - dx(y)), sy = Math.round(y - dy(x));
+    if (sx >= 0 && sx < W && sy >= 0 && sy < H) out.data[y * W + x] = img.data[sy * W + sx];
+  }
+  return out;
+}
+
+for (const [name, dy, dx] of [
+  ['2° gedreht', (x) => (x - W / 2) * 0.035, (y) => -(y - H / 2) * 0.035],
+  ['gewellt', (x) => 12 * Math.sin(x / 260), undefined],
+]) test(`Schiefer Scan (${name}): gleiche Takte, Noten bleiben auf ihren Linien`, () => {
+  const img = warp(drawPage(), dy, dx);
+  const page = analyzePage(img);
+  assert.deepEqual(page.systems.map((s) => s.staffIdx), [[0, 1], [2, 3]]);
+  for (const s of page.systems) assert.equal(s.measures.length, 4);
+  for (const x of [200, 700, 1200]) assert.ok(Math.abs(staffAt(page.staves[0], x).top - (SYSTEMS[0].top + dy(x))) < 2, `Linie bei x=${x}`);
+  const xml = extractNotes(scoreXml());
+  const checks = layoutNotes(xml, [page], [img], assignMeasures([page], xml)).flatMap((p) => p.notes.map((n) => n.check));
+  assert.ok(checks.filter((c) => c === 'ok').length >= 22, checks.join(' '));
+  assert.ok(!checks.includes('nohead'));
+});
+
+test('Schwarzer Scanrand verlängert die Notenzeile nicht', () => {
+  const img = drawPage();
+  rect(img, 0, 0, 40, H - 1);
+  const page = analyzePage(img);
+  assert.equal(page.systems.length, 2);
+  for (const s of page.systems) assert.ok(Math.abs(s.x0 - X0) <= 3, `x0 = ${s.x0}`);
+});
+
+test('Leere Seite: keine Zeilen, keine Systeme', () => {
+  const page = analyzePage(blank());
+  assert.deepEqual([page.staves, page.systems], [[], []]);
 });
 
 test('Pixelprüfung meldet eine falsch erkannte Tonhöhe', () => {

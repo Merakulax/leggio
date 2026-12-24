@@ -243,8 +243,8 @@ mit. Wer sie weitergeben will, fragt AICoevolution vorher nach einer Lizenz (z. 
 - **Pixelprüfung** sieht nur Notenköpfe auf der richtigen Höhe. Rhythmen, Bindebögen, Pausen und
   Vorzeichen prüft sie nicht. Rhythmen fängt teilweise die Taktlängen-Prüfung (siehe oben). Hohle Köpfe (Halbe/Ganze) in engen Akkorden werden bewusst nachsichtig
   bewertet, um Fehlalarme zu vermeiden.
-- **Takterkennung** setzt halbwegs gerade Notenlinien voraus (Schräglage > ~1° stört), und die
-  Taktzuordnung geht von „ein Takt der Partitur = ein Kasten auf der Seite“ aus. Ausgeschriebene
+- **Takterkennung** folgt schiefen und gewellten Notenlinien bis etwa 4° (Messwerte:
+  [TAKTERKENNUNG.md](TAKTERKENNUNG.md)). Die Taktzuordnung geht von „ein Takt der Partitur = ein Kasten auf der Seite“ aus. Ausgeschriebene
   Mehrtaktpausen, Auftakte über den Zeilenumbruch oder Coda-Sprünge im Layout können die Zuordnung
   verschieben – die Werkstatt meldet die Abweichung, korrigiert wird per „Kasten ignorieren/verbinden“.
 - **MIDI-Import**: eine Stimme pro System, keine Triolen, Tonart geschätzt. Gut fürs Blättern, nicht

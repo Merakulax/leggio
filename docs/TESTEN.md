@@ -119,4 +119,4 @@ Zurückmelden: die Ausgabe von `vergleich`.
 - Firefox: kein Web MIDI. Chrome oder Edge nehmen.
 - Mikro-Erlaubnis gilt nur für `localhost`. Bei „blockiert“: Schloss-Symbol in der Adressleiste.
 - Audiveris-Ordner oder PDF-Pfade mit `%`, `!` oder `"` werden aus Sicherheitsgründen abgelehnt.
-- Schiefe Scans (über etwa 0,5°) lassen die Pixelprüfung viele Fehlalarme melden. Vorher begradigen.
+- Schiefe und gewellte Scans werden bis etwa 4° mitverfolgt. Stärker gedrehte Seiten vorher begradigen.

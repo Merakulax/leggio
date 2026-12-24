@@ -268,6 +268,11 @@ export function staffAt(st, x) {
   return { ...st, top, bottom: top + 4 * st.spacing, lines: [0, 1, 2, 3, 4].map((i) => top + i * st.spacing) };
 }
 
+/** Um wie viele Pixel liegt die Notenzeile an der Stelle `to` tiefer als bei `from`? */
+export function staffDrift(st, from, to) {
+  return st?.curve ? topAt(st, to) - topAt(st, from) : 0;
+}
+
 /** Felder für die Verbraucher: Linienhöhen in der Mitte der Zeile, Liniendicke. */
 function finishStaff({ b, width: W, height: H }, st) {
   const out = staffAt(st, (st.x0 + st.x1) / 2);
@@ -399,8 +404,8 @@ function barlineCandidates(bin, sys, sts, p) {
     const slope = slopeAt(first, x);
     const yRef = (topAt(first, x) + topAt(last, x) + 4 * last.spacing) / 2;
     let best = null;
-    for (const d of [0, -0.01, 0.01]) {
-      const lean = d - slope;
+    // gedrehte Seite: Striche stehen senkrecht zur Zeile; gewölbte Seite: sie bleiben senkrecht im Bild
+    for (const lean of [-slope, -slope - 0.01, -slope + 0.01, 0]) {
       let dark = 1, gap = 0;
       for (const st of sts) {
         const y = topAt(st, x);
@@ -545,7 +550,7 @@ export function yToPitch(staff, y, clef) {
 
 /**
  * Pixelprüfung: Wie gut passt ein Notenkopf an (x, y)? Sucht waagerecht im Fenster ±win nach dem
- * dunkelsten notenkopfgroßen Fleck auf Höhe y (Notenlinien herausgerechnet).
+ * dunkelsten notenkopfgroßen Fleck auf Höhe y (Notenlinien herausgerechnet). `y` gilt an der Stelle x.
  * @returns {{score:number, x:number}}  score 0..1 (gefüllter Kopf ≈ 0.6–0.9, hohler ≈ 0.3–0.5)
  */
 export function noteheadEvidence(img, staff, x, y, win, { hollow = false } = {}) {
@@ -556,16 +561,16 @@ export function noteheadEvidence(img, staff, x, y, win, { hollow = false } = {})
   let best = { score: 0, x };
   const xa = Math.max(hw, Math.round(x - win)), xb = Math.min(width - hw - 1, Math.round(x + win));
   const step = Math.max(1, Math.round(s / 6));
-  const lineRows = new Set();
   const half = Math.max(1, Math.ceil(staff.lineThickness / 2));
-  for (const ly of staff.lines) for (let d = -half; d <= half; d++) lineRows.add(Math.round(ly) + d);
-  // Hilfslinien (über/unter der Zeile) ebenfalls herausrechnen
-  for (let k = 1; k <= 6; k++) for (let d = -half; d <= half; d++) { lineRows.add(Math.round(staff.top - k * s) + d); lineRows.add(Math.round(staff.bottom + k * s) + d); }
-  const yc = Math.round(y);
+  const top = staff.curve ? topAt(staff, x) : staff.top;
   for (let cx = xa; cx <= xb; cx += step) {
+    // auf schiefen Scans wandert die gesuchte Höhe mit der Notenzeile
+    const drift = staffDrift(staff, x, cx), yc = Math.round(y + drift);
     let c = 0, n = 0;
     for (let yy = Math.max(0, yc - hh); yy <= Math.min(height - 1, yc + hh); yy++) {
-      if (lineRows.has(yy)) continue;
+      // Notenlinien und Hilfslinien (bis sechs über/unter der Zeile) herausrechnen
+      const k = Math.round((yy - top - drift) / s);
+      if (k >= -6 && k <= 10 && Math.abs(yy - Math.round(top + drift + k * s)) <= half) continue;
       const o = yy * width;
       for (let xx = cx - hw; xx <= cx + hw; xx++, n++) if (data[o + xx] < DARK) c++;
     }

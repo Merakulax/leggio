@@ -14,7 +14,7 @@
  * rechnet für Anzeige und Speicherung auf 0..1 um. Läuft ohne DOM.
  */
 
-import { pitchToY, noteheadEvidence, staffAt, yToPitch } from './staffdetect.js';
+import { pitchToY, noteheadEvidence, staffAt, staffDrift, yToPitch } from './staffdetect.js';
 
 const median = (a) => { if (!a.length) return 0; const s = a.slice().sort((x, y) => x - y); return s[s.length >> 1]; };
 
@@ -167,7 +167,7 @@ export function layoutNotes(xml, pages, images, assignment) {
     if (!box) { placed.push({ measureIndex: mi, page: null, notes: [], status: 'missing' }); return; }
     const pg = pages[box.page - 1];
     const sys = pg.systems[box.system];
-    // Linienhöhen in der Taktmitte: auf schiefen Scans andere als in der Zeilenmitte
+    // Linienhöhen in der Taktmitte (für Anzeige und Ausschnitt); jede Note rechnet an ihrer eigenen Stelle
     const staves = sys.staffIdx.map((k) => staffAt(pg.staves[k], (box.x0 + box.x1) / 2));
     const img = images?.[box.page - 1] || null;
     const s = sys.spacing;
@@ -188,6 +188,8 @@ export function layoutNotes(xml, pages, images, assignment) {
       let acc = 0;
       cols.forEach((c, i) => { colX.set(c, left + (acc / total) * Math.max(s, right - left)); acc += w[i]; });
     }
+    // Note waagerecht verschieben; auf schiefen Scans ändert sich dabei auch ihre Höhe
+    const moveTo = (o, x) => { o.y += staffDrift(staves[o.staff], o.x, x); o.x = x; };
     const notes = [];
     const graces = [];
     // 1. Soll-Lage jeder Note (Vorschlagsnoten danach, relativ zu ihrer Hauptnote)
@@ -202,8 +204,9 @@ export function layoutNotes(xml, pages, images, assignment) {
       else if (n.measureRest) x = (box.x0 + box.x1) / 2;
       else x = (colX.get(Math.round(n.onset * 960) / 960) ?? left + (n.onset / len) * Math.max(s, right - left)) + 0.6 * s;
       const out = { id: n.id, staff: stIdx, x, rest: n.rest, note: n, fromSource };
-      if (n.rest) { out.y = (st.top + st.bottom) / 2; out.check = 'rest'; notes.push(out); continue; }
-      out.y = pitchToY(st, n.step, n.octave, n.clef || m.clefs[n.staff]);
+      const here = staffAt(st, x);
+      if (n.rest) { out.y = (here.top + here.bottom) / 2; out.check = 'rest'; notes.push(out); continue; }
+      out.y = pitchToY(here, n.step, n.octave, n.clef || m.clefs[n.staff]);
       notes.push(out);
     }
     // 2. Pixelprüfung, je Notenzeile in Einsatzreihenfolge: das Suchfenster einer Anschlagsgruppe
@@ -231,9 +234,11 @@ export function layoutNotes(xml, pages, images, assignment) {
           for (const o of g.items) {
             const n = o.note;
             const hollow = n.type === 'whole' || n.type === 'half' || n.type === 'breve';
-            const here = noteheadEvidence(img, st, (lo + hi) / 2, o.y, (hi - lo) / 2, { hollow });
-            const up = noteheadEvidence(img, st, here.x, o.y - s / 2, s * 0.6);
-            const down = noteheadEvidence(img, st, here.x, o.y + s / 2, s * 0.6);
+            const cx = (lo + hi) / 2;
+            const here = noteheadEvidence(img, st, cx, o.y + staffDrift(st, o.x, cx), (hi - lo) / 2, { hollow });
+            const yHere = o.y + staffDrift(st, o.x, here.x);
+            const up = noteheadEvidence(img, st, here.x, yHere - s / 2, s * 0.6);
+            const down = noteheadEvidence(img, st, here.x, yHere + s / 2, s * 0.6);
             const okThr = hollow ? 0.22 : 0.38;
             o.evidence = Math.round(here.score * 100) / 100;
             const alt = up.score > down.score ? { ...up, dir: -1 } : { ...down, dir: 1 };
@@ -241,18 +246,18 @@ export function layoutNotes(xml, pages, images, assignment) {
             // (nur bei gefüllten Köpfen: bei hohlen liegt zwischen zwei Akkordköpfen oft mehr Tinte als im Kopf selbst)
             const shifted = !hollow && alt.score >= okThr + 0.1 && alt.score > here.score + 0.2;
             if (shifted) {
-              const p = yToPitch(st, o.y + alt.dir * s / 2, n.clef || m.clefs[n.staff]);
+              const p = yToPitch(staffAt(st, here.x), yHere + alt.dir * s / 2, n.clef || m.clefs[n.staff]);
               o.check = 'offstep';
               o.suggest = `${p.step}${p.octave}`;
-              o.x = here.x;
+              moveTo(o, here.x);
             } else if (here.score >= okThr) {
-              o.check = 'ok'; o.x = here.x;
+              o.check = 'ok'; moveTo(o, here.x);
               if (here.score > snapScore) { snap = here.x; snapScore = here.score; }
             } else if (!hollow && alt.score >= okThr + 0.1 && alt.score > here.score * 1.8) {
-              const p = yToPitch(st, o.y + alt.dir * s / 2, n.clef || m.clefs[n.staff]);
+              const p = yToPitch(staffAt(st, here.x), yHere + alt.dir * s / 2, n.clef || m.clefs[n.staff]);
               o.check = 'offstep';
               o.suggest = `${p.step}${p.octave}`;
-              o.x = here.x;
+              moveTo(o, here.x);
             } else {
               // praktisch keine Schwärzung → hier steht kein Kopf (falsche Tonhöhe, Oktave oder Stelle)
               o.check = here.score < okThr * 0.5 ? 'nohead' : 'weak';
@@ -260,7 +265,7 @@ export function layoutNotes(xml, pages, images, assignment) {
           }
           if (snap !== null) {
             prevSnap = snap;
-            for (const o of g.items) if (o.check !== 'ok') o.x = snap; // Geisterkopf in die Spalte des Akkords
+            for (const o of g.items) if (o.check !== 'ok') moveTo(o, snap); // Geisterkopf in die Spalte des Akkords
           }
         });
       }
@@ -288,13 +293,13 @@ export function layoutNotes(xml, pages, images, assignment) {
           const x = fromSource ? box.x0 + (g.defaultX / m.widthTenths) * (box.x1 - box.x0) + 0.4 * s : anchor - (list.length - k) * 1.3 * s;
           const out = { id: g.id, staff: stIdx, x, rest: g.rest, note: g, grace: true, fromSource };
           if (g.rest) return;
-          out.y = pitchToY(st, g.step, g.octave, g.clef || m.clefs[g.staff]);
+          out.y = pitchToY(staffAt(st, x), g.step, g.octave, g.clef || m.clefs[g.staff]);
           if (img) {
             // Suchfenster endet vor dem Kopf der Hauptnote, sonst „findet“ man deren Kopf
             const lo = x - 0.7 * s, hi = main ? Math.min(x + 0.7 * s, main.x - 1.25 * s) : x + 0.7 * s;
-            const here = hi > lo ? noteheadEvidence(img, st, (lo + hi) / 2, out.y, (hi - lo) / 2) : { score: 0, x };
+            const here = hi > lo ? noteheadEvidence(img, st, (lo + hi) / 2, out.y + staffDrift(st, x, (lo + hi) / 2), (hi - lo) / 2) : { score: 0, x };
             out.evidence = Math.round(here.score * 100) / 100;
-            if (here.score >= 0.25) { out.check = 'ok'; out.x = here.x; } else out.check = 'weak';
+            if (here.score >= 0.25) { out.check = 'ok'; moveTo(out, here.x); } else out.check = 'weak';
           }
           notes.push(out);
         });
