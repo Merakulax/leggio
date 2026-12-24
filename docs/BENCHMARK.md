@@ -85,7 +85,7 @@ Am Ende steht der Pfad zum Bericht (`.leggio\benchmark\berichte\<zeit>\bericht.h
 | --- | --- |
 | `--varianten A,B-orakel,B-alle,B-vorabscan,homr` | nur diese Varianten |
 | `--nur slug1,slug2` | nur diese Stücke |
-| `--ki <modell\|aus>` | Modell der KI-Prüfung in C, Standard `claude-sonnet-5-5` |
+| `--ki <modell\|aus>` | Modell der KI-Prüfung in C, Standard `claude-sonnet-5-6` |
 | `--ki-modus alle\|verdaechtig` | alle Systeme (misst den echten Recall, Standard) oder nur verdächtige wie in der App |
 | `--ki-gezielt [modell]` | Erweiterung: verdächtige Takte (Regel/Pixel/Verdacht/homr) mit Takt-Ausschnitt (Systemkopf + Takt, höher aufgelöst) und den Befunden im Prompt prüfen lassen |
 | `--schiedsrichter [modell]` | Erweiterung: wo Audiveris und homr sich in einem Takt widersprechen, entscheidet ein Vision-Modell anhand des Takt-Ausschnitts |
@@ -96,7 +96,7 @@ Am Ende steht der Pfad zum Bericht (`.leggio\benchmark\berichte\<zeit>\bericht.h
 | `--timeout 30` | Minuten je Audiveris-Lauf |
 
 **Modellvergleich:** Modelle werden als `anbieter:modell` angegeben (`tools/llm/providers.mjs`):
-`claude-opus-5-5`, `openai:<modell>` (Schlüssel `OPENAI_API_KEY`, optional `OPENAI_BASE_URL`),
+`claude-opus-5-6`, `openai:<modell>` (Schlüssel `OPENAI_API_KEY`, optional `OPENAI_BASE_URL`),
 `gemini:<modell>` (Schlüssel `GEMINI_API_KEY`). Beispiel – dieselben Audiveris-Ergebnisse, zweites Modell:
 ```bat
 npm run benchmark -- --ohne-audiveris --ki gemini:gemini-3.8-flash --ki-gezielt
@@ -124,6 +124,9 @@ Bericht, Demo, homr echt (Demo-Menuett und drei OSMD-Drucke: 224/224 Noten beim 
 - echte KI-Aufrufe (Claude, OpenAI, Gemini) – OpenAI/Gemini nur nach Doku gebaut;
 - alles unter Windows: `@napi-rs/canvas`-Rendering, homr-Installation, Abbruch per `taskkill`;
 - echte IMSLP-Scans (Schräglage, Rauschen) – genau dafür ist der Benchmark da.
+
+Die Einlese-Kette auf diesen Messungen automatisch verbessern lassen: `npm run hillclimb`, siehe
+[HILLCLIMB.md](HILLCLIMB.md).
 
 Bekannte Grenzen: Die Wahrheit hängt am Vergleich mit der Referenz. Weicht die Referenz vom Druck ab
 (ausgeschriebene Wiederholungen, Ossia), erscheint das als Audiveris-Fehler. Exportiert Audiveris

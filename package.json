@@ -6,6 +6,7 @@
   "type": "module",
   "scripts": {
     "start": "node tools/serve.mjs",
+    "hillclimb": "node tools/hillclimb.mjs",
     "test": "node --test test/*.test.mjs",
     "benchmark": "node tools/benchmark.mjs",
     "takterkennung": "node tools/takterkennung.mjs",

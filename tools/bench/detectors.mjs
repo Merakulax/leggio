@@ -97,14 +97,16 @@ export function createBudget(limitUsd) {
 }
 
 /** Grobe Preise ($ je 1 Mio. Token rein/raus) als Rückfall, wenn der Provider keine Kosten liefert. */
-const FALLBACK_PRICES = { 'claude-sonnet-5-5': [2, 10], 'claude-haiku-5-5': [0.1, 0.5], 'claude-opus-5-5': [4, 20] };
+const FALLBACK_PRICES = { 'claude-sonnet-5-6': [2, 10], 'claude-opus-5-6': [4, 20], 'claude-sonnet-5-5': [2, 10], 'claude-haiku-5-5': [0.1, 0.5], 'claude-opus-5-5': [4, 20] };
 
+/** Preis eines Modells, auch mit Anbieter-Präfix („openai:gpt-…“, „anthropic:claude-…“). */
 export function priceOf(model, providerPrices = {}) {
-  return providerPrices[model] || FALLBACK_PRICES[model] || null;
+  const name = String(model || '').replace(/^(anthropic|claude|openai|gemini|google):/i, '');
+  return providerPrices[name] || FALLBACK_PRICES[name] || null;
 }
 
 async function askBudgeted(provider, budget, req) {
-  if (budget.stopped || budget.spentUsd >= budget.limitUsd) { budget.stopped = true; budget.skipped++; return null; }
+  if (budget.stopped || budget.spentUsd >= budget.limitUsd) { budget.stopGrund ||= 'Kostengrenze erreicht'; budget.stopped = true; budget.skipped++; return null; }
   try {
     const r = await provider.ask(req);
     budget.calls++;
@@ -117,9 +119,13 @@ async function askBudgeted(provider, budget, req) {
     budget.spentUsd += cost;
     return r;
   } catch (e) {
+    // Kostengrenze, erst beim Start des eigentlichen Aufrufs erkannt (Hill-Climb: tools/hillclimb.mjs)
+    if (e?.budgetStop) { budget.stopGrund ||= 'Kostengrenze erreicht'; budget.stopped = true; budget.skipped++; return null; }
     budget.failed++;
     budget.errors.push(e.message || String(e));
-    if (/401|Schlüssel|Zugang|api key|credential|authentication/i.test(String(e.message))) budget.stopped = true;
+    // Nur fehlender/ungültiger Schlüssel stoppt alles; 403 (Modell nicht freigeschaltet) betrifft nur diesen Aufruf
+    const auth = e?.status === 401 || (e?.status === undefined && /\b401\b|Schlüssel ungültig|Kein Claude-Zugang|api key|credential|authentication/i.test(String(e?.message)));
+    if (auth) { budget.stopped = true; budget.stopGrund ||= `KI-Zugang fehlt: ${String(e.message).slice(0, 160)}`; }
     return null;
   }
 }
