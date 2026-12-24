@@ -14,7 +14,7 @@
  * rechnet für Anzeige und Speicherung auf 0..1 um. Läuft ohne DOM.
  */
 
-import { pitchToY, noteheadEvidence, yToPitch } from './staffdetect.js';
+import { pitchToY, noteheadEvidence, staffAt, yToPitch } from './staffdetect.js';
 
 const median = (a) => { if (!a.length) return 0; const s = a.slice().sort((x, y) => x - y); return s[s.length >> 1]; };
 
@@ -36,6 +36,7 @@ export function assignMeasures(pages, xml) {
   const isHeader = (s) => {
     const b = s.boxes[0];
     if (!b || s.boxes.length < 2) return false;
+    if (b.header) return true;
     const bar = s.sys.barlines.find((x) => Math.abs(x.x - b.x1) < 3);
     if (!bar) return false;
     const heavy = bar.double || (bar.x1 - bar.x0 + 1) >= 0.25 * s.sys.spacing; // Doppel- oder dicker Strich
@@ -166,7 +167,8 @@ export function layoutNotes(xml, pages, images, assignment) {
     if (!box) { placed.push({ measureIndex: mi, page: null, notes: [], status: 'missing' }); return; }
     const pg = pages[box.page - 1];
     const sys = pg.systems[box.system];
-    const staves = sys.staffIdx.map((k) => pg.staves[k]);
+    // Linienhöhen in der Taktmitte: auf schiefen Scans andere als in der Zeilenmitte
+    const staves = sys.staffIdx.map((k) => staffAt(pg.staves[k], (box.x0 + box.x1) / 2));
     const img = images?.[box.page - 1] || null;
     const s = sys.spacing;
     // Kopf (Schlüssel/Tonart) nur, wenn der Kasten wirklich am Systemanfang beginnt – nicht nach einem ignorierten Kasten
@@ -317,7 +319,7 @@ export function layoutNotes(xml, pages, images, assignment) {
     const status = staffMismatch ? 'staves' : bad ? 'suspect' : pitched && weak / pitched > 0.4 ? 'weak' : 'ok';
     placed.push({
       measureIndex: mi, number: m.number, page: box.page, system: box.system,
-      box: { x0: box.x0, x1: box.x1, top: sys.top - 2 * s, bottom: sys.bottom + 2 * s },
+      box: { x0: box.x0, x1: box.x1, top: staves[0].top - 2 * s, bottom: staves[staves.length - 1].bottom + 2 * s },
       staves: staves.map((st) => ({ top: st.top, bottom: st.bottom, lines: st.lines, spacing: st.spacing })),
       notes, status, counts: { pitched, weak, bad },
     });
