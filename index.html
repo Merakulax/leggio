@@ -98,8 +98,8 @@
     </div>
   </header>
 
-  <!-- Zweite Leiste: gehört zum gewählten Schreibwerkzeug -->
-  <div id="subbar" class="subbar chrome" role="toolbar" aria-label="Schreiben">
+  <!-- Schreib-Leiste: steht unten anstelle der Statusleiste, solange ein Schreibwerkzeug gewählt ist -->
+  <div id="subbar" class="bar subbar chrome" role="toolbar" aria-label="Schreiben">
       <span class="palette" id="fingerPalette" aria-label="Finger wählen">
         <button class="digit active" data-digit="1">1</button><button class="digit" data-digit="2">2</button><button class="digit" data-digit="3">3</button><button class="digit" data-digit="4">4</button><button class="digit" data-digit="5">5</button>
       </span>
@@ -136,10 +136,13 @@
         <button class="stamp nib" data-size="0" title="fein" aria-label="fein"><i></i></button><button class="stamp nib" data-size="1" title="mittel" aria-label="mittel"><i></i></button><button class="stamp nib" data-size="2" title="breit" aria-label="breit"><i></i></button>
         <button class="stamp" id="btnFingerDraws" hidden title="An: auch der Finger schreibt. Aus: nur der Stift schreibt, der Finger wischt.">Finger schreibt</button>
       </span>
-      <span class="sep"></span>
+      <span class="edit-tools">
+      <button class="btn seg" id="btnSelect" title="Vorhandene Annotationen antippen, verschieben, ändern, löschen (A)"><svg viewBox="0 0 24 24"><path d="M6 3.500l12.500 7.300-5.600 1.500-2.900 5.200z" fill="none" stroke="currentColor" stroke-width="1.900" stroke-linejoin="round"/></svg><span>Auswählen</span></button>
       <button class="btn icon" id="btnErase" title="Radierer (R)" aria-label="Radierer"><svg viewBox="0 0 24 24"><path d="M8.5 20H20M5 14.5l8.6-9a1.8 1.8 0 0 1 2.6 0l3.3 3.3a1.8 1.8 0 0 1 0 2.6L11.5 20h-3L5 16.9a1.7 1.7 0 0 1 0-2.4zM9.6 9.8l5.900 5.900" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/></svg></button>
       <button class="btn icon" id="btnUndo" title="Rückgängig (Strg+Z)" aria-label="Rückgängig"><svg viewBox="0 0 24 24"><path d="M8 5L4 9l4 4M4 9h10a5.5 5.5 0 0 1 0 11h-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></svg></button>
       <button class="btn icon" id="btnRedo" title="Wiederholen (Strg+Y)" aria-label="Wiederholen"><svg viewBox="0 0 24 24"><path d="M16 5l4 4-4 4M20 9H10a5.5 5.5 0 0 0 0 11h4" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></svg></button>
+      <span class="edit-pages"><button class="btn icon" id="btnEditPrev" title="Zurück (←)" aria-label="Vorige Seite"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.2"/></svg></button><button class="btn icon" id="btnEditNext" title="Weiter (→)" aria-label="Nächste Seite"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.2"/></svg></button></span>
+      </span>
   </div>
 
   <!-- Menü -->
@@ -284,6 +287,8 @@
         <div><kbd>G</kbd></div><div>Fingersatz setzen, Ziffer mit <kbd>1</kbd>–<kbd>5</kbd></div>
         <div><kbd>N</kbd></div><div>Notiz setzen</div>
         <div><kbd>S</kbd> / <kbd>R</kbd></div><div>Stift / Radierer (ein Eingabestift schreibt jederzeit)</div>
+        <div><kbd>A</kbd></div><div>Auswählen: vorhandene Annotationen verschieben, ändern, löschen</div>
+        <div>Finger liegen lassen</div><div>Lupe: Fingersatz oder Notiz genau setzen</div>
         <div><kbd>Strg</kbd>+<kbd>Z</kbd> / <kbd>Y</kbd></div><div>Rückgängig / wiederholen</div>
         <div><kbd>Esc</kbd></div><div>Zurück zu „Ansehen“, Dialoge schließen</div>
         <div><kbd>Entf</kbd> / Rechtsklick</div><div>Ausgewählte Annotation löschen</div>

@@ -66,6 +66,7 @@ selbst umblättern. Die Zuordnung wird mit den Annotationen gespeichert.
 | G, dann 1–5 | Fingersatz setzen |
 | N | Notiz setzen |
 | S / R | Stift / Radierer |
+| A | Auswählen: vorhandene Annotationen verschieben, ändern, löschen |
 | Strg+Z / Strg+Y | Annotation rückgängig / wiederholen |
 | Entf / Rechtsklick | Annotation löschen |
 | + / − | Zoom (MusicXML) |
