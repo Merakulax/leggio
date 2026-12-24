@@ -91,19 +91,25 @@
           <input class="step-tgl" type="checkbox" id="stepTgl4" aria-label="Schritt 4 „KI-Prüfung“ aufklappen">
           <h3><label for="stepTgl4"><span class="num">4</span><span class="step-name">KI-Prüfung</span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2"/></svg></label></h3>
           <div class="meta" id="checkMeta"></div>
+          <div class="meta" id="fixMeta"></div>
           <div class="step-body">
-            <p class="hint">Claude vergleicht je System Original, Overlay und erkannte Noten und meldet Abweichungen.</p>
-            <label class="field">Modell <select class="sel" id="selModel"></select></label>
+            <p class="hint">Claude vergleicht je System Original, Overlay und erkannte Noten und meldet Abweichungen. Zu fehlerhaften Takten schlägt Claude eine Korrektur vor; geändert wird erst, wenn du sie rechts bestätigst.</p>
+            <label class="field">Prüfen mit <select class="sel" id="selModel"></select></label>
+            <label class="field">Korrigieren mit <select class="sel" id="selFixModel"></select></label>
+            <label class="field">Gründlichkeit <select class="sel" id="selEffort"></select></label>
             <label class="check"><input type="checkbox" id="chkOnlySuspect"> nur Systeme mit Pixel-Auffälligkeiten</label>
+            <label class="check"><input type="checkbox" id="chkAutoFix"> danach gleich Korrekturen vorschlagen</label>
             <div class="stack row">
               <button class="btn" id="btnCheckPage" disabled>Diese Seite</button>
               <button class="btn primary" id="btnCheckAll" disabled>Alle Seiten</button>
             </div>
+            <button class="btn" id="btnFixAll" style="margin-top: 8px" disabled title="Claude liest alle Takte mit offenem Befund neu und schlägt je Takt eine Korrektur vor">Korrekturen vorschlagen</button>
           </div>
         </li>
         <li class="step" id="step5" data-state="todo">
           <input class="step-tgl" type="checkbox" id="stepTgl5" aria-label="Schritt 5 „Übernehmen“ aufklappen">
           <h3><label for="stepTgl5"><span class="num">5</span><span class="step-name">Übernehmen</span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2"/></svg></label></h3>
+          <div class="meta" id="saveMeta"></div>
           <div class="step-body">
             <p class="hint">Gespeichert wird im Browser, verknüpft mit genau dieser PDF. Leggio findet die Noten beim nächsten Öffnen der PDF von selbst.</p>
             <div class="stack">

@@ -117,6 +117,10 @@ Darauf achten:
   Hälse können als falsche Taktstriche erkannt werden (bekanntes Problem, siehe Screenshot-Review). Wie viele Fehler stehen in der Prüfliste, und sind es echte?
 - Fehler, die **nicht** gemeldet werden (Stichprobe mit Blinken).
 - KI-Prüfung: Sind die Meldungen richtig? Wie stimmen die angezeigten Kosten?
+- Korrekturvorschläge (kommen nach der KI-Prüfung von selbst): Zeigen die drei Bilder wirklich
+  denselben Takt? Stimmt „Nach der Korrektur“ mit dem Druck überein? Einen Vorschlag mit **Enter**
+  bestätigen, mit **Strg+Z** zurücknehmen, einen ablehnen. Danach die MusicXML im Noten-Ordner prüfen.
+- Einmal Gründlichkeit „mittel“ und einmal „niedrig“ auf derselben Seite: Wie viele Vorschläge stimmen?
 - Wie lange brauchst du pro Seite bis „passt“?
 
 Zurückmelden: pro PDF Seitenzahl, Audiveris-Laufzeit, Prüfliste (offen, echt, falsch), was
