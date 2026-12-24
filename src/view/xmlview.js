@@ -59,7 +59,6 @@ export class XmlView {
     });
     this.sheets = [];            // je Seite { pane, el, svg, hl, annot }
     this._nodes = [];            // oberste SVG-Gruppen von OSMD: { node, y }
-    this.barsInset = false;
 
     this.hlBox = document.createElement('div');
     this.hlBox.className = 'hl-measure';
@@ -104,7 +103,7 @@ export class XmlView {
   /** true, solange gerade gewischt wird: automatisches Blättern soll dann warten. */
   get busy() { return this.pager.busy; }
 
-  /** Beim Schreiben verdecken die Leisten nichts: PAD_TOP und PAD_BOTTOM halten den Platz immer frei. */
+  /** Die Leisten verdecken nichts: PAD_TOP und PAD_BOTTOM halten den Platz immer frei. */
   setBarsInset() {}
 
   previewZoom(f, x, y, dx = 0, dy = 0) {

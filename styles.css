@@ -108,22 +108,18 @@ body[data-view="empty"] #stage { display: none; }
   contain: strict;
   overflow: hidden;
 }
-/* Leisten verdecken oben und unten je --bars: hohe Blätter lassen sich darunter hervorschieben */
-:root { --bars: 60px; }
-.pane.scrolls, .pane.bars-inset { overflow: auto; scrollbar-width: thin; }
-.pane.bars-inset:not(.scrolls) { scrollbar-width: none; }
+.pane.scrolls { overflow: auto; scrollbar-width: thin; }
 
-/* PDF */
+/* PDF. Platz für sichtbare Leisten hält PdfView.setBarsInset über top und bottom frei. */
 .pdf-stage { position: absolute; inset: 0; }
 .pdf-spread {
   min-height: 100%;
   display: flex; align-items: center; justify-content: center; gap: 16px;
   padding: 8px;
 }
-.pane.bars-inset .pdf-spread { min-height: calc(100% + 2 * var(--bars)); }
 .pane.scrolls .pdf-spread {
   align-items: flex-start; justify-content: safe center;
-  min-width: 100%; width: max-content; padding-block: var(--bars);
+  min-width: 100%; width: max-content;
 }
 .pdf-page {
   position: relative; flex: none;
@@ -182,8 +178,6 @@ body.no-highlight .hl-layer { display: none; }
   white-space: nowrap;
   border-radius: 4px;
 }
-/* Greifen und ziehen geht nur mit einem Schreibwerkzeug; beim Ansehen wischt man auch über Notizen */
-body[data-annot-mode="finger"] .annot, body[data-annot-mode="text"] .annot { touch-action: none; }
 /* Größen: --annot-scale = 1 heißt Linienabstand 8 px. Fingersätze sind so groß wie gedruckte
    (gut 1½ Linienabstände), Notizen klein wie Bleistiftnotizen. Ziffern mit Normalhöhe (keine
    Mediävalziffern wie bei Georgia, deren 3/4/5/7/9 nach unten hängen). */
@@ -229,10 +223,24 @@ body[data-annot-mode="finger"] .annot, body[data-annot-mode="text"] .annot { tou
   opacity: 0.85;
   text-shadow: none;
 }
-@media (pointer: coarse) {
-  /* Finger sind breiter als eine Ziffer */
-  body[data-annot-mode="finger"] .annot:not(.annot-ink)::before, body[data-annot-mode="text"] .annot:not(.annot-ink)::before { content: ""; position: absolute; inset: -6px; }
+/* „Auswählen“: zeigen, was sich anfassen lässt */
+body[data-annot-mode="select"] .annot:not(.annot-ink):not(.selected) { outline: 1.5px dashed color-mix(in srgb, currentColor 45%, transparent); outline-offset: 2px; }
+.annot-ink.selected path { stroke: var(--accent); stroke-width: 1.5px; vector-effect: non-scaling-stroke; }
+.annot-ink.selected[data-tool="marker"] { opacity: 0.6; }
+.annot-ink.selected[data-tool="marker"] path { stroke: currentColor; vector-effect: none; stroke-width: revert-layer; }
+.annot-layer > .annot-ink.selected { outline: none; background: none; }
+
+/* Lupe beim Setzen mit dem Finger (src/view/loupe.js) */
+.loupe {
+  position: fixed; left: 0; top: 0; z-index: 30; overflow: hidden; pointer-events: none;
+  border-radius: 50%; border: 2px solid var(--accent); background: var(--paper); box-shadow: var(--shadow);
 }
+.loupe[hidden] { display: none; }
+.loupe-sheet { position: absolute !important; left: 0; top: 0; margin: 0; transform-origin: 0 0; box-shadow: none !important; }
+.loupe-mark { position: absolute; left: 50%; top: 50%; width: 0; height: 0; transform-origin: 0 0; }
+.loupe-mark.empty::before, .loupe-mark.empty::after { content: ""; position: absolute; background: var(--annot-text); }
+.loupe-mark.empty::before { left: -0.4px; top: -6px; width: 0.8px; height: 12px; }
+.loupe-mark.empty::after { left: -6px; top: -0.4px; width: 12px; height: 0.8px; }
 
 /* Stift-Striche: Pfad in Einheiten (src/annot/ink.js), per transform auf die Seitengröße gebracht */
 .annot-layer > .annot-ink { transform-origin: 0 0; width: 0; height: 0; pointer-events: none; text-shadow: none; }
@@ -266,6 +274,7 @@ body[data-annot-mode="finger"] .annot, body[data-annot-mode="text"] .annot { tou
 @keyframes pulse { 50% { outline-color: transparent; } }
 
 body:is([data-annot-mode="finger"], [data-annot-mode="text"], [data-annot-mode="ink"], [data-annot-mode="erase"]) #stage { cursor: crosshair; }
+body[data-annot-mode="select"] #stage { cursor: default; }
 body[data-annot-mode="position"] #stage { cursor: cell; }
 
 /* ---------- Leisten ---------- */
@@ -315,14 +324,18 @@ body[data-theme="dark"] .btn.seg.active { color: var(--accent); }
   max-width: 220px;
 }
 .tools { gap: 2px; }
-/* Zweite Leiste mit dem, was zum Werkzeug gehört, dazu Radierer und Rückgängig */
-.subbar {
-  position: fixed; top: 58px; left: 50%; transform: translateX(-50%); z-index: 22;
-  display: none; align-items: center; justify-content: center; flex-wrap: wrap; gap: 4px;
-  width: max-content; max-width: calc(100vw - 16px); padding: 4px 8px;
-  background: var(--bar); color: var(--bar-ink); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow);
-}
+/* Beim Schreiben steht unten statt der Statusleiste, was zum Werkzeug gehört, dazu Auswählen, Radierer, Rückgängig */
+.subbar { display: none; bottom: 0; border-top: 1px solid var(--line); min-height: 50px; justify-content: center; flex-wrap: wrap; gap: 4px 14px; }
 body:not([data-palette="none"]) .subbar { display: flex; }
+body:not([data-palette="none"]) .statusbar { display: none; }
+/* Der Notensatz hält unten nur Platz für eine Zeile frei (PAD_BOTTOM in xmlview.js): Zeichen dort seitlich schieben */
+body[data-view="xml"] .subbar { flex-wrap: nowrap; }
+body[data-view="xml"] #stampPalette { flex-wrap: nowrap; justify-content: flex-start; overflow-x: auto; scrollbar-width: none; }
+body[data-view="xml"] #stampPalette > * { flex: none; }
+.edit-tools { flex: none; display: flex; align-items: center; gap: 4px; }
+.edit-pages { display: none; margin-left: 10px; }
+@media (min-width: 1100px) { .edit-pages { display: flex; } }
+#btnSelect svg { width: 20px; height: 20px; }
 body[data-view="empty"] .subbar, body.chrome-hidden .subbar { display: none; }
 .subbar .sep { width: 1px; height: 24px; background: var(--line); margin: 0 3px; }
 .subbar .btn.icon { border-color: transparent; }
@@ -590,7 +603,7 @@ body.sim-muted #btnSimSound .snd-off { display: block; }
 .pdf-rows-box { position: absolute; inset: 0; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; }
 .pdf-rows {
   display: flex; flex-direction: column; align-items: center; gap: 10px;
-  padding: 60px 8px 40vh; /* oben Platz für die Leiste, unten Luft, damit auch die letzte Zeile nach oben scrollen kann */
+  padding: 8px 8px 40vh; /* unten Luft, damit auch die letzte Zeile nach oben scrollen kann */
 }
 .pdf-row {
   position: relative; flex: none;

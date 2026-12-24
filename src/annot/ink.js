@@ -102,10 +102,13 @@ export function inkPath(item) {
 
 /** Trifft der Radierer (Kreis um x, y mit Radius r, alles in Einheiten relativ zum Anker) den Strich? */
 export function inkHit(item, x, y, r) {
+  return inkDistance(item, x, y) <= r;
+}
+
+/** Abstand eines Punkts zum Rand des Strichs (0 = darauf), in Einheiten relativ zum Anker. */
+export function inkDistance(item, x, y) {
   const pts = decodePoints(item.points);
-  if (!pts.length) return false;
-  const reach = r + (Number(item.size) || 2) / 2;
-  if (pts.length === 1) return Math.hypot(pts[0].x - x, pts[0].y - y) <= reach;
-  for (let i = 1; i < pts.length; i++) if (distToSegment(x, y, pts[i - 1].x, pts[i - 1].y, pts[i].x, pts[i].y) <= reach) return true;
-  return false;
+  let d = pts.length === 1 ? Math.hypot(pts[0].x - x, pts[0].y - y) : Infinity;
+  for (let i = 1; i < pts.length; i++) d = Math.min(d, distToSegment(x, y, pts[i - 1].x, pts[i - 1].y, pts[i].x, pts[i].y));
+  return Math.max(0, d - (Number(item.size) || 2) / 2);
 }

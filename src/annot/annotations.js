@@ -9,7 +9,7 @@
 // Jede Änderung läuft über _add/_change/_drop: dort entstehen Rückgängig-Verlauf und onChange.
 
 import { History } from './history.js';
-import { encodePoints, inkHit, inkPath } from './ink.js';
+import { encodePoints, inkDistance, inkHit, inkPath } from './ink.js';
 
 const KIND_TITLE = {
   finger: 'Fingersatz', text: 'Notiz', dynamic: 'Dynamik', pedal: 'Pedal', breath: 'Atemzeichen',
@@ -21,6 +21,7 @@ let idCounter = 0;
 const newId = () => `a${Date.now().toString(36)}${(idCounter++).toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 const SVG = 'http://www.w3.org/2000/svg';
 const TOUCH_LIFT = 38; // beim Ziehen mit dem Finger so weit darüber anzeigen, damit man etwas sieht (px)
+const GRAB = { mouse: 8, pen: 12, touch: 26 }; // „Auswählen“: so nah an der Annotation genügt (px)
 const SIZE_MIN = 0.6, SIZE_MAX = 2.5;
 
 export class AnnotationManager {
@@ -38,7 +39,7 @@ export class AnnotationManager {
     this.onSize = onSize || (() => {});
     this.history = new History();
     this.doc = null;
-    this.mode = 'none';            // 'none' | 'finger' | 'text' | 'ink' | 'erase'
+    this.mode = 'none';            // 'none' | 'finger' | 'text' | 'ink' | 'erase' | 'select'
     this.digit = '1';
     this.size = 1;                 // Größe neuer Fingersätze und Notizen (A− / A+)
     this.stamp = { kind: 'text', value: '' }; // was ein Klick im Notiz-Modus setzt
@@ -64,8 +65,8 @@ export class AnnotationManager {
   get items() { return this.doc ? this.doc.items : []; }
 
   setMode(mode) {
+    if (mode !== this.mode) this.select(null);
     this.mode = mode;
-    if (mode !== 'finger' && mode !== 'text') this.select(null);
   }
 
   setDigit(d) {
@@ -77,18 +78,25 @@ export class AnnotationManager {
   /** Klick auf die Noten im Annotationsmodus. Gibt true zurück, wenn verarbeitet. */
   handleScoreClick(ev) {
     if ((this.mode !== 'finger' && this.mode !== 'text') || !this.doc) return false;
-    if (ev.target.closest('.annot')) return true;
+    // Die Maus trifft genau und darf Vorhandenes direkt anfassen. Finger und Stift setzen immer neu,
+    // zum Ändern gibt es „Auswählen“.
+    const mouse = (ev.pointerType || 'mouse') === 'mouse';
+    if (ev.target.closest(mouse ? '.annot' : '.annot.editing')) return true;
     // Ein offenes Textfeld nur schließen (beim Stift tut der Browser das nicht von selbst)
     const open = document.activeElement?.closest('.annot.editing');
     if (open) { open.blur(); return true; }
     // Dieser Klick hat gerade ein Textfeld geschlossen: nicht gleich die nächste Notiz setzen
     if (performance.now() - this._editEnd < 400) return true;
-    // Finger: erst die Auswahl aufheben, sonst setzt man beim Weglegen versehentlich etwas Neues
-    if (ev.pointerType === 'touch' && this.selectedId) { this.select(null); return true; }
     const view = this.getView();
     const anchor = view?.anchorFromPoint(ev.clientX, ev.clientY);
     if (!anchor) return true;
     this.select(null);
+    const under = this.mode === 'finger' && this._digitAt(ev.clientX, ev.clientY);
+    if (under) { // Ziffer genau auf Ziffer: ersetzen, übereinander wären beide unlesbar
+      if (under.value !== this.digit) { this._change(under, { value: this.digit }); this.render(); }
+      this._flash(under.id);
+      return true;
+    }
     const size = this.size !== 1 ? { size: this.size } : {}; // zuletzt gewählte Größe gilt weiter
     const item = this.mode === 'finger'
       ? { id: newId(), kind: 'finger', value: this.digit, anchor, ...size }
@@ -101,6 +109,27 @@ export class AnnotationManager {
     else if (item.kind === 'count') { this.select(item.id); this.edit(item.id, false); }
     else this._flash(item.id);
     return true;
+  }
+
+  _digitAt(x, y) {
+    return this.items.find((it) => {
+      if (it.kind !== 'finger') return false;
+      const r = this.elements.get(it.id)?.getBoundingClientRect();
+      return r && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+    });
+  }
+
+  /** Vorschau für die Lupe: was ein Tippen an dieser Stelle setzen würde; null bei leerem Text. */
+  ghost(x, y) {
+    const view = this.getView();
+    const anchor = view?.anchorFromPoint(x, y), loc = anchor && view.locateAnchor(anchor);
+    const [kind, value] = this.mode === 'finger' ? ['finger', this.digit] : [this.stamp.kind || 'text', this.stamp.value || ''];
+    if (!loc || (!value && kind !== 'circle')) return null;
+    const el = document.createElement('div');
+    el.className = `annot annot-${kind}`;
+    el.textContent = value;
+    el.style.setProperty('--annot-scale', String((loc.scale || 1) * this.size));
+    return el;
   }
 
   add(item) { this._add({ id: newId(), ...item }); this.render(); }
@@ -198,6 +227,39 @@ export class AnnotationManager {
 
   // ---- Auswahl ----
 
+  get dragging() { return !!this._drag; }
+
+  /** Werkzeug „Auswählen“: die nächstgelegene Annotation anfassen. false, wenn dort keine ist. */
+  grab(e) {
+    if (e.target.closest('.annot.editing')) return false;
+    const it = this._nearest(e.clientX, e.clientY, GRAB[e.pointerType] || GRAB.mouse);
+    if (it) this._pointerDown(e, it.id);
+    return !!it;
+  }
+
+  _nearest(x, y, reach) {
+    const view = this.getView();
+    let best = null, bestD = reach;
+    for (const it of view ? this.items : []) {
+      const el = this.elements.get(it.id);
+      if (!el?.isConnected) continue;
+      let d;
+      if (it.kind === 'ink') {
+        const loc = view.locateAnchor(it.anchor);
+        if (!loc) continue;
+        const r = loc.layer.getBoundingClientRect();
+        d = inkDistance(it, (x - r.left - loc.x) / loc.unit, (y - r.top - loc.y) / loc.unit) * loc.unit;
+      } else {
+        const r = el.getBoundingClientRect();
+        d = Math.hypot(Math.max(r.left - x, 0, x - r.right), Math.max(r.top - y, 0, y - r.bottom));
+      }
+      // Ziffern und Text zuerst: ein Marker darunter soll sie nicht verdecken
+      if (it.kind === 'ink') d += 3;
+      if (d < bestD) { bestD = d; best = it; }
+    }
+    return best;
+  }
+
   select(id) {
     this.selectedId = id;
     for (const [eid, el] of this.elements) el.classList.toggle('selected', eid === id);
@@ -216,8 +278,7 @@ export class AnnotationManager {
       bar.appendChild(b);
       return b;
     };
-    btn('A−', 'kleiner', (it) => this._resize(it, 1 / 1.2));
-    btn('A+', 'größer', (it) => this._resize(it, 1.2));
+    this._barSize = [btn('A−', 'kleiner', (it) => this._resize(it, 1 / 1.2)), btn('A+', 'größer', (it) => this._resize(it, 1.2))];
     this._barEdit = btn('Bearbeiten', 'Text ändern', (it) => this.edit(it.id));
     btn('Löschen', 'Annotation löschen (Entf)', (it) => this.remove(it.id)).classList.add('danger');
     document.body.appendChild(bar);
@@ -235,14 +296,15 @@ export class AnnotationManager {
   _placeBar() {
     const it = this._selected();
     const el = it && this.elements.get(it.id);
-    const r = el?.isConnected && !this._drag?.moved && !el.classList.contains('editing') ? el.getBoundingClientRect() : null;
+    const r = el?.isConnected && !this._drag?.moved && !el.classList.contains('editing') ? (el.querySelector('path') || el).getBoundingClientRect() : null;
     if (!r || r.right < 0 || r.left > innerWidth || r.bottom < 0 || r.top > innerHeight) { this.bar.hidden = true; return; }
     this.bar.hidden = false;
     this._barEdit.hidden = !['text', 'count', 'dynamic', 'hand', 'pedal'].includes(it.kind);
+    for (const b of this._barSize) b.hidden = it.kind === 'ink';
     const w = this.bar.offsetWidth, h = this.bar.offsetHeight;
     const above = r.top - h - 12;
     this.bar.style.left = `${Math.max(6, Math.min(innerWidth - w - 6, r.left + r.width / 2 - w / 2))}px`;
-    this.bar.style.top = `${above > 58 ? above : Math.min(innerHeight - h - 6, r.bottom + 12)}px`;
+    this.bar.style.top = `${above > 58 ? above : Math.min(innerHeight - h - 62, r.bottom + 12)}px`;
   }
 
   edit(id, isNew = false) {
@@ -344,7 +406,7 @@ export class AnnotationManager {
     const el = document.createElement('div');
     el.className = `annot annot-${item.kind}`;
     el.dataset.id = item.id;
-    if (item.kind === 'ink') return el; // Striche werden radiert, nicht einzeln angefasst
+    if (item.kind === 'ink') return el; // Striche fasst man nur mit „Auswählen“ an (grab)
     el.title = (KIND_TITLE[item.kind] || 'Notiz') + ' – ziehen zum Verschieben, Doppelklick zum Bearbeiten, Rechtsklick/Entf zum Löschen';
     el.addEventListener('pointerdown', (e) => this._pointerDown(e, item.id));
     el.addEventListener('dblclick', (e) => { if (this._inert(e)) return; e.stopPropagation(); this.edit(item.id); });
@@ -357,8 +419,8 @@ export class AnnotationManager {
     return el;
   }
 
-  /** Beim Ansehen sind Annotationen für Finger und Stift Luft: man will wischen und blättern. */
-  _inert(e) { return this.mode === 'none' && (e.pointerType || this._lastPointer) !== 'mouse'; }
+  /** Außer bei „Auswählen“ sind Annotationen für Finger und Stift Luft: man will wischen oder Neues setzen. */
+  _inert(e) { return this.mode !== 'select' && (e.pointerType || this._lastPointer) !== 'mouse'; }
 
   _pointerDown(e, id) {
     this._lastPointer = e.pointerType;

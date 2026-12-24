@@ -72,7 +72,12 @@ Bisher nur mit nachgebildetem Touchscreen geprüft, nicht auf einem echten Gerä
 - **Stift** (Werkzeug „Stift“): Stift oder Marker, Farbe, Dicke wählen und schreiben. Hängt die Linie hinterher?
 - **S Pen**, falls vorhanden: Er schreibt sofort, auch bei „Ansehen“. Hinterlässt der aufliegende Handballen Striche?
   Radiert die Seitentaste? Danach wischen Finger nur noch; das lässt sich in der Stift-Leiste umstellen.
-- **Radierer, Rückgängig**: über die Leiste. Fingersatz oder Notiz antippen zeigt A−, A+ und Löschen.
+- **Leisten:** Ist bei jedem Werkzeug die erste Notenzeile ganz zu sehen, hoch und quer?
+- **Fingersatz, Notiz:** kurz tippen setzt, auch dicht neben Vorhandenem. Finger kurz liegen lassen: Eine Lupe zeigt die
+  Stelle, schieben zielt, loslassen setzt. Kommt die Lupe zu früh (beim Tippen) oder zu spät?
+- **Auswählen** (unten in der Leiste): Nur hier fasst man Vorhandenes an. Antippen zeigt A−, A+ und Löschen, ziehen
+  verschiebt. Trifft man die richtige, wenn zwei dicht beieinander liegen?
+- **Radierer, Rückgängig:** über die Leiste.
 Zurückmelden: Tablet-Modell, Browser, Stück (Scan oder Druck).
 
 ### B. Blattwender mit Mikrofon am Klavier

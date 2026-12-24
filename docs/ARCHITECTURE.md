@@ -158,5 +158,12 @@ Ziel: Der Hauptthread bleibt frei, solange jemand wischt, schreibt oder spielt.
 - **Vorrat:** Aktuelle Seite scharf, Nachbarn vorgezeichnet, weitere als kleine Vorschau. Obergrenze `CACHE_PIXELS`.
 - **Takte suchen:** `analysis.js` rechnet in einem Worker und wartet, solange Seiten zu zeichnen sind.
 - **Gesten:** `gestures.js` regelt Stift gegen Finger gegen Handballen, Zwei-Finger-Zoom und Radierer.
+- **Setzen und Auswählen sind getrennt:** Bei Fingersatz und Notiz setzen Finger und Stift immer neu, eine Ziffer genau
+  auf einer Ziffer ersetzt sie. Vorhandenes greift nur das Werkzeug „Auswählen“ (`AnnotationManager.grab`, nimmt die
+  nächstgelegene Annotation). Die Maus trifft genau und darf Vorhandenes in jedem Werkzeug anfassen. Bleibt der Finger
+  beim Setzen liegen, zeigt `loupe.js` die Stelle vergrößert.
+- **Leisten verdecken keine Noten:** `syncBars()` in `app.js` meldet die Höhe der sichtbaren Leisten an
+  `view.setBarsInset(top, bottom)`; die PDF-Ansicht passt das Blatt dazwischen ein. Der Notensatz hält oben und unten
+  immer Platz für je eine Zeile frei. Beim Zuhören liegen die Leisten darüber, damit die Noten stehen bleiben.
 - **Kein secure context voraussetzen:** Das Tablet lädt die Seite über `http://192.168…`. Dort fehlen u. a.
   `getCoalescedEvents`, `crypto.randomUUID` und Wake Lock.
