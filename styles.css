@@ -7,7 +7,7 @@
   --ink: #1f2328;
   --muted: #6b6f76;
   --line: rgba(0, 0, 0, 0.12);
-  --bar: rgba(250, 249, 247, 0.94);
+  --bar: rgba(250, 249, 247, 0.97);
   --bar-ink: #24292f;
   --accent: #2f6f73;
   --accent-ink: #ffffff;
@@ -17,6 +17,7 @@
   --hl-beat: rgba(214, 120, 0, 0.55);
   --annot-finger: #1d4ed8;
   --annot-text: #a1341c;
+  --ink-red: #d0281e; --ink-blue: #1d4ed8; --ink-green: #14804a; --ink-black: #22262b;
   --ok: #2e7d4f;
   --warn: #b7791f;
   --bad: #b42318;
@@ -32,7 +33,7 @@ body[data-theme="sepia"] {
   --paper: #f6edd9;
   --ink: #3b2f22;
   --muted: #7a6a55;
-  --bar: rgba(244, 235, 215, 0.95);
+  --bar: rgba(244, 235, 215, 0.97);
   --bar-ink: #3b2f22;
   --accent: #8a5a2b;
   --accent-soft: rgba(138, 90, 43, 0.14);
@@ -46,7 +47,7 @@ body[data-theme="dark"] {
   --ink: #e6e6e6;
   --muted: #9aa0a6;
   --line: rgba(255, 255, 255, 0.12);
-  --bar: rgba(30, 33, 37, 0.94);
+  --bar: rgba(30, 33, 37, 0.97);
   --bar-ink: #e8eaed;
   --accent: #5fb3b3;
   --accent-ink: #0d1b1c;
@@ -55,6 +56,7 @@ body[data-theme="dark"] {
   --hl-border: rgba(255, 200, 60, 0.5);
   --annot-finger: #8ab4ff;
   --annot-text: #ffab91;
+  --ink-red: #ff7b6b; --ink-blue: #8ab4ff; --ink-green: #6fd39c; --ink-black: #e6e6e6;
   --shadow: 0 6px 24px rgba(0, 0, 0, 0.5);
   /* Noten invertieren, Farbton erhalten */
   --score-filter: invert(0.88) hue-rotate(180deg);
@@ -62,7 +64,7 @@ body[data-theme="dark"] {
 }
 
 * { box-sizing: border-box; }
-html, body { margin: 0; height: 100%; overflow: hidden; }
+html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none; }
 body {
   font-family: var(--font);
   font-size: 15px;
@@ -70,7 +72,9 @@ body {
   color: var(--ink);
   -webkit-font-smoothing: antialiased;
   user-select: none;
+  -webkit-tap-highlight-color: transparent;
 }
+button, .btn, select { touch-action: manipulation; }
 button, select, input { font: inherit; color: inherit; }
 [hidden] { display: none !important; }
 kbd {
@@ -84,26 +88,43 @@ kbd {
   position: fixed; inset: 0;
   overflow: hidden;
   outline: none;
+  touch-action: pan-x pan-y; /* wischen und scrollen macht der Browser, Zoom machen wir (gestures.js) */
 }
 body[data-view="empty"] #stage { display: none; }
 
-/* PDF */
-.pdf-stage {
+/* Blätter nebeneinander, der Browser rastet beim Wischen ein (src/view/pager.js) */
+.pager {
   position: absolute; inset: 0;
-  overflow: auto;
-  scrollbar-width: thin;
+  overflow-x: scroll; overflow-y: hidden;
+  scroll-snap-type: x mandatory;
+  overscroll-behavior: none;
+  scrollbar-width: none;
 }
+.pager::-webkit-scrollbar { display: none; }
+.pager-track { display: flex; height: 100%; }
+.pane {
+  flex: 0 0 100%; width: 100%; height: 100%;
+  scroll-snap-align: start; scroll-snap-stop: always;
+  contain: strict;
+  overflow: hidden;
+}
+/* Leisten verdecken oben und unten je --bars: hohe Blätter lassen sich darunter hervorschieben */
+:root { --bars: 60px; }
+.pane.scrolls, .pane.bars-inset { overflow: auto; scrollbar-width: thin; }
+.pane.bars-inset:not(.scrolls) { scrollbar-width: none; }
+
+/* PDF */
+.pdf-stage { position: absolute; inset: 0; }
 .pdf-spread {
-  position: absolute; inset: 0;
   min-height: 100%;
   display: flex; align-items: center; justify-content: center; gap: 16px;
   padding: 8px;
-  transition: transform 0.24s cubic-bezier(.2,.7,.2,1), opacity 0.24s ease;
-  will-change: transform, opacity;
 }
-.pdf-spread.fit-width { align-items: flex-start; bottom: auto; }
-.pdf-spread.zoomed { align-items: flex-start; justify-content: safe center; bottom: auto; right: auto; min-width: 100%; width: max-content; }
-.pdf-spread.leaving { pointer-events: none; }
+.pane.bars-inset .pdf-spread { min-height: calc(100% + 2 * var(--bars)); }
+.pane.scrolls .pdf-spread {
+  align-items: flex-start; justify-content: safe center;
+  min-width: 100%; width: max-content; padding-block: var(--bars);
+}
 .pdf-page {
   position: relative; flex: none;
   background: #fff;
@@ -114,6 +135,7 @@ body[data-view="empty"] #stage { display: none; }
   position: absolute; inset: 0; width: 100%; height: 100%;
   filter: var(--score-filter);
   mix-blend-mode: var(--score-blend);
+  pointer-events: none;
 }
 body[data-theme="sepia"] .pdf-page { background: var(--paper); }
 body[data-theme="dark"] .pdf-page { background: #1b1d20; }
@@ -123,24 +145,14 @@ body[data-theme="dark"] .pdf-page { background: #1b1d20; }
 }
 
 /* MusicXML */
-.xml-viewport {
-  position: absolute; inset: 0;
-  overflow: hidden;
-  background: var(--paper);
-  display: flex; justify-content: center;
-}
-.xml-content {
-  position: relative; flex: none; align-self: flex-start;
-  transform-origin: 0 0;
-  will-change: transform, opacity;
-  transition: opacity 0.14s ease;
-}
-.xml-viewport.turning .xml-content { opacity: 0; transition: opacity 0.1s ease; }
-.xml-osmd { position: relative; }
-.xml-osmd svg { display: block; filter: var(--score-filter); }
-body[data-theme="sepia"] .xml-osmd svg { mix-blend-mode: multiply; }
+.xml-viewport { position: absolute; inset: 0; overflow: hidden; background: var(--paper); }
+.xml-viewport .pane { display: flex; justify-content: center; }
+.xml-content { position: relative; flex: none; align-self: flex-start; transform-origin: 0 0; }
+.xml-osmd { position: absolute; left: 0; top: 0; visibility: hidden; pointer-events: none; }
+.xml-sheet { position: absolute; left: 0; display: block; overflow: visible; filter: var(--score-filter); pointer-events: none; }
+body[data-theme="sepia"] .xml-sheet { mix-blend-mode: multiply; }
 body[data-theme="dark"] .xml-viewport { background: #1b1d20; }
-.xml-osmd svg rect[fill="#FFFFFF"], .xml-osmd svg rect[fill="white"] { fill: transparent; }
+.xml-sheet rect[fill="#FFFFFF"], .xml-sheet rect[fill="white"] { fill: transparent; }
 
 /* Markierungen und Annotationen */
 .hl-layer, .annot-layer { position: absolute; inset: 0; pointer-events: none; }
@@ -153,7 +165,6 @@ body.no-highlight .hl-layer { display: none; }
   background: var(--hl);
   border: 1.5px solid var(--hl-border);
   border-radius: 6px;
-  transition: transform 0.18s ease, width 0.18s ease, height 0.18s ease;
 }
 .hl-beat {
   position: absolute; left: 0; top: 0; width: 2px; margin-left: -1px;
@@ -170,8 +181,9 @@ body.no-highlight .hl-layer { display: none; }
   line-height: 1;
   white-space: nowrap;
   border-radius: 4px;
-  touch-action: none;
 }
+/* Greifen und ziehen geht nur mit einem Schreibwerkzeug; beim Ansehen wischt man auch über Notizen */
+body[data-annot-mode="finger"] .annot, body[data-annot-mode="text"] .annot { touch-action: none; }
 /* Größen: --annot-scale = 1 heißt Linienabstand 8 px. Fingersätze sind so groß wie gedruckte
    (gut 1½ Linienabstände), Notizen klein wie Bleistiftnotizen. Ziffern mit Normalhöhe (keine
    Mediävalziffern wie bei Georgia, deren 3/4/5/7/9 nach unten hängen). */
@@ -217,6 +229,33 @@ body.no-highlight .hl-layer { display: none; }
   opacity: 0.85;
   text-shadow: none;
 }
+@media (pointer: coarse) {
+  /* Finger sind breiter als eine Ziffer */
+  body[data-annot-mode="finger"] .annot:not(.annot-ink)::before, body[data-annot-mode="text"] .annot:not(.annot-ink)::before { content: ""; position: absolute; inset: -6px; }
+}
+
+/* Stift-Striche: Pfad in Einheiten (src/annot/ink.js), per transform auf die Seitengröße gebracht */
+.annot-layer > .annot-ink { transform-origin: 0 0; width: 0; height: 0; pointer-events: none; text-shadow: none; }
+.annot-ink svg { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; }
+.annot-ink path { fill: currentColor; }
+.annot-ink[data-tool="marker"] path { fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; }
+.annot-ink[data-tool="marker"], .ink-live[data-tool="marker"] { opacity: 0.32; }
+[data-color="red"] { color: var(--ink-red); }
+[data-color="blue"] { color: var(--ink-blue); }
+[data-color="green"] { color: var(--ink-green); }
+[data-color="ink"] { color: var(--ink-black); }
+.ink-live { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 10; pointer-events: none; }
+.erase-ring { position: fixed; left: 0; top: 0; z-index: 11; border: 1.5px solid var(--muted); border-radius: 50%; background: color-mix(in srgb, var(--paper) 40%, transparent); pointer-events: none; }
+
+/* Leiste an der ausgewählten Annotation */
+.annot-bar {
+  position: fixed; z-index: 24; display: flex; gap: 2px; padding: 4px;
+  background: var(--paper); color: var(--ink); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow);
+}
+.annot-bar button { min-width: 40px; min-height: 40px; padding: 0 12px; border: 0; border-radius: 7px; background: transparent; cursor: pointer; }
+.annot-bar button:hover { background: var(--accent-soft); }
+.annot-bar .danger { color: var(--bad); }
+
 .annot:hover { outline: 1.5px dashed color-mix(in srgb, currentColor 55%, transparent); outline-offset: 1px; }
 .annot.selected { outline: 2px solid var(--accent); outline-offset: 1px; background: var(--accent-soft); }
 .annot.placed { animation: placed 0.5s ease; }
@@ -226,7 +265,7 @@ body.no-highlight .hl-layer { display: none; }
 .annot-finger.editing { animation: pulse 1s ease-in-out infinite; }
 @keyframes pulse { 50% { outline-color: transparent; } }
 
-body[data-annot-mode="finger"] #stage, body[data-annot-mode="text"] #stage { cursor: crosshair; }
+body:is([data-annot-mode="finger"], [data-annot-mode="text"], [data-annot-mode="ink"], [data-annot-mode="erase"]) #stage { cursor: crosshair; }
 body[data-annot-mode="position"] #stage { cursor: cell; }
 
 /* ---------- Leisten ---------- */
@@ -236,7 +275,6 @@ body[data-annot-mode="position"] #stage { cursor: cell; }
   padding: 6px 10px;
   background: var(--bar);
   color: var(--bar-ink);
-  backdrop-filter: blur(8px);
   transition: transform 0.28s ease, opacity 0.28s ease;
 }
 .topbar { top: 0; border-bottom: 1px solid var(--line); min-height: 52px; }
@@ -277,19 +315,26 @@ body[data-theme="dark"] .btn.seg.active { color: var(--accent); }
   max-width: 220px;
 }
 .tools { gap: 2px; }
-.palette { display: none; gap: 2px; margin: 0 4px; align-items: center; }
-body[data-annot-mode="finger"] #fingerPalette { display: inline-flex; }
-body[data-annot-mode="text"] #stampPalette { display: inline-flex; }
-/* Notiz-Arten: eigene Leiste unter der oberen Leiste (passt nicht neben die Werkzeuge) */
-.stamps {
-  position: fixed; top: 58px; left: 50%; transform: translateX(-50%); z-index: 25;
-  flex-wrap: wrap; justify-content: center; max-width: calc(100vw - 24px);
-  padding: 5px 8px; margin: 0;
-  background: var(--bar); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow);
-  backdrop-filter: blur(8px);
+/* Zweite Leiste mit dem, was zum Werkzeug gehört, dazu Radierer und Rückgängig */
+.subbar {
+  position: fixed; top: 58px; left: 50%; transform: translateX(-50%); z-index: 22;
+  display: none; align-items: center; justify-content: center; flex-wrap: wrap; gap: 4px;
+  width: max-content; max-width: calc(100vw - 16px); padding: 4px 8px;
+  background: var(--bar); color: var(--bar-ink); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow);
 }
-body.chrome-hidden .stamps { display: none !important; }
-.stamps .sep { width: 1px; height: 22px; background: var(--line); margin: 0 3px; }
+body:not([data-palette="none"]) .subbar { display: flex; }
+body[data-view="empty"] .subbar, body.chrome-hidden .subbar { display: none; }
+.subbar .sep { width: 1px; height: 24px; background: var(--line); margin: 0 3px; }
+.subbar .btn.icon { border-color: transparent; }
+.subbar .btn.icon svg { fill: none; }
+.palette { display: none; gap: 3px; align-items: center; justify-content: center; flex-wrap: wrap; }
+body[data-palette="finger"] #fingerPalette, body[data-palette="text"] #stampPalette, body[data-palette="ink"] #inkPalette { display: flex; }
+.swatch { width: 32px; height: 32px; padding: 0; border-radius: 50%; border: 3px solid var(--bar); background: currentColor; cursor: pointer; }
+.swatch.active { box-shadow: 0 0 0 2px var(--accent); }
+.nib { display: inline-grid; place-items: center; }
+.nib i { display: block; width: 18px; border-radius: 9px; background: currentColor; height: 2px; }
+.nib[data-size="1"] i { height: 4px; }
+.nib[data-size="2"] i { height: 8px; }
 .stamp {
   min-width: 30px; height: 30px; padding: 0 6px; border-radius: 7px;
   border: 1px solid var(--line); background: var(--paper); cursor: pointer;
@@ -462,9 +507,38 @@ legend { font-weight: 650; margin-bottom: 8px; font-size: 14px; color: var(--mut
   .tools .btn.seg { padding: 0 9px; }
   .topbar > .bar-group:first-child .title-block { display: none; }
 }
+#viewOpts { display: contents; }
+#btnView { display: none; }
+/* Tablet hochkant: Ansichts-Knöpfe in ein Aufklappfeld, damit die Leiste passt */
+@media (max-width: 1100px) {
+  #btnView { display: inline-flex; }
+  #viewOpts { display: none; }
+  #viewOpts.open {
+    display: flex; flex-direction: column; align-items: stretch; gap: 8px;
+    position: fixed; top: 58px; right: 10px; z-index: 40; padding: 10px; width: 300px;
+    background: var(--paper); color: var(--ink); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow);
+  }
+  #viewOpts > span { display: flex; flex-direction: column; align-items: stretch; gap: 8px; }
+  #viewOpts .zoom-grp { flex-direction: row; }
+  #viewOpts .zoom-grp .btn { flex: 1; }
+  #viewOpts .sel { max-width: none; }
+}
 @media (max-width: 860px) {
-  .input-dev { display: none; }
-  .stat-label { display: none; }
+  .input-dev, .stat-label, .input-btn .caret { display: none; }
+  /* Hochkant zählt: starten, Tempo, Takt, blättern. Pegel und Ton stehen auch unter „Eingabe“ */
+  .statusbar :is(#meter, #simCtl), .stats .stat:has(#statConf, #statTempo) { display: none; }
+}
+/* Finger brauchen größere Ziele als die Maus */
+@media (pointer: coarse) {
+  .btn { min-height: 44px; }
+  .btn.icon { width: 44px; }
+  .sel { min-height: 44px; }
+  .digit { width: 44px; height: 44px; font-size: 20px; }
+  .stamp { min-width: 42px; height: 42px; font-size: 17px; }
+  .swatch { width: 40px; height: 40px; }
+  .btn.icon.tiny { width: 38px; height: 38px; min-height: 38px; }
+  .check { min-height: 44px; }
+  .range input { height: 36px; }
 }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation: none !important; }
@@ -502,10 +576,7 @@ body.sim-muted #btnSimSound .snd-off { display: block; }
   border-radius: 6px;
   background: color-mix(in srgb, var(--hl) 75%, transparent);
   box-shadow: inset 0 -2px 0 color-mix(in srgb, var(--hl-border) 70%, transparent);
-  transition: transform 0.12s ease-out, width 0.12s ease-out, height 0.12s ease-out;
-  mix-blend-mode: multiply;
 }
-body[data-theme="dark"] .hl-pdf { mix-blend-mode: screen; }
 .hl-pdf-beat {
   position: absolute; left: 0; bottom: 0; width: 2px; height: 22%;
   margin-left: -1px; border-radius: 2px;
@@ -516,6 +587,7 @@ body[data-theme="dark"] .hl-pdf { mix-blend-mode: screen; }
 .hl-layer.uncertain .hl-pdf-beat { opacity: 0.15; }
 
 /* --- PDF: Zeilen (Takte neu umbrochen) ------------------------------------------------- */
+.pdf-rows-box { position: absolute; inset: 0; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; }
 .pdf-rows {
   display: flex; flex-direction: column; align-items: center; gap: 10px;
   padding: 60px 8px 40vh; /* oben Platz für die Leiste, unten Luft, damit auch die letzte Zeile nach oben scrollen kann */

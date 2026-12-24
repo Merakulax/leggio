@@ -15,6 +15,7 @@ import { transcriptionToMusicXML } from './transcription.js';
 import { getEntry, putEntry } from './store.js';
 import { buildMeasureLayout } from '../score/layout.js';
 import { fetchLibraryFile, saveScoreBeside, rememberRecent } from '../library.js';
+import { openPdfDocument } from '../view/pdfjs.js';
 import { pickPages, planBands, limitBands, effectiveSwitches } from './prescan.js';
 
 const $ = (s) => document.querySelector(s);
@@ -310,24 +311,13 @@ $('#btnPrescan').onclick = () => runPrescan();
 // ---------------------------------------------------------------------------------------------
 // PDF laden und analysieren
 
-let pdfjs = null;
-async function loadPdfjs() {
-  if (!pdfjs) {
-    pdfjs = await import(new URL('../../vendor/pdfjs/pdf.min.mjs', import.meta.url).href);
-    pdfjs.GlobalWorkerOptions.workerSrc = new URL('../../vendor/pdfjs/pdf.worker.min.mjs', import.meta.url).href;
-  }
-  return pdfjs;
-}
-
 async function openPdf(file) {
   const bytes = new Uint8Array(await file.arrayBuffer());
   if (!(bytes[0] === 0x25 && bytes[1] === 0x50)) { toast('Das ist keine PDF-Datei.', { error: true }); return; }
   resetScore();
   S.busy = true; updateButtons();
   try {
-    const lib = await loadPdfjs();
-    const task = lib.getDocument({ data: bytes.slice(), isEvalSupported: false });
-    const doc = await task.promise;
+    const doc = await openPdfDocument(bytes);
     S.pdf = { name: file.name, hash: await hashBytes(bytes), bytes, doc };
     S.prescan = { state: 'idle', result: null, suggested: null, overrides: {}, error: '' }; // Schalter der vorigen PDF nicht stehen lassen
     renderSwitches();
@@ -355,7 +345,7 @@ async function openPdf(file) {
       meta.querySelector('i').style.width = `${(100 * p) / doc.numPages}%`;
       if (p === 1) showPage(1);
     }
-    task.destroy(); // alles Nötige steckt jetzt in S.pages
+    doc.loadingTask.destroy(); // alles Nötige steckt jetzt in S.pages
     const sys = S.pages.reduce((a, p) => a + p.analysis.systems.length, 0);
     const meas = S.pages.reduce((a, p) => a + p.analysis.systems.reduce((b, s) => b + s.measures.length, 0), 0);
     meta.innerHTML = `<b>${S.pages.length}</b> Seiten, <b>${sys}</b> Systeme, <b>${meas}</b> Taktkästen gefunden.` + (sys === 0 ? '<br><span class="bad">Keine Notenlinien gefunden – ist das ein Notenblatt? Sehr schiefe Scans erst begradigen.</span>' : '');

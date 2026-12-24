@@ -6,6 +6,9 @@ import {
   normalizeDoc, downloadJSON,
 } from './annot/storage.js';
 import { AnnotationManager } from './annot/annotations.js';
+import { InkLayer } from './annot/inklayer.js';
+import { INK_COLORS, INK_SIZES } from './annot/ink.js';
+import { Gestures } from './view/gestures.js';
 import { PdfView } from './view/pdfview.js';
 import { XmlView } from './view/xmlview.js';
 import { validLayout, hitMeasure, pageMapFromLayout, layoutCoverage, describeLayout, measureRect } from './score/layout.js';
@@ -85,10 +88,14 @@ const TABLET = isTablet();
 let host = null, tablet = null;
 window.leggio = S; // für Fehlersuche in der Konsole
 
+const inkLayer = new InkLayer(stage);
 const annots = new AnnotationManager({
   getView: () => S.view,
   onChange: () => scheduleSave(),
+  onHistory: () => updateUndoUi(),
+  onSize: (size) => { settings.annotSize = size; persistSettings(); },
 });
+annots.size = Number(settings.annotSize) || 1;
 annots.onDigit = (d) => setDigit(d);
 
 // ---------------------------------------------------------------------------
@@ -105,7 +112,8 @@ function toast(msg, { error = false, ms = 3200 } = {}) {
 let saveTimer = 0;
 function scheduleSave() {
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(saveNow, 300);
+  // Beim Schreiben erst in einer Pause speichern: das Dokument als JSON abzulegen darf keinen Strich stören
+  saveTimer = setTimeout(() => (gestures.busy ? scheduleSave() : flushSave()), 600);
 }
 /** Auf dem Laptop gespeichert, auf dem Tablet an den Laptop geschickt – dort liegt der einzige Bestand. */
 function saveNow() {
@@ -114,6 +122,14 @@ function saveNow() {
   saveAnnotationDoc(S.doc);
   host?.docChanged();
 }
+function flushSave() {
+  if (!saveTimer) return;
+  clearTimeout(saveTimer); saveTimer = 0;
+  saveNow();
+}
+// Tablets beenden Hintergrund-Tabs ohne Vorwarnung
+document.addEventListener('visibilitychange', () => { if (document.hidden) flushSave(); });
+window.addEventListener('pagehide', flushSave);
 function persistSettings() { saveSettings(settings); }
 
 const stem = (name) => (name || '').replace(/\.[^.]+$/, '').toLowerCase().replace(/[^a-z0-9äöüß]+/g, '');
@@ -231,7 +247,7 @@ async function loadScore({ pdf, xml, xmlKeep = false, pageMapDefault = null, rem
 
     let savedEntry = null;
     if (pdf) {
-      const view = new PdfView(stage, { onRendered: onViewRendered, onPageChange: onPageChanged });
+      const view = new PdfView(stage, { onRendered: onViewRendered, onPageChange: onPageChanged, onUserTurn });
       view.labelFor = (mi) => measureLabel(mi);
       view.setLayout({ fit: settings.fit, spread: settings.spread, zoom: settings.fit === 'rows' ? settings.rowZoom || 1 : settings.pdfZoom || 1 });
       S.view = view; S.kind = 'pdf';
@@ -265,7 +281,7 @@ async function loadScore({ pdf, xml, xmlKeep = false, pageMapDefault = null, rem
         S.doc.pageMapAuto = !validPageMap(pageMapDefault, view.pageCount);
       }
     } else {
-      const view = new XmlView(stage, { onRendered: onViewRendered, onPageChange: onPageChanged, onLayout: onXmlLayout });
+      const view = new XmlView(stage, { onRendered: onViewRendered, onPageChange: onPageChanged, onUserTurn, onLayout: onXmlLayout });
       view.setTaktZoom({ zoom: settings.xmlZoom, measuresPerSystem: settings.xmlMeasuresPerSystem });
       S.view = view; S.kind = 'xml';
       body.dataset.view = 'xml';
@@ -339,6 +355,7 @@ async function loadDemo(withPdf = false) {
 }
 
 function destroyView() {
+  flushSave(); // solange S.doc noch zu dieser Ansicht gehört
   if (S.view) { S.view.destroy(); S.view = null; }
   stage.textContent = '';
 }
@@ -522,6 +539,7 @@ async function resolveLayout(token, saved) {
       lay = await mod.analyzePdfLayout(S.view.doc, xmlText, {
         scoreKey: key,
         isCancelled: stale,
+        beforePage: () => S.view?.whenIdle?.(), // erst die sichtbaren Seiten zeichnen
         onProgress: (d, n) => { S.layoutProgress = d / n; updateLayoutUi(); },
       });
     } catch (e) {
@@ -759,13 +777,14 @@ function onFollowerState(st) {
   if (!st) return;
   S.state = { ...st };
   // Automatisch umblättern
-  if (S.turner && settings.autoTurn && S.listening && !S.learn && !S.view.continuous) {
+  const handsOn = S.view.busy || gestures.busy; // gerade wischt oder schreibt jemand
+  if (S.turner && settings.autoTurn && S.listening && !S.learn && !S.view.continuous && !handsOn) {
     let r = null;
     try { r = S.turner.update(S.state); } catch (e) { console.warn(e); }
     if (r && r.page && !S.view.visiblePages().includes(r.page)) S.view.showPage(r.page);
   }
   // Mitscrollen (Zeilen, Breite, Zoom): aktueller Takt und ein paar Schläge voraus sollen sichtbar sein
-  if (S.kind === 'pdf' && S.layout && settings.autoTurn && S.listening && !S.learn && S.heardNote && !st.lost) {
+  if (S.kind === 'pdf' && S.layout && settings.autoTurn && S.listening && !S.learn && S.heardNote && !st.lost && !handsOn) {
     S.view.followMeasure?.(st.measureIndex, measureAhead(st, Math.max(2, settings.leadBeats + 2)));
   }
   // Hinweis an die Audioerkennung (informierte Transkription), nur bei neuer Position
@@ -817,18 +836,22 @@ function followState(st) {
 }
 const STATE_TEXT = { idle: 'bereit', wait: 'wartet …', follow: 'folgt', unsure: 'unsicher', lost: 'verloren', offline: 'getrennt' };
 
+/** Text nur schreiben, wenn er sich ändert: beim Spielen läuft das bis zu 60-mal pro Sekunde. */
+function setText(el, t) { if (el._text !== t) { el._text = t; el.textContent = t; } }
+function setState(el, st) { if (el.dataset.state !== st) el.dataset.state = st; }
+
 function updateStatus() {
   const st = S.state;
   const fs = followState(st);
   const chip = $('#stateChip');
-  chip.dataset.state = fs; chip.textContent = STATE_TEXT[fs];
-  const mini = $('#miniStatus'); mini.dataset.state = fs;
+  setState(chip, fs); setText(chip, STATE_TEXT[fs]);
+  setState($('#miniStatus'), fs);
   const inp = $('#inpMeasure');
   const mtxt = st && st.measureIndex != null ? measureLabel(st.measureIndex) : '–';
-  if (document.activeElement !== inp) inp.value = mtxt;
-  $('#statConf').textContent = st && S.heardNote ? `${Math.round((st.confidence ?? 0) * 100)} %` : '–';
-  $('#statTempo').textContent = tempoStatText(st);
-  $('#miniText').textContent = `Takt ${mtxt} · ${STATE_TEXT[fs]}`;
+  if (document.activeElement !== inp && inp.value !== mtxt) inp.value = mtxt;
+  setText($('#statConf'), st && S.heardNote ? `${Math.round((st.confidence ?? 0) * 100)} %` : '–');
+  setText($('#statTempo'), tempoStatText(st));
+  setText($('#miniText'), S.listening ? `Takt ${mtxt} · ${STATE_TEXT[fs]}` : `Seite ${$('#pageInd').textContent}`);
   if (S.debug) updateDebug();
   // Markierung (nur MusicXML-Modus kennt Taktpositionen)
   if (S.view && st && S.heardNote && settings.showHighlight) {
@@ -1255,13 +1278,8 @@ $('#btnMidiScan').onclick = async () => {
 
 function manualTurn(dir) {
   if (!S.view) return;
-  // Bei "Breite einpassen" zuerst innerhalb der Seite scrollen
-  if (S.kind === 'pdf' && settings.fit === 'width') {
-    const sc = S.view.stage;
-    const step = sc.clientHeight * 0.85;
-    if (dir > 0 && sc.scrollTop + sc.clientHeight < sc.scrollHeight - 4) { sc.scrollBy({ top: step, behavior: 'smooth' }); return; }
-    if (dir < 0 && sc.scrollTop > 4) { sc.scrollBy({ top: -step, behavior: 'smooth' }); return; }
-  }
+  // Bei „Breite einpassen“ und Zoom zuerst innerhalb der Seite scrollen
+  if (S.kind === 'pdf' && !S.view.continuous && S.view.scrollStep(dir)) return;
   const from = S.view.visiblePages();
   const ok = dir > 0 ? S.view.next() : S.view.prev();
   if (ok) {
@@ -1270,16 +1288,25 @@ function manualTurn(dir) {
   }
 }
 
+/** Mit dem Finger geblättert (schon geschehen): wie Blättern per Taste melden. */
+function onUserTurn(from, to) {
+  notifyTurnerManual(to[0]);
+  if (to[0] > from[0]) learnOnTurn(from);
+  if (body.dataset.annotMode === 'none') hideChrome();
+}
+
 function manualShow(page) {
   if (S.view?.showPage(page)) notifyTurnerManual(page);
 }
 
 function onPageChanged() {
+  annots.select(null);
   updatePageIndicator();
   renderPageMapTableHighlight();
 }
 
 function onViewRendered() {
+  S.view.setBarsInset(WRITING.has(body.dataset.annotMode));
   annots.render();
   rebuildTurner();
   updateStatus();
@@ -1297,6 +1324,7 @@ function updatePageIndicator() {
   $('#pageInd').textContent = v.length > 1 ? `${v[0]}–${v[v.length - 1]} / ${n}` : `${v[0]} / ${n}`;
   $('#btnPrev').disabled = !S.view.canPrev();
   $('#btnNext').disabled = !S.view.canNext();
+  if (!S.listening) setText($('#miniText'), `Seite ${$('#pageInd').textContent}`);
 }
 
 function renderPageMapTableHighlight() {
@@ -1404,11 +1432,71 @@ function handlePositionClick(ev) {
 // ---------------------------------------------------------------------------
 // Werkzeuge, Bedienung
 
+const WRITING = new Set(['finger', 'text', 'ink', 'erase']); // Werkzeuge, die etwas in die Noten setzen
+let toolBeforeErase = 'ink';
+
 function setTool(tool) {
-  $$('[data-tool]').forEach((b) => b.classList.toggle('active', b.dataset.tool === tool));
-  annots.setMode(tool === 'finger' || tool === 'text' ? tool : 'none');
+  if (tool === 'erase' && body.dataset.annotMode !== 'erase') toolBeforeErase = WRITING.has(body.dataset.annotMode) ? body.dataset.annotMode : 'ink';
+  const shown = tool === 'erase' ? toolBeforeErase : tool;
+  $$('[data-tool]').forEach((b) => b.classList.toggle('active', b.dataset.tool === shown));
+  $('#btnErase').classList.toggle('active', tool === 'erase');
+  body.dataset.palette = WRITING.has(shown) ? shown : 'none';
   body.dataset.annotMode = tool;
+  annots.setMode(tool === 'position' ? 'none' : tool);
+  S.view?.setBarsInset(WRITING.has(tool));
+  showChrome();
 }
+
+// ---- Stift ----
+
+const ink = { tool: 'pen', color: 'red', pen: 1, marker: 1, ...settings.ink };
+if (!INK_COLORS.includes(ink.color)) ink.color = 'red';
+function inkStyle() { return { tool: ink.tool, color: ink.color, size: INK_SIZES[ink.tool][ink[ink.tool]] }; }
+function updateInkUi() {
+  settings.ink = { ...ink }; persistSettings();
+  $$('#inkPalette [data-ink-tool]').forEach((b) => b.classList.toggle('active', b.dataset.inkTool === ink.tool));
+  $$('#inkPalette [data-color]').forEach((b) => b.classList.toggle('active', b.dataset.color === ink.color));
+  $$('#inkPalette [data-size]').forEach((b) => b.classList.toggle('active', +b.dataset.size === ink[ink.tool]));
+  const f = $('#btnFingerDraws');
+  f.hidden = !settings.penSeen;
+  f.classList.toggle('active', !!settings.fingerDraws);
+}
+$('#inkPalette').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  if (b.dataset.inkTool) ink.tool = b.dataset.inkTool;
+  else if (b.dataset.color) ink.color = b.dataset.color;
+  else if (b.dataset.size) ink[ink.tool] = +b.dataset.size;
+  else if (b.id === 'btnFingerDraws') settings.fingerDraws = !settings.fingerDraws;
+  if (body.dataset.annotMode === 'erase') setTool('ink');
+  updateInkUi();
+});
+function updateUndoUi() {
+  $('#btnUndo').disabled = !annots.history.canUndo;
+  $('#btnRedo').disabled = !annots.history.canRedo;
+}
+$('#btnUndo').onclick = () => annots.undo();
+$('#btnRedo').onclick = () => annots.redo();
+$('#btnErase').onclick = () => setTool(body.dataset.annotMode === 'erase' ? toolBeforeErase : 'erase');
+
+function rememberZoom(z) {
+  if (S.kind === 'xml') settings.xmlZoom = z; else if (S.view.continuous) settings.rowZoom = z; else settings.pdfZoom = z;
+  persistSettings();
+}
+
+const gestures = new Gestures(stage, {
+  getView: () => S.view,
+  getMode: () => body.dataset.annotMode,
+  penOnly: () => !!settings.penSeen && !settings.fingerDraws,
+  getStyle: inkStyle,
+  ink: inkLayer,
+  annots,
+  onPen: () => { if (!settings.penSeen) { settings.penSeen = true; updateInkUi(); } },
+  onInkStart: () => setTool('ink'),
+  onTap: (e) => tapStage(e),
+  onZoom: rememberZoom,
+  onSwipe: (dir) => manualTurn(dir),
+});
 
 function setDigit(d) {
   settings.fingerDigit = String(d);
@@ -1417,17 +1505,26 @@ function setDigit(d) {
   $$('#fingerPalette .digit').forEach((b) => b.classList.toggle('active', b.dataset.digit === String(d)));
 }
 
-stage.addEventListener('click', (ev) => {
-  if (!S.view || ev.button !== 0) return;
-  if (closeOverlays()) return;
+// Der Stift kommt über onTap (oben); sein click wäre dasselbe Antippen ein zweites Mal
+stage.addEventListener('click', (ev) => { if (ev.button === 0 && ev.pointerType !== 'pen') tapStage(ev); });
+function tapStage(ev) {
+  if (!S.view || closeOverlays()) return;
   const tool = body.dataset.annotMode;
   if (tool === 'finger' || tool === 'text') { annots.handleScoreClick(ev); return; }
   if (tool === 'position') { handlePositionClick(ev); return; }
-  if (ev.target.closest('.annot')) return;
-  // Klick links/rechts blättert
-  const w = window.innerWidth;
-  if (ev.clientX < w * 0.5) manualTurn(-1); else manualTurn(1);
-});
+  if (tool !== 'none') return; // Stift und Radierer: siehe gestures.js
+  const type = ev.pointerType || 'mouse';
+  if (type === 'mouse' && ev.target.closest('.annot')) return;
+  tapScore(ev.clientX, type);
+}
+/** Antippen beim Ansehen. Maus: linke/rechte Hälfte blättert. Finger/Stift: Rand blättert, Mitte zeigt die Leisten. */
+function tapScore(x, type) {
+  const f = x / window.innerWidth;
+  if (type === 'mouse') { manualTurn(f < 0.5 ? -1 : 1); return; }
+  if (f > 0.3 && f < 0.7) { if (body.classList.contains('chrome-hidden')) showChrome(); else hideChrome(); return; }
+  hideChrome();
+  manualTurn(f < 0.5 ? -1 : 1);
+}
 stage.addEventListener('contextmenu', (ev) => { if (!ev.target.closest('.annot')) ev.preventDefault(); });
 
 $$('[data-tool]').forEach((b) => b.addEventListener('click', () => setTool(b.dataset.tool)));
@@ -1500,6 +1597,8 @@ function zoomBy(f) {
   persistSettings();
   S.view.setTaktZoom({ zoom: settings.xmlZoom });
 }
+// Schmale Bildschirme: Ansichts-Knöpfe klappen aus der Leiste auf
+$('#btnView').onclick = (e) => { e.stopPropagation(); const open = $('#viewOpts').classList.contains('open'); closeOverlays(); $('#viewOpts').classList.toggle('open', !open); };
 $('#btnZoomIn').onclick = () => zoomBy(1.15);
 $('#btnZoomOut').onclick = () => zoomBy(1 / 1.15);
 
@@ -1544,6 +1643,7 @@ $('#menu').addEventListener('click', (e) => {
 });
 document.addEventListener('click', (e) => {
   if (!$('#menu').hidden && !e.target.closest('#menu') && !e.target.closest('#btnMenu')) $('#menu').hidden = true;
+  if (!e.target.closest('#viewOpts, #btnView')) $('#viewOpts').classList.remove('open');
 });
 
 function openPanel(sel) {
@@ -1554,7 +1654,8 @@ function openPanel(sel) {
 }
 /** Schließt offene Menüs/Panels; true, wenn etwas offen war. */
 function closeOverlays() {
-  let any = false;
+  let any = $('#viewOpts').classList.contains('open');
+  $('#viewOpts').classList.remove('open');
   for (const sel of ['#menu', '#settings', '#pageMapPanel', '#help', '#inputPanel', '#tabletPanel']) {
     if (!$(sel).hidden) { $(sel).hidden = true; any = true; }
   }
@@ -1724,6 +1825,8 @@ window.addEventListener('keydown', (e) => {
   if (!has) return;
   if (lower === 'g') setTool(body.dataset.annotMode === 'finger' ? 'none' : 'finger');
   else if (lower === 'n') setTool(body.dataset.annotMode === 'text' ? 'none' : 'text');
+  else if (lower === 's') setTool(body.dataset.annotMode === 'ink' ? 'none' : 'ink');
+  else if (lower === 'r') setTool(body.dataset.annotMode === 'erase' ? toolBeforeErase : 'erase');
   else if (lower === 'h') setTool(body.dataset.annotMode === 'position' ? 'none' : 'position');
   else if (lower === 'd') setDebug(!S.debug);
   else if (k === '+' || k === '=') zoomBy(1.15);
@@ -1736,19 +1839,27 @@ window.addEventListener('keydown', (e) => {
 
 let hideTimer = 0;
 function showChrome() { body.classList.remove('chrome-hidden'); clearTimeout(hideTimer); if (S.listening) armAutoHide(); }
+function hideChrome() {
+  if (WRITING.has(body.dataset.annotMode)) return;
+  closeOverlays();
+  body.classList.add('chrome-hidden');
+}
+const canHover = matchMedia('(hover: hover)'); // auf Touch-Geräten bleibt :hover nach dem Antippen hängen
 function armAutoHide() {
   clearTimeout(hideTimer);
   hideTimer = setTimeout(() => {
     if (!S.listening) return;
     if (!$('#menu').hidden || !$('#settings').hidden || !$('#pageMapPanel').hidden || !$('#help').hidden || !$('#inputPanel').hidden || !$('#tabletPanel').hidden) { armAutoHide(); return; }
-    if (document.querySelector('.bar:hover') || document.activeElement?.matches?.('.bar input, .bar select')) { armAutoHide(); return; }
+    if (WRITING.has(body.dataset.annotMode) || $('#viewOpts').classList.contains('open')) { armAutoHide(); return; }
+    if ((canHover.matches && document.querySelector('.bar:hover')) || document.activeElement?.matches?.('.bar input, .bar select')) { armAutoHide(); return; }
     document.activeElement?.blur?.();
     body.classList.add('chrome-hidden');
   }, 2500);
 }
 function showChromeIfIdle() { /* Pedale sollen die Leisten nicht einblenden */ }
 let lastMove = { x: -1, y: -1 };
-window.addEventListener('mousemove', (e) => {
+window.addEventListener('pointermove', (e) => {
+  if (e.pointerType !== 'mouse') return; // Finger und Stift: Leisten kommen beim Tippen in die Mitte
   if (Math.abs(e.clientX - lastMove.x) + Math.abs(e.clientY - lastMove.y) < 4) return;
   lastMove = { x: e.clientX, y: e.clientY };
   showChrome();
@@ -1773,6 +1884,8 @@ window.addEventListener('drop', (e) => {
 // Start
 
 applyTheme();
+updateInkUi();
+updateUndoUi();
 setDigit(settings.fingerDigit || '1');
 if (TABLET) startTablet(); else startHost();
 if (!TABLET) refreshDevices();
