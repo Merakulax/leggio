@@ -52,6 +52,8 @@ nicht zum Nachstellen dienen.
   stimmt. Eine genaue Zahl gibt es nicht, aufgefallen ist es beim Durchsehen von Bildern.
 - Das Vorzeichen-Netz wurde auf denselben Trainingsstücken trainiert, die kreuzvalidierten Werte sind dadurch
   etwas zu gut. Für die Holdout-Zeilen gilt das nicht.
+- Das Netz hat auch mit den Joplin-/Mozart-Scans gelernt (CC BY-NC-SA, nur lokal). Im Repo liegen nur die
+  Gewichte, keine Bilder. Vor einer kommerziellen Weitergabe sollte es ohne diese Stücke neu trainiert werden.
 - „Saubere Drucke“ sind Trainingsstücke, kein unabhängiger Test.
 
 ## Selbst messen und einstellen
