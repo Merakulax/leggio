@@ -1,8 +1,8 @@
-// Tests für den Hill-Climb (tools/hillclimb.mjs, tools/bench/{rezept,llmcache,operator,pipeline,hcdemo}.mjs)
+// Tests für den Hill-Climb (tools/hillclimb.mjs, tools/bench/{rezept,llmcache,operator,pipeline,annahme,hcdemo}.mjs)
 // – ohne Audiveris, ohne homr, ohne Netz, ohne KI-Kosten.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm, readdir } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, readdir, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -11,13 +11,14 @@ import { START_REZEPT, katalog, applyChanges, checkValue, normalize, hashOf, dif
 import { cachedProvider, limiter, requestKey } from '../tools/bench/llmcache.mjs';
 import { askOperator, operatorPrompt, operatorSchema } from '../tools/bench/operator.mjs';
 import { bewerte, summiere } from '../tools/bench/pipeline.mjs';
-import { runHillclimb, estimateCost, schaetzung, basisOf, priceFor, countTail, isAuthError } from '../tools/hillclimb.mjs';
+import { runHillclimb, makeEnv, estimateCost, schaetzung, basisOf, priceFor, countTail, isAuthError } from '../tools/hillclimb.mjs';
+import { mindestWerke, teileTraining } from '../tools/bench/annahme.mjs';
 import { readingFromMeasure } from '../tools/bench/takt.mjs';
 import { loadSwitches } from '../tools/bench/audiveris-run.mjs';
 import { renderAvailable } from '../tools/bench/render.mjs';
-import { synthAvailable } from '../tools/bench/synth.mjs';
 import { parseXML } from '../src/score/musicxml.js';
 import { serializeXML } from '../src/omr/edit.js';
+import { extractNotes } from '../src/omr/notes.js';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const kat = katalog({ schalter: ['smallHeads', 'smallBeams'] });
@@ -171,7 +172,8 @@ function scriptedOperator(plan) {
 
 async function loop(opts, extra = {}) {
   const dir = extra.dir || await mkdtemp(join(tmpdir(), 'leggio-hc-'));
-  const sets = { train: [piece('demo-minuet', 'train'), piece('demo-rondo', 'train')].map((p) => ({ dir, piece: p })), holdout: [{ dir, piece: piece('demo-wiegenlied', 'holdout') }], trainDir: dir, holdDir: null, hinweis: 'Test' };
+  const train = extra.train || [piece('demo-minuet', 'train'), piece('demo-rondo', 'train')];
+  const sets = { train: train.map((p) => ({ dir, piece: p })), holdout: [{ dir, piece: piece('demo-wiegenlied', 'holdout') }], trainDir: dir, holdDir: null, hinweis: 'Test' };
   const logs = [];
   const res = await runHillclimb({ kandidaten: 2, runden: 2, geduld: 2, ...opts }, {
     sets, laufDir: join(dir, 'lauf'), cacheDir: join(dir, 'cache'), canRender: false, config: {}, sw: await loadSwitches(), homr: null, audiverisExe: null,
@@ -186,7 +188,7 @@ test('Schleife: Konsens wird angenommen, Holdout gemessen, ungültige Vorschläg
     [{ pfad: 'konsens.modus', wert: '"regel"' }, { pfad: 'korrektur.gibtEsNicht', wert: '1' }],
     [{ pfad: 'konsens.modus', wert: '"regel"' }, { pfad: 'verdacht.pixel', wert: 'false' }],
   ]);
-  const { state, laufDir, dir } = await loop({}, { operator: op });
+  const { state, laufDir, dir, logs } = await loop({}, { operator: op });
   try {
     assert.ok(state.start.train.korrekt < state.start.train.nenner, 'Start hat Fehler');
     const ang = state.historie.filter((h) => h.angenommen);
@@ -194,7 +196,12 @@ test('Schleife: Konsens wird angenommen, Holdout gemessen, ungültige Vorschläg
     assert.match(ang[0].aenderung, /konsens\.modus="regel"/);
     // homr repariert alle Rhythmusfehler, außer im Schlusstakt (dort meldet die Taktlängen-Regel „zu lang“ nur schwach)
     assert.equal(state.aktuell.train.korrekt, state.aktuell.train.nenner - 1);
-    assert.ok(ang[0].holdout, 'Holdout nach Annahme gemessen');
+    assert.equal(ang[0].holdout, undefined, 'Holdout nicht nach jeder Annahme');
+    assert.equal(state.aktuell.holdout.rezeptHash, state.aktuell.hash, 'aber am Ende gemessen');
+    // zwei Trainingswerke reichen nicht für den Prüf-Teil: einfache Regel, aber unübersehbar gemeldet
+    assert.equal(state.annahme.modus, 'einfach');
+    assert.ok(logs.some((l) => /ACHTUNG: Annahme ohne Absicherung/.test(l)));
+    assert.ok(state.hinweise.some((h) => /zu wenige für einen verdeckten Prüf-Teil/.test(h)));
     assert.equal(state.aktuell.holdout.korrekt, state.aktuell.holdout.nenner - 1);
     assert.ok(state.start.holdout.korrekt < state.start.holdout.nenner);
     assert.ok(state.historie.some((h) => /ungültig: Pfad/.test(h.grund)));
@@ -245,6 +252,78 @@ test('Schleife: geänderte Stückauswahl beim Fortsetzen wird abgelehnt; Plateau
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
 
+// --- Annahme gegen Zufallstreffer: Zeige-/Prüf-Teil ---
+
+/** Zwölf „Werke“ (Kopien des Wiegenlieds), dazu der Schnitt, den der Hill-Climb bei zwei Kandidaten macht. */
+const WERKE = Array.from({ length: 12 }, (_, i) => ({ ...piece('demo-wiegenlied', 'train'), slug: `stueck-${i}`, meta: { kategorie: 'Test', stil: 'engraved', split: 'train', werk: `werk-${i}` } }));
+const SCHNITT = teileTraining(WERKE.map((p) => ({ werk: p.meta.werk, kategorie: 'Test' })), { mindestens: mindestWerke(2, 0.05) });
+/** Erkennung, bei der homr nur in den genannten Stücken hilft (sonst macht es dieselben Fehler wie Audiveris). */
+const hilftNurBei = (slugs) => {
+  const fake = fakeRecognize();
+  return async (ctx, o) => fake(ctx, { kind: o.kind === 'homr' && !slugs.has(ctx.slug) ? 'audiveris' : o.kind });
+};
+
+test('Annahme: Gewinn in allen Werken wird angenommen, der Operator sieht nur den Zeige-Teil', async () => {
+  const op = scriptedOperator([[{ pfad: 'konsens.modus', wert: '"regel"' }, { pfad: 'verdacht.pixel', wert: 'false' }]]);
+  const { state, laufDir, dir } = await loop({ runden: 1, 'holdout-modus': 'jede' }, { operator: op, train: WERKE });
+  try {
+    assert.equal(state.annahme.modus, 'pruefteil');
+    assert.deepEqual(state.annahme.werke, { zeige: 6, pruef: 6 });
+    const [a, b] = state.historie;
+    assert.equal(a.angenommen, true);
+    assert.equal(a.entscheid.besser, 6);
+    assert.equal(a.entscheid.risiko, 1 / 64, 'nur ein Kandidat kam bis zum Prüf-Teil');
+    assert.equal(a.bestaetigung, undefined, 'ohne KI-Schritte keine Wiederholung nötig');
+    assert.equal(a.holdout.rezeptHash, a.rezeptHash, '--holdout-modus jede misst nach der Annahme');
+    assert.equal(b.entscheid, undefined, 'ohne Gewinn im Zeige-Teil keine Messung auf dem Prüf-Teil');
+    assert.equal(state.aktuell.train.nenner, state.aktuell.zeige.nenner + state.aktuell.pruef.nenner);
+    const prompt = await readFile(join(laufDir, 'runde-01', 'operator-0.json'), 'utf8');
+    for (const p of WERKE) assert.equal(new RegExp(`\\b${p.slug}\\b`).test(prompt), SCHNITT.zeige.has(p.meta.werk), `${p.slug} im Prompt`);
+    assert.match(await readFile(join(laufDir, 'bericht.md'), 'utf8'), /Prüf-Teil des Trainings/);
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+test('Annahme: Gewinn, der im Prüf-Teil nur an wenigen Werken hängt, wird verworfen; der Operator erfährt nur das Urteil', async () => {
+  const wenige = [...SCHNITT.pruef].slice(0, 3);
+  const slugs = new Set(WERKE.filter((p) => SCHNITT.zeige.has(p.meta.werk) || wenige.includes(p.meta.werk)).map((p) => p.slug));
+  const op = scriptedOperator([[{ pfad: 'konsens.modus', wert: '"regel"' }]]);
+  const { state, laufDir, dir } = await loop({}, { operator: op, train: WERKE, recognize: hilftNurBei(slugs) });
+  try {
+    const h = state.historie.find((x) => x.zeige);
+    assert.ok(h.entscheid.delta >= state.minGewinn, 'in der Summe hätte die alte Regel ihn angenommen');
+    assert.deepEqual([h.entscheid.besser, h.entscheid.schlechter, h.entscheid.risiko], [3, 0, 1 / 8]);
+    assert.equal(h.angenommen, false);
+    assert.equal(h.grund, 'Gewinn nicht belegt, kann Zufall sein');
+    assert.equal(state.aktuell.hash, state.start.hash);
+    assert.equal(h.ergebnisText, `+${h.delta} Takte, KI 0,0000 $ → verworfen (auf den verdeckten Prüfstücken nicht belegt)`);
+    const { prompt } = JSON.parse(await readFile(join(laufDir, 'runde-02', 'operator-0.json'), 'utf8'));
+    assert.ok(prompt.includes(h.ergebnisText));
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+test('Annahme: Lauf einer älteren Fassung wird nicht fortgesetzt', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'leggio-hc-'));
+  try {
+    await mkdir(join(dir, 'lauf'));
+    await writeFile(join(dir, 'lauf', '_state.json'), JSON.stringify({ version: 1, runde: 3, aktuell: { hash: 'x' } }));
+    await assert.rejects(loop({}, { dir }), /älteren Fassung.*--lauf/);
+    await assert.rejects(loop({ alpha: 5 }, { dir: join(dir, 'neu') }), /--alpha braucht eine Zahl zwischen 0 und 1/);
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+test('Wiederholung: KI-Anfragen werden einmal neu gestellt und dann ebenfalls zwischengespeichert', async () => {
+  let n = 0;
+  const env = await makeEnv({}, { config: {}, sw: await loadSwitches(), homr: null, audiverisExe: null, cacheDir: null, log: () => {},
+    providerFactory: async (spec) => ({ provider: 'test', model: spec, async ask() { n++; return { data: { n }, usage: null, costUsd: 0.01, model: spec }; } }) });
+  const req = { content: [{ type: 'text', text: 'x' }] };
+  assert.equal((await env.ask('m', req)).data.n, 1);
+  assert.equal((await env.ask('m', req)).data.n, 1);
+  assert.equal((await env.wiederholung().ask('m', req)).data.n, 2);
+  assert.equal((await env.wiederholung().ask('m', req)).data.n, 2);
+  assert.equal((await env.ask('m', req)).data.n, 1);
+  assert.equal(env.budget.spentUsd, 0.02, 'gemeinsames Budget');
+});
+
 test('Bewertung und Schätzung: Summen, Pipeline-Fehler zählen als 0 richtig, Kosten je Variante', async () => {
   const ref = await readFile(join(ROOT, 'samples', 'demo-minuet.musicxml'), 'utf8');
   const b = bewerte(ref, ref);
@@ -266,6 +345,8 @@ test('Bewertung und Schätzung: Summen, Pipeline-Fehler zählen als 0 richtig, K
   assert.ok(sz.operatorUsd > 0.3 && sz.operatorUsd < 0.5, `Fable-Vorschlag ≈ 0,35 $ (war ${sz.operatorUsd})`);
   assert.equal(sz.varianten.length, 5);
   assert.ok(sz.laufMaxUsd > sz.rundeMaxUsd);
+  const mitWdh = schaetzung(normalize(START_REZEPT), bew, prices, { operatorSpec: 'claude-fable-5-2', K: 3, runden: 4, wiederholShare: 0.5 });
+  assert.ok(mitWdh.rundeMaxUsd > sz.rundeMaxUsd, 'Bestätigungsmessung ist in der Obergrenze enthalten');
   // Modelle mit Anbieter-Präfix haben denselben Preis
   assert.deepEqual(priceFor('anthropic:claude-opus-5-5', prices), [4, 20]);
   assert.deepEqual(priceFor('claude-opus-5-5', prices), [4, 20]);
@@ -286,21 +367,60 @@ test('Bewertung und Schätzung: Summen, Pipeline-Fehler zählen als 0 richtig, K
   assert.equal(basisOf({ slug: 'x', meta: { basis: 'lied-7' } }), 'lied-7');
 });
 
-const demoSkip = !(await renderAvailable()) ? 'pdfjs-dist/@napi-rs/canvas nicht installiert' : !(await synthAvailable()) ? 'verovio nicht installiert' : false;
+const demoSkip = !(await renderAvailable()) ? 'pdfjs-dist/@napi-rs/canvas nicht installiert' : false;
 test('Demo Ende zu Ende: echte PDFs, simulierte Erkennung/KI/Operator, eine Runde', { skip: demoSkip, timeout: 180000 }, async () => {
   const { runDemo } = await import('../tools/bench/hcdemo.mjs');
   const dir = await mkdtemp(join(tmpdir(), 'leggio-hcdemo-'));
   try {
     const { state, laufDir } = await runDemo({ runden: 1, kandidaten: 3 }, { log: () => {}, dir });
     assert.equal(state.demo, true);
-    assert.equal(state.split.train.length, 2);
-    assert.equal(state.split.holdout.length, 1);
+    assert.equal(state.split.train.length, 9);
+    assert.equal(state.split.holdout.length, 3);
     assert.equal(state.historie.length, 3);
+    assert.deepEqual(state.annahme.werke, { zeige: 3, pruef: 6 });
+    // die KI-Korrektur gewinnt und musste dafür zweimal bestehen
+    const ang = state.historie.find((h) => h.angenommen);
+    assert.match(ang.aenderung, /korrektur\.an/);
+    assert.ok(ang.entscheid.risiko <= 0.05 && ang.bestaetigung.risiko <= 0.05);
+    assert.notEqual(ang.entscheid.delta, ang.bestaetigung.delta, 'Wiederholung mit neuen Antworten');
+    assert.equal(state.aktuell.basis.messungen.length, 2);
     assert.ok(state.aktuell.train.korrekt > state.start.train.korrekt, 'mindestens ein Kandidat verbessert');
     assert.ok(state.kosten.cacheHits >= 0);
     const md = await readFile(join(laufDir, 'bericht.md'), 'utf8');
     assert.match(md, /Demo-Lauf/);
     assert.match(md, /simuliert/);
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+test('Annahme: Glück mit den KI-Antworten hält der Wiederholung nicht stand', { skip: demoSkip, timeout: 180000 }, async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'leggio-hcglueck-'));
+  const pdf = (p) => ({ ...p, pdf: join(ROOT, 'samples', 'demo-wiegenlied.pdf') });
+  const train = WERKE.slice(0, 8).map(pdf);
+  const ref = await readFile(train[0].ref, 'utf8');
+  // Beim ersten Mal liest die „KI“ jeden Takt richtig, bei der Wiederholung ändert sie nichts.
+  const gestellt = new Set();
+  const providerFactory = async (spec) => ({ provider: 'test', model: spec, async ask(req) {
+    const key = requestKey(spec, req), neu = !gestellt.has(key);
+    gestellt.add(key);
+    const text = req.content.filter((b) => b.type === 'text').map((b) => b.text).join('\n');
+    const nr = /measure (\S+)\) of a piano score/.exec(text)[1];
+    const mi = extractNotes(ref).measures.findIndex((m) => String(m.number) === nr); // Auftakt: Nummer ≠ Index
+    return { data: { unchanged: !neu, confidence: 'high', reading: readingFromMeasure(ref, mi), note: '' }, usage: null, costUsd: 0.001, model: spec };
+  } });
+  try {
+    const { state } = await runHillclimb({ kandidaten: 1, runden: 1, ja: true }, {
+      sets: { train: train.map((p) => ({ dir, piece: p })), holdout: [], trainDir: dir, holdDir: null, hinweis: 'Test' },
+      laufDir: join(dir, 'lauf'), cacheDir: null, config: {}, sw: await loadSwitches(), homr: null, audiverisExe: null, log: () => {},
+      recognize: fakeRecognize(), operatorFactory: scriptedOperator([[{ pfad: 'korrektur.an', wert: 'true' }]]), providerFactory,
+      ask: (real) => (spec, req, ctx) => real(spec, { ...req, meta: { slug: ctx.slug } }, ctx),
+    });
+    const h = state.historie[0];
+    assert.equal(state.annahme.modus, 'pruefteil');
+    assert.ok(h.entscheid.delta > 0 && h.entscheid.risiko <= 0.05, 'erste Messung sieht überzeugend aus');
+    assert.equal(h.bestaetigung.delta, 0);
+    assert.equal(h.angenommen, false);
+    assert.match(h.grund, /nicht bestätigt/);
+    assert.equal(state.aktuell.hash, state.start.hash);
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
 
@@ -319,7 +439,7 @@ test('Demo: Abbruch an der Kostengrenze wird nicht gewertet, Fortsetzen misst di
   const dir = await mkdtemp(join(tmpdir(), 'leggio-hcdemo-'));
   const op = () => async ({ k }) => ({ data: { hypothese: 'Test', aenderungen: [k === 0 ? { pfad: 'korrektur.an', wert: 'true' } : { pfad: 'konsens.modus', wert: '"regel"' }], erwartung: '', risiko: '' }, model: 'test-operator', costUsd: 0 });
   try {
-    const r1 = await runDemo({ runden: 1, kandidaten: 2, 'max-kosten': 0.2 }, { log: () => {}, dir, operatorFactory: op() });
+    const r1 = await runDemo({ runden: 1, kandidaten: 2, 'max-kosten': 0.2 }, { log: () => {}, dir, kopien: 1, operatorFactory: op() });
     assert.equal(r1.state.historie.length, 2);
     assert.ok(r1.state.historie.every((h) => h.unvollstaendig && !h.angenommen), 'Runde wegen Kostengrenze nicht gewertet');
     assert.ok(r1.state.hinweise.some((h) => /Kostengrenze erreicht, Messungen unvollständig/.test(h)));

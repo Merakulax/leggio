@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 /**
  * Leggio – Hill-Climb der Einlese-Kette: Ein Operator-Modell schlägt Änderungen am Rezept vor
- * (tools/bench/rezept.mjs), jede wird auf den Trainingsstücken gemessen, nur Verbesserungen bleiben.
- * Ein Holdout-Satz, den der Operator nie sieht, zeigt, ob die Verbesserungen verallgemeinern.
+ * (tools/bench/rezept.mjs), jede wird auf den Trainingsstücken gemessen, nur belegte Verbesserungen
+ * bleiben (tools/bench/annahme.mjs): Der Operator sieht nur den Zeige-Teil des Trainings, über die Annahme
+ * entscheidet der verdeckte Prüf-Teil. Ein Holdout-Satz zeigt am Ende, ob die Verbesserungen verallgemeinern.
  *
  *   npm run hillclimb -- --demo                      Selbsttest ohne Audiveris und ohne Kosten
  *   npm run hillclimb -- --nur-schaetzen             Start messen (ohne KI) und Kosten je Runde schätzen
@@ -19,11 +20,13 @@
  *   --kandidaten 3           Operatoren je Runde, parallel, jeder mit eigenem Schwerpunkt; alle Kandidaten parallel gemessen
  *   --runden 8               höchstens so viele Runden (in diesem Aufruf)
  *   --geduld 3               Abbruch nach so vielen Runden ohne Verbesserung
- *   --min-gewinn <n>         so viele Takte mehr richtig, damit ein Kandidat angenommen wird (Standard max(1, 0,5 % der Takte))
+ *   --min-gewinn <n>         so viele Takte mehr richtig braucht ein Kandidat im Prüf-Teil mindestens (Standard max(1, 0,5 % der Takte))
+ *   --alpha 0.05             höchstens so groß darf das Risiko je Runde sein, dass ein angenommener Gewinn Zufall ist
+ *   --pruef-anteil 0.5       Anteil der Trainingswerke im Prüf-Teil (--alpha und --pruef-anteil gelten für den ganzen Lauf)
  *   --max-kosten 10          Obergrenze in $ für alles (Pipeline-KI + Operator) in diesem Lauf
  *   --frage-ab 3             ist eine Runde teurer geschätzt, hält der Lauf an und wartet auf --ja
  *   --ja                     Schätzung über --frage-ab akzeptieren
- *   --holdout-modus jede|ende  Holdout nach jeder Annahme messen (Standard) oder nur am Anfang und Ende
+ *   --holdout-modus ende|jede  Holdout nur am Anfang und Ende messen (Standard) oder nach jeder Annahme
  *   --holdout-anteil 0.3     nur beim Hash-Split
  *   --max-stuecke <n>        je Teil höchstens n Stücke (stabil gewählt)
  *   --start <rezept.json>    eigenes Start-Rezept
@@ -49,6 +52,7 @@ import { toMarkdown, toHtml, fmtPct, fmtUsd } from './bench/report.mjs';
 import { START_REZEPT, PIPELINE_MODELLE, katalog, applyChanges, normalize, hashOf, diffRezept, llmSchritte } from './bench/rezept.mjs';
 import { prepareContext, runPipeline, bewertePipeline, bewerte, summiere } from './bench/pipeline.mjs';
 import { cachedProvider, limiter } from './bench/llmcache.mjs';
+import { jeWerk, mindestWerke, teileTraining, urteil, vergleiche } from './bench/annahme.mjs';
 import { DEFAULT_OPERATOR, DEFAULT_OPERATOR_ERSATZ, SCHWERPUNKTE, OPERATOR_SYSTEM, operatorPrompt, operatorSchema, askOperator } from './bench/operator.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -77,9 +81,17 @@ const int = (v, d, min, name) => {
   if (!Number.isInteger(n) || n < min) throw new Error(`--${name} braucht eine ganze Zahl ≥ ${min} (bekommen: ${v === true ? 'nichts' : v})`);
   return n;
 };
+const anteil = (v, d, name) => {
+  const n = num(v, d);
+  if (!(n > 0 && n < 1)) throw new Error(`--${name} braucht eine Zahl zwischen 0 und 1 (bekommen: ${v})`);
+  return n;
+};
 const list = (v) => (typeof v === 'string' ? v.split(',').map((s) => s.trim()).filter(Boolean) : null);
 const h32 = (s) => parseInt(createHash('sha256').update(String(s)).digest('hex').slice(0, 8), 16);
 const pct = (x) => fmtPct(x);
+const komma = (x, d = 1) => String(Number(Number(x).toFixed(d))).replace('.', ',');
+const plus = (x) => `${x > 0 ? '+' : ''}${komma(x)}`;
+const fmtRisiko = (p) => (p === null || p === undefined ? '–' : p < 0.001 ? '< 0,1 %' : `${komma(100 * p)} %`);
 
 // ---------------------------------------------------------------------------------------------
 // Daten
@@ -157,8 +169,10 @@ export async function makeEnv(opts, deps = {}) {
   const mod = deps.providerFactory ? null : await loadProvidersModule();
   const prices = { ...(mod?.PRICES || {}), ...EXTRA_PRICES };
   const providers = new Map();
-  async function getProvider(spec) {
-    if (providers.has(spec)) return providers.get(spec);
+  /** salt: eigener Zwischenspeicher für Wiederholungsmessungen (dieselbe Anfrage wird dann neu gestellt). */
+  async function getProvider(spec, salt = '') {
+    const key = `${salt}|${spec}`;
+    if (providers.has(key)) return providers.get(key);
     let base;
     if (deps.providerFactory) base = await deps.providerFactory(spec);
     else {
@@ -176,9 +190,9 @@ export async function makeEnv(opts, deps = {}) {
       budget.spentUsd += c;
       return { ...r, costUsd: c, gebucht: true };
     }) };
-    const cached = cachedProvider(limited, cacheDir, { stats: cacheStats, costOf: (r) => costOf({ model: base.model }, r, false) });
+    const cached = cachedProvider(limited, cacheDir, { salt, stats: cacheStats, costOf: (r) => costOf({ model: base.model }, r, false) });
     const p = { provider: base.provider, model: base.model, prices, stats: cacheStats, ask: (req) => cached.ask(req) };
-    providers.set(spec, p);
+    providers.set(key, p);
     return p;
   }
   const costOf = (p, r, zaehlen = true) => {
@@ -189,10 +203,10 @@ export async function makeEnv(opts, deps = {}) {
     return 0;
   };
   /** Pipeline-KI mit Budget: null bei Grenze/Fehler (die Stufe arbeitet dann ohne Antwort weiter). */
-  async function ask(spec, req) {
+  const askMit = (salt) => async (spec, req) => {
     if (budget.stopped || budget.spentUsd >= budget.limitUsd) { budget.stopGrund ||= 'Kostengrenze erreicht'; budget.stopped = true; budget.skipped++; return null; }
     try {
-      const p = await getProvider(spec);
+      const p = await getProvider(spec, salt);
       const r = await p.ask(req);
       budget.calls++;
       const c = costOf(p, r); // Zwischenspeicher-Treffer: 0
@@ -206,31 +220,36 @@ export async function makeEnv(opts, deps = {}) {
       if (isAuthError(e)) { budget.stopped = true; budget.stopGrund ||= `KI-Zugang fehlt: ${String(e.message).slice(0, 160)}`; }
       return null;
     }
-  }
+  };
   /** Provider-Hülle für kiDetector (zählt die Kosten je Stück mit; schon gebuchte Kosten gibt sie als 0 weiter, sonst bucht kiDetector sie doppelt). */
-  function provider(spec, _ctx, kosten) {
-    return {
-      model: spec, prices,
-      async ask(req) {
-        const p = await getProvider(spec);
-        const r = await p.ask(req);
-        const c = costOf(p, r);
-        if (kosten) kosten.usd += c;
-        return { ...r, costUsd: r.gebucht ? 0 : c };
-      },
-    };
-  }
+  const providerMit = (salt) => (spec, _ctx, kosten) => ({
+    model: spec, prices,
+    async ask(req) {
+      const p = await getProvider(spec, salt);
+      const r = await p.ask(req);
+      const c = costOf(p, r);
+      if (kosten) kosten.usd += c;
+      return { ...r, costUsd: r.gebucht ? 0 : c };
+    },
+  });
+  // deps.ask/deps.provider umhüllen die echten Funktionen (Demo/Tests), Budget und Zwischenspeicher bleiben aktiv
+  const ki = (salt) => ({
+    ask: deps.ask ? deps.ask(askMit(salt)) : askMit(salt),
+    provider: deps.provider ? deps.provider(providerMit(salt)) : providerMit(salt),
+  });
   let homr = deps.homr !== undefined ? deps.homr : null;
   if (deps.homr === undefined) {
     try { const m = await import('./bench/homr.mjs'); const cmd = await m.homrCommand?.(); homr = cmd ? { ...m, cmd } : null; } catch { homr = null; }
   }
   const audiverisExe = deps.audiverisExe !== undefined ? deps.audiverisExe : findAudiveris(config.audiverisPath);
-  return {
+  const env = {
     log, sw, budget, prices, cacheStats, getProvider, audiverisExe, homr,
     audMutex: limiter(1), timeoutMs: num(opts.timeout, 30) * 60e3,
-    // deps.ask/deps.provider umhüllen die echten Funktionen (Demo/Tests), Budget und Zwischenspeicher bleiben aktiv
-    ask: deps.ask ? deps.ask(ask) : ask, provider: deps.provider ? deps.provider(provider) : provider, recognize: deps.recognize || null,
+    ...ki(''), recognize: deps.recognize || null,
   };
+  /** Dieselbe Umgebung, aber alle KI-Anfragen werden neu gestellt (misst die Streuung des Modells mit). */
+  env.wiederholung = () => ({ ...env, ...ki('wiederholung') });
+  return env;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -253,6 +272,7 @@ export async function evaluate(rezept, ctxs, env, { beispiele = false, ausgabeDi
     const ref = await ctx.refText();
     const b = bewertePipeline(ref, res, { beispiele });
     b.kategorie = ctx.meta.kategorie || 'ohne Kategorie';
+    b.werk = ctx.werk ?? ctx.slug;
     if (b.fehler) b.nennerFallback = ctx.refNenner;
     if (beispiele && b.beispiele) for (const x of b.beispiele) x.stueck = ctx.slug;
     // Profil für die Kostenschätzung des nächsten Schritts
@@ -305,7 +325,7 @@ export function estimateCost(rezept, bewertungen, prices) {
 }
 
 /** Grobe Kostenschätzung für typische nächste Schritte (für --nur-schaetzen und die Freigabe-Frage). */
-export function schaetzung(rezept, bewertungen, prices, { operatorSpec = DEFAULT_OPERATOR, K = 3, runden = 8, holdShare = 0 } = {}) {
+export function schaetzung(rezept, bewertungen, prices, { operatorSpec = DEFAULT_OPERATOR, K = 3, runden = 8, wiederholShare = 0, holdShare = 0, holdoutModus = 'ende' } = {}) {
   const opP = priceFor(operatorSpec, prices);
   const opUsd = opP ? (EST.operator[0] * opP[0] + EST.operator[1] * opP[1]) / 1e6 : null;
   const varianten = [
@@ -319,29 +339,41 @@ export function schaetzung(rezept, bewertungen, prices, { operatorSpec = DEFAULT
   const je = varianten.map(([name, patch]) => ({ name, ...estimateCost(normalize(merge(rezept, patch)), bewertungen, prices) }));
   const n = bewertungen.length;
   const teuerste = Math.max(...je.map((x) => x.usd));
-  const rundeMax = K * teuerste * (1 + holdShare) + (opUsd || 0) * K;
+  const rundeMax = teuerste * (K * (1 + wiederholShare) + (holdoutModus === 'jede' ? holdShare : 0)) + (opUsd || 0) * K;
+  const laufMax = rundeMax * runden + (holdoutModus === 'jede' ? 0 : teuerste * holdShare);
   const zeilen = [
     `\nKostenschätzung (ohne Zwischenspeicher-Treffer, eher zu hoch) für ${n} Trainingsstücke:`,
     ...je.map((x) => `  ${x.name}: ≈ ${fmtUsd(x.usd)} je Messung (${x.calls} Anfragen)`),
     `  Operator ${operatorSpec}: ${opUsd === null ? 'Preis unbekannt' : `≈ ${fmtUsd(opUsd)} je Vorschlag`}`,
-    `  Eine Runde mit ${K} Kandidaten kostet höchstens ≈ ${fmtUsd(rundeMax)} (alle mit der teuersten Variante, Holdout eingerechnet);`,
-    `  ${runden} Runden also höchstens ≈ ${fmtUsd(rundeMax * runden)}. Kostenlose Kandidaten (Schalter, Konsens, Auto-Fix) kosten nur den Operator.`,
+    `  Eine Runde mit ${K} Kandidaten kostet höchstens ≈ ${fmtUsd(rundeMax)} (alle mit der teuersten Variante, Bestätigungsmessungen eingerechnet);`,
+    `  ${runden} Runden mit Holdout also höchstens ≈ ${fmtUsd(laufMax)}. Kostenlose Kandidaten (Schalter, Konsens, Auto-Fix) kosten nur den Operator.`,
   ];
   const unbekannt = [...new Set(je.flatMap((x) => x.unbekannt))];
   if (unbekannt.length) zeilen.push(`  Achtung: kein Preis für ${unbekannt.join(', ')} – als 0 $ gerechnet; Kandidaten damit warten immer auf --ja.`);
-  return { stuecke: n, operatorUsd: opUsd, varianten: je.map(({ name, usd, calls }) => ({ name, usd, calls })), rundeMaxUsd: rundeMax, laufMaxUsd: rundeMax * runden, zeilen };
+  return { stuecke: n, operatorUsd: opUsd, varianten: je.map(({ name, usd, calls }) => ({ name, usd, calls })), rundeMaxUsd: rundeMax, laufMaxUsd: laufMax, zeilen };
 }
 
 // ---------------------------------------------------------------------------------------------
 // Bericht
 
 function statusRows(state) {
-  const rows = [['0', 'Start', `${state.start.train.korrekt}/${state.start.train.nenner} (${pct(state.start.train.taktGenau)})`, '–', state.start.holdout ? `${pct(state.start.holdout.taktGenau)}` : '–', fmtUsd(state.start.train.kostenUsd), '–', 'Start']];
+  const teil = (t) => (t ? `${t.korrekt}/${t.nenner} (${pct(t.taktGenau)})` : '–');
+  const rows = [['0', 'Start', teil(state.start.zeige), '–', '–', '–', state.start.holdout ? pct(state.start.holdout.taktGenau) : '–', fmtUsd(state.start.train.kostenUsd), '–', 'Start']];
   for (const h of state.historie) {
-    rows.push([`${h.runde}.${h.kandidat}`, h.aenderung, h.train ? `${h.train.korrekt}/${h.train.nenner} (${pct(h.train.taktGenau)})` : '–', h.delta === null || h.delta === undefined ? '–' : `${h.delta > 0 ? '+' : ''}${h.delta}`,
-      h.holdout ? pct(h.holdout.taktGenau) : '', h.train ? fmtUsd(h.train.kostenUsd) : '–', h.operatorModell || '', h.angenommen ? '**angenommen**' : (h.grund || 'verworfen')]);
+    const d = h.entscheid, w = h.bestaetigung; // Vergleiche auf dem Teil, der entscheidet
+    rows.push([`${h.runde}.${h.kandidat}`, h.aenderung, teil(h.zeige), Number.isFinite(h.delta) ? plus(h.delta) : '–',
+      d ? `${plus(d.delta)} (${d.besser} Werke besser, ${d.schlechter} schlechter)${w ? `; Wiederholung ${plus(w.delta)} (${w.besser}, ${w.schlechter})` : ''}` : '–',
+      `${fmtRisiko(d?.risiko)}${w ? `; ${fmtRisiko(w.risiko)}` : ''}`,
+      h.holdout ? pct(h.holdout.taktGenau) : '', h.kiUsd === undefined ? '–' : fmtUsd(h.kiUsd), h.operatorModell || '', h.angenommen ? '**angenommen**' : (h.grund || 'verworfen')]);
   }
   return rows;
+}
+
+/** Satz zur Annahme-Regel des Laufs (Bericht, Log). */
+function regelText(a, minGewinn) {
+  const ki = 'Bei Rezepten mit KI-Schritten muss der Gewinn zweimal bestehen, beim zweiten Mal mit neu gestellten Anfragen.';
+  if (a.modus === 'pruefteil') return `Annahme: Der Operator sieht ${a.werke.zeige} Trainingswerke, über die Annahme entscheiden ${a.werke.pruef} andere. Dort braucht ein Kandidat mindestens ${minGewinn} Takt(e) mehr und ein Zufallsrisiko von höchstens ${komma(100 * a.alpha)} % je Runde. ${ki}`;
+  return `Annahme ohne Absicherung über Werke: ${a.werke.zeige} Trainingswerke sind zu wenige für einen verdeckten Prüf-Teil (nötig: ${a.mindestWerke + 2}). Es zählt nur die Schwelle von ${minGewinn} Takt(en) auf dem ganzen Training; Gewinne können Zufall oder Überanpassung sein. ${ki}`;
 }
 
 export function buildReport(state, kat) {
@@ -351,34 +383,40 @@ export function buildReport(state, kat) {
   const s0 = state.start, cur = state.aktuell;
   const ho0 = s0.holdout, ho1 = cur.holdout;
   B.push({ p: `**Holdout (vom Operator nie gesehen):** ${ho0 ? `${pct(ho0.taktGenau)} (${ho0.korrekt}/${ho0.nenner} Takte)` : '–'} beim Start → ${ho1 ? `${pct(ho1.taktGenau)} (${ho1.korrekt}/${ho1.nenner})` : 'noch nicht gemessen'} mit dem aktuellen Rezept${ho1?.rezeptHash && ho1.rezeptHash !== cur.hash ? ' (Messung gehört zu einem älteren Rezept)' : ''}.` });
-  B.push({ p: `**Training:** ${pct(s0.train.taktGenau)} → ${pct(cur.train.taktGenau)} (${s0.train.korrekt} → ${cur.train.korrekt} von ${cur.train.nenner} Takten). Ø Noten-F1 ${s0.train.notenF1.toFixed(3)} → ${cur.train.notenF1.toFixed(3)}.` });
+  if (ho0?.werke && ho1?.werke && ho1.rezeptHash !== s0.hash) {
+    const v = vergleiche(ho0.werke, ho1.werke);
+    B.push({ p: `Holdout-Differenz: ${plus(v.delta)} Takte; ${v.besser} Werke besser, ${v.schlechter} schlechter, Zufallsrisiko ${fmtRisiko(v.p)}.` });
+  }
+  if (state.annahme.modus === 'pruefteil') B.push({ p: `**Prüf-Teil des Trainings (vom Operator nicht gesehen, entscheidet über die Annahme):** ${komma(s0.basis.korrekt)} → ${komma(cur.basis.korrekt)} von ${cur.basis.nenner} Takten.` });
+  B.push({ p: `**Training gesamt:** ${pct(s0.train.taktGenau)} → ${pct(cur.train.taktGenau)} (${s0.train.korrekt} → ${cur.train.korrekt} von ${cur.train.nenner} Takten). Ø Noten-F1 ${s0.train.notenF1.toFixed(3)} → ${cur.train.notenF1.toFixed(3)}.` });
   B.push({ list: [
     `Stücke: ${state.split.train.length} Training, ${state.split.holdout.length} Holdout (${state.splitHinweis})`,
     `Operator: ${state.operator}${state.operatorErsatzGenutzt ? ` (Ersatz genutzt: ${state.operatorErsatzGenutzt})` : ''}; ${state.kandidaten} Kandidaten je Runde parallel`,
     `Kosten bisher${state.demo ? ' (simuliert)' : ''}: ${fmtUsd(state.kosten.gesamtUsd)} (Pipeline-KI ${fmtUsd(state.kosten.pipelineUsd)}, Operator ${fmtUsd(state.kosten.operatorUsd)}); Zwischenspeicher: ${state.kosten.cacheHits || 0} Treffer, ${fmtUsd(state.kosten.gespartUsd || 0)} gespart`,
-    `Annahme-Schwelle: mindestens ${state.minGewinn} Takt(e) mehr richtig auf dem Training`,
+    regelText(state.annahme, state.minGewinn),
     `Status: ${state.status}`,
   ] });
   if (state.hinweise?.length) { B.push({ h: 2, text: 'Hinweise' }); B.push({ list: state.hinweise.slice(-20) }); }
   B.push({ h: 2, text: 'Runden' });
-  B.push({ table: { head: ['Runde', 'Änderung', 'Training richtig', 'Δ Takte', 'Holdout', 'KI-Kosten Training', 'Operator', 'Ergebnis'], rows: statusRows(state) },
-    note: 'Holdout steht nur bei angenommenen Kandidaten (und beim Start). Δ = Takte mehr richtig als das bis dahin beste Rezept.' });
+  B.push({ table: { head: ['Runde', 'Änderung', `${state.annahme.modus === 'pruefteil' ? 'Zeige-Teil' : 'Training'} richtig`, 'Δ Takte', 'Entscheidung: Δ Takte', 'Zufallsrisiko', 'Holdout', 'KI-Kosten', 'Operator', 'Ergebnis'], rows: statusRows(state) },
+    note: 'Δ = Takte mehr richtig als das bis dahin beste Rezept. „Entscheidung“ ist der Vergleich, der über die Annahme entscheidet (Prüf-Teil, bei zu wenigen Werken das ganze Training); „–“ heißt, schon im sichtbaren Teil kein Gewinn. Zufallsrisiko: So oft käme ein solcher Gewinn auch ohne echte Wirkung heraus, mal Zahl der geprüften Kandidaten dieser Runde.' });
   const d = diffRezept(normalize(s0.rezept || START_REZEPT), cur.rezept, kat);
   B.push({ h: 2, text: 'Aktuelles Rezept gegenüber dem Start' });
   B.push({ list: d.length ? d : ['(unverändert)'] });
   const st = cur.train.stufen || {};
   if (Object.keys(st).length) {
-    B.push({ h: 3, text: 'Wirkung der Stufen (Training, aktuelles Rezept)' });
+    B.push({ h: 3, text: 'Wirkung der Stufen (Training gesamt, aktuelles Rezept)' });
     B.push({ table: { head: ['Stufe', 'danach richtig', 'geändert', 'falsch → richtig', 'richtig → falsch', 'falsch geblieben'], rows: Object.entries(st).map(([n, v]) => [n, v.nenner ? `${v.korrekt}/${v.nenner}` : '–', ...(n === 'erkennung' ? ['–', '–', '–', '–'] : [String(v.geaendert), String(v.repariert), String(v.verschlechtert), String(v.falschGeblieben)])]) } });
   }
   if (state.jeKategorie?.length) {
-    B.push({ h: 3, text: 'Je Kategorie (Training, aktuelles Rezept)' });
+    B.push({ h: 3, text: `Je Kategorie (${state.annahme.modus === 'pruefteil' ? 'Zeige-Teil' : 'Training'}, aktuelles Rezept)` });
     B.push({ table: { head: ['Kategorie', 'Stücke', 'Taktgenauigkeit'], rows: state.jeKategorie.map((k) => [k.kategorie, String(k.stuecke), `${pct(k.taktGenau)} (${k.korrekt}/${k.nenner})`]) } });
   }
   B.push({ h: 2, text: 'Wie lesen?' });
   B.push({ list: [
     'Entscheidend ist der Holdout: Steigt nur das Training, hat der Operator sich an die Trainingsstücke angepasst (Überanpassung).',
-    'KI-Antworten werden zwischengespeichert: Ein Rezept zweimal messen kostet nichts und ergibt dasselbe. Die Zufallsstreuung des Modells steckt einmalig in den gespeicherten Antworten – kleine Gewinne (wenige Takte) können Glück sein.',
+    'Das Zufallsrisiko gilt je Runde. Über viele Runden kann trotzdem einmal ein Glückstreffer durchrutschen; darum entscheidet am Ende der Holdout.',
+    'KI-Antworten werden zwischengespeichert; dieselbe Anfrage kostet nur einmal. Nur die Bestätigungsmessung vor einer Annahme fragt bewusst neu, damit eine glückliche Antwort allein nicht reicht.',
     'Bei wenigen Stücken schwanken die Zahlen stark. Erst mit Dutzenden Stücken im Holdout ist ein Unterschied von wenigen Prozentpunkten belastbar.',
     'Die Wahrheit ist die Referenz-MusicXML. Weicht sie vom Druck ab (Editionsunterschiede, ausgeschriebene Wiederholungen), zählt das als Fehler.',
   ] });
@@ -395,6 +433,29 @@ async function writeReport(laufDir, state, kat) {
 // Hauptlauf
 
 const slim = (s) => ({ korrekt: s.korrekt, nenner: s.nenner, taktGenau: s.taktGenau, notenF1: s.notenF1, kostenUsd: s.kostenUsd, fehlerhafteLaeufe: s.fehlerhafteLaeufe, stufen: s.stufen, verdacht: s.verdacht, byType: s.byType, fehlend: s.fehlend, extra: s.extra, vorschlagHit: s.vorschlagHit, vorschlagRef: s.vorschlagRef, fehlerOhneVerdacht: s.fehlerOhneVerdacht, stuecke: s.stuecke });
+
+/** Fassung von _state.json; 2 = mit Zeige-/Prüf-Teil. */
+const STATE_VERSION = 2;
+
+/** Messung eines Teils für den Zustand: Summen und richtige Takte je Werk. */
+const teilStand = (ev) => ({ ...slim(ev.summe), werke: jeWerk(ev.bewertungen) });
+
+/** Messung eines Rezepts auf dem Training: gesamt, je Teil und als Vergleichsbasis für die nächste Annahme. */
+function stand(zeige, pruef) {
+  const z = teilStand(zeige), p = pruef ? teilStand(pruef) : null;
+  const { korrekt, nenner, werke } = p || z;
+  // basis.messungen: richtige Takte je Werk, eine Messung oder (nach einer Bestätigung) zwei
+  return { train: slim(summiere([...zeige.bewertungen, ...(pruef?.bewertungen || [])])), zeige: z, pruef: p, basis: { korrekt, nenner, messungen: [werke] } };
+}
+
+/** Trainingsstücke nach dem im Zustand festgehaltenen Schnitt teilen: [Zeige-Teil, Prüf-Teil]. */
+function teilen(state, ctxs) {
+  const pruef = new Set(state.annahme.pruef);
+  return [ctxs.filter((c) => !pruef.has(c.slug)), ctxs.filter((c) => pruef.has(c.slug))];
+}
+
+/** KI-Kosten aller Messungen eines Kandidaten. */
+const kiUsd = (g) => [g.zeige, g.pruef, g.wdh].reduce((a, ev) => a + (ev?.summe.kostenUsd || 0), 0);
 
 /**
  * @param {object} opts  Optionen (siehe Kopf)
@@ -417,9 +478,9 @@ export async function runHillclimb(opts = {}, deps = {}) {
   const ersatzSpec = opts['operator-ersatz'] && opts['operator-ersatz'] !== true ? String(opts['operator-ersatz']) : DEFAULT_OPERATOR_ERSATZ;
   const K = Math.min(SCHWERPUNKTE.length, int(opts.kandidaten, 3, 1, 'kandidaten'));
   if (num(opts.kandidaten, 3) > K) log(`Hinweis: höchstens ${SCHWERPUNKTE.length} Kandidaten je Runde (so viele Schwerpunkte gibt es).`);
-  const holdoutModus = opts['holdout-modus'] === 'ende' ? 'ende' : 'jede';
+  const holdoutModus = opts['holdout-modus'] === 'jede' ? 'jede' : 'ende';
 
-  const mk = (x) => { const c = prepareContext(x.dir, x.piece, { canRender }); return c; };
+  const mk = (x) => { const c = prepareContext(x.dir, x.piece, { canRender }); c.werk = basisOf(x.piece); return c; };
   const trainCtx = sets.train.map(mk), holdCtx = sets.holdout.map(mk);
   for (const c of [...trainCtx, ...holdCtx]) {
     const ref = await c.refText();
@@ -430,32 +491,49 @@ export async function runHillclimb(opts = {}, deps = {}) {
   let state;
   if (existsSync(stateFile)) {
     state = JSON.parse(await readFile(stateFile, 'utf8'));
+    if (state.version !== STATE_VERSION) throw new Error(`Der Lauf in ${laufDir} stammt von einer älteren Fassung ohne Prüf-Teil und lässt sich nicht fortsetzen – neuen Lauf mit --lauf <name> starten (Erkennungen und KI-Antworten bleiben im Zwischenspeicher).`);
     log(`Lauf wird fortgesetzt (Runde ${state.runde}, bestes Rezept ${state.aktuell.hash}).`);
     const same = JSON.stringify(state.split.train) === JSON.stringify(trainCtx.map((c) => c.slug)) && JSON.stringify(state.split.holdout) === JSON.stringify(holdCtx.map((c) => c.slug));
     if (!same) throw new Error('Die Stückauswahl hat sich seit Beginn des Laufs geändert – neuen Lauf mit --lauf <name> starten, sonst sind die Zahlen nicht vergleichbar.');
     state.status = 'läuft';
+    if (state.annahme.modus === 'pruefteil' && state.annahme.werke.pruef < mindestWerke(K, state.annahme.alpha)) log(`Hinweis: Mit ${K} Kandidaten je Runde sind ${state.annahme.werke.pruef} Werke im Prüf-Teil knapp – eine Annahme gelingt nur, wenn wenige davon bis zum Prüf-Teil kommen.`);
   } else {
+    const alpha = anteil(opts.alpha, 0.05, 'alpha');
+    const noetig = mindestWerke(K, alpha);
+    const teile = teileTraining(trainCtx.map((c) => ({ werk: c.werk, kategorie: c.meta.kategorie || '' })), { anteil: anteil(opts['pruef-anteil'], 0.5, 'pruef-anteil'), mindestens: noetig });
     const start = normalize(opts.start ? JSON.parse(await readFile(resolve(String(opts.start)), 'utf8')) : START_REZEPT);
     state = {
-      version: 1, lauf, demo: !!deps.demo, erstellt: new Date().toISOString(), operator: operatorSpec, operatorErsatz: ersatzSpec, kandidaten: K,
+      version: STATE_VERSION, lauf, demo: !!deps.demo, erstellt: new Date().toISOString(), operator: operatorSpec, operatorErsatz: ersatzSpec, kandidaten: K,
       split: { train: trainCtx.map((c) => c.slug), holdout: holdCtx.map((c) => c.slug) }, splitHinweis: sets.hinweis,
       runde: 0, historie: [], hinweise: [], kosten: { pipelineUsd: 0, operatorUsd: 0, gesamtUsd: 0 }, status: 'Start wird gemessen',
       start: null, aktuell: null, minGewinn: null,
+      annahme: {
+        modus: teile ? 'pruefteil' : 'einfach', alpha, mindestWerke: noetig,
+        werke: { zeige: teile ? teile.zeige.size : new Set(trainCtx.map((c) => c.werk)).size, pruef: teile ? teile.pruef.size : 0 },
+        pruef: teile ? trainCtx.filter((c) => teile.pruef.has(c.werk)).map((c) => c.slug) : [],
+      },
     };
     log('\nRunde 0: Start-Rezept messen …');
-    const tr = await evaluate(start, trainCtx, env, { beispiele: true, ausgabeDir: join(laufDir, 'ausgaben', hashOf(start), 'train') });
+    const [zeigeCtx, pruefCtx] = teilen(state, trainCtx);
+    const outDir = join(laufDir, 'ausgaben', hashOf(start), 'train');
+    const ze = await evaluate(start, zeigeCtx, env, { beispiele: true, ausgabeDir: outDir });
+    const pr = pruefCtx.length ? await evaluate(start, pruefCtx, env, { ausgabeDir: outDir }) : null;
     const ho = holdCtx.length ? await evaluate(start, holdCtx, env, { ausgabeDir: join(laufDir, 'ausgaben', hashOf(start), 'holdout') }) : null;
-    state.start = { rezept: start, hash: hashOf(start), train: slim(tr.summe), holdout: ho ? { ...slim(ho.summe), rezeptHash: hashOf(start) } : null };
-    state.aktuell = { rezept: start, hash: hashOf(start), train: slim(tr.summe), holdout: state.start.holdout, runde: 0 };
-    state.jeKategorie = tr.jeKategorie;
-    state.minGewinn = opts['min-gewinn'] !== undefined ? int(opts['min-gewinn'], 1, 0, 'min-gewinn') : Math.max(1, Math.ceil(0.005 * tr.summe.nenner));
-    await writeFile(join(laufDir, 'start-bewertung.json'), JSON.stringify(tr.bewertungen, null, 2));
-    state._train = tr.bewertungen; // nur im Speicher
-    log(`  Training: ${pct(tr.summe.taktGenau)} (${tr.summe.korrekt}/${tr.summe.nenner} Takte), Holdout: ${ho ? pct(ho.summe.taktGenau) : '–'}`);
+    state.start = { rezept: start, hash: hashOf(start), ...stand(ze, pr), holdout: ho ? { ...teilStand(ho), rezeptHash: hashOf(start) } : null };
+    state.aktuell = { ...state.start, runde: 0 };
+    state.jeKategorie = ze.jeKategorie;
+    state.minGewinn = opts['min-gewinn'] !== undefined ? int(opts['min-gewinn'], 1, 0, 'min-gewinn') : Math.max(1, Math.ceil(0.005 * state.start.basis.nenner));
+    state._bew = { zeige: ze.bewertungen, pruef: pr?.bewertungen || [] }; // nur im Speicher
+    await writeFile(join(laufDir, 'start-bewertung.json'), JSON.stringify(state._bew, null, 2));
+    log(`  Training: ${pct(state.start.train.taktGenau)} (${state.start.train.korrekt}/${state.start.train.nenner} Takte), Holdout: ${ho ? pct(ho.summe.taktGenau) : '–'}`);
+    if (!teile) state.hinweise.push(regelText(state.annahme, state.minGewinn));
+    log(`  ${teile ? '' : 'ACHTUNG: '}${regelText(state.annahme, state.minGewinn)}`);
   }
-  const currentTrain = state._train || (existsSync(join(laufDir, 'aktuell-bewertung.json')) ? JSON.parse(await readFile(join(laufDir, 'aktuell-bewertung.json'), 'utf8')) : JSON.parse(await readFile(join(laufDir, 'start-bewertung.json'), 'utf8')));
-  delete state._train;
-  let curTrainBew = currentTrain;
+  const aktuellFile = join(laufDir, 'aktuell-bewertung.json');
+  let curBew = state._bew || JSON.parse(await readFile(existsSync(aktuellFile) ? aktuellFile : join(laufDir, 'start-bewertung.json'), 'utf8'));
+  delete state._bew;
+  const [zeigeCtx, pruefCtx] = teilen(state, trainCtx);
+  const streng = state.annahme.modus === 'pruefteil';
   // Kosten früherer Aufrufe dieses Laufs (das Budget --max-kosten gilt je Aufruf)
   const vorher = { pipeline: state.kosten.pipelineUsd || 0, operator: state.kosten.operatorUsd || 0, hits: state.kosten.cacheHits || 0, gespart: state.kosten.gespartUsd || 0 };
   let operatorJetzt = 0;
@@ -465,14 +543,14 @@ export async function runHillclimb(opts = {}, deps = {}) {
     state.kosten.gesamtUsd = state.kosten.operatorUsd + state.kosten.pipelineUsd;
     state.kosten.cacheHits = vorher.hits + env.cacheStats.hits; state.kosten.gespartUsd = vorher.gespart + env.cacheStats.savedUsd;
     await writeFile(stateFile, JSON.stringify(state, null, 2));
-    await writeFile(join(laufDir, 'aktuell-bewertung.json'), JSON.stringify(curTrainBew, null, 2));
+    await writeFile(aktuellFile, JSON.stringify(curBew, null, 2));
     await writeFile(join(laufDir, 'bestes-rezept.json'), JSON.stringify(state.aktuell.rezept, null, 2));
     await writeReport(laufDir, state, kat);
   };
   await save();
 
   if (opts['nur-schaetzen']) {
-    state.schaetzung = schaetzung(state.aktuell.rezept, curTrainBew, env.prices, { operatorSpec, K, runden: num(opts.runden, 8), holdShare: holdCtx.length / Math.max(1, trainCtx.length) });
+    state.schaetzung = schaetzung(state.aktuell.rezept, [...curBew.zeige, ...curBew.pruef], env.prices, { operatorSpec, K, runden: num(opts.runden, 8), holdoutModus, holdShare: holdCtx.length / trainCtx.length, wiederholShare: (streng ? pruefCtx.length : zeigeCtx.length) / trainCtx.length });
     for (const z of state.schaetzung.zeilen) log(z);
     state.status = 'nur geschätzt';
     await save();
@@ -489,7 +567,7 @@ export async function runHillclimb(opts = {}, deps = {}) {
       log(`  Holdout unvollständig (${stopGrund(env.budget)}) – nicht gewertet`);
       return null;
     }
-    return { ...slim(hev.summe), rezeptHash: hash };
+    return { ...teilStand(hev), rezeptHash: hash };
   }
 
   const maxRunden = int(opts.runden, 8, 0, 'runden');
@@ -507,11 +585,11 @@ export async function runHillclimb(opts = {}, deps = {}) {
     log(`\nRunde ${runde}: ${K} Operator(en) fragen …`);
 
     // 1. Vorschläge (parallel, verschiedene Schwerpunkte)
-    const beispiele = roundRobin(curTrainBew.map((b) => b.beispiele || []), 30);
+    const beispiele = roundRobin(curBew.zeige.map((b) => b.beispiele || []), 30);
     const historieText = state.historie.map((h) => ({ runde: h.runde, kandidat: h.kandidat, aenderung: h.aenderung, ergebnis: h.ergebnisText }));
     const vorschlaege = await Promise.all(Array.from({ length: K }, async (_, k) => {
       const fokus = SCHWERPUNKTE[(runde - 1 + k) % SCHWERPUNKTE.length];
-      const prompt = operatorPrompt({ rezept: state.aktuell.rezept, kat, stand: state.aktuell.train, jeKategorie: state.jeKategorie, beispiele, historie: historieText, fokus, kostenGrenzeProStueck: num(opts['kosten-je-stueck'], 0.5), runde });
+      const prompt = operatorPrompt({ rezept: state.aktuell.rezept, kat, stand: state.aktuell.zeige, jeKategorie: state.jeKategorie, beispiele, historie: historieText, fokus, kostenGrenzeProStueck: num(opts['kosten-je-stueck'], 0.5), runde });
       const req = { system: OPERATOR_SYSTEM, content: [{ type: 'text', text: prompt }], schema: operatorSchema(Object.keys(kat)), maxTokens: 32000, effort: opts['operator-effort'] && opts['operator-effort'] !== true ? String(opts['operator-effort']) : 'high' };
       try {
         let r;
@@ -545,7 +623,9 @@ export async function runHillclimb(opts = {}, deps = {}) {
       const hash = hashOf(rezept);
       if (gesehen.has(hash)) { state.historie.push({ ...h, aenderung, rezeptHash: hash, grund: 'schon gemessen', ergebnisText: 'Dublette' }); continue; }
       gesehen.add(hash);
-      const est = estimateCost(rezept, curTrainBew, env.prices);
+      // Obergrenze: Zeige- und Prüf-Teil, dazu die Bestätigungsmessung auf dem Teil, der entscheidet
+      const est = estimateCost(rezept, [...curBew.zeige, ...curBew.pruef], env.prices);
+      est.usd += estimateCost(rezept, streng ? curBew.pruef : curBew.zeige, env.prices).usd;
       kandidaten.push({ h: { ...h, aenderung, rezeptHash: hash }, rezept, est });
       await writeFile(join(rdir, `kandidat-${v.k}.rezept.json`), JSON.stringify(rezept, null, 2));
     }
@@ -573,31 +653,66 @@ export async function runHillclimb(opts = {}, deps = {}) {
 
     // 4. Alle Kandidaten parallel messen
     const failedBefore = env.budget.skipped, errBefore = env.budget.errors.length;
-    const gemessen = await Promise.all(kandidaten.map(async (c) => {
-      const ev = await evaluate(c.rezept, trainCtx, env, { beispiele: true });
-      await writeFile(join(rdir, `kandidat-${c.h.kandidat}.bewertung.json`), JSON.stringify(ev.bewertungen, null, 2));
-      return { ...c, ev };
-    }));
-    const budgetCut = env.budget.skipped > failedBefore;
-    fehlerMelden(state, env.budget, errBefore, `Runde ${runde}`, log);
-    const cur = state.aktuell.train;
+    const gekappt = () => env.budget.skipped > failedBefore;
+    const cur = state.aktuell;
+    const gemessen = await Promise.all(kandidaten.map(async (c) => ({ ...c, zeige: await evaluate(c.rezept, zeigeCtx, env, { beispiele: true }) })));
     for (const g of gemessen) {
-      const s = g.ev.summe;
-      g.delta = s.korrekt - cur.korrekt;
-      g.h.train = slim(s);
-      g.h.delta = g.delta;
-      g.ok = !budgetCut && s.fehlerhafteLaeufe <= cur.fehlerhafteLaeufe;
+      g.h.zeige = slim(g.zeige.summe);
+      g.h.delta = g.zeige.summe.korrekt - cur.zeige.korrekt;
+      g.heil = g.zeige.summe.fehlerhafteLaeufe <= cur.zeige.fehlerhafteLaeufe;
     }
-    const best = gemessen.filter((g) => g.ok).sort((a, b) => b.delta - a.delta || a.ev.summe.kostenUsd - b.ev.summe.kostenUsd)[0];
-    const accept = best && best.delta >= state.minGewinn;
+    // Nur was schon im sichtbaren Teil gewinnt, kommt vor den Prüf-Teil: spart Kosten und Versuche.
+    const vorne = gemessen.filter((g) => g.heil && g.h.delta > 0);
+    if (streng && !gekappt()) {
+      await Promise.all(vorne.map(async (g) => {
+        g.pruef = await evaluate(g.rezept, pruefCtx, env);
+        g.heil = g.pruef.summe.fehlerhafteLaeufe <= cur.pruef.fehlerhafteLaeufe;
+      }));
+    }
+    const alt = cur.basis.messungen;
+    const pruefe = (g, i, feld, tests) => {
+      const v = vergleiche(alt[i] || alt[0], g.messungen[i]);
+      const u = urteil(v, { minGewinn: state.minGewinn, alpha: streng ? state.annahme.alpha : null, tests });
+      g.h[feld] = { delta: v.delta, besser: v.besser, schlechter: v.schlechter, risiko: u.risiko };
+      if (!u.ok) g.grund = feld === 'bestaetigung' ? `mit neuen KI-Antworten nicht bestätigt: ${u.grund}` : u.grund;
+      return u.ok;
+    };
+    // Erste Hürde. Verglichen wird mit der ersten Messung des bisherigen Rezepts: Beide teilen sich dieselben
+    // gespeicherten KI-Antworten, der Unterschied kommt also von der Änderung.
+    for (const g of vorne) if (g.heil && !gekappt()) { g.messungen = [jeWerk((g.pruef || g.zeige).bewertungen)]; g.ok = pruefe(g, 0, 'entscheid', vorne.length); }
+    // Der beste belegte Kandidat gewinnt. Sind KI-Schritte im Spiel, erst wenn der Gewinn auch mit neuen Antworten
+    // besteht: Die erste Messung wurde ja ausgewählt, weil sie gut war, und kann Glück mit den Antworten sein.
+    let best = null;
+    for (const g of vorne.filter((x) => x.ok).sort((a, b) => b.h.entscheid.delta - a.h.entscheid.delta || kiUsd(a) - kiUsd(b))) {
+      const mitKi = llmSchritte(g.rezept).length > 0;
+      if (mitKi) {
+        log(`  [${g.h.kandidat}] Bestätigung mit neuen KI-Antworten messen …`);
+        g.wdh = await evaluate(g.rezept, streng ? pruefCtx : zeigeCtx, env.wiederholung());
+        if (gekappt()) break;
+      }
+      if (mitKi || alt.length > 1) {
+        g.messungen.push(g.wdh ? jeWerk(g.wdh.bewertungen) : g.messungen[0]);
+        if (!pruefe(g, 1, 'bestaetigung', 1)) continue;
+      }
+      best = g;
+      break;
+    }
+    const budgetCut = gekappt();
+    fehlerMelden(state, env.budget, errBefore, `Runde ${runde}`, log);
+    const accept = !!best && !budgetCut;
     for (const g of gemessen) {
-      const ang = !!(accept && g === best);
+      await writeFile(join(rdir, `kandidat-${g.h.kandidat}.bewertung.json`), JSON.stringify({ zeige: g.zeige.bewertungen, pruef: g.pruef?.bewertungen || null, wiederholung: g.wdh?.bewertungen || null }, null, 2));
+      const ang = accept && g === best;
       g.h.angenommen = ang;
-      g.h.grund = ang ? 'angenommen' : budgetCut ? `unvollständig (${stopGrund(env.budget)})` : !g.ok ? 'mehr Pipeline-Fehler' : g === best ? `zu kleiner Gewinn (< ${state.minGewinn})` : 'schlechter als der beste Kandidat';
+      g.h.kiUsd = kiUsd(g);
+      g.h.grund = ang ? 'angenommen' : budgetCut ? `unvollständig (${stopGrund(env.budget)})` : !g.heil ? 'mehr Pipeline-Fehler' : g.grund || (g.h.delta > 0 ? 'schlechter als der beste Kandidat' : 'kein Gewinn');
       if (budgetCut) g.h.unvollstaendig = true;
-      g.h.ergebnisText = `${g.delta > 0 ? '+' : ''}${g.delta} Takte, KI ${fmtUsd(g.ev.summe.kostenUsd)} → ${ang ? 'angenommen' : 'verworfen'}${g.h.grund && !ang ? ` (${g.h.grund})` : ''}`;
+      // Das liest der Operator: Zahlen nur aus dem sichtbaren Teil, vom Prüf-Teil nur das Urteil
+      const verdeckt = streng && !budgetCut && g.heil && g.grund ? 'auf den verdeckten Prüfstücken nicht belegt' : g.h.grund;
+      g.h.ergebnisText = `${plus(g.h.delta)} Takte, KI ${fmtUsd(g.zeige.summe.kostenUsd)} → ${ang ? 'angenommen' : `verworfen (${verdeckt})`}`;
       state.historie.push(g.h);
-      log(`  [${g.h.kandidat}] ${g.h.aenderung}: ${g.h.ergebnisText}`);
+      const e = g.h.entscheid, w = g.h.bestaetigung;
+      log(`  [${g.h.kandidat}] ${g.h.aenderung}: ${plus(g.h.delta)} Takte${streng ? ' im Zeige-Teil' : ''}${streng && e ? `, ${plus(e.delta)} im Prüf-Teil (Zufallsrisiko ${fmtRisiko(e.risiko)})` : ''}${w ? `, Wiederholung ${plus(w.delta)}${streng ? ` (${fmtRisiko(w.risiko)})` : ''}` : ''}, KI ${fmtUsd(g.h.kiUsd)} → ${ang ? 'angenommen' : `verworfen (${g.h.grund})`}`);
     }
     if (accept) {
       ohneGewinn = 0;
@@ -607,13 +722,17 @@ export async function runHillclimb(opts = {}, deps = {}) {
         if (ho) {
           best.h.holdout = ho;
           const d0 = ho.korrekt - (state.aktuell.holdout?.korrekt ?? ho.korrekt);
-          if (d0 < 0) state.hinweise.push(`Runde ${runde}: Training +${best.delta}, aber Holdout ${d0} Takte – mögliche Überanpassung (${best.h.aenderung}).`);
+          if (d0 < 0) state.hinweise.push(`Runde ${runde}: Training ${plus(best.h.entscheid.delta)}, aber Holdout ${d0} Takte – mögliche Überanpassung (${best.h.aenderung}).`);
           log(`  Holdout: ${pct(ho.taktGenau)} (${ho.korrekt}/${ho.nenner})`);
         }
       }
-      state.aktuell = { rezept: best.rezept, hash: best.h.rezeptHash, train: best.h.train, holdout: ho || state.aktuell.holdout, runde };
-      state.jeKategorie = best.ev.jeKategorie;
-      curTrainBew = best.ev.bewertungen;
+      const neu = stand(best.zeige, best.pruef);
+      // Bei zwei Messungen steht im Bericht das Mittel; die erste allein wäre durch die Auswahl geschönt.
+      const summen = best.messungen.map((m) => Object.values(m).reduce((a, b) => a + b, 0));
+      neu.basis = { ...neu.basis, korrekt: summen.reduce((a, b) => a + b, 0) / summen.length, messungen: best.messungen };
+      state.aktuell = { rezept: best.rezept, hash: best.h.rezeptHash, ...neu, holdout: ho || state.aktuell.holdout, runde };
+      state.jeKategorie = best.zeige.jeKategorie;
+      curBew = { zeige: best.zeige.bewertungen, pruef: best.pruef?.bewertungen || [] };
     } else if (!budgetCut) ohneGewinn++; // abgebrochene Runde zählt nicht fürs Plateau
     if (budgetCut) state.hinweise.push(`Runde ${runde}: ${stopGrund(env.budget)}, Messungen unvollständig – nicht gewertet.`);
     state.runde = runde;
@@ -626,7 +745,11 @@ export async function runHillclimb(opts = {}, deps = {}) {
   if (holdCtx.length && state.aktuell.holdout?.rezeptHash !== state.aktuell.hash && !env.budget.stopped) {
     log('\nHoldout für das beste Rezept messen …');
     const ho = await measureHoldout(state.aktuell.rezept, state.aktuell.hash, 'Abschluss');
-    if (ho) state.aktuell.holdout = ho;
+    if (ho) {
+      state.aktuell.holdout = ho;
+      const v = vergleiche(state.start.holdout.werke, ho.werke);
+      if (v.delta <= 0) state.hinweise.push(`Abschluss: Auf dem Holdout ist das neue Rezept nicht besser als der Start (${plus(v.delta)} Takte) – die Gewinne aus dem Training verallgemeinern nicht.`);
+    }
   }
   if (state.status === 'läuft') state.status = `beendet nach Runde ${state.runde}`;
   await save();

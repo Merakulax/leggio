@@ -3,18 +3,22 @@
  *
  *   npm run hillclimb -- --demo [--runden 4] [--kandidaten 3]
  *
- * Prüft das Zusammenspiel der ganzen Schleife mit echten Bausteinen: echte PDFs (Menuett aus samples/,
- * Rondo und Wiegenlied mit Verovio gesetzt), echtes Rendering, echte Pixel-/Regelprüfung, echter
- * Konsens/Auto-Fix/Takt-Ersatz, echter KI-Zwischenspeicher, Budget und Bericht.
+ * Prüft das Zusammenspiel der ganzen Schleife mit echten Bausteinen: echte PDFs (Menuett, Rondo und
+ * Wiegenlied aus samples/), echtes Rendering, echte Pixel-/Regelprüfung, echter Konsens/Auto-Fix/
+ * Takt-Ersatz, echter KI-Zwischenspeicher, Budget, Prüf-Teil und Bericht.
+ * Damit genug „Werke“ für den Prüf-Teil da sind, liegt jedes der drei Stücke mehrfach im Demo-Korpus,
+ * jede Kopie mit eigenen simulierten Fehlern.
  * Simuliert sind nur die Eingänge, die im Container fehlen:
  *   - „Audiveris“ und „homr“ = Referenz mit eingebauten Fehlern (je Stück fest, verschieden je Engine)
  *   - die Pipeline-KI (Korrektur, Schiedsrichter, Validator, Vorabscan) kennt die Referenz und liegt
- *     je nach Modell/Effort/Kontext mit fester Wahrscheinlichkeit richtig
+ *     je nach Modell/Effort/Kontext mit fester Wahrscheinlichkeit richtig; wird dieselbe Anfrage
+ *     noch einmal gestellt (Bestätigungsmessung), würfelt sie neu
  *   - der Operator schlägt Änderungen aus einer festen Liste vor
  * Kosten werden aus geschätzten Token und Listenpreisen simuliert – bezahlt wird nichts.
  * Die Zahlen sagen nichts über Audiveris oder Claude; sie zeigen nur, dass die Mechanik stimmt.
  */
 
+import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
@@ -28,37 +32,39 @@ import { loadSwitches } from './audiveris-run.mjs';
 import { readingFromMeasure, readingToText } from './takt.mjs';
 import { KORREKTUR_SCHEMA } from './korrektur.mjs';
 import { ARBITER_SCHEMA } from './detectors.mjs';
-import { hash32, makeRng } from './synth.mjs';
+import { requestKey } from './llmcache.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+
+const hash32 = (s) => createHash('sha256').update(String(s)).digest().readUInt32LE(0);
+
+/** Zufallsgenerator mit festem Startwert (mulberry32): gleicher Seed → gleiche Fehler. */
+function makeRng(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 2 ** 32;
+  };
+}
 
 // ---------------------------------------------------------------------------------------------
 // Demo-Korpus
 
-/**
- * Demo-Stücke anlegen: Training = Menuett (Original-PDF) + Rondo (Verovio-Druck),
- * Holdout = Wiegenlied (Verovio-Druck). Ohne Verovio nur das Menuett (dann ohne Holdout).
- */
-export async function prepareDemoKorpus(dir, log = () => {}) {
-  const train = join(dir, 'train', 'stuecke'), hold = join(dir, 'holdout', 'stuecke');
-  await mkdir(train, { recursive: true });
-  await mkdir(hold, { recursive: true });
-  const meta = (o) => JSON.stringify({ stil: 'engraved', merkmale: [], notiz: 'Hill-Climb-Demo', ...o }, null, 2);
-  await copyFile(join(ROOT, 'samples', 'demo-minuet.pdf'), join(train, 'demo-minuet.pdf'));
-  await copyFile(join(ROOT, 'samples', 'demo-minuet.musicxml'), join(train, 'demo-minuet.musicxml'));
-  await writeFile(join(train, 'demo-minuet.json'), meta({ kategorie: 'Druck (Demo)', basis: 'demo-minuet', split: 'train' }));
-  let synth = null;
-  try { synth = await import('./synth.mjs'); if (!(await synth.synthAvailable())) synth = null; } catch { synth = null; }
-  if (!synth) { log('Hinweis: Verovio fehlt (npm install) – Demo nur mit dem Menuett, ohne Holdout.'); return { holdout: false }; }
-  for (const [name, ziel, split] of [['demo-rondo', train, 'train'], ['demo-wiegenlied', hold, 'holdout']]) {
-    const xml = await readFile(join(ROOT, 'samples', `${name}.musicxml`), 'utf8');
-    log(`  ${name}: mit Verovio setzen …`);
-    const r = await synth.renderMusicXmlToPdf(xml, { stil: 'druck', seed: 11 });
-    await writeFile(join(ziel, `${name}-druck.pdf`), r.pdfBytes);
-    await writeFile(join(ziel, `${name}-druck.musicxml`), r.groundTruthXml);
-    await writeFile(join(ziel, `${name}-druck.json`), meta({ kategorie: 'Synthetisch (Druck, Demo)', basis: name, split }));
+const DEMO_STUECKE = ['demo-minuet', 'demo-rondo', 'demo-wiegenlied'];
+
+/** Demo-Stücke anlegen: jedes Beispielstück `kopien`-mal im Training und einmal im Holdout, jede Kopie zählt als eigenes Werk. */
+export async function prepareDemoKorpus(dir, { kopien = 3 } = {}) {
+  for (const [split, n] of [['train', kopien], ['holdout', 1]]) {
+    const ziel = join(dir, split, 'stuecke');
+    await mkdir(ziel, { recursive: true });
+    for (const name of DEMO_STUECKE) for (let i = 1; i <= n; i++) {
+      const slug = `${name}-${split}-${i}`;
+      for (const ext of ['pdf', 'musicxml']) await copyFile(join(ROOT, 'samples', `${name}.${ext}`), join(ziel, `${slug}.${ext}`));
+      await writeFile(join(ziel, `${slug}.json`), JSON.stringify({ stil: 'engraved', merkmale: [], notiz: 'Hill-Climb-Demo', kategorie: 'Druck (Demo)', werk: slug, split }, null, 2));
+    }
   }
-  return { holdout: true };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -101,7 +107,6 @@ export function demoRecognizer(state) {
 
 const TREFFER = { 'claude-haiku-5-5': 0.55, 'claude-sonnet-5-5': 0.8, 'claude-opus-5-5': 0.9 };
 const EFFORT = { low: -0.1, medium: 0, high: 0.05 };
-const u01 = (s) => hash32(s) / 2 ** 32;
 const textOf = (content) => (content || []).filter((b) => b.type === 'text').map((b) => b.text).join('\n');
 
 /** Ref-Takt-Index zu einer Taktnummer (erster Treffer). */
@@ -133,9 +138,14 @@ const after = (text, marker, ends) => {
 
 /** Provider-Fabrik für die Demo (wird von makeEnv mit Zwischenspeicher und Budget umhüllt). */
 export function demoProviderFactory(state, refs) {
+  const gestellt = new Map();
   return async (spec) => ({
     provider: 'demo', model: spec,
     async ask(req) {
+      // Kommt dieselbe Anfrage noch einmal an (am Zwischenspeicher vorbei), fällt die Antwort neu aus.
+      const key = requestKey(spec, req), mal = gestellt.get(key) || 0;
+      gestellt.set(key, mal + 1);
+      const u01 = (s) => hash32(mal ? `${s}:mal${mal}` : s) / 2 ** 32;
       const slug = req.meta?.slug;
       const ref = slug ? await refs(slug) : null;
       const text = textOf(req.content);
@@ -234,16 +244,15 @@ export function demoOperator() {
 
 /**
  * @param {object} opts  Optionen wie runHillclimb (Standard: 4 Runden, 3 Kandidaten, --ja)
- * @param {{log?:Function, dir?:string, frisch?:boolean, operatorFactory?:Function}} [o]  frisch=false setzt einen vorhandenen Demo-Lauf fort (Tests)
+ * @param {{log?:Function, dir?:string, frisch?:boolean, kopien?:number, operatorFactory?:Function}} [o]  frisch=false setzt einen vorhandenen Demo-Lauf fort (Tests)
  */
-export async function runDemo(opts = {}, { log = (s) => console.log(s), dir = join(ROOT, '.leggio', 'hillclimb-demo'), frisch = true, operatorFactory = null } = {}) {
+export async function runDemo(opts = {}, { log = (s) => console.log(s), dir = join(ROOT, '.leggio', 'hillclimb-demo'), frisch = true, kopien = 3, operatorFactory = null } = {}) {
   const { runHillclimb } = await import('../hillclimb.mjs');
   if (frisch) await rm(dir, { recursive: true, force: true });
   log(`Hill-Climb-Demo in ${dir} (simulierte Erkennungen, KI und Operator; es wird nichts bezahlt)`);
-  const k = frisch || !existsSync(join(dir, 'train')) ? await prepareDemoKorpus(dir, log) : { holdout: existsSync(join(dir, 'holdout', 'stuecke')) };
-  const usable = (ps) => ps.filter((p) => p.ref && p.pdf);
-  const train = usable(await collectPieces(join(dir, 'train'))).map((piece) => ({ dir: join(dir, 'train'), piece }));
-  const holdout = k.holdout ? usable(await collectPieces(join(dir, 'holdout'))).map((piece) => ({ dir: join(dir, 'holdout'), piece })) : [];
+  if (frisch || !existsSync(join(dir, 'train'))) await prepareDemoKorpus(dir, { kopien });
+  const laden = async (teil) => (await collectPieces(join(dir, teil))).filter((p) => p.ref && p.pdf).map((piece) => ({ dir: join(dir, teil), piece }));
+  const train = await laden('train'), holdout = await laden('holdout');
   const refFiles = new Map([...train, ...holdout].map((x) => [x.piece.slug, x.piece.ref]));
   const refCache = new Map();
   const refs = async (slug) => { if (!refCache.has(slug)) refCache.set(slug, readFile(refFiles.get(slug), 'utf8')); return refCache.get(slug); };
@@ -253,7 +262,7 @@ export async function runDemo(opts = {}, { log = (s) => console.log(s), dir = jo
     runden: 4, kandidaten: 3, geduld: 2, ja: true, 'max-kosten': 50, ...opts, demo: undefined,
   }, {
     log, demo: true,
-    sets: { train, holdout, trainDir: join(dir, 'train'), holdDir: join(dir, 'holdout'), hinweis: 'Demo: Wiegenlied als Holdout' },
+    sets: { train, holdout, trainDir: join(dir, 'train'), holdDir: join(dir, 'holdout'), hinweis: 'Demo: Kopien derselben drei Stücke mit eigenen simulierten Fehlern' },
     laufDir: join(dir, 'lauf'), cacheDir: join(dir, '_ki-cache'),
     config: {}, sw: await loadSwitches(), homr: null, audiverisExe: null,
     recognize: demoRecognizer(state),

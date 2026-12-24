@@ -3,8 +3,8 @@
 `npm run hillclimb` verbessert die Einlese-Kette (Audiveris → Prüfungen → KI-Korrektur → MusicXML)
 schrittweise und misst jeden Schritt an Stücken mit bekannter Wahrheit. Ein Sprachmodell, der
 **Operator**, schlägt in jeder Runde Änderungen vor; jede wird auf den Trainingsstücken gemessen, nur
-Verbesserungen bleiben. Ein **Holdout**, den der Operator nie sieht, zeigt, ob die Verbesserungen
-auch auf fremden Stücken halten.
+Verbesserungen, die kein Zufall sein dürften, bleiben. Ein **Holdout**, den der Operator nie sieht, zeigt
+am Ende, ob die Verbesserungen auch auf fremden Stücken halten.
 
 Zielgröße ist die **Taktgenauigkeit**: Anteil der Takte, die nach der ganzen Kette exakt der Referenz
 entsprechen (Tonhöhen, Notenwerte, Vorschläge; fehlende und zusätzliche Takte zählen als falsch).
@@ -16,11 +16,11 @@ npm install
 npm run hillclimb -- --demo
 ```
 
-Die Demo braucht weder Audiveris noch homr noch einen API-Schlüssel und kostet nichts: echte PDFs
-(Menuett, dazu Rondo und Wiegenlied mit Verovio gesetzt), echte Pixel- und Regelprüfung, echter
-Konsens und Takt-Ersatz, aber „Audiveris“ und „homr“ sind die Referenz mit eingebauten Fehlern, und
-KI und Operator sind simuliert. Sie zeigt nur, dass die Mechanik stimmt. Bericht:
-`.leggio\hillclimb-demo\lauf\bericht.html`.
+Die Demo braucht weder Audiveris noch homr noch einen API-Schlüssel, kostet nichts und dauert etwa eine
+Minute: echte PDFs (Menuett, Rondo und Wiegenlied aus `samples\`, jedes mehrfach mit eigenen simulierten
+Fehlern), echte Pixel- und Regelprüfung, echter Konsens und Takt-Ersatz, aber „Audiveris“ und „homr“
+sind die Referenz mit eingebauten Fehlern, und KI und Operator sind simuliert. Sie zeigt nur, dass die
+Mechanik stimmt. Bericht: `.leggio\hillclimb-demo\lauf\bericht.html`.
 
 Echter Lauf (Audiveris, homr und Claude-Schlüssel wie im Benchmark eingerichtet):
 
@@ -64,15 +64,44 @@ richtig und umgekehrt gebracht hat – das sieht auch der Operator.
 **Runde.** `--kandidaten K` Operatoren arbeiten parallel, jeder mit eigenem Schwerpunkt (kostenlose
 Stufen, KI-Korrektur, Verdachtsquellen, freie Wahl, Kontext der Korrektur, häufigste Fehlerart, schwächste
 Kategorie, Kosten senken; Reihenfolge wechselt je Runde), damit die Vorschläge verschieden sind. Alle
-gültigen Kandidaten werden parallel auf dem Training gemessen; Audiveris und homr laufen dabei nur
-nacheinander, KI-Anfragen höchstens `--ki-parallel` gleichzeitig. Angenommen wird der beste Kandidat,
-wenn er mindestens `--min-gewinn` Takte mehr richtig hat (Standard 0,5 % der Takte, mindestens 1);
-bei Gleichstand gewinnt der billigere. Danach wird der Holdout gemessen (`--holdout-modus jede`,
-Standard) oder nur am Ende (`--holdout-modus ende`). Nach `--geduld` Runden ohne Gewinn ist Schluss.
+gültigen Kandidaten werden parallel gemessen; Audiveris und homr laufen dabei nur nacheinander,
+KI-Anfragen höchstens `--ki-parallel` gleichzeitig. Nach `--geduld` Runden ohne Gewinn ist Schluss.
 
-**Was der Operator sieht:** aktuelles Rezept, Katalog, Zahlen des Trainings (je Stufe, je
-Verdachtsquelle, je Fehlerart, je Kategorie), bis zu 30 Fehlerbeispiele aus dem Training (erkannt vs.
-richtig) und die bisherigen Versuche. Nie den Holdout, keine Holdout-Zahlen. Er wird angewiesen,
+**Annahme.** Wer viele Änderungen auf denselben Stücken misst und die beste behält, behält auch
+Glückstreffer. Darum sind die Trainingswerke fest geteilt (je Kategorie etwa zur Hälfte, alle Varianten
+eines Werks zusammen; `tools/bench/annahme.mjs`), und ein Kandidat muss mehrere Hürden nehmen:
+
+1. **Zeige-Teil:** Nur diese Werke sieht der Operator, von hier stammen seine Zahlen und Fehlerbeispiele.
+   Ohne Gewinn im Zeige-Teil ist der Kandidat raus und kostet nichts weiter.
+2. **Prüf-Teil:** Diese Werke sieht der Operator nicht, er erfährt nur „belegt“ oder „nicht belegt“. Hier
+   braucht der Kandidat mindestens `--min-gewinn` Takte mehr (Standard 0,5 % der Takte im Prüf-Teil,
+   mindestens 1), und der Gewinn muss sich über die Werke verteilen: Ein exakter Vorzeichentest je Werk
+   rechnet aus, wie oft ein solcher Gewinn ohne echte Wirkung herauskäme. Dieses **Zufallsrisiko**, mal
+   Zahl der geprüften Kandidaten der Runde, darf höchstens `--alpha` sein (Standard 5 %).
+3. **Bestätigung bei KI-Schritten:** Der beste Kandidat wird auf dem Prüf-Teil noch einmal gemessen, am
+   Zwischenspeicher vorbei mit neu gestellten Anfragen. Auch diese Messung muss Hürde 2 nehmen. So
+   gewinnt kein Rezept, das nur Glück mit den Antworten hatte.
+
+Bestehen mehrere, gewinnt der größte Gewinn, bei Gleichstand der billigere.
+
+Der Vorzeichentest braucht genug Werke: bei drei Kandidaten mindestens sechs im Prüf-Teil, also acht im
+Training. Bei weniger gilt nur die Schwelle auf dem ganzen Training (plus Bestätigung bei KI-Schritten);
+das steht dann als „ACHTUNG“ im Log und als Hinweis im Bericht. Der Startsatz aus dem Benchmark ist dafür
+zu klein, der Korpus (48 Trainingswerke, also 24 zu 24) reicht.
+
+In einer Simulation mit 24 zu 24 Werken und reinem Zufall (±1,5 Takte Streuung je Werk, keine echte
+Wirkung) nahm die frühere Regel „beste Summe gewinnt“ in etwa jeder zweiten Runde etwas an, die neue in 3 %
+der Runden, mit Bestätigung in keiner. Der Preis: Kleine echte Gewinne (0,5 Takte je Werk) nimmt sie nur in
+etwa jeder zweiten Runde an, mit Bestätigung in jeder vierten; ab einem Takt je Werk praktisch immer. Die
+Streuung ist angenommen, nicht gemessen.
+
+**Holdout.** Gemessen am Anfang und am Ende jedes Aufrufs (`--holdout-modus ende`, Standard). Mit
+`--holdout-modus jede` auch nach jeder Annahme; das kostet mehr, und wer dabei zusieht und danach
+entscheidet, macht den Holdout zum Trainingssatz.
+
+**Was der Operator sieht:** aktuelles Rezept, Katalog, Zahlen des Zeige-Teils (je Stufe, je
+Verdachtsquelle, je Fehlerart, je Kategorie), bis zu 30 Fehlerbeispiele daraus (erkannt vs. richtig) und
+die bisherigen Versuche. Nie den Holdout, nie Stücke oder Zahlen aus dem Prüf-Teil. Er wird angewiesen,
 Prompt-Zusätze allgemein zu formulieren (keine Stück- oder Taktnamen).
 
 **Operator-Modell.** Standard `claude-fable-5-2` (effort high). Ist es für den Schlüssel nicht
@@ -100,9 +129,11 @@ Bremsen:
 
 - **Zwischenspeicher** (`.leggio\hillclimb\_ki-cache`): Gleiche Anfrage → gespeicherte Antwort, 0 $.
   Ändert ein Kandidat nur eine frühe Stufe, werden nur die Takte neu gefragt, deren Eingabe sich
-  geändert hat. Gleichzeitige gleiche Anfragen paralleler Kandidaten werden nur einmal gestellt.
+  geändert hat. Gleichzeitige gleiche Anfragen paralleler Kandidaten werden nur einmal gestellt. Die
+  Bestätigungsmessung hat einen eigenen Speicher, kostet also einmal je Rezept.
 - `--frage-ab 3`: Ist eine Runde teurer geschätzt, hält der Lauf vor dem Messen an (Status „wartet
-  auf Freigabe“, Exit-Code 3). Mit `--ja` weiter. Nutzt ein Kandidat ein Modell ohne bekannten Preis
+  auf Freigabe“, Exit-Code 3). Mit `--ja` weiter. Geschätzt wird die Obergrenze: jeder Kandidat auf beiden
+  Teilen samt Bestätigung, obwohl die meisten schon im Zeige-Teil ausscheiden. Nutzt ein Kandidat ein Modell ohne bekannten Preis
   (z. B. über `--modelle openai:…`), kann die Runde nicht geschätzt werden und wartet immer auf `--ja`.
 - `--max-kosten 10`: Obergrenze je Aufruf. Geprüft wird vor jeder Anfrage; überschritten werden kann sie
   nur um die Anfragen, die gerade laufen (höchstens `--ki-parallel`). Wird sie während einer Runde
@@ -115,13 +146,15 @@ Bremsen:
 
 `.leggio\hillclimb\<lauf>\` (nicht im Repository):
 
-- `bericht.html` / `bericht.md` – Holdout und Training Start → jetzt, jede Runde mit Änderung,
-  Δ Takte, Kosten und Entscheidung, Rezept-Diff, Wirkung der Stufen, Werte je Kategorie
+- `bericht.html` / `bericht.md` – Holdout, Prüf-Teil und Training Start → jetzt, jede Runde mit Änderung,
+  Δ Takte im Zeige-Teil, Entscheidung mit Zufallsrisiko, Kosten, Rezept-Diff, Wirkung der Stufen, Werte je
+  Kategorie
 - `bestes-rezept.json` – das aktuell beste Rezept (Start für andere Läufe: `--start <datei>`)
 - `runde-NN\` – Operator-Prompt und -Antwort, Kandidaten-Rezepte, Bewertungen je Stück
 - `ausgaben\<rezept-hash>\` – fertige MusicXML je Stück
 - `_state.json` – Zustand; ein Lauf mit gleichem `--lauf` wird fortgesetzt (die Stückauswahl muss
-  gleich bleiben)
+  gleich bleiben, die Teilung in Zeige- und Prüf-Teil steht fest). Läufe aus der Zeit vor dem Prüf-Teil
+  lassen sich nicht fortsetzen.
 
 ## Optionen
 
@@ -138,8 +171,10 @@ Bremsen:
 | `--kandidaten` | 3 | parallele Operatoren/Kandidaten je Runde (1–8) |
 | `--runden` | 8 | höchstens so viele Runden je Aufruf |
 | `--geduld` | 3 | Abbruch nach so vielen Runden ohne Gewinn |
-| `--min-gewinn` | 0,5 % der Takte | Annahmeschwelle in Takten |
-| `--holdout-modus` | jede | `jede` oder `ende` |
+| `--min-gewinn` | 0,5 % der Takte | so viele Takte mehr braucht ein Kandidat im Prüf-Teil mindestens |
+| `--alpha` | 0.05 | größtes erlaubtes Zufallsrisiko je Runde (gilt für den ganzen Lauf) |
+| `--pruef-anteil` | 0.5 | Anteil der Trainingswerke im Prüf-Teil (gilt für den ganzen Lauf) |
+| `--holdout-modus` | ende | `ende` oder `jede` (auch nach jeder Annahme) |
 | `--max-kosten`, `--frage-ab`, `--ja` | 10, 3 | Kostenbremsen |
 | `--modelle a,b,c` | Haiku, Sonnet, Opus 5.5 | Modelle, die der Operator für Pipeline-Schritte wählen darf |
 | `--ki-parallel` | 4 | gleichzeitige KI-Anfragen |
@@ -148,22 +183,23 @@ Bremsen:
 
 ## Ehrlich: was gemessen ist und was nicht
 
-- **Gemessen:** nur die Mechanik, mit der Demo und Tests (`test/hillclimb.test.mjs`): Annahme,
-  Holdout, Dubletten, ungültige Vorschläge, Kostenbremse mit Fortsetzen, Zwischenspeicher,
-  Operator-Ersatz, Bericht.
+- **Gemessen:** nur die Mechanik, mit der Demo und Tests (`test/hillclimb.test.mjs`,
+  `test/annahme.test.mjs`): Annahme mit Prüf-Teil und Bestätigung, Holdout, Dubletten, ungültige Vorschläge,
+  Kostenbremse mit Fortsetzen, Zwischenspeicher, Operator-Ersatz, Bericht.
 - **Nicht gemessen:** kein Lauf mit echtem Audiveris, echtem homr oder echten Claude-Antworten. Ob
   die KI-Korrektur Takte wirklich repariert oder kaputt macht, zeigt erst der erste echte Lauf.
   Einen Audiveris-Build im Cloud-Container habe ich nicht gemacht; echte Läufe gehören auf deinen PC.
-- **Bilder-Stufen brauchen erkannte Systeme.** Pixelprüfung, Schiedsrichter und KI-Korrektur
-  schneiden Takte aus der Seite. Die Liniensuche der App findet bei schräg gescannten Seiten (ab etwa
-  0,15°) keine Systeme mehr; dort bleiben nur Konsens und Schalter. Seiten vorher zu entzerren wäre
-  der nächste lohnende Baustein.
+- **Bilder-Stufen brauchen erkannte Systeme und Takte.** Pixelprüfung, Schiedsrichter und KI-Korrektur
+  schneiden Takte aus der Seite. Auf 40 echten Scans aus dem Korpus fand die App bei keinem Stück die
+  richtige Taktzahl (bei 3 fast), auf 20 sauberen MuseScore-Drucken bei 14. Seiten nur gerade zu drehen hilft
+  wenig (6 statt 3 fast richtig). Auf Scans wirken darum bisher vor allem Schalter und Konsens; der nächste
+  lohnende Baustein sind Taktpositionen direkt aus Audiveris oder homr.
 - **Auto-Fix nur mit Positionen der Erkennung.** Ohne `default-x` schätzt die Pixelprüfung die
   Notenspalte; an Verovio-Sätzen ergab das auf korrekten Noten 15 „eine Stufe daneben“-Befunde auf 708
   Noten. Der Auto-Fix greift darum nur bei Noten mit Positionsangabe (Audiveris liefert sie).
-- **Zwischenspeicher macht Messungen deterministisch.** Die Zufallsstreuung des Modells steckt
-  einmalig in den gespeicherten Antworten. Ein Gewinn von wenigen Takten kann Glück sein; darum
-  zählt der Holdout.
+- **Das Zufallsrisiko gilt je Runde.** Über viele Runden kann trotzdem ein Glückstreffer durchrutschen, und
+  der Prüf-Teil wird mit jeder Runde etwas verbraucht. Das letzte Wort hat darum der Holdout am Ende; der
+  Bericht nennt auch dafür das Zufallsrisiko.
 - **Kleine Mengen schwanken.** Erst mit Dutzenden Stücken im Holdout sind wenige Prozentpunkte
   Unterschied belastbar.
 - **„Nahe 100 %“** ist das Ziel, keine Zusage: Die Referenz kann vom Druck abweichen (Editionen,

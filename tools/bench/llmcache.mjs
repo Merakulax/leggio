@@ -4,11 +4,11 @@
  * Ein Hill-Climb bewertet viele Rezepte, die sich oft nur in einem Schritt unterscheiden. Ohne
  * Zwischenspeicher würde jede Runde alle KI-Anfragen neu bezahlen. Schlüssel ist ein Hash über
  * Modell, Effort, System-Prompt, Inhalt (Bilder als Hash), Schema und max_tokens: Gleiche Anfrage →
- * gleiche Antwort, kostenlos. Wer die Streuung des Modells messen will, setzt `salt` (z. B. die
- * Wiederholungsnummer) – dann wird neu gefragt.
+ * gleiche Antwort, kostenlos. Mit `salt` wird neu gefragt: So misst der Hill-Climb einen Gewinner vor
+ * der Annahme nach.
  *
  * Ehrlich: Mit Zwischenspeicher ist eine Bewertung deterministisch. Zufallsschwankungen des Modells
- * stecken dann einmalig in den gespeicherten Antworten und werden über Runden nicht neu gezogen.
+ * stecken dann einmalig in den gespeicherten Antworten; sichtbar werden sie nur in der Nachmessung.
  */
 
 import { createHash } from 'node:crypto';

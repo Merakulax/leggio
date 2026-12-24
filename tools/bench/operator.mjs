@@ -3,8 +3,9 @@
  * genau eine Änderung am Rezept vorschlägt (Hypothese + Pfade/Werte aus dem Katalog).
  *
  * Mehrere Operatoren laufen je Runde parallel, jeder mit einem anderen Schwerpunkt, damit die
- * Kandidaten verschieden sind. Der Operator sieht NIE Holdout-Stücke oder deren Zahlen – nur
- * Trainingswerte, Fehlerbeispiele aus dem Training und die Historie der Versuche (Train-Deltas).
+ * Kandidaten verschieden sind. Der Operator sieht NIE Holdout-Stücke oder deren Zahlen und auch nicht
+ * den Prüf-Teil des Trainings (tools/bench/annahme.mjs) – nur Werte und Fehlerbeispiele aus dem
+ * Zeige-Teil und die Historie der Versuche (Deltas im Zeige-Teil, vom Prüf-Teil nur das Urteil).
  *
  * Modell einstellbar (--operator). Standard ist claude-fable-5-2; ist es auf dem Schlüssel nicht
  * verfügbar oder lehnt es ab, übernimmt das Ersatzmodell (--operator-ersatz, Standard
@@ -51,9 +52,9 @@ export function operatorSchema(pfade) {
 
 export const OPERATOR_SYSTEM = [
   'You are the operator of a hill-climbing loop that tunes an optical-music-recognition (OMR) correction pipeline for printed piano scores.',
-  'Each round you propose exactly ONE change to the pipeline recipe (a JSON config). It is then measured on the training pieces; it is kept only if more measures come out exactly right.',
+  'Each round you propose exactly ONE change to the pipeline recipe (a JSON config). It is measured on the training pieces you see and, when there are enough pieces, on further training pieces you do not see. It is kept only if more measures come out exactly right and that gain is consistent across pieces, not carried by one or two of them.',
   'Ground rules: generalise, never memorise. Prompt additions must describe failure behaviour in general musical terms (e.g. "dotted rhythms in the left hand"), never mention piece names, measure numbers or specific notes from the examples — a held-out set you never see decides whether a change generalises.',
-  'Prefer changes whose effect is large enough to show up (several measures), and do not repeat a change that already failed unless you change something essential.',
+  'Prefer changes that help many pieces, with an effect large enough to show up (several measures), and do not repeat a change that already failed unless you change something essential.',
   'Watch the cost: the recipe runs on every piece; a change that adds many model calls must buy a clear gain.',
   'Answer in the requested JSON format; free-text fields in German.',
 ].join(' ');
@@ -83,7 +84,7 @@ export function operatorPrompt(o) {
     '## Aktuelles Rezept (bisher bestes)',
     JSON.stringify(o.rezept, null, 2),
     '',
-    '## Stand auf den Trainingsstücken',
+    '## Stand auf den Trainingsstücken (nur die, die du siehst)',
     `Taktgenauigkeit ${pct(st.taktGenau)} (${st.korrekt} von ${st.nenner} Takten), Ø Noten-F1 ${st.notenF1?.toFixed(3)}, fehlende Takte ${st.fehlend}, zusätzliche Takte ${st.extra}, Vorschlagsnoten ${st.vorschlagHit}/${st.vorschlagRef}, KI-Kosten ${st.kostenUsd?.toFixed(3)} $ für ${st.stuecke} Stücke${st.fehlerhafteLaeufe ? `, ${st.fehlerhafteLaeufe} Stücke mit Pipeline-Fehler` : ''}.`,
     `Fehlerarten im Endstand: ${typen}.`,
     `Fehlerhafte Takte, die keine Verdachtsquelle markiert: ${st.fehlerOhneVerdacht}.`,
@@ -93,7 +94,7 @@ export function operatorPrompt(o) {
     verdacht,
     o.jeKategorie?.length ? `Je Kategorie: ${o.jeKategorie.map((k) => `${k.kategorie} ${pct(k.taktGenau)} (${k.stuecke} St.)`).join('; ')}` : '',
     '',
-    '## Bisherige Versuche (nur Training)',
+    '## Bisherige Versuche (Takte auf den Stücken, die du siehst)',
     hist,
     '',
     '## Fehlerbeispiele aus dem Training (erkannt vs. richtig)',
