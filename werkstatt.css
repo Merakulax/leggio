@@ -335,3 +335,24 @@ body[data-stage="empty"] .ws-foot { display: none; }
 .sw-list .sw-more { padding: 0; }
 .sw-list .sw-more > details > summary { cursor: pointer; color: var(--ws-muted); font-size: 12.5px; padding: 2px 6px; }
 .sw-list .sw-more .sw-list { margin: 4px 0 0; }
+
+/* ---------- Korrekturvorschlag von Claude ---------- */
+.issue.proposal { --sev: var(--ws-ai); cursor: default; }
+.issue.proposal.warn { --sev: var(--warn); }
+/* Die Karte ist höher als die Liste: Knöpfe bleiben sichtbar */
+.issue.proposal .iact { position: sticky; bottom: 0; padding: 8px 0; background: color-mix(in srgb, var(--accent) 9%, var(--paper)); }
+.issue .pdiff { margin: 8px 0 0; padding: 0; list-style: none; font-size: 13px; line-height: 1.45; font-weight: 600; }
+.issue .pdiff li + li { margin-top: 2px; }
+.issue .pfigs { display: grid; gap: 8px; margin-top: 8px; }
+.issue .pfigs figure { margin: 0; }
+.issue .pfigs figcaption { font-size: 11.5px; color: var(--ws-muted); margin-bottom: 2px; }
+.issue .pfigs img { display: block; width: 100%; height: auto; max-height: 260px; object-fit: contain; background: #fff; border: 1px solid var(--line); border-radius: 6px; }
+.issue .pchecks { margin: 8px 0 0; padding: 0; list-style: none; font-size: 12.5px; line-height: 1.4; }
+.issue .pchecks li { padding-left: 18px; position: relative; color: var(--ws-muted); }
+.issue .pchecks li::before { position: absolute; left: 0; content: "✓"; color: var(--ok); font-weight: 700; }
+.issue .pchecks li.bad { color: var(--bad); }
+.issue .pchecks li.bad::before { content: "!"; left: 4px; color: var(--bad); }
+.issue .pfind { margin-top: 8px; font-size: 12.5px; color: var(--ws-muted); }
+.issue .pfind ul { margin: 4px 0 0; padding-left: 18px; }
+.issue .iact .btn[data-act="accept"] { background: var(--accent); color: var(--accent-ink); border-color: transparent; font-weight: 600; }
+.issue.proposal.warn .iact .btn[data-act="accept"] { background: var(--paper); color: var(--ink); border-color: var(--line); }

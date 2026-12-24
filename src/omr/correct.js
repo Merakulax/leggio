@@ -1,0 +1,242 @@
+/**
+ * Leggio – Korrekturvorschlag für einen Takt prüfen, beschreiben und einsetzen.
+ *
+ * Claude liest einen Takt neu und antwortet als „Lesung“ (READING_SCHEMA, src/score/takt.js). Hier
+ * passiert alles, was danach ohne KI entschieden wird:
+ *  - diffReadings: Was ändert sich gegenüber der jetzigen Partitur? (lesbare Liste für die Bestätigung)
+ *  - applyCorrection: Lesung in die MusicXML schreiben. Ändern sich nur Tonhöhen, werden nur diese
+ *    Noten angefasst (Bögen, Balken und Lage bleiben); sonst wird der Takt neu geschrieben.
+ *  - assess: Prüfung vor der Bestätigung – Taktlänge, Pixelprüfung, passt der Bildausschnitt zum Takt?
+ *  - fingerprint: Hat sich der Takt (oder sein Kasten) geändert, seit Claude ihn gesehen hat?
+ *
+ * Notenzeilen sind hier über alle Stimmen (Parts) durchgezählt, 1 = oberste, wie im Bild.
+ * Läuft ohne DOM (Node und Browser).
+ */
+
+import { applyReading, readingFromMeasure, validateReading } from '../score/takt.js';
+import { checkRhythm } from '../score/rhythmcheck.js';
+import { applyEdits } from './edit.js';
+import { noteLabel } from './notes.js';
+
+const QUARTERS = { whole: 4, half: 2, quarter: 1, eighth: 0.5, '16th': 0.25, '32nd': 0.125, '64th': 0.0625 };
+const VALUE_DE = { whole: 'Ganze', half: 'Halbe', quarter: 'Viertel', eighth: 'Achtel', '16th': 'Sechzehntel', '32nd': 'Zweiunddreißigstel', '64th': 'Vierundsechzigstel' };
+const SEMI = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+
+/** „F#4“ → {step, alter, octave}; null bei „rest“. */
+export function parsePitch(p) {
+  const m = /^([A-G])(#{0,2}|b{0,2})(-?\d)$/.exec(p);
+  return m ? { step: m[1], alter: m[2].startsWith('#') ? m[2].length : -m[2].length, octave: Number(m[3]) } : null;
+}
+const midi = (p) => { const x = parsePitch(p); return x ? 12 * (x.octave + 1) + SEMI[x.step] + x.alter : NaN; };
+
+// ---------------------------------------------------------------------------------------------
+// Lesen und Schreiben über alle Parts
+
+/** Takt als Lesung, Zeilen über alle Parts durchgezählt. */
+export function currentReading(xmlText, extracted, mi) {
+  return { staves: extracted.parts.flatMap((p, pi) => readingFromMeasure(xmlText, mi, { partIndex: pi }).staves.map((s) => ({ ...s, staff: s.staff + p.firstStaff }))) };
+}
+
+const partReading = (reading, part) => ({
+  staves: reading.staves.filter((s) => s.staff > part.firstStaff && s.staff <= part.firstStaff + part.staves).map((s) => ({ ...s, staff: s.staff - part.firstStaff })),
+});
+
+const shape = (n) => `${n.pitch === 'rest' ? 'r' : 'n'}|${n.duration}|${n.dots}|${n.chord}|${n.grace}|${n.tuplet}|${n.tie}`;
+
+/** Nur Tonhöhen anders? Dann die Änderungen als Edits für edit.js, sonst null. */
+function pitchEdits(before, after, extracted, mi) {
+  const filled = (r) => r.staves.filter((s) => s.voices.some((v) => v.length));
+  const a = filled(before), b = filled(after);
+  if (a.length !== b.length) return null;
+  const used = new Set(), edits = [];
+  for (let i = 0; i < a.length; i++) {
+    if (a[i].staff !== b[i].staff || a[i].voices.length !== b[i].voices.length) return null;
+    for (let v = 0; v < a[i].voices.length; v++) {
+      const va = a[i].voices[v], vb = b[i].voices[v];
+      if (va.length !== vb.length || va.some((n, k) => shape(n) !== shape(vb[k]))) return null;
+      const on = onsets(va);
+      for (let k = 0; k < va.length; k++) {
+        const p = parsePitch(va[k].pitch);
+        if (!p) continue;
+        const note = extracted.measures[mi].notes.find((n) => !used.has(n.id) && !n.rest && n.staff === a[i].staff - 1 && n.grace === va[k].grace
+          && Math.abs(n.onset - on[k]) < 1e-3 && n.step === p.step && n.alter === p.alter && n.octave === p.octave);
+        if (!note) return null;
+        used.add(note.id);
+        if (va[k].pitch !== vb[k].pitch) edits.push({ id: note.id, op: 'pitch', ...parsePitch(vb[k].pitch) });
+      }
+    }
+  }
+  return edits;
+}
+
+/**
+ * Lesung in die Partitur schreiben.
+ * @returns {{xml:string, mode:'pitch'|'measure'}}
+ * @throws {Error} deutsche Meldung, wenn die Lesung nicht zur Partitur passt
+ */
+export function applyCorrection(xmlText, extracted, mi, reading) {
+  const after = validateReading(reading);
+  const extra = after.staves.find((s) => s.staff > extracted.staffCount && s.voices.some((v) => v.length));
+  if (extra) throw new Error(`Der Vorschlag hat Noten in Zeile ${extra.staff}, die Partitur hat nur ${extracted.staffCount}.`);
+  const before = currentReading(xmlText, extracted, mi);
+  const edits = pitchEdits(before, after, extracted, mi);
+  if (edits) return { xml: edits.length ? applyEdits(xmlText, edits) : xmlText, mode: 'pitch' };
+  let xml = xmlText;
+  extracted.parts.forEach((part, pi) => {
+    const next = partReading(after, part);
+    if (!next.staves.some((s) => s.voices.some((v) => v.length))) return; // Part kommt im Vorschlag nicht vor: stehen lassen
+    if (!diffReadings(partReading(before, part), next).length) return;
+    xml = applyReading(xml, mi, next, { partIndex: pi, missingStaves: 'keep' });
+  });
+  return { xml, mode: 'measure' };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Unterschiede
+
+const quarters = (n) => (n.grace ? 0 : QUARTERS[n.duration] * (2 - 1 / 2 ** n.dots) * (n.tuplet ? 2 ** Math.floor(Math.log2(n.tuplet)) / n.tuplet : 1));
+
+/** Einsatz jeder Note einer Stimme in Vierteln. */
+function onsets(voice) {
+  let t = 0, main = 0;
+  return voice.map((n) => {
+    if (n.chord && !n.grace) return main;
+    if (n.grace) return t;
+    main = t; t += quarters(n);
+    return main;
+  });
+}
+
+function eventsOf(reading) {
+  const byStaff = new Map();
+  for (const s of reading.staves) {
+    const list = [];
+    for (const v of s.voices) {
+      const on = onsets(v);
+      v.forEach((n, k) => list.push({ ...n, onset: on[k], value: `${n.duration}|${n.dots}|${n.tuplet}` }));
+    }
+    byStaff.set(s.staff, list);
+  }
+  return byStaff;
+}
+
+/**
+ * Musikalische Unterschiede zweier Lesungen. Stimmen-Aufteilung allein zählt nicht als Unterschied.
+ * @returns {Array<{staff:number, onset:number, kind:'pitch'|'value'|'tie'|'moved'|'added'|'removed', from:object|null, to:object|null}>}
+ */
+export function diffReadings(before, after) {
+  const A = eventsOf(before), B = eventsOf(after);
+  const out = [];
+  for (const staff of [...new Set([...A.keys(), ...B.keys()])].sort((x, y) => x - y)) {
+    let a = (A.get(staff) || []).slice(), b = (B.get(staff) || []).slice();
+    // Zeile fehlt im Vorschlag: applyCorrection lässt sie stehen, also keine Änderung
+    if (!b.length) continue;
+    const at = (x, y) => Math.abs(x.onset - y.onset) < 1e-4 && x.grace === y.grace;
+    const match = (test, kind, cost = null) => {
+      const restA = [];
+      for (const x of a) {
+        const cands = b.filter((y) => test(x, y));
+        if (!cands.length) { restA.push(x); continue; }
+        const y = cost ? cands.reduce((m, c) => (cost(x, c) < cost(x, m) ? c : m)) : cands[0];
+        b.splice(b.indexOf(y), 1);
+        const k = typeof kind === 'function' ? kind(x, y) : kind;
+        if (k) out.push({ staff, onset: y.onset, kind: k, from: x, to: y });
+      }
+      a = restA;
+    };
+    const rest = (x) => x.pitch === 'rest';
+    match((x, y) => at(x, y) && x.pitch === y.pitch && x.value === y.value, (x, y) => (x.tie !== y.tie ? 'tie' : null));
+    match((x, y) => at(x, y) && x.pitch === y.pitch, 'value');
+    match((x, y) => at(x, y) && !rest(x) && !rest(y), 'pitch', (x, y) => Math.abs(midi(x.pitch) - midi(y.pitch)) + (x.value === y.value ? 0 : 0.5));
+    match((x, y) => x.grace === y.grace && !rest(x) && x.pitch === y.pitch, 'moved', (x, y) => Math.abs(x.onset - y.onset));
+    for (const x of a) out.push({ staff, onset: x.onset, kind: 'removed', from: x, to: null });
+    for (const y of b) out.push({ staff, onset: y.onset, kind: 'added', from: null, to: y });
+  }
+  return out.sort((x, y) => x.staff - y.staff || x.onset - y.onset);
+}
+
+const label = (n) => (n.pitch === 'rest' ? 'Pause' : noteLabel(parsePitch(n.pitch)));
+const valueDe = (n) => `${n.dots ? (n.dots > 1 ? 'doppelt punktierte ' : 'punktierte ') : ''}${VALUE_DE[n.duration]}${n.tuplet ? (n.tuplet === 3 ? ' (Triole)' : ` (${n.tuplet}er-Gruppe)`) : ''}`;
+const TIE_DE = { none: 'kein Haltebogen', start: 'Haltebogen zur nächsten Note', stop: 'Haltebogen von der vorigen Note', both: 'Haltebogen auf beiden Seiten' };
+
+/** Unterschiede als kurze deutsche Zeilen, z. B. „Zeile 1, Zählzeit 2,5: fis'' statt f''“. */
+export function describeDiff(diff, { timeSig = [4, 4], staffCount = 2 } = {}) {
+  const beat = (q) => String(Math.round((1 + (q * timeSig[1]) / 4) * 100) / 100).replace('.', ',');
+  const lines = [], moved = new Map();
+  for (const d of diff) {
+    if (d.kind === 'moved' && d.from.value === d.to.value) { moved.set(d.staff, (moved.get(d.staff) || 0) + 1); continue; }
+    const g = (d.to || d.from).grace ? 'Vorschlag ' : '';
+    const text = {
+      pitch: () => `${g}${label(d.to)} statt ${label(d.from)}${d.from.value !== d.to.value ? ` (${valueDe(d.to)} statt ${valueDe(d.from)})` : ''}`,
+      value: () => `${g}${label(d.to)}: ${valueDe(d.to)} statt ${valueDe(d.from)}`,
+      moved: () => `${g}${label(d.to)}: jetzt hier als ${valueDe(d.to)}, vorher Zählzeit ${beat(d.from.onset)}`,
+      tie: () => `${label(d.to)}: ${TIE_DE[d.to.tie]}`,
+      added: () => `${g}${label(d.to)} (${valueDe(d.to)}) kommt dazu`,
+      removed: () => `${g}${label(d.from)} (${valueDe(d.from)}) entfällt`,
+    }[d.kind]();
+    lines.push(`${staffCount > 1 ? `Zeile ${d.staff}, ` : ''}Zählzeit ${beat(d.onset)}: ${text}`);
+  }
+  for (const [staff, n] of moved) lines.push(`${staffCount > 1 ? `Zeile ${staff}: ` : ''}${n} Note${n > 1 ? 'n rücken' : ' rückt'} dadurch auf eine andere Zählzeit`);
+  return lines;
+}
+
+/** IDs der Noten im neuen Takt, die sich geändert haben (für die Markierung „korrigiert“). */
+export function changedNoteIds(diff, extracted, mi) {
+  const ids = new Set();
+  for (const { staff, to } of diff) {
+    const p = to && parsePitch(to.pitch);
+    if (!p) continue;
+    const n = extracted.measures[mi].notes.find((x) => !ids.has(x.id) && !x.rest && x.staff === staff - 1 && x.grace === to.grace
+      && Math.abs(x.onset - to.onset) < 1e-3 && x.step === p.step && x.alter === p.alter && x.octave === p.octave);
+    if (n) ids.add(n.id);
+  }
+  return ids;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Prüfung vor der Bestätigung
+
+/** Zustand eines Takts samt Kasten; ändert er sich, gilt ein alter Vorschlag nicht mehr. */
+export function fingerprint(measure, box) {
+  return JSON.stringify([
+    measure.timeSig, measure.keyFifths, measure.clefs,
+    measure.notes.map((n) => [n.staff, n.rest ? 'r' : `${n.step}${n.alter}/${n.octave}`, Math.round(n.onset * 960), Math.round(n.dur * 960), n.type, n.dots, n.grace, n.tieStop]),
+    box ? [box.page, box.system, Math.round(box.x0), Math.round(box.x1)] : null,
+  ]);
+}
+
+const RHYTHM_BAD = new Set(['over', 'short', 'voice', 'empty']);
+const badHeads = (pm) => (pm?.notes || []).filter((n) => n.check === 'offstep' || n.check === 'nohead').length;
+
+/**
+ * Deterministische Prüfung eines Vorschlags. Sie verhindert nichts, sondern sagt vor dem Bestätigen,
+ * worauf man schauen muss.
+ * @param {{before:object, after:object, newXml:string, mi:number, placedBefore:object, placedAfter:object,
+ *   match:'same'|'other'|'unsure', confidence:'high'|'medium'|'low'}} o  before/after = Lesungen
+ * @returns {{ok:boolean, checks:Array<{ok:boolean, text:string}>}}
+ */
+export function assess({ before, after, newXml, mi, placedBefore, placedAfter, match, confidence }) {
+  const checks = [];
+  // 1. Gehört der Bildausschnitt zu diesem Takt? Falsche Taktkästen kommen auf Scans oft vor.
+  const heads = (r) => r.staves.flatMap((s) => s.voices.flat().filter((n) => n.pitch !== 'rest').map((n) => `${s.staff}:${n.pitch}`));
+  const old = heads(before), pool = heads(after);
+  let kept = 0;
+  for (const h of old) { const k = pool.indexOf(h); if (k >= 0) { pool.splice(k, 1); kept++; } }
+  const foreign = old.length >= 4 && kept / old.length < 0.4;
+  if (match === 'other') checks.push({ ok: false, text: 'Claude meint: Der Bildausschnitt zeigt einen anderen Takt. Erst den Taktkasten prüfen.' });
+  else if (foreign) checks.push({ ok: false, text: `Nur ${kept} von ${old.length} Noten bleiben gleich. Vielleicht zeigt der Ausschnitt einen anderen Takt.` });
+  else if (match !== 'same') checks.push({ ok: false, text: 'Claude ist nicht sicher, ob Bildausschnitt und Takt zusammengehören.' });
+  else checks.push({ ok: true, text: 'Bildausschnitt und Takt passen zusammen' });
+  // 2. Taktlänge
+  const r = checkRhythm(newXml).measures[mi];
+  const bad = RHYTHM_BAD.has(r.status);
+  checks.push({ ok: !bad, text: bad ? `Taktlänge geht nicht auf: ${r.reason}` : 'Taktlänge geht auf' });
+  // 3. Pixelprüfung
+  if (placedAfter?.box) {
+    const n0 = badHeads(placedBefore), n1 = badHeads(placedAfter);
+    checks.push(n1 === 0 ? { ok: true, text: 'Pixelprüfung ohne Widerspruch' }
+      : { ok: false, text: `${n1} ${n1 === 1 ? 'Notenkopf passt' : 'Notenköpfe passen'} nicht zum Bild (vorher ${n0})` });
+  }
+  if (confidence === 'low') checks.push({ ok: false, text: 'Claude ist sich bei dieser Lesart unsicher' });
+  return { ok: checks.every((c) => c.ok), checks };
+}

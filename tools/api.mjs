@@ -7,6 +7,7 @@
  *   POST /api/omr?switches=…    PDF (Rohbytes) → Audiveris-Auftrag starten → { job }; switches = JSON {smallHeads:true,…}
  *   GET  /api/omr/<job>         Fortschritt/Ergebnis { state, log, musicxml? }
  *   POST /api/validate          Ausschnitt + Overlay + erkannte Noten → Auffälligkeiten (Claude)
+ *   POST /api/correct           Ein Takt (Ausschnitt, Overlay, jetzige Noten, Befunde) → Korrekturvorschlag (Claude)
  *   POST /api/transcribe        Ausschnitt → Noten als JSON (Claude; für handschriftliche Lead Sheets)
  *   GET  /api/library           Noten-Ordner auflisten (tools/library.mjs)
  *   GET  /api/library/file?path Datei aus dem Noten-Ordner
@@ -31,22 +32,28 @@ import { randomUUID } from 'node:crypto';
 import { findAudiveris as findAud, runAudiveris as runAud, collectOutput, checkAudiverisPath } from './audiveris.mjs';
 import { configDir, loadConfig as readConfig, saveConfig } from './config.mjs';
 import { defaultLibraryDir, listLibrary, readLibraryFile, writeScoreBeside, revealLibrary, validLibraryDir } from './library.mjs';
-import { VALIDATE_SCHEMA, TRANSCRIBE_SCHEMA, validatePrompt, transcribePrompt, STYLE_HINTS } from './prompts.mjs';
+import { VALIDATE_SCHEMA, CORRECT_SCHEMA, CORRECT_SYSTEM, TRANSCRIBE_SCHEMA, validatePrompt, correctPrompt, transcribePrompt, STYLE_HINTS } from './prompts.mjs';
 import { PRESCAN_SCHEMA, PRESCAN_SYSTEM, prescanPrompt, switchesFromFeatures, sanitizeSwitches, SWITCHES } from './prescan.mjs';
 
 export const MODELS = {
-  'claude-sonnet-5-5': 'Sonnet 5.5 (Standard, gut und günstig)',
+  'claude-opus-5-6': 'Opus 5.6 (liest am genauesten)',
+  'claude-sonnet-5-6': 'Sonnet 5.6 (halber Preis)',
   'claude-haiku-5-5': 'Haiku 5.5 (sehr günstig, schwächer beim Lesen)',
-  'claude-opus-5-5': 'Opus 5.5 (genauer, teurer)',
 };
-const DEFAULT_MODEL = 'claude-sonnet-5-5';
+// Arbeitsteilung: Sonnet sieht alle Systeme durch (viele Token), Opus schreibt nur die Korrekturen.
+const DEFAULT_MODEL = 'claude-sonnet-5-6';
+const DEFAULT_CORRECT_MODEL = 'claude-opus-5-6';
+/** Gründlichkeit (effort) für Prüfung, Korrektur und Abschrift; der Vorabscan bleibt fest auf „medium“. */
+export const EFFORTS = { medium: 'mittel (Standard)', low: 'niedrig (schneller, günstiger)' };
+const DEFAULT_EFFORT = 'medium';
+const effortOf = (e) => (typeof e === 'string' && Object.hasOwn(EFFORTS, e) ? e : DEFAULT_EFFORT);
 // Der Vorabscan fragt nur „kommt X vor?“ – dafür reicht das kleinste Modell meist (siehe docs/WERKSTATT.md).
 const DEFAULT_PRESCAN_MODEL = 'claude-haiku-5-5';
 const PRESCAN_MAX_IMAGES = 16;
 const isModel = (m) => typeof m === 'string' && Object.hasOwn(MODELS, m);
 const OMR_TIMEOUT_MS = 30 * 60e3;
 
-export function createApi(root, { cfgDir = configDir() } = {}) {
+export function createApi(root, { cfgDir = configDir(), anthropicClient = null } = {}) {
   let config = {};
   const jobs = new Map();
   let client = null, clientKey = undefined, sdk = undefined;
@@ -64,6 +71,7 @@ export function createApi(root, { cfgDir = configDir() } = {}) {
     const Anthropic = await getSdk();
     if (!Anthropic) throw httpError(503, 'Das Paket @anthropic-ai/sdk fehlt. Einmal „npm install“ im Leggio-Ordner ausführen (start.bat macht das automatisch).');
     const key = config.apiKey || undefined;
+    if (anthropicClient) return { client: anthropicClient, Anthropic }; // Tests
     if (!client || clientKey !== key) {
       // Ohne Schlüssel greift die SDK-Kette: ANTHROPIC_API_KEY, ANTHROPIC_AUTH_TOKEN, `ant auth login`-Profil
       client = key ? new Anthropic({ apiKey: key }) : new Anthropic();
@@ -137,18 +145,25 @@ export function createApi(root, { cfgDir = configDir() } = {}) {
       max_tokens: maxTokens,
       system,
       messages: [{ role: 'user', content }],
-      // Effort ausdrücklich setzen: Sonnet 5.5 denkt sonst standardmäßig auf „high“ (teurer, langsamer).
+      // Effort ausdrücklich setzen; Denken selbst lässt sich bei den 5.6-Modellen nicht abschalten.
       output_config: { effort, format: { type: 'json_schema', schema } },
     };
     let res;
-    try {
+    const ask = () => {
       // Streaming + finalMessage: große max_tokens laufen so nicht in HTTP-Zeitlimits.
       if (m === 'claude-haiku-5-5') {
-        res = await c.messages.stream(params).finalMessage();
+        return c.messages.stream(params).finalMessage();
       } else {
         // Bei einer (hier unwahrscheinlichen) Ablehnung übernimmt serverseitig ein Ersatzmodell
-        res = await c.beta.messages.stream({ ...params, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' }).finalMessage();
+        return c.beta.messages.stream({ ...params, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' }).finalMessage();
       }
+    };
+    const usage = { input_tokens: 0, output_tokens: 0 };
+    const count = () => { usage.input_tokens += res.usage?.input_tokens || 0; usage.output_tokens += res.usage?.output_tokens || 0; };
+    try {
+      res = await ask(); count();
+      // 5.6-Modelle können enden, ohne das Schema zu treffen (HTTP 200): Antwort verwerfen, einmal neu fragen
+      if (res.stop_reason === 'schema_enforcement_failed') { res = await ask(); count(); }
     } catch (e) {
       if (e instanceof Anthropic.AuthenticationError || /credential/i.test(String(e?.name))) dropClient();
       if (e instanceof Anthropic.AuthenticationError) throw httpError(401, 'API-Schlüssel ungültig oder fehlt. Unter „Noten einlesen“ → Einstellungen eintragen (console.anthropic.com → API Keys).');
@@ -161,14 +176,15 @@ export function createApi(root, { cfgDir = configDir() } = {}) {
     }
     if (res.stop_reason === 'refusal') throw httpError(422, 'Das Modell hat die Anfrage abgelehnt.');
     if (res.stop_reason === 'max_tokens') throw httpError(502, 'Antwort abgeschnitten (zu lang). Kleineren Ausschnitt prüfen.');
+    if (res.stop_reason === 'schema_enforcement_failed') throw httpError(502, 'Claude hat zweimal keine Antwort im verlangten Format geliefert. Noch einmal versuchen.');
     const text = finalText(res.content);
     let data;
     try { data = JSON.parse(text); } catch { throw httpError(502, 'Antwort war kein gültiges JSON.'); }
-    return { data, usage: res.usage, model: res.model };
+    return { data, usage, model: res.model };
   }
 
   async function validate(body) {
-    const { image, overlay, text, style = 'engraved', model, pageInfo } = body;
+    const { image, overlay, text, style = 'engraved', model, effort, pageInfo } = body;
     if (!image) throw httpError(400, 'Bild fehlt');
     const content = [
       { type: 'text', text: 'Bild 1 – Original-Ausschnitt aus der PDF:' },
@@ -179,7 +195,19 @@ export function createApi(root, { cfgDir = configDir() } = {}) {
       content.push(imageBlock(overlay));
     }
     content.push({ type: 'text', text: validatePrompt({ text, style, pageInfo }) });
-    return askClaude({ model, system: STYLE_HINTS.system, content, schema: VALIDATE_SCHEMA });
+    return askClaude({ model, effort: effortOf(effort), system: STYLE_HINTS.system, content, schema: VALIDATE_SCHEMA });
+  }
+
+  /** Ein Takt: Claude liest ihn neu. Eingesetzt wird nichts – das entscheidet der Mensch in der Prüfliste. */
+  async function correct(body) {
+    const { image, overlay, current, model, effort } = body;
+    if (!image) throw httpError(400, 'Bild fehlt');
+    if (typeof current !== 'string') throw httpError(400, 'Jetzige Noten fehlen');
+    if (['clefs', 'findings', 'timeSig'].some((k) => body[k] !== undefined && !Array.isArray(body[k]))) throw httpError(400, 'Ungültige Angaben zum Takt');
+    const content = [{ type: 'text', text: 'Image 1:' }, imageBlock(image)];
+    if (overlay) content.push({ type: 'text', text: 'Image 2:' }, imageBlock(overlay));
+    content.push({ type: 'text', text: correctPrompt({ ...body, overlay: !!overlay }) });
+    return askClaude({ model: isModel(model) ? model : DEFAULT_CORRECT_MODEL, effort: effortOf(effort), system: CORRECT_SYSTEM, content, schema: CORRECT_SCHEMA });
   }
 
   async function prescan(body) {
@@ -198,13 +226,13 @@ export function createApi(root, { cfgDir = configDir() } = {}) {
   }
 
   async function transcribe(body) {
-    const { image, style = 'jazz', model, hints } = body;
+    const { image, style = 'jazz', model, effort, hints } = body;
     if (!image) throw httpError(400, 'Bild fehlt');
     const content = [
       imageBlock(image),
       { type: 'text', text: transcribePrompt({ style, hints }) },
     ];
-    return askClaude({ model, system: STYLE_HINTS.system, content, schema: TRANSCRIBE_SCHEMA, maxTokens: 32000 });
+    return askClaude({ model, effort: effortOf(effort), system: STYLE_HINTS.system, content, schema: TRANSCRIBE_SCHEMA, maxTokens: 32000 });
   }
 
   // ------------------------------------------------------------------------------------------
@@ -224,9 +252,10 @@ export function createApi(root, { cfgDir = configDir() } = {}) {
         return sendJson(res, 200, {
           audiveris: { found: !!exe, path: exe, configured: config.audiverisPath || null },
           library: { dir: config.libraryDir || defaultLibraryDir() },
-          claude: { configured: !!claudeSource(), source: claudeSource(), sdk: !!(await getSdk()), model: config.model || DEFAULT_MODEL, prescanModel: config.prescanModel || DEFAULT_PRESCAN_MODEL },
+          claude: { configured: !!claudeSource(), source: claudeSource(), sdk: !!(await getSdk()), model: isModel(config.model) ? config.model : DEFAULT_MODEL, correctModel: DEFAULT_CORRECT_MODEL, prescanModel: isModel(config.prescanModel) ? config.prescanModel : DEFAULT_PRESCAN_MODEL },
           switches: Object.fromEntries(Object.entries(SWITCHES).map(([k, v]) => [k, { label: v.label, audiveris: v.audiveris }])),
           models: MODELS,
+          efforts: EFFORTS,
           styles: Object.fromEntries(Object.entries(STYLE_HINTS).filter(([k]) => k !== 'system').map(([k, v]) => [k, v.label])),
         });
       }
@@ -298,6 +327,7 @@ export function createApi(root, { cfgDir = configDir() } = {}) {
       }
       if (req.method === 'POST' && p === '/api/library/reveal') { await revealLibrary(libDir); return sendJson(res, 200, { ok: true }); }
       if (req.method === 'POST' && p === '/api/validate') return sendJson(res, 200, await validate(await readJson(req)));
+      if (req.method === 'POST' && p === '/api/correct') return sendJson(res, 200, await correct(await readJson(req)));
       if (req.method === 'POST' && p === '/api/prescan') return sendJson(res, 200, await prescan(await readJson(req)));
       if (req.method === 'POST' && p === '/api/transcribe') return sendJson(res, 200, await transcribe(await readJson(req)));
       throw httpError(404, 'Unbekannter Endpunkt');
