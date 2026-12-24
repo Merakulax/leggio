@@ -58,8 +58,10 @@ function pitchEdits(before, after, extracted, mi) {
       for (let k = 0; k < va.length; k++) {
         const p = parsePitch(va[k].pitch);
         if (!p) continue;
-        const note = extracted.measures[mi].notes.find((n) => !used.has(n.id) && !n.rest && n.staff === a[i].staff - 1 && n.grace === va[k].grace
+        const same = extracted.measures[mi].notes.filter((n) => !used.has(n.id) && !n.rest && n.staff === a[i].staff - 1 && n.grace === va[k].grace
           && Math.abs(n.onset - on[k]) < 1e-3 && n.step === p.step && n.alter === p.alter && n.octave === p.octave);
+        // Zwei Stimmen können denselben Ton gleichzeitig mit verschiedenem Notenwert haben
+        const note = same.find((n) => n.type === va[k].duration && n.dots === va[k].dots) || same[0];
         if (!note) return null;
         used.add(note.id);
         if (va[k].pitch !== vb[k].pitch) edits.push({ id: note.id, op: 'pitch', ...parsePitch(vb[k].pitch) });

@@ -69,9 +69,9 @@ export function createApi(root, { cfgDir = configDir(), anthropicClient = null }
 
   async function getClient() {
     const Anthropic = await getSdk();
+    if (anthropicClient) return { client: anthropicClient, Anthropic }; // Tests, auch ohne installiertes SDK
     if (!Anthropic) throw httpError(503, 'Das Paket @anthropic-ai/sdk fehlt. Einmal „npm install“ im Leggio-Ordner ausführen (start.bat macht das automatisch).');
     const key = config.apiKey || undefined;
-    if (anthropicClient) return { client: anthropicClient, Anthropic }; // Tests
     if (!client || clientKey !== key) {
       // Ohne Schlüssel greift die SDK-Kette: ANTHROPIC_API_KEY, ANTHROPIC_AUTH_TOKEN, `ant auth login`-Profil
       client = key ? new Anthropic({ apiKey: key }) : new Anthropic();
@@ -165,11 +165,12 @@ export function createApi(root, { cfgDir = configDir(), anthropicClient = null }
       // 5.6-Modelle können enden, ohne das Schema zu treffen (HTTP 200): Antwort verwerfen, einmal neu fragen
       if (res.stop_reason === 'schema_enforcement_failed') { res = await ask(); count(); }
     } catch (e) {
-      if (e instanceof Anthropic.AuthenticationError || /credential/i.test(String(e?.name))) dropClient();
-      if (e instanceof Anthropic.AuthenticationError) throw httpError(401, 'API-Schlüssel ungültig oder fehlt. Unter „Noten einlesen“ → Einstellungen eintragen (console.anthropic.com → API Keys).');
-      if (e instanceof Anthropic.RateLimitError) throw httpError(429, 'Zu viele Anfragen – kurz warten und erneut versuchen.');
-      if (e instanceof Anthropic.BadRequestError) throw httpError(400, `Anfrage abgelehnt: ${e.message}`);
-      if (e instanceof Anthropic.APIError) throw httpError(502, `Claude-API-Fehler ${e.status ?? ''}: ${e.message}`);
+      const isA = (name) => !!Anthropic && e instanceof Anthropic[name];
+      if (isA('AuthenticationError') || /credential/i.test(String(e?.name))) dropClient();
+      if (isA('AuthenticationError')) throw httpError(401, 'API-Schlüssel ungültig oder fehlt. Unter „Noten einlesen“ → Einstellungen eintragen (console.anthropic.com → API Keys).');
+      if (isA('RateLimitError')) throw httpError(429, 'Zu viele Anfragen – kurz warten und erneut versuchen.');
+      if (isA('BadRequestError')) throw httpError(400, `Anfrage abgelehnt: ${e.message}`);
+      if (isA('APIError')) throw httpError(502, `Claude-API-Fehler ${e.status ?? ''}: ${e.message}`);
       if (/credential|api key|apiKey|authentication/i.test(String(e?.message))) dropClient();
       if (/credential|api key|apiKey|authentication/i.test(String(e?.message))) throw httpError(401, 'Kein Claude-Zugang eingerichtet. API-Schlüssel unter „Noten einlesen“ → Einstellungen eintragen oder „ant auth login“ ausführen.');
       throw e;

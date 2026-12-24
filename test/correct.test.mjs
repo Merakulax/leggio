@@ -32,6 +32,22 @@ test('Nur Tonhöhe geändert: genau eine Note, alles andere bleibt Zeichen für 
   assert.deepEqual([...changedNoteIds(diff, now, mi)], [changed[0].id]);
 });
 
+test('Zwei Stimmen, gleicher Ton, verschiedener Notenwert: die richtige Stimme ändert sich', () => {
+  const note = (voice, type, dur) => `<note><pitch><step>C</step><octave>4</octave></pitch><duration>${dur}</duration><voice>${voice}</voice><type>${type}</type></note>`;
+  const rest = (voice, type, dur) => `<note><rest/><duration>${dur}</duration><voice>${voice}</voice><type>${type}</type></note>`;
+  const xml = `<?xml version="1.0"?><score-partwise version="4.0"><part-list><score-part id="P1"><part-name>P</part-name></score-part></part-list><part id="P1"><measure number="1"><attributes><divisions>1</divisions><time><beats>3</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>${rest(1, 'quarter', 1)}<backup><duration>1</duration></backup>${rest(2, 'quarter', 1)}${note(2, 'half', 2)}<backup><duration>2</duration></backup>${note(1, 'quarter', 1)}${rest(1, 'quarter', 1)}</measure></part></score-partwise>`;
+  // Stimme 1 beginnt im Dokument zuerst, ihr C4 steht aber hinter dem von Stimme 2
+  const ex = extractNotes(xml), after = currentReading(xml, ex, 0);
+  for (const target of ['quarter', 'half']) {
+    const next = clone(after);
+    next.staves[0].voices.flat().find((n) => n.pitch !== 'rest' && n.duration === target).pitch = 'D4';
+    const r = applyCorrection(xml, ex, 0, next);
+    assert.equal(r.mode, 'pitch');
+    const got = extractNotes(r.xml).measures[0].notes.filter((n) => !n.rest).map((n) => `${n.type}:${n.step}`).sort();
+    assert.deepEqual(got, target === 'half' ? ['half:D', 'quarter:C'] : ['half:C', 'quarter:D']);
+  }
+});
+
 test('Rhythmusfehler: Takt neu schreiben, übrige Takte gleich, Taktlänge geht wieder auf', () => {
   // Fehler einbauen: erste Note des Takts mit doppeltem Wert
   const ex = extractNotes(demo), mi = 2;
@@ -62,7 +78,7 @@ test('Fehlende Zeile im Vorschlag löscht nichts, fremde Zeile wird abgewiesen',
 });
 
 test('Zwei Parts: Zeilen durchgezählt, nur der betroffene Part ändert sich', () => {
-  const part = (id, p) => `<part id="${id}"><measure number="1"><attributes><divisions>1</divisions><time><beats>2</beats><beat-type>4</beat-type></time></attributes>${p.map((s) => `<note><pitch><step>${s}</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type></note>`).join('')}</measure></part>`;
+  const part = (id, p) => `<part id="${id}"><measure number="1"><attributes><divisions>1</divisions><time><beats>3</beats><beat-type>4</beat-type></time></attributes>${p.map((s) => `<note><pitch><step>${s}</step><octave>4</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type></note>`).join('')}</measure></part>`;
   const xml = `<score-partwise><part-list><score-part id="P1"><part-name>R</part-name></score-part><score-part id="P2"><part-name>L</part-name></score-part></part-list>${part('P1', ['C', 'D'])}${part('P2', ['E', 'F'])}</score-partwise>`;
   const ex = extractNotes(xml), r = currentReading(xml, ex, 0);
   assert.deepEqual(r.staves.map((s) => s.staff), [1, 2]);

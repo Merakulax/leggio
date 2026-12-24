@@ -548,7 +548,7 @@ function setXml(text, source, name = '', { keepReview = false } = {}) {
   if (!keepReview) {
     S.undo = []; S.edited = new Set(); S.reviewed = new Set(); S.issueState = new Map();
     S.kiReviewed = new Set(); S.skeletonConfirmed = null;
-    S.proposals = new Map(); S.fixNotes = new Map(); S.corrections = [];
+    S.proposals = new Map(); S.fixNotes = new Map(); S.corrections = []; S.fixFailed = 0; evalCache.clear();
     if (source !== 'ki') S.claudeIssues = [];
   }
   const label = { audiveris: 'Audiveris', midi: 'MIDI-Import', datei: 'MusicXML-Datei', ki: 'KI-Abschrift', gespeichert: 'gespeicherter Stand' }[source] || source;
@@ -1136,6 +1136,7 @@ $$('[data-box]').forEach((b) => (b.onclick = () => {
 }));
 $('#btnUndo').onclick = undo;
 function undo() {
+  if (S.busy) { toast('Bitte warten, bis die laufende Erkennung/Prüfung fertig ist.'); return; }
   const u = S.undo.pop();
   if (!u) return;
   S.xmlText = u.xml; S.edited = u.edited; S.reviewed = u.reviewed; S.boxEdits = u.boxEdits;
@@ -1169,7 +1170,9 @@ window.addEventListener('keydown', (e) => {
     case 'Enter': {
       // Auf einem offenen Vorschlag bestätigt Enter die Korrektur, nicht „Takt passt“
       const pr = S.issues.find((i) => i.key === S.selIssue && i.proposal && i.state === 'open');
-      if (pr && evalCache.get(pr.measureIndex)?.v.ok) acceptProposal(pr.measureIndex);
+      let ok = false;
+      if (pr) try { ok = evaluateProposal(pr.measureIndex, pr.proposal).ok; } catch { /* lässt sich nicht einsetzen: steht auf der Karte */ }
+      if (ok) acceptProposal(pr.measureIndex);
       else if (pr) toast('Dieser Vorschlag hat Warnungen. Bitte rechts mit dem Knopf entscheiden.');
       else if (S.selected) editSelected('ok');
       break;
@@ -1553,7 +1556,8 @@ function acceptProposal(mi) {
     for (const i of absorbed) if (i.source === 'claude') S.issueState.set(i.key, 'done');
     // mit Pixel-Meldungen zusammengeführte KI-Befunde haben keinen eigenen Eintrag in der Liste
     for (const ci of S.claudeIssues) if (ci.measureIndex === mi && canPropose(ci)) S.issueState.set(ci.key, 'done');
-    S.kiReviewed.delete(mi); S.fixNotes.delete(mi);
+    // „Takt passt“ galt dem alten Inhalt; neue Befunde müssen wieder offen erscheinen
+    S.reviewed.delete(mi); S.kiReviewed.delete(mi); S.fixNotes.delete(mi);
     S.proposals.set(mi, { ...p, applied: true });
     S.issueState.set(`fix:${mi}`, 'done');
     S.corrections.push({ measureIndex: mi, measure: number, at: new Date().toISOString(), model: p.model, effort: p.effort, changes: v.lines, warnings: v.checks.filter((c) => !c.ok).map((c) => c.text), before: readingToText(v.before), after: readingToText(p.reading) });
