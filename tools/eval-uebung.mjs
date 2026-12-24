@@ -1,7 +1,7 @@
 /**
  * Leggio – Wie oft springt die Verfolgung beim Üben?
  * Aufruf: node tools/eval-uebung.mjs [--korpus <ordner>] [--split train|holdout] [--follower <datei.js>] [--opts '{"…":…}']
- *         [--seeds 2] [--minuten 5] [--profile anfang,mittel,sicher] [--quellen midi,audio,zimmer] [--stuecke 12] [--jobs 4] [--json]
+ *         [--seeds 2] [--minuten 5] [--profile anfang,mittel,sicher] [--quellen midi,audio,zimmer] [--stuecke 12] [--jobs 4] [--json] [--keine-antwort]
  * Ohne Korpus laufen die Demo-Stücke. Ausgewertet wird je Werk eine Fassung.
  */
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
@@ -29,7 +29,7 @@ function stuecke(korpus, split, minTakte = 40) {
   return out;
 }
 
-async function rechne({ follower, opts, aufgaben }) {
+async function rechne({ follower, opts, antwort, aufgaben }) {
   const mod = await import(pathToFileURL(follower).href);
   const out = [];
   let datei = null;
@@ -37,7 +37,7 @@ async function rechne({ follower, opts, aufgaben }) {
   for (const a of aufgaben) {
     if (a.datei !== datei) { datei = a.datei; score = parseMusicXML(readFileSync(datei, 'utf8')); }
     const sess = uebe(score, { seed: a.seed, profil: PROFILE[a.profil], quelle: a.quelle, minuten: a.minuten });
-    out.push({ ...a, r: miss(score, sess, new mod.ScoreFollower(score, opts)) });
+    out.push({ ...a, r: miss(score, sess, new mod.ScoreFollower(score, opts), { antwort }) });
   }
   return out;
 }
@@ -55,7 +55,7 @@ else if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.me
   const minuten = +arg('minuten', 5);
   const aufgaben = [];
   for (const datei of files) for (const profil of profile) for (const quelle of quellen) for (let seed = 1; seed <= +arg('seeds', 2); seed++) aufgaben.push({ datei, profil, quelle, seed, minuten });
-  const base = { follower: resolve(arg('follower', join(here, '..', 'src', 'follow', 'follower.js'))), opts: JSON.parse(arg('opts', '{}')) };
+  const base = { follower: resolve(arg('follower', join(here, '..', 'src', 'follow', 'follower.js'))), opts: JSON.parse(arg('opts', '{}')), antwort: !process.argv.includes('--keine-antwort') };
   const jobs = Math.max(1, +arg('jobs', 4));
   const t0 = performance.now();
   // Stücke reihum verteilen, sonst wartet alles auf den Worker mit den langen
@@ -70,7 +70,7 @@ else if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.me
   const erg = Object.fromEntries(zeilen.map(([n, xs]) => [n, fasse(xs.map((x) => x.r))]));
   if (process.argv.includes('--json')) console.log(JSON.stringify(erg));
   else {
-    const spalten = [['aerger', 'Ärger'], ['falschGeblaettert', 'fBlätt'], ['fehlspruenge', 'fSprung'], ['falscheSeite', 'fSeite%'], ['daneben', 'daneb%'], ['nahMedian', 'nah s'], ['nah80', 'nah80 s'], ['nahVerpasst', 'nahX%'], ['weitMedian', 'weit s'], ['weitVerpasst', 'weitX%'], ['nNah', 'nNah', 0], ['nWeit', 'nWeit', 0]];
+    const spalten = [['aerger', 'Ärger'], ['falschGeblaettert', 'fBlätt'], ['fehlspruenge', 'fSprung'], ['falscheSeite', 'fSeite%'], ['daneben', 'daneb%'], ['nahMedian', 'nah s'], ['nah80', 'nah80 s'], ['nahVerpasst', 'nahX%'], ['weitMedian', 'weit s'], ['weitVerpasst', 'weitX%'], ['gefragt', 'gefragt'], ['falschGefragt', 'falschG'], ['nNah', 'nNah', 0], ['nWeit', 'nWeit', 0]];
     console.log(`${files.length} Stücke (${korpus ? split : 'Demo'}), ${Math.round(erg.GESAMT.minuten)} min Üben, ${((performance.now() - t0) / 1000).toFixed(0)} s`);
     console.log(''.padEnd(16) + spalten.map(([, n]) => n.padStart(9)).join(''));
     for (const [n, e] of Object.entries(erg)) console.log(n.padEnd(16) + spalten.map(([k, , d = 1]) => (Number.isFinite(e[k]) ? e[k].toFixed(d) : '–').padStart(9)).join(''));

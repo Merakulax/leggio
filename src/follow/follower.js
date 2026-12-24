@@ -1,15 +1,16 @@
 /**
  * Leggio – ScoreFollower (Partiturverfolgung in Echtzeit).
  *
- * Online-Alignment der eingehenden NoteEvents gegen die aufgefaltete Spielreihenfolge
- * (`score.performance`). Verfahren: Viterbi-Strahlsuche über Positionen; jede Hypothese merkt sich,
- * welche Töne ihrer Anschlagsgruppe schon gehört wurden und wann die Gruppe begann. Lokale Übergänge
- * (bleiben, weiter, Gruppen überspringen, kurz zurück) plus seltene, teure Sprünge an beliebige
- * Stellen, die über einen Tonhöhenindex nur dort geprüft werden, wo der Ton überhaupt vorkommt.
- * Gemeldet wird nur, was durch passende Töne belegt ist: im Zweifel bleibt die Position stehen.
+ * Bayes-Filter: Über alle Stellen der aufgefalteten Spielreihenfolge (`score.performance`) liegt eine
+ * Wahrscheinlichkeitsverteilung, die jeder gehörte Ton fortschreibt (Vorwärtsverfahren, Summe über alle Wege).
+ * Je Stelle gibt es zwei Zustände: „spielt hier“ (`a`) und „spielt gerade Unfug, war zuletzt hier“ (`u`).
+ * Übergänge: bleiben, weiter, Gruppen auslassen, stottern und ein Neuansatz. Wohin ein Neuansatz geht, sagt eine
+ * Mischung: meist wenige Takte zurück und an einen Taktanfang, etwas seltener auf die sichtbare Seite, sehr selten
+ * irgendwohin. Die gemeldete Stelle zieht erst um, wenn rund um das Ziel genug Wahrscheinlichkeit liegt und dort
+ * bleibt; je weiter weg, desto mehr. Im Zweifel bleibt sie stehen.
  */
 
-/** Cost tables (natural-log likelihoods, 0 = perfectly expected). */
+/** Cost tables (natural-log likelihoods relative to an expected note). */
 const PARAMS = {
   midi: {
     extra: -3.5,      // note that belongs nowhere, position unchanged
@@ -23,40 +24,70 @@ const PARAMS = {
     back: -4.5,       // small step back (stutter), first group
     backStep: -0.7,   // … per additional group
     chordWin: 90,     // ms within which chord tones arrive without penalty
-    twin: -4,         // same written event in another pass of a repeat (wrong volta/pass assumed)
-    jump: -11,        // relocation while tracking
-    jumpLost: -7,     // relocation after tracking was lost (last position still counts)
-    jumpSearch: -5,   // relocation while searching (after reset, nothing confirmed yet)
+    twin: -7,         // same written event in another pass of a repeat (wrong volta/pass assumed)
+    restart: -5,      // a restart happens before this note
+    noiseIn: -6,      // nonsense begins
+    noise: -2.8,      // each further nonsense note (this is what a chance match elsewhere has to beat)
+    noiseOut: -1.5,   // back to playing at the old place
     harmonics: false,
   },
   audio: {
-    extra: -1.8, wrong: -2.8, near: -2.5, oct: -0.7, miss: -0.35, skip: -1.6, skipTone: -0.2,
-    restrike: -1.2, back: -4.0, backStep: -0.7, chordWin: 200, twin: -4, jump: -11, jumpLost: -7, jumpSearch: -5,
+    extra: -2.8, wrong: -3.8, near: -3.2, oct: -0.7, miss: -0.35, skip: -1.6, skipTone: -0.2,
+    restrike: -1.2, back: -4.0, backStep: -0.7, chordWin: 200, twin: -7,
+    restart: -5, noiseIn: -6, noise: -1.6, noiseOut: -1.5,
     harmonics: true,
   },
 };
 
 const DEFAULTS = {
-  maxSkip: 4,            // groups that may be skipped in one step: maxSkip - 1
+  certainty: 0,          // added to the log odds a new place needs (−1.5 jumps lightly … +3 hardly ever)
+  ask: false,            // places out of sight and more than `nearBars` away are suggested, not taken
+
+  maxSkip: 3,            // groups that may be skipped in one step: maxSkip - 1
   maxBack: 3,
-  beam: 18,              // hypotheses worse than best - beam are dropped
+  prune: -14,            // places less likely than this (log, relative to the best) are dropped
   maxActive: 1200,
-  relocateMargin: 2.5,   // lead a distant hypothesis needs over the current neighbourhood
-  relocateMarginSearch: 1.5,
-  relocateRun: 3,        // consecutive matched notes a distant hypothesis needs (tracking)
-  relocateRunSearch: 2,
+  // where a restart goes: mixture weights (log) and ranges
+  backBars: 3,           // restarts fall off with exp(-bars / backBars) behind the current place
+  fwdBars: 1.5,          // … and faster ahead of it
+  fwdWeight: -1.5,
+  viewWeight: -3,        // somewhere on the visible page
+  handWeight: 1,         // … right after the player has turned the page by hand
+  handNotes: 25,         // how many notes that hint lasts
+  farWeight: -3.5,       // anywhere
+  searchWeight: 0,       // … before the first place has been confirmed
+  startWeight: -3.5,     // the beginning of the piece
+  offBar: -1.5,          // restart in the middle of a measure
+  lostBoost: 2,          // restarts are likelier once tracking is lost …
+  searchBoost: 5,        // … and after a reset
+  pauseBoost: 1,         // … and after a pause
+  rangeBoost: 2, rangeEndBoost: 2, // … and while one passage is practised, above all in its last two bars
+  // when the reported place moves: log odds of the new neighbourhood against the rest, for `hold` notes in a row
+  oddsNear: 1, oddsView: 2, oddsFar: 3, oddsSearch: 0.5, runSearch: 3,
+  holdNear: 1, holdView: 1, holdFar: 2,
+  runNear: 2, runFar: 3, // consecutive matched notes there
+  rivals: 1, rivalsSearch: 0.1, // how much further places that sound alike hold it back …
+  rivalsDecay: 0.8,      // … per note once the old place is impossible and the new one has
+  rivalsRun: 6,          // matched this many notes in a row
+  nearBars: 4,
+  cluster: 2,            // neighbourhood: ± measures that count as the same place
   lostMatchRate: 0.15,   // recent match rate below which tracking counts as lost (≈ 7 unmatched notes in a row)
   lostSilenceMs: 10000,  // silence after which the follower reports `lost`
   minTempoFactor: 0.25,  // tempo estimate is clamped to score tempo × [min, max]
   maxTempoFactor: 4,
-  measureStartBonus: 1.5,
-  sectionStartBonus: 1.0,
-  nearBackBonus: 1.5,    // prior for going back a little (practising): bonus × exp(-beats / nearBackBeats)
-  nearBackBeats: 32,
+  confPow: 6, confFull: 0.75, // page turns want certainty: (probability of the neighbourhood)^confPow × match rate
   confirmSkip: 3,        // local moves of this many groups or more (and steps back) need a second matching note
 };
 
-const NEG = -Infinity;
+/**
+ * Wie leicht die gemeldete Stelle umzieht (Auswahl in der App, `setMode`).
+ * hier: nur auf sichtbare Takte oder wenige Takte weiter; alles andere wird vorgeschlagen (`suggestion`).
+ */
+export const FOLLOW_MODES = {
+  hier: { ask: true, certainty: 0 },
+  ueben: { ask: false, certainty: 0 },
+  frei: { ask: false, certainty: -1.5 },
+};
 
 function popcount(x) {
   x -= (x >>> 1) & 0x55555555;
@@ -82,7 +113,9 @@ export class ScoreFollower {
     for (const e of score.events || []) evById.set(e.id, e);
     this.beat = new Float64Array(N);
     this.pitches = new Array(N);
-    this.bonus = new Float32Array(N);
+    this.bar = new Int32Array(N);        // performed measure
+    this.barStart = new Uint8Array(N);
+    this.meas = new Int32Array(N);       // written measure
     const byPitch = new Map();
     for (let i = 0; i < N; i++) {
       const ev = evById.get(perf[i].eventId);
@@ -94,12 +127,14 @@ export class ScoreFollower {
         if (!a) byPitch.set(p, a = []);
         a.push(i);
       }
-      // relocation prior: people restart at measure and section beginnings
-      if (i === 0 || perf[i].measureIndex !== perf[i - 1].measureIndex) {
-        this.bonus[i] = this.opts.measureStartBonus;
-        if (i === 0 || perf[i].measureIndex !== perf[i - 1].measureIndex + 1) this.bonus[i] += this.opts.sectionStartBonus;
-      }
+      this.meas[i] = perf[i].measureIndex;
+      this.barStart[i] = i === 0 || perf[i].measureIndex !== perf[i - 1].measureIndex ? 1 : 0;
+      this.bar[i] = i ? this.bar[i - 1] + this.barStart[i] : 0;
     }
+    this.bars = N ? this.bar[N - 1] + 1 : 1;
+    this.view = null;        // visible written measures [from, to]
+    this.handLeft = 0;
+    this.range = null;       // written measures being practised [from, to]
     this.byPitch = byPitch;
     // twins: other performance indices of the same written event (other passes of a repeat)
     this.twins = new Array(N).fill(null);
@@ -119,14 +154,16 @@ export class ScoreFollower {
       || (N ? this.beat[N - 1] + 1 : 0);
 
     // hypothesis storage, double buffered
+    // a, u: probability; the other fields belong to the most likely way to get there (top)
     const mk = () => ({
-      sc: new Float64Array(N).fill(NEG), mask: new Int32Array(N), onset: new Float64Array(N),
-      run: new Uint16Array(N), lm: new Uint8Array(N),
+      a: new Float64Array(N), u: new Float64Array(N), top: new Float64Array(N),
+      mask: new Int32Array(N), onset: new Float64Array(N), run: new Uint16Array(N), lm: new Uint8Array(N),
     });
     this.cur = mk();
     this.nxt = mk();
     this.active = [];
     this.touched = [];
+    this.seen = new Uint8Array(N);
     this._emBit = 0;
     this._emKind = 0;
     this.reset(0);
@@ -156,10 +193,10 @@ export class ScoreFollower {
   _clear(perfIndex) {
     const N = this.N;
     const r = N ? Math.max(0, Math.min(N - 1, perfIndex | 0)) : 0;
-    for (const i of this.active) this.cur.sc[i] = NEG;
+    for (const i of this.active) { this.cur.a[i] = 0; this.cur.u[i] = 0; this.cur.top[i] = 0; }
     this.active = [];
     if (N) {
-      this.cur.sc[r] = 0;
+      this.cur.a[r] = 1;
       this.cur.mask[r] = 0;
       this.cur.onset[r] = NaN;
       this.cur.run[r] = 0;
@@ -174,7 +211,53 @@ export class ScoreFollower {
     this.lastTime = Number.isFinite(this.lastTime) ? this.lastTime : 0;
     this.mismatchLost = false;
     this.silenceLost = false;
+    this.cand = -1;          // place the report is about to move to
+    this.candHold = 0;
+    this.gone = 0;           // notes since the reported place became impossible
+    this._ask = -1;          // place held back because of `ask`
+    this._refused = -1;      // … and the one the player has said no to
   }
+
+  /** @param {'hier'|'ueben'|'frei'} mode see FOLLOW_MODES */
+  setMode(mode) { Object.assign(this.opts, FOLLOW_MODES[mode] || FOLLOW_MODES.ueben); this._ask = -1; }
+
+  /**
+   * Practise only these written measures (inclusive): nothing outside is ever reported. null = whole piece.
+   * If the current place lies outside, it moves to the first note of the range.
+   */
+  setRange(from, to) {
+    const ok = Number.isFinite(from) && Number.isFinite(to) && from <= to;
+    this.range = ok && this.meas.some((m) => m >= from && m <= to) ? [from, to] : null;
+    if (this.range && !this._inRange(this.r)) this.jumpTo(this.meas.findIndex((m) => m >= from && m <= to));
+    else if (this.range) { // drop what lies outside
+      for (const i of this.active) if (!this._inRange(i)) { this.cur.a[i] = 0; this.cur.u[i] = 0; }
+      this.active = this.active.filter((i) => this._inRange(i));
+      if (!this.active.length) this._clear(this.r);
+    }
+  }
+
+  _inRange(j) { const g = this.range; return !g || (this.meas[j] >= g[0] && this.meas[j] <= g[1]); }
+
+  /** Where the player probably is, if that is too far away to go there unasked: performance index or -1. */
+  get suggestion() { return this._ask; }
+
+  /** The player says no to the current suggestion; the same place is not suggested again soon. */
+  refuseSuggestion() { this._refused = this._ask; this._ask = -1; }
+
+  /** Probability per written measure (for display); sums to about 1. */
+  distribution() {
+    const out = new Float64Array(this.score.measures?.length || 0);
+    for (const i of this.active) out[this.meas[i]] += this.cur.a[i] + this.cur.u[i];
+    return out;
+  }
+
+  /** Visible written measures (inclusive); byHand = the player has just turned the page. Only a hint. */
+  setView(from, to, byHand = false) {
+    this.view = Number.isFinite(from) && Number.isFinite(to) ? [from, to] : null;
+    this.handLeft = byHand && this.view ? this.opts.handNotes : 0;
+  }
+
+  _inView(j) { const v = this.view; return !!v && this.meas[j] >= v[0] && this.meas[j] <= v[1]; }
 
   /** Subscribe to state changes. Returns an unsubscribe function. */
   onPosition(fn) {
@@ -212,13 +295,35 @@ export class ScoreFollower {
     return near ? P.near : P.wrong;
   }
 
-  _relax(j, s, mask, onset, run, lm) {
+  _touch(j) { if (!this.seen[j]) { this.seen[j] = 1; this.touched.push(j); } }
+
+  /** Add probability m to "plays at j"; the likeliest contribution decides what is remembered there. */
+  _add(j, m, mask, onset, run, lm) {
+    if (!(m > 1e-30) || (this.range && !this._inRange(j))) return;
     const n = this.nxt;
-    if (s > n.sc[j]) {
-      if (n.sc[j] === NEG) this.touched.push(j);
-      n.sc[j] = s; n.mask[j] = mask; n.onset[j] = onset; n.run[j] = run; n.lm[j] = lm;
-    }
+    this._touch(j);
+    n.a[j] += m;
+    if (m > n.top[j]) { n.top[j] = m; n.mask[j] = mask; n.onset[j] = onset; n.run[j] = run; n.lm[j] = lm; }
   }
+
+  /** Probability that a restart from the current place goes to j. */
+  _restartPrior(j) {
+    const o = this.opts;
+    if (this.range) { // practising a passage: over and over from its beginning, or from any bar in it
+      const q = (this.meas[j] === this.range[0] ? 0.5 : 0) + 0.5 / (this.range[1] - this.range[0] + 1);
+      return this.barStart[j] ? q : q * Math.exp(o.offBar);
+    }
+    const d = this.bar[this.r] - this.bar[j];
+    let q = d >= 0 ? Math.exp(-d / o.backBars) / o.backBars : Math.exp(o.fwdWeight + d / o.fwdBars) / o.fwdBars;
+    const view = this._inView(j);
+    if (view) q += Math.exp(this.handLeft > 0 ? o.handWeight : o.viewWeight) / (this.view[1] - this.view[0] + 1);
+    if (this.bar[j] === 0) q += Math.exp(o.startWeight);
+    q += Math.exp(this.everAnchored ? o.farWeight : o.searchWeight) / this.bars; // after a reset any place will do
+    return this.barStart[j] ? q : q * Math.exp(o.offBar);
+  }
+
+  /** Log probability that a whole group is not heard. */
+  _skipCost(i, P) { return P.skip + P.skipTone * (this.pitches[i].length - 1); }
 
   /** Feed a NoteEvent; only type 'on' is used. */
   onNote(ev) {
@@ -229,20 +334,45 @@ export class ScoreFollower {
     const P = audio ? this.pa : this.pm;
     const c = Math.max(0.05, Math.min(1, ev.confidence === undefined ? 1 : ev.confidence));
     const w = audio ? 0.5 + 0.5 * c : 0.3 + 0.7 * c; // weight of this observation
-    const { maxSkip, maxBack } = this.opts;
+    const o = this.opts;
+    const { maxSkip, maxBack } = o;
     const N = this.N;
     const cur = this.cur;
+    const nxt = this.nxt;
     const beat = this.beat;
     const beatPerMs = this.tempo / 60000;
+    const exp = Math.exp;
     this.touched.length = 0;
+    const noiseIn = exp(P.noiseIn + w * P.noise);
+    const noiseStay = exp(w * P.noise);
+    const noiseOut = exp(P.noiseOut);
 
     for (const i of this.active) {
-      const s = cur.sc[i];
+      const s = cur.a[i];
+      const u = cur.u[i];
       const mask = cur.mask[i];
       const on = cur.onset[i];
       const fresh = on !== on;
       const el = fresh ? 0 : Math.max(0, t - on);
       const run = cur.run[i]; // exact matches since the last discontinuity
+
+      // nonsense: the place is kept
+      {
+        const m = s * noiseIn + u * noiseStay;
+        if (m > 1e-30) {
+          this._touch(i);
+          nxt.u[i] += m;
+          if (m > nxt.top[i]) { nxt.top[i] = m; nxt.mask[i] = mask; nxt.onset[i] = on; nxt.run[i] = 0; nxt.lm[i] = 0; }
+        }
+        // … and playing goes on nearby
+        if (u > 1e-12) {
+          for (let j = Math.max(0, i - 2); j <= i + 2 && j < N; j++) {
+            const e = this._emit(p, j, 0, P);
+            if (this._emKind > 0) this._add(j, u * noiseOut * exp(w * e - 0.5 * Math.abs(j - i)), this._emBit, t, this._emKind === 2 ? 1 : 0, this._emKind === 2 || P.harmonics ? 1 : 0);
+          }
+        }
+      }
+      if (s < 1e-12) continue;
 
       // stay: another tone of the same group, or a note that belongs nowhere
       {
@@ -251,104 +381,98 @@ export class ScoreFollower {
         if (kind > 0) {
           let late = 0;
           if (!fresh && el > P.chordWin) late = -Math.min(1.5, 0.5 + (el - P.chordWin) / 400);
-          this._relax(i, s + w * (e + late), mask | this._emBit, fresh ? t : on,
+          this._add(i, s * exp(w * (e + late)), mask | this._emBit, fresh ? t : on,
             kind === 2 ? Math.min(65535, run + 1) : run, kind === 2 || P.harmonics ? 1 : cur.lm[i]);
-        } else if (kind < 0) {
-          this._relax(i, s + w * e, mask, on, run, cur.lm[i]);
-        } else {
-          this._relax(i, s + w * P.extra, mask, on, run, 0);
-        }
+        } else if (kind < 0) this._add(i, s * exp(w * e), mask, on, run, cur.lm[i]);
+        else this._add(i, s * exp(w * P.extra), mask, on, run, 0);
       }
 
       // forward: next group, optionally skipping groups that were not heard
-      const n = this.pitches[i].length;
-      let cum = fresh ? P.skip + P.skipTone * (n - 1) : P.miss * (n - popcount(mask));
+      let cum = fresh ? this._skipCost(i, P) : P.miss * (this.pitches[i].length - popcount(mask));
       const elBeats = el * beatPerMs;
       for (let j = i + 1; j <= i + maxSkip && j < N; j++) {
         const e = this._emit(p, j, 0, P);
         const kind = this._emKind;
+        const bit = this._emBit;
         let tm = 0;
         if (!fresh) {
           const x = Math.log((beat[j] - beat[i] + 0.02) / (elBeats + 0.02));
           tm = x > 0 ? -0.5 * Math.min(x * x, 2.5) : -0.5 * Math.min(x * x, 0.5);
         }
-        this._relax(j, s + w * (cum + e + tm), this._emBit, t,
+        this._add(j, s * exp(w * (cum + e + tm)), bit, t,
           j === i + 1 ? (kind === 2 ? Math.min(65535, run + 1) : kind === 1 ? run : 0) : (kind === 2 ? 1 : 0),
           kind === 2 || (kind === 1 && P.harmonics) ? 1 : 0); // octave slips confirm a place only for audio
-        cum += P.skip + P.skipTone * (this.pitches[j].length - 1);
+        cum += this._skipCost(j, P);
       }
 
       // backward: stutter, only onto a matching group
       for (let j = i - 1, k = 0; j >= i - maxBack && j >= 0; j--, k++) {
         const e = this._emit(p, j, 0, P);
         if (this._emKind <= 0) continue;
-        this._relax(j, s + w * (P.back + P.backStep * k + e), this._emBit, t, this._emKind === 2 ? 1 : 0, 1);
+        this._add(j, s * exp(w * (P.back + P.backStep * k + e)), this._emBit, t, this._emKind === 2 ? 1 : 0, 1);
       }
     }
 
     // repeats: the same written place in another pass is a cheap alternative (wrong pass assumed)
     {
-      const nx = this.nxt;
       const n0 = this.touched.length;
+      const f = exp(P.twin);
+      const add = [];
       for (let x = 0; x < n0; x++) {
         const j = this.touched[x];
         const tw = this.twins[j];
-        if (!tw) continue;
-        const s = nx.sc[j] + P.twin;
-        for (let y = 0; y < tw.length; y++) this._relax(tw[y], s, nx.mask[j], nx.onset[j], nx.run[j], nx.lm[j]);
+        if (tw && nxt.a[j] > 1e-12) add.push(j, nxt.a[j] * f);
+      }
+      for (let x = 0; x < add.length; x += 2) {
+        const j = add[x];
+        const tw = this.twins[j];
+        for (let y = 0; y < tw.length; y++) this._add(tw[y], add[x + 1], nxt.mask[j], nxt.onset[j], nxt.run[j], nxt.lm[j]);
       }
     }
 
-    // relocation: sparse global search through the pitch index (best score is 0 after normalisation)
+    // restart: somewhere the note occurs, mostly a little before the current place (mass is 1 after normalisation)
     {
-      const base = this.anchored ? P.jump : this.everAnchored ? P.jumpLost : P.jumpSearch;
-      const r = this.r;
-      const br = beat[r];
-      const lo = r - maxBack;
-      const hi = r + maxSkip;
-      const o = this.opts;
-      const tryPitch = (q, cost, kind) => {
+      let h = P.restart;
+      if (!this.everAnchored) h += o.searchBoost; else if (!this.anchored) h += o.lostBoost;
+      if (t - this.lastNoteTime > 1000 + 60000 / this.tempo) h += o.pauseBoost;
+      if (this.range) h += o.rangeBoost + (this.meas[this.r] >= this.range[1] - 1 ? o.rangeEndBoost : 0);
+      const base = exp(Math.min(-0.5, h));
+      const lo = this.r - maxBack;
+      const hi = this.r + maxSkip;
+      const tryPitch = (q, f, kind) => {
         const list = this.byPitch.get(q);
         if (!list) return;
         for (let x = 0; x < list.length; x++) {
           const j = list[x];
           if (j >= lo && j <= hi) continue;
-          let s = base + cost + this.bonus[j];
-          if (j < r) s += o.nearBackBonus * Math.exp(-(br - beat[j]) / o.nearBackBeats);
-          this._relax(j, s, 1 << this.pitches[j].indexOf(q), t, kind === 2 ? 1 : 0, 1);
+          this._add(j, base * f * this._restartPrior(j), 1 << this.pitches[j].indexOf(q), t, kind === 2 ? 1 : 0, 1);
         }
       };
-      tryPitch(p, 0, 2);
-      if (audio) { tryPitch(p - 12, P.oct, 1); tryPitch(p + 12, P.oct, 1); }
+      tryPitch(p, 1, 2);
+      if (audio) { const f = exp(P.oct); tryPitch(p - 12, f, 1); tryPitch(p + 12, f, 1); }
+      if (this.handLeft > 0) this.handLeft--;
     }
 
     // normalise, prune, swap buffers
-    const nxt = this.nxt;
+    let total = 0;
     let best = -1;
-    let bestS = NEG;
-    for (const j of this.touched) if (nxt.sc[j] > bestS) { bestS = nxt.sc[j]; best = j; }
-    for (const i of this.active) cur.sc[i] = NEG;
-    let cut = bestS - this.opts.beam;
-    let ties = Infinity; // how many hypotheses exactly at the cut may stay
-    if (this.touched.length > this.opts.maxActive) {
-      const arr = this.touched.map((j) => nxt.sc[j]).sort((a, b) => b - a);
-      const c = arr[this.opts.maxActive - 1];
-      if (c > cut) {
-        cut = c;
-        let above = 0;
-        while (arr[above] > c) above++;
-        ties = this.opts.maxActive - above;
-      }
+    let bestM = 0;
+    for (const j of this.touched) {
+      const m = nxt.a[j] + nxt.u[j];
+      total += m;
+      if (m > bestM) { bestM = m; best = j; }
+    }
+    for (const i of this.active) { cur.a[i] = 0; cur.u[i] = 0; cur.top[i] = 0; }
+    let cut = bestM * exp(o.prune);
+    if (this.touched.length > o.maxActive) {
+      const arr = this.touched.map((j) => nxt.a[j] + nxt.u[j]).sort((x, y) => y - x);
+      cut = Math.max(cut, arr[o.maxActive]);
     }
     const act = [];
-    const keepLo = this.r - maxBack;
-    const keepHi = this.r + maxSkip;
     for (const j of this.touched) {
-      const v = nxt.sc[j];
-      if (v > cut || (j >= keepLo && j <= keepHi && v >= bestS - this.opts.beam) || (v === cut && ties-- > 0)) {
-        nxt.sc[j] = v - bestS;
-        act.push(j);
-      } else nxt.sc[j] = NEG;
+      this.seen[j] = 0;
+      if (nxt.a[j] + nxt.u[j] > cut || j === best) { nxt.a[j] /= total; nxt.u[j] /= total; nxt.top[j] = 0; act.push(j); }
+      else { nxt.a[j] = 0; nxt.u[j] = 0; nxt.top[j] = 0; }
     }
     this.active = act;
     this.cur = nxt;
@@ -357,12 +481,25 @@ export class ScoreFollower {
     this.noteCount++;
     this.lastNoteTime = t;
     this.silenceLost = false;
-    this._decide(best, t, audio);
+    this._decide(best, t, P);
     this._publish(t);
   }
 
-  /** Choose the reported position from the hypotheses (conservative), update confidence and tempo. */
-  _decide(best, t, audio) {
+  /** Probability that the player is within ±`cluster` measures of j (any pass of a repeat). */
+  _mass(j) {
+    const k = this.opts.cluster;
+    const b = this.bar[j];
+    const m = this.meas[j];
+    const h = this.cur;
+    let s = 0;
+    for (const i of this.active) {
+      if (Math.abs(this.bar[i] - b) <= k || Math.abs(this.meas[i] - m) <= k) s += h.a[i] + h.u[i];
+    }
+    return s;
+  }
+
+  /** Choose the reported position from the distribution (conservative), update confidence and tempo. */
+  _decide(best, t, P) {
     const h = this.cur;
     const o = this.opts;
     const N = this.N;
@@ -370,55 +507,75 @@ export class ScoreFollower {
     const lo = Math.max(0, r - o.maxBack - 1);
     const hi = Math.min(N - 1, r + o.maxSkip + 2);
     let local = -1;
-    let localS = NEG;
-    for (let j = lo; j <= hi; j++) if (h.sc[j] > localS) { localS = h.sc[j]; local = j; }
+    let localM = 0;
+    for (let j = lo; j <= hi; j++) if (h.a[j] > localM) { localM = h.a[j]; local = j; }
 
-    let target = -1;
+    // likeliest place outside the current neighbourhood
+    let far = -1;
+    let farM = 0;
+    for (const j of this.active) if ((j < lo || j > hi) && h.a[j] > farM) { farM = h.a[j]; far = j; }
+    let target = local;
     let relocated = false;
-    if (best >= lo && best <= hi) {
-      target = best;
-    } else {
-      // among (nearly) equally good distant candidates take the one closest to the current place
-      let cand = best;
-      let dist = Math.abs(this.beat[best] - this.beat[r]);
+    let ask = -1;
+    if (far >= 0 && farM > localM) {
+      // equally likely passages: the one closest to the current place
+      let dist = Math.abs(this.beat[far] - this.beat[r]);
       for (const j of this.active) {
-        if (h.sc[j] < -0.5 || (j >= lo && j <= hi)) continue;
+        if (h.a[j] < farM * 0.6 || (j >= lo && j <= hi)) continue;
         const d = Math.abs(this.beat[j] - this.beat[r]);
-        if (d < dist) { dist = d; cand = j; }
+        if (d < dist) { dist = d; far = j; }
       }
-      const searching = !this.everAnchored; // after a reset nothing speaks for the current place
-      const margin = searching ? o.relocateMarginSearch : o.relocateMargin;
-      const need = searching ? o.relocateRunSearch : o.relocateRun;
-      if (h.sc[cand] - localS >= margin && h.run[cand] >= need) { target = cand; relocated = true; }
-      else target = local;
-    }
+      const m = this._mass(far);
+      // what speaks against it: still being at the old place, and (less) further places that sound alike
+      const stay = Math.min(1 - m, this._mass(this.r));
+      this.gone = stay < 0.05 && h.run[far] >= o.rivalsRun ? this.gone + 1 : 0;
+      const rivals = this.everAnchored ? o.rivals * o.rivalsDecay ** this.gone : o.rivalsSearch;
+      const odds = Math.log((m + 1e-9) / (stay + rivals * Math.max(0, 1 - m - stay) + 1e-9));
+      const bars = Math.abs(this.bar[far] - this.bar[r]);
+      const near = bars <= o.nearBars && (!this.view || this._inView(far) || !this._inView(r));
+      const view = near || this._inView(far);
+      const search = !this.everAnchored; // after a reset nothing speaks for the current place
+      const need = (search ? o.oddsSearch : near ? o.oddsNear : view ? o.oddsView : o.oddsFar) + o.certainty;
+      const hold = search ? 1 : near ? o.holdNear : view ? o.holdView : o.holdFar;
+      if (odds >= need && h.run[far] >= (search ? o.runSearch : near ? o.runNear : o.runFar)) {
+        this.candHold = this.cand >= 0 && Math.abs(this.bar[this.cand] - this.bar[far]) <= 2 ? this.candHold + 1 : 1;
+        this.cand = far;
+        if (this.candHold >= hold) {
+          if (o.ask && this.view && !this.range && !view && bars > o.nearBars) ask = far;
+          else { target = far; relocated = true; }
+        }
+      } else { this.cand = -1; this.candHold = 0; }
+    } else { this.cand = -1; this.candHold = 0; this.gone = 0; }
+    if (this._refused >= 0 && (ask < 0 ? localM > farM : Math.abs(this.bar[ask] - this.bar[this._refused]) > 2 * o.nearBars)) this._refused = -1;
+    this._ask = this._refused >= 0 ? -1 : ask;
 
     this.ema += 0.25 * ((best >= 0 && h.lm[best] ? 1 : 0) - this.ema);
 
     if (target >= 0 && !relocated && (target < r || target - r >= o.confirmSkip) && h.run[target] < 2) target = -1;
-    if (target >= 0 && h.lm[target] && (relocated || h.sc[target] > NEG)) {
+    // the place stays while nonsense or somewhere else is likelier
+    if (target >= 0 && h.lm[target]) {
       const on = h.onset[target];
       if (target !== r || this.rOnset !== this.rOnset) {
         if (relocated || target < r) this.anchors = [];
         this._tempoAnchor(this.beat[target], on);
+        if (relocated) { this.cand = -1; this.candHold = 0; }
         this.r = target;
         this.rOnset = on;
       }
     }
 
-    // confidence: posterior-like mass around the reported position × recent match rate
-    let total = 0;
+    // confidence: probability of the reported neighbourhood × recent match rate
     let near = 0;
     const r2 = this.r;
-    const nlo = r2 - o.maxBack;
-    const nhi = r2 + o.maxSkip;
+    const blo = this.bar[Math.max(0, r2 - o.maxBack)];
+    const bhi = this.bar[Math.min(N - 1, r2 + o.maxSkip)];
     for (const j of this.active) {
-      const m = Math.exp(h.sc[j]);
-      total += m;
-      if (j >= nlo && j <= nhi) near += m;
+      let inside = this.bar[j] >= blo && this.bar[j] <= bhi;
+      const tw = this.twins[j]; // the same written place in another pass is no doubt about the page
+      if (!inside && tw) for (const x of tw) if (this.bar[x] >= blo && this.bar[x] <= bhi) inside = true;
+      if (inside) near += h.a[j] + h.u[j];
     }
-    const mass = total > 0 ? near / total : 0;
-    this.conf = Math.max(0, Math.min(1, mass * Math.min(1, this.ema / 0.75)));
+    this.conf = Math.max(0, Math.min(1, near ** o.confPow * Math.min(1, this.ema / o.confFull)));
 
     if (this.ema >= 0.55) { this.anchored = true; this.everAnchored = true; this.mismatchLost = false; }
     else if (this.ema < o.lostMatchRate && this.anchored && this.noteCount >= 8) { this.mismatchLost = true; this.anchored = false; }

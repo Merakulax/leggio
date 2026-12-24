@@ -171,6 +171,10 @@
         <span class="input-kind" id="inputKind">Simulator</span><span class="input-dev" id="inputDev"></span>
         <svg viewBox="0 0 24 24" class="caret"><path d="M7 10l5 5 5-5" fill="none" stroke="currentColor" stroke-width="2"/></svg>
       </button>
+      <button class="btn follow-btn" id="btnFollow" title="Mithören einstellen: wie leicht die Stelle springt, Übebereich (B)" aria-haspopup="dialog">
+        <svg viewBox="0 0 24 24"><path d="M12 21s-6.500-6-6.500-11a6.500 6.500 0 0 1 13 0c0 5-6.500 11-6.500 11z" fill="none" stroke="currentColor" stroke-width="1.900"/><circle cx="12" cy="10" r="2.300" fill="currentColor"/></svg>
+        <span class="follow-text">Üben</span>
+      </button>
       <span class="tempo-ctl" id="tempoCtl" title="Tempo des Stücks mit Bezugsnote (wie über den Noten). Der Simulator spielt so, und beim Mitverfolgen wird ungefähr dieses Tempo erwartet.">
         <span class="stat-label">Tempo</span>
         <select id="selBeatUnit" class="sel unit-sel" aria-label="Bezugsnote"></select>
@@ -204,6 +208,35 @@
 
   <!-- Mini-Anzeige, wenn die Leisten ausgeblendet sind -->
   <div id="miniStatus" class="mini-status"><span class="mini-dot"></span><span id="miniText"></span></div>
+
+  <!-- Nachfrage vor einem weiten Sprung (Stufe „Bleib hier“) -->
+  <div id="jumpAsk" class="jump-ask" hidden role="status">
+    <span id="jumpText"></span>
+    <button class="btn primary" id="jumpYes">Ja, hin</button>
+    <button class="btn" id="jumpNo">Nein</button>
+  </div>
+
+  <!-- Mithören einstellen (src/view/followpanel.js) -->
+  <aside id="followPanel" class="panel input-panel" hidden aria-label="Mithören">
+    <div class="panel-head"><h2>Mithören</h2><button class="btn icon" data-close aria-label="Schließen"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2"/></svg></button></div>
+    <div class="panel-body">
+      <fieldset>
+        <legend>Wenn du woanders weiterspielst</legend>
+        <div class="seg-row" id="followModes" role="radiogroup" aria-label="Wie leicht die Stelle springt"></div>
+        <p class="hint small" id="followHint"></p>
+      </fieldset>
+      <fieldset>
+        <legend>Nur hier üben</legend>
+        <div class="field-row range-row">Takt <input id="rangeFrom" class="sel" inputmode="numeric" autocomplete="off" aria-label="von Takt"> bis <input id="rangeTo" class="sel" inputmode="numeric" autocomplete="off" aria-label="bis Takt"></div>
+        <div class="field-row"><button class="btn" id="btnRangePage">Diese Seite</button><button class="btn" id="btnRangeOff">Aufheben</button></div>
+      </fieldset>
+      <fieldset id="whereBox" hidden>
+        <legend>Wo Leggio dich vermutet</legend>
+        <canvas id="whereMap" class="where-map" aria-hidden="true"></canvas>
+        <p class="hint small">Ganzes Stück von links nach rechts, Striche sind Seitenwechsel. Je höher der Balken, desto wahrscheinlicher.</p>
+      </fieldset>
+    </div>
+  </aside>
 
   <!-- Einstellungen -->
   <aside id="settings" class="panel" hidden aria-label="Einstellungen">
@@ -281,6 +314,7 @@
         <div><kbd>Pos1</kbd> <kbd>Ende</kbd></div><div>Erste / letzte Seite</div>
         <div><kbd>Enter</kbd></div><div>Zuhören starten / stoppen</div>
         <div><kbd>H</kbd></div><div>„Hier bin ich“: Takt anklicken, Verfolgung springt dorthin</div>
+        <div><kbd>B</kbd></div><div>Mithören einstellen: wie leicht die Stelle springt, Übebereich</div>
         <div><kbd>G</kbd></div><div>Fingersatz setzen, Ziffer mit <kbd>1</kbd>–<kbd>5</kbd></div>
         <div><kbd>N</kbd></div><div>Notiz setzen</div>
         <div><kbd>S</kbd> / <kbd>R</kbd></div><div>Stift / Radierer (ein Eingabestift schreibt jederzeit)</div>

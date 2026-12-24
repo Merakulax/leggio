@@ -167,7 +167,7 @@ export function uebe(score, o = {}) {
  * Lässt einen Follower samt Blätterlogik zuhören. Der Follower darf `setView(von, bis, vonHand)` anbieten:
  * sichtbare notierte Takte (bis inklusive); `vonHand` heißt, der Mensch hat gerade selbst geblättert.
  */
-export function miss(score, sess, follower) {
+export function miss(score, sess, follower, { antwort = true } = {}) {
   const f = follower;
   const pm = sess.pageMap;
   const perf = score.performance;
@@ -183,7 +183,7 @@ export function miss(score, sess, follower) {
   let truth = 0;
   let last = f.state.measureIndex;
   let offen = null;
-  const r = { ms: 0, falschGeblaettert: 0, fehlspruenge: 0, falscheSeiteMs: 0, danebenMs: 0, spruenge: [], tics: 0 };
+  const r = { ms: 0, falschGeblaettert: 0, fehlspruenge: 0, falscheSeiteMs: 0, danebenMs: 0, gefragt: 0, falschGefragt: 0, spruenge: [], tics: 0 };
   const near = (a, b, d) => Math.abs(a - b) <= d;
   const ahead = (i) => { // Seiten, auf denen es gleich weitergeht
     const s = new Set([page(perf[i].measureIndex)]);
@@ -191,6 +191,7 @@ export function miss(score, sess, follower) {
     return s;
   };
   let aheadFor = -1;
+  let frage = 0; // seit wann der Vorschlag steht
   let ok = null;
   const check = () => {
     const st = f.state;
@@ -202,7 +203,14 @@ export function miss(score, sess, follower) {
     }
     last = st.measureIndex;
     if (offen && near(st.measureIndex, tm, 1) && !offen.gefunden) { offen.gefunden = true; offen.ms = clock - offen.s.time; }
-    const x = turner.update(st);
+    // Vorschlag „Bist du jetzt bei Takt …?“: stimmt er, tippt der Mensch nach 1,5 s auf Ja, sonst lässt er ihn stehen
+    const v = f.suggestion ?? -1;
+    if (v >= 0) {
+      const stimmt = near(perf[v].measureIndex, tm, 2);
+      if (!frage) { frage = clock; r.gefragt++; if (!stimmt) r.falschGefragt++; }
+      if (antwort && stimmt && clock - frage > 1500) { f.jumpTo(v); frage = 0; last = f.state.measureIndex; }
+    } else frage = 0;
+    const x = turner.update(f.state);
     if (x && x.page !== shown) { if (!ok.has(x.page)) r.falschGeblaettert++; show(x.page, false); }
   };
   let clock = sess.schritte.length ? sess.schritte[0].time - 200 : 0;
@@ -254,6 +262,7 @@ export function fasse(rs) {
     nahMedian: median(nah), nah80: quantil(nah, 0.8), nahVerpasst: 100 * nah.filter((x) => x === Infinity).length / (nah.length || 1),
     weitMedian: median(weit), weitVerpasst: 100 * weit.filter((x) => x === Infinity).length / (weit.length || 1),
     nNah: nah.length, nWeit: weit.length, minuten: ms / 60000,
+    gefragt: sum('gefragt') * je10, falschGefragt: sum('falschGefragt') * je10,
   };
   // Eine Zahl zum Vergleichen: falsches Blättern stört am meisten, dann falsches Springen, dann falsch stehen
   out.aerger = 2 * out.falschGeblaettert + out.fehlspruenge + 0.5 * out.falscheSeite + 0.5 * out.daneben;

@@ -73,6 +73,7 @@ export class PageTurner {
     this.score = score;
     this.opts = { ...DEFAULTS, ...opts };
     this.pageMap = normalisePageMap(pageMap);
+    this._range = opts.range || null;
     this._build();
     this.currentPage = opts.currentPage || (this.pageMap.length ? this.pageMap[0].page : 1);
     this._lockUntil = -Infinity;
@@ -91,6 +92,9 @@ export class PageTurner {
     this._build();
     this._done = -1;
   }
+
+  /** Practise only these written measures (inclusive, null = whole piece): no turning to pages beyond them. */
+  setRange(range) { this._range = range; this._build(); this._done = -1; }
 
   /** Identifier of the view (page or spread) showing `page`. */
   viewOf(page) {
@@ -117,6 +121,11 @@ export class PageTurner {
     for (let k = 0; k < K; k++) this._page[k] = pageForMeasure(this.pageMap, pm[k].measureIndex);
     for (let k = K - 2; k >= 0; k--) {
       this._next[k] = this.viewOf(this._page[k + 1]) !== this.viewOf(this._page[k]) ? k + 1 : this._next[k + 1];
+    }
+    const g = this._range;
+    if (g) for (let k = 0; k < K; k++) {
+      // the passage ends before the next page: whoever practises it goes back, not on
+      for (let j = k + 1; this._next[k] >= 0 && j <= this._next[k]; j++) if (pm[j].measureIndex > g[1] || pm[j].measureIndex < g[0]) this._next[k] = -1;
     }
     // performed-measure ordinal for every performance index
     const perf = this.score.performance || [];

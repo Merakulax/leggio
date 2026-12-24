@@ -16,6 +16,7 @@ import {
   BEAT_UNITS, quarterBpm, convertTempo, unitKey, parseUnitKey, unitGlyph, unitName, unitQuarters, defaultTempo, roundBpm,
 } from './score/tempo.js';
 import { normalizeTempo } from './annot/storage.js';
+import { createFollowPanel } from './view/followpanel.js';
 import { createHost } from './remote/host.js';
 import { createTablet, isTablet } from './remote/tablet.js';
 
@@ -73,6 +74,8 @@ const S = {
   listening: false,
   learn: false,
   state: null,           // letzter Follower-Zustand
+  range: null,           // Übebereich: notierte Takte [von, bis], null = ganzes Stück
+  ask: -1,               // Nachfrage vor einem weiten Sprung: Stelle im Ablauf oder -1
   heardNote: false,
   pending: null,         // Lade-Token gegen Rennbedingungen
   layout: null,          // Takt-Layout der PDF (wo die Takte stehen), siehe src/score/layout.js
@@ -243,7 +246,7 @@ async function loadScore({ pdf, xml, xmlKeep = false, pageMapDefault = null, rem
     destroyView();
     S.score = score; S.xmlText = xmlText;
     S.files = { pdf: pdfFile, xml: xmlFile };
-    S.state = null; S.heardNote = false; S.lastClick = null;
+    S.state = null; S.heardNote = false; S.lastClick = null; S.range = null;
 
     let savedEntry = null;
     if (pdf) {
@@ -466,6 +469,7 @@ function pageMapChanged() {
   for (let i = 1; i < pm.length; i++) if (pm[i].firstMeasureIndex < pm[i - 1].firstMeasureIndex) pm[i].firstMeasureIndex = pm[i - 1].firstMeasureIndex;
   scheduleSave();
   rebuildTurner(true);
+  reportView(false);
   renderPageMapTable();
 }
 
@@ -729,6 +733,7 @@ $('#btnBpmUp').onclick = (e) => setTempoBpm(S.tempo.bpm + (e.shiftKey ? 5 : 1));
 
 function setupFollower() {
   S.follower = null; S.turner = null; S.turnerKey = '';
+  S.ask = -1;
   if (!S.score) { updateTitle(); updateStatus(); return; }
   const FollowerClass = followMod?.ScoreFollower || followMod?.default;
   if (!FollowerClass) { toast('Mitverfolgen nicht verfügbar (follower.js fehlt).', { error: true }); updateTitle(); return; }
@@ -741,9 +746,90 @@ function setupFollower() {
     S.follower = null;
     toast(`Mitverfolgen konnte nicht gestartet werden: ${e.message}`, { error: true });
   }
+  S.follower?.setMode?.(settings.followMode);
+  if (S.range) S.follower?.setRange?.(...S.range);
   rebuildTurner(true);
+  viewKey = '';
+  reportView(false);
   updateTitle();
   updateStatus();
+  updateFollowUi(true);
+}
+
+// ---- Mithören einstellen: Stufe, Übebereich, Nachfrage (Oberfläche: src/view/followpanel.js) ----
+
+/** Sichtbare notierte Takte [von, bis]; null, wenn sie sich nicht angeben lassen (Zeilen-Ansicht). */
+function visibleMeasures() {
+  if (!S.view || !S.score || S.view.continuous) return null;
+  const pages = S.view.visiblePages();
+  const pm = turnerPageMap();
+  const k = pm.findIndex((e) => e.page === pages[0]);
+  if (k < 0) return null;
+  const next = pm.find((e) => e.page > pages[pages.length - 1]);
+  const to = (next ? next.firstMeasureIndex : S.score.measures.length) - 1;
+  return to >= pm[k].firstMeasureIndex ? [pm[k].firstMeasureIndex, to] : null;
+}
+
+/** Dem Follower sagen, was gerade zu sehen ist: man spielt, was man sieht. `byHand`: eben selbst geblättert. */
+let viewKey = '';
+function reportView(byHand) {
+  const v = visibleMeasures();
+  const key = String(v);
+  if (!byHand && key === viewKey) return; // die Meldung nach dem Blättern soll „von Hand“ nicht wieder löschen
+  viewKey = key;
+  if (TABLET) tablet?.view(v, byHand);
+  else { const w = tabletView || v; S.follower?.setView?.(w?.[0], w?.[1], byHand && !tabletView); }
+}
+let tabletView = null; // liest gerade jemand vom Tablet ab? Dann zählt, was dort zu sehen ist
+function onTabletView(v, byHand) {
+  tabletView = v;
+  if (v) S.follower?.setView?.(v[0], v[1], byHand); else { viewKey = ''; reportView(false); }
+}
+
+function setFollowMode(mode) {
+  if (TABLET) { if (!tablet.follow({ mode })) toast('Keine Verbindung zum Laptop.', { error: true }); return; }
+  settings.followMode = mode; persistSettings();
+  S.follower?.setMode?.(mode);
+  updateFollowUi();
+  host?.stateChanged();
+}
+
+function setPracticeRange(range) {
+  if (TABLET) { if (!tablet.follow({ range })) toast('Keine Verbindung zum Laptop.', { error: true }); return; }
+  if (!S.score || !S.follower) { toast('Zum Mitverfolgen wird eine MusicXML-Partitur benötigt.', { error: true }); return; }
+  if (range && !S.score.performance.some((p) => p.measureIndex >= range[0] && p.measureIndex <= range[1])) { toast('In diesem Bereich gibt es nichts zu spielen.', { error: true }); return; }
+  S.range = range;
+  const before = S.follower.state?.perfIndex;
+  S.follower.setRange?.(...(range || []));
+  S.turner?.setRange?.(range);
+  const pi = S.follower.state?.perfIndex;
+  if (range && pi !== before) jumpToPerf(pi); // stand außerhalb: zum Anfang des Bereichs
+  if (S.input?.sim?.playing) { S.input.sim.stop(); playSim(S.input.sim, S.follower.state?.perfIndex ?? 0); }
+  updateFollowUi();
+  host?.stateChanged();
+}
+
+function answerJump(perfIndex, yes) {
+  if (yes) jumpToPerf(perfIndex);
+  else if (TABLET) tablet.follow({ refuse: true });
+  else { S.follower?.refuseSuggestion?.(); updateFollowUi(); host?.stateChanged(); }
+}
+
+const followPanel = createFollowPanel({
+  onMode: setFollowMode, onRange: setPracticeRange, onAnswer: answerJump, toast,
+  label: (mi) => measureLabel(mi), find: (t) => findMeasureByNumber(t), visible: visibleMeasures,
+  pageOf: (mi) => pageOfMeasure(mi), pageStarts: () => turnerPageMap().map((e) => e.firstMeasureIndex),
+  distribution: () => S.follower?.distribution?.() || null,
+});
+const pageOfMeasure = (mi) => (S.kind === 'xml' ? S.view.pageOfMeasure(mi) : pdfPageOfMeasure(mi));
+
+function updateFollowUi(force = false) {
+  if (!TABLET) S.ask = S.listening ? S.follower?.suggestion ?? -1 : -1;
+  const mode = TABLET ? S.followMode || 'ueben' : settings.followMode;
+  followPanel.update({
+    mode, range: S.range, ask: S.ask, measure: S.state?.measureIndex ?? 0, force,
+    askMeasure: S.ask >= 0 ? S.score?.performance[S.ask]?.measureIndex ?? 0 : 0,
+  });
 }
 
 function rebuildTurner(force = false) {
@@ -757,7 +843,7 @@ function rebuildTurner(force = false) {
   if (!TurnerClass || !pm.length) { S.turner = null; return; }
   try {
     S.turner = new TurnerClass(S.score, pm, {
-      leadBeats: settings.leadBeats, minConfidence: 0.6, spread, currentPage: S.view.visiblePages()[0] || 1,
+      leadBeats: settings.leadBeats, minConfidence: 0.6, spread, currentPage: S.view.visiblePages()[0] || 1, range: S.range,
     });
   } catch (e) {
     console.error(e);
@@ -767,6 +853,7 @@ function rebuildTurner(force = false) {
 
 /** Manuelles Blättern dem PageTurner melden (Sperrzeit für automatisches Blättern). */
 function notifyTurnerManual(page) {
+  reportView(true);
   const t = S.turner;
   if (!t) return;
   const now = S.state?.timeMs > 0 ? Math.max(S.state.timeMs, performance.now()) : performance.now();
@@ -849,6 +936,7 @@ function updateStatus() {
   const inp = $('#inpMeasure');
   const mtxt = st && st.measureIndex != null ? measureLabel(st.measureIndex) : '–';
   if (document.activeElement !== inp && inp.value !== mtxt) inp.value = mtxt;
+  updateFollowUi();
   setText($('#statConf'), st && S.heardNote ? `${Math.round((st.confidence ?? 0) * 100)} %` : '–');
   setText($('#statTempo'), tempoStatText(st));
   setText($('#miniText'), S.listening ? `Takt ${mtxt} · ${STATE_TEXT[fs]}` : `Seite ${$('#pageInd').textContent}`);
@@ -897,6 +985,8 @@ function showRemoteListening(on) {
 function onRemoteState(m, jumped) {
   showRemoteListening(m.listening);
   S.heardNote = m.heard;
+  S.followMode = m.mode; S.ask = m.ask ?? -1;
+  if (String(m.range) !== String(S.range)) { S.range = m.range || null; S.turner?.setRange?.(S.range); }
   if (m.layout === 'failed' && S.layoutStatus === 'searching') { S.layoutStatus = 'failed'; updateLayoutUi(); }
   // Uhrzeit des Tablets eintragen: die Blättersperre rechnet mit der eigenen Uhr
   const st = m.st ? { ...m.st, timeMs: performance.now() } : null;
@@ -975,6 +1065,15 @@ function toggleListening() {
   if (S.listening) stopListening(); else startListening();
 }
 
+/** Simulator ab `from` spielen lassen, im Übebereich nur bis zu dessen Ende. */
+function playSim(sim, from) {
+  const inside = (p) => !S.range || (p.measureIndex >= S.range[0] && p.measureIndex <= S.range[1]);
+  const end = S.score.performance.findIndex((p, i) => i > from && !inside(p));
+  sim.opts.startPerfIndex = from;
+  sim.opts.endPerfIndex = end < 0 ? undefined : end;
+  sim.start();
+}
+
 /** Erzeugt die gewählte Eingabe; gibt { kind, stop() } zurück. */
 async function createInput(kind) {
   const bus = S.bus;
@@ -982,7 +1081,7 @@ async function createInput(kind) {
     const Sim = simMod?.ScoreSimulator;
     if (!Sim) throw new Error('Simulator nicht verfügbar');
     const err = settings.simErrors || 0;
-    const startPerfIndex = S.state?.perfIndex ?? 0;
+    const startPerfIndex = S.state?.perfIndex ?? S.follower?.state?.perfIndex ?? 0;
     // Klang: muss in der Klick-Geste gestartet werden, sonst bleibt Chrome stumm
     // Klang immer verbinden; ob er erklingt, entscheidet der Ton-Knopf (ohne Neustart des Simulators)
     let unsubSound = null;
@@ -1000,11 +1099,15 @@ async function createInput(kind) {
     const sim = new Sim(S.score, bus, {
       tempoBpm: S.tempo ? quarterBpm(S.tempo) : (S.score.tempoBpm || 100),
       wrongNoteRate: err, dropRate: err / 2, extraNoteRate: err / 2,
-      tempoDrift: 0.01, startPerfIndex: startPerfIndex > 0 ? startPerfIndex : 0,
+      tempoDrift: 0.01,
       seed: (Date.now() & 0xffff) + 1,
-      onEnd: () => setTimeout(() => { if (S.input?.sim === sim) { stopListening(); toast('Simulator: Ende des Stücks'); } }, 1500),
+      onEnd: () => setTimeout(() => {
+        if (S.input?.sim !== sim || sim.playing) return;
+        if (S.range) playSim(sim, S.score.performance.findIndex((p) => p.measureIndex >= S.range[0])); // Stelle noch einmal
+        else { stopListening(); toast('Simulator: Ende des Stücks'); }
+      }, S.range ? 700 : 1500),
     });
-    sim.start();
+    playSim(sim, startPerfIndex);
     return { kind, sim, stop: () => { sim.stop(); unsubSound?.(); synthMod?.allOff(); } };
   }
   if (kind === 'audio') {
@@ -1300,6 +1403,7 @@ function manualShow(page) {
 }
 
 function onPageChanged() {
+  reportView(false);
   annots.select(null);
   updatePageIndicator();
   renderPageMapTableHighlight();
@@ -1314,6 +1418,7 @@ function onViewRendered() {
 
 function onXmlLayout() {
   rebuildTurner();
+  reportView(false);
   updatePageIndicator();
 }
 
@@ -1373,6 +1478,11 @@ function jumpToMeasure(measureIndex, beat = 0) {
 
 function jumpToPerf(pi) {
   if (!S.follower || !S.score?.performance[pi]) return;
+  const goal = S.score.performance[pi].measureIndex;
+  if (!TABLET && S.range && (goal < S.range[0] || goal > S.range[1])) { // „Hier bin ich“ außerhalb: der Mensch hat recht
+    setPracticeRange(null);
+    toast('Übebereich aufgehoben.', { ms: 2500 });
+  }
   try {
     S.follower.jumpTo(pi);
   } catch (e) { console.warn(e); }
@@ -1656,7 +1766,7 @@ function openPanel(sel) {
 function closeOverlays() {
   let any = $('#viewOpts').classList.contains('open');
   $('#viewOpts').classList.remove('open');
-  for (const sel of ['#menu', '#settings', '#pageMapPanel', '#help', '#inputPanel', '#tabletPanel']) {
+  for (const sel of ['#menu', '#settings', '#pageMapPanel', '#help', '#inputPanel', '#followPanel', '#tabletPanel']) {
     if (!$(sel).hidden) { $(sel).hidden = true; any = true; }
   }
   stopMicTest();
@@ -1664,6 +1774,8 @@ function closeOverlays() {
 }
 $$('[data-close]').forEach((b) => b.addEventListener('click', () => { b.closest('.panel, .modal').hidden = true; stopMicTest(); }));
 $('#help').addEventListener('click', (e) => { if (e.target.id === 'help') $('#help').hidden = true; });
+const toggleFollowPanel = () => ($('#followPanel').hidden ? openPanel('#followPanel') : ($('#followPanel').hidden = true));
+$('#btnFollow').onclick = toggleFollowPanel;
 $('#btnPageMap').onclick = () => ($('#pageMapPanel').hidden ? openPanel('#pageMapPanel') : ($('#pageMapPanel').hidden = true));
 $('#btnPmLayout').onclick = () => {
   if (S.kind !== 'pdf' || !S.layout) return;
@@ -1823,6 +1935,7 @@ window.addEventListener('keydown', (e) => {
   if (lower === 'v') { toggleFullscreen(); return; }
   if (lower === 'e') { $('#settings').hidden ? openPanel('#settings') : ($('#settings').hidden = true); return; }
   if (!has) return;
+  if (lower === 'b') { toggleFollowPanel(); return; }
   if (lower === 'g') setTool(body.dataset.annotMode === 'finger' ? 'none' : 'finger');
   else if (lower === 'n') setTool(body.dataset.annotMode === 'text' ? 'none' : 'text');
   else if (lower === 's') setTool(body.dataset.annotMode === 'ink' ? 'none' : 'ink');
@@ -1849,7 +1962,7 @@ function armAutoHide() {
   clearTimeout(hideTimer);
   hideTimer = setTimeout(() => {
     if (!S.listening) return;
-    if (!$('#menu').hidden || !$('#settings').hidden || !$('#pageMapPanel').hidden || !$('#help').hidden || !$('#inputPanel').hidden || !$('#tabletPanel').hidden) { armAutoHide(); return; }
+    if (!$('#menu').hidden || !$('#settings').hidden || !$('#pageMapPanel').hidden || !$('#help').hidden || !$('#inputPanel').hidden || !$('#followPanel').hidden || !$('#tabletPanel').hidden) { armAutoHide(); return; }
     if (WRITING.has(body.dataset.annotMode) || $('#viewOpts').classList.contains('open')) { armAutoHide(); return; }
     if ((canHover.matches && document.querySelector('.bar:hover')) || document.activeElement?.matches?.('.bar input, .bar select')) { armAutoHide(); return; }
     document.activeElement?.blur?.();
@@ -1942,12 +2055,15 @@ function startHost() {
       const st = S.state;
       return {
         listening: S.listening, heard: S.heardNote, layout: S.layoutStatus,
+        mode: settings.followMode, range: S.range, ask: S.ask,
         st: st ? { perfIndex: st.perfIndex, eventId: st.eventId, measureIndex: st.measureIndex, perfBeat: st.perfBeat, confidence: st.confidence, tempoBpm: st.tempoBpm, lost: st.lost } : null,
       };
     },
     onDocChanged,
     onListen: (on) => { if (on) startListening(); else stopListening(); },
     onJump: jumpToPerf,
+    onFollow: (m) => { if (m.mode) setFollowMode(m.mode); if (m.range !== undefined) setPracticeRange(m.range); if (m.refuse) answerJump(-1, false); },
+    onTabletView,
     toast,
   });
 }
@@ -1968,11 +2084,11 @@ function startTablet() {
     getDoc: () => S.doc,
     onDocChanged,
     onState: onRemoteState,
-    onConnection: (on) => { body.classList.toggle('offline', !on); updateStatus(); },
+    onConnection: (on) => { body.classList.toggle('offline', !on); updateStatus(); if (on) { viewKey = ''; reportView(false); } },
     toast,
   });
 }
 
 // Für automatisierte Tests
 window.leggioApi = {
-  get remote() { return (host || tablet)?.debug; }, openFiles, loadDemo, jumpToMeasure, manualTurn, setTool, startListening, stopListening, get state() { return S; } };
+  get remote() { return (host || tablet)?.debug; }, openFiles, loadDemo, jumpToMeasure, manualTurn, setTool, setFollowMode, setPracticeRange, startListening, stopListening, get state() { return S; } };

@@ -45,6 +45,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   rowZoom: 1,              // Notengröße in der Zeilen-Ansicht (1 = wie „Seiten auf Höhe“)
   xmlMeasuresPerSystem: 0, // 0 = automatisch
   autoTurn: true,
+  followMode: 'ueben',     // 'hier' | 'ueben' | 'frei': wie leicht die verfolgte Stelle springt
   showHighlight: true,
   fingerDigit: '1',
   ink: null,               // zuletzt benutzter Stift { tool, color, pen, marker }

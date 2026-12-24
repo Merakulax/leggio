@@ -248,6 +248,56 @@ test('reset, jumpTo and onPosition', () => {
   assert.deepEqual(f.expectedPitches(0), pitchesAt(minuet, 2));
 });
 
+test('mode "hier": a far place out of sight is suggested, not taken; yes and no work', () => {
+  const at = perfIndexOfMeasureOrdinal(rondo, 6);
+  const goal = perfIndexOfMeasureOrdinal(rondo, 26); // C section, occurs once
+  const mi = (i) => rondo.performance[i].measureIndex;
+  const start = (mode) => {
+    const f = new ScoreFollower(rondo);
+    f.setMode(mode);
+    f.setView(0, mi(perfIndexOfMeasureOrdinal(rondo, 15)));
+    const t = play(f, rondo, 0, at, 1000);
+    return [f, play(f, rondo, goal, goal + 14, t + 1500)];
+  };
+  assert.equal(start('ueben')[0].state.perfIndex, goal + 13, 'goes there by itself');
+  const [f] = start('hier');
+  assert.ok(f.state.measureIndex <= mi(at) + 1, `stays: ${f.state.measureIndex}`);
+  assert.ok(Math.abs(mi(f.suggestion) - mi(goal + 13)) <= 1, `suggests ${f.suggestion}`);
+  f.jumpTo(f.suggestion);
+  assert.equal(f.suggestion, -1);
+  const [g, t] = start('hier');
+  g.refuseSuggestion();
+  play(g, rondo, goal + 14, goal + 20, t + 500);
+  assert.equal(g.suggestion, -1, 'not asked again about the same place');
+  // the player turns the page: now the place is in sight
+  const [h, t2] = start('hier');
+  h.setView(mi(perfIndexOfMeasureOrdinal(rondo, 16)), mi(perfIndexOfMeasureOrdinal(rondo, 35)), true);
+  play(h, rondo, goal + 14, goal + 20, t2 + 500);
+  assert.equal(h.state.perfIndex, goal + 19);
+});
+
+test('practice range: nothing outside is reported, restarts inside are found, null lifts it', () => {
+  const a = perfIndexOfMeasureOrdinal(rondo, 24);
+  const b = perfIndexOfMeasureOrdinal(rondo, 32);
+  const mi = (i) => rondo.performance[i].measureIndex;
+  const f = new ScoreFollower(rondo);
+  f.setRange(mi(a), mi(b - 1));
+  assert.equal(f.state.perfIndex, a, 'moves to the beginning of the range');
+  f.onPosition((s) => assert.ok(s.measureIndex >= mi(a) && s.measureIndex <= mi(b - 1), `outside: ${s.measureIndex}`));
+  let t = 1000;
+  for (let k = 0; k < 4; k++) t = play(f, rondo, a, b, t) + 1200;
+  assert.equal(f.state.perfIndex, b - 1);
+  t = play(f, rondo, a, a + 4, t);
+  assert.equal(f.state.perfIndex, a + 3, 'back at the beginning within four groups');
+  play(f, rondo, 0, 30, t + 1000); // something from elsewhere: the listener above checks
+  const g = new ScoreFollower(rondo);
+  g.setRange(mi(a), mi(b - 1));
+  g.setRange(null);
+  t = play(g, rondo, a, b + 4, 1000);
+  assert.equal(g.state.perfIndex, b + 3);
+  assert.ok(Math.abs(g.distribution().reduce((x, y) => x + y, 0) - 1) < 1e-6);
+});
+
 test('efficient enough for long scores', () => {
   // 10× the rondo back to back: 4050 groups with 40 identical themes
   const big = { title: 'big', measures: [], events: [], performance: [], performanceMeasures: [], tempoBpm: 120 };

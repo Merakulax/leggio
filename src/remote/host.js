@@ -24,6 +24,8 @@ const api = async (path, opts = {}) => {
  * @param {(changed:{items:boolean, fields:string[]}) => void} app.onDocChanged
  * @param {(on:boolean) => void} app.onListen
  * @param {(perfIndex:number) => void} app.onJump
+ * @param {(m:{mode?:string, range?:number[]|null, refuse?:boolean}) => void} app.onFollow  Mithören einstellen
+ * @param {(range:number[]|null, byHand:boolean) => void} app.onTabletView  was das Tablet zeigt; null = kein Tablet mehr
  * @param {(msg:string, o?:object) => void} app.toast
  */
 export function createHost(app) {
@@ -49,6 +51,7 @@ export function createHost(app) {
 
   function disconnect() {
     link?.close(); link = null;
+    if (tablets) app.onTabletView(null, false);
     tablets = 0; published = false;
     keepAwake(false);
     renderChip();
@@ -68,6 +71,8 @@ export function createHost(app) {
     else if (m.t === 'replaced') { disconnect(); app.toast('Das Tablet wird jetzt von einem anderen Leggio-Fenster versorgt.', { ms: 5000 }); }
     else if (m.t === 'listen') app.onListen(m.on);
     else if (m.t === 'jump') { if (m.piece === pieceId) app.onJump(m.perfIndex); }
+    else if (m.t === 'follow') { if (m.piece === pieceId) app.onFollow(m); }
+    else if (m.t === 'view') { if (m.piece === pieceId) app.onTabletView(m.range, m.byHand); }
     else if (m.t === 'doc' && m.piece === pieceId) {
       const p = app.getPiece();
       if (!p) return;
@@ -78,6 +83,7 @@ export function createHost(app) {
 
   function setTablets(n) {
     if (n > tablets) app.toast('Tablet verbunden.', { ms: 2500 });
+    if (tablets && !n) app.onTabletView(null, false);
     tablets = n || 0;
     keepAwake(tablets > 0); // sonst geht der Laptop mitten im Stück schlafen
     renderChip(); renderPanel();

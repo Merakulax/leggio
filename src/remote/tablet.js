@@ -138,6 +138,10 @@ export function createTablet(app) {
     },
     listen(on) { return connected && link.send({ t: 'listen', on }); },
     jump(perfIndex) { return !!piece && connected && link.send({ t: 'jump', piece: piece.id, perfIndex }); },
+    /** Mithören einstellen: { mode } | { range } | { refuse } */
+    follow(m) { return !!piece && connected && link.send({ t: 'follow', piece: piece.id, ...m }); },
+    /** Welche Takte hier gerade zu sehen sind; der Laptop sucht dort zuerst. */
+    view(range, byHand) { if (piece && connected) link.send({ t: 'view', piece: piece.id, range, byHand }); },
     close() { link.close(); keepAwake(false); },
     get debug() { return { piece, ready, connected, outbox: sync.outbox.length }; },
   };

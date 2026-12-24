@@ -333,10 +333,19 @@ export function createTabletShare({ root, cfgDir, port, serveStatic, readBody, a
     }
   }
 
-  /** Nur diese vier Dinge darf ein Tablet auslösen. */
+  const cleanRange = (r) => (Array.isArray(r) && r.length === 2 && r.every((x) => Number.isInteger(x) && x >= 0) && r[0] <= r[1] ? [r[0], r[1]] : null);
+
+  /** Nur diese Dinge darf ein Tablet auslösen. */
   function fromTablet(m) {
     if (m.t === 'listen') toHost({ t: 'listen', on: m.on === true });
     else if (m.t === 'jump' && piece && m.piece === piece.id && Number.isInteger(m.perfIndex) && m.perfIndex >= 0) toHost({ t: 'jump', piece: piece.id, perfIndex: m.perfIndex });
+    else if (m.t === 'follow' && piece && m.piece === piece.id) {
+      const out = { t: 'follow', piece: piece.id };
+      if (['hier', 'ueben', 'frei'].includes(m.mode)) out.mode = m.mode;
+      if (m.range !== undefined) out.range = cleanRange(m.range);
+      if (m.refuse === true) out.refuse = true;
+      toHost(out);
+    } else if (m.t === 'view' && piece && m.piece === piece.id) toHost({ t: 'view', piece: piece.id, range: cleanRange(m.range), byHand: m.byHand === true });
     else if (m.t === 'doc') {
       // Ohne Laptop nicht annehmen: das Tablet behält die Änderung und schickt sie später erneut
       const out = host && piece && host.piece === piece.id && applyDoc(m, TABLET_FIELDS);
