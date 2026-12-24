@@ -133,7 +133,12 @@ export function extractNotes(text) {
           } else if (!rest) {
             continue; // unpitched
           }
-          if (rest && child(el, 'rest').attrs.measure === 'yes') n.measureRest = true;
+          if (rest) {
+            const r = child(el, 'rest'), ds = txt(r, 'display-step').toUpperCase(), dOct = num(r, 'display-octave', NaN);
+            if (r.attrs.measure === 'yes') n.measureRest = true;
+            if (el.attrs['print-object'] === 'no') n.hidden = true; // Füllpause, steht nicht im Druck
+            if (/^[A-G]$/.test(ds) && Number.isFinite(dOct)) n.display = { step: ds, octave: dOct };
+          }
           notes.push(n);
         } else if (el.name === 'harmony') {
           const off = num(el, 'offset', 0) / st.divisions;

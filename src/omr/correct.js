@@ -186,10 +186,11 @@ export function describeDiff(diff, { timeSig = [4, 4], staffCount = 2 } = {}) {
 export function changedNoteIds(diff, extracted, mi) {
   const ids = new Set();
   for (const { staff, to } of diff) {
-    const p = to && parsePitch(to.pitch);
-    if (!p) continue;
-    const n = extracted.measures[mi].notes.find((x) => !ids.has(x.id) && !x.rest && x.staff === staff - 1 && x.grace === to.grace
-      && Math.abs(x.onset - to.onset) < 1e-3 && x.step === p.step && x.alter === p.alter && x.octave === p.octave);
+    if (!to) continue;
+    const p = parsePitch(to.pitch); // null = Pause
+    const n = extracted.measures[mi].notes.find((x) => !ids.has(x.id) && x.rest === !p && x.staff === staff - 1 && x.grace === to.grace
+      && Math.abs(x.onset - to.onset) < 1e-3 && (p ? x.step === p.step && x.alter === p.alter && x.octave === p.octave
+        : x.measureRest || (x.type === to.duration && x.dots === to.dots)));
     if (n) ids.add(n.id);
   }
   return ids;

@@ -247,6 +247,16 @@ function headerSpaces(m, showTime) {
   return 3.6 + Math.abs(m.keyFifths || 0) * 1.05 + (showTime ? 2.6 : 0) + 0.8;
 }
 
+/** Höhe einer Pause: laut Datei, sonst Zeilenmitte; bei zwei Stimmen rückt sie wie im Stich nach oben oder unten. */
+function restY(m, n, staff, s) {
+  const whole = n.measureRest || !n.type || n.type === 'whole'; // hängt eine Linie über der Mitte
+  const mid = (staff.top + staff.bottom) / 2 - (whole ? s : 0);
+  if (n.display) return pitchToY(staff, n.display.step, n.display.octave, n.clef || m.clefs[n.staff]);
+  const voices = [...new Set(m.notes.filter((o) => o.staff === n.staff && !o.hidden).map((o) => o.voice))];
+  if (voices.length < 2) return mid;
+  return mid + (voices.indexOf(n.voice) === 0 ? -2 : 2) * s;
+}
+
 /**
  * Noten platzieren und pixelweise prüfen.
  * @param {{measures:Array, staffCount:number}} xml
@@ -330,7 +340,7 @@ export function layoutNotes(xml, pages, images, assignment) {
       else x = (colX.get(Math.round(n.onset * 960) / 960) ?? left + (n.onset / len) * Math.max(s, right - left)) + 0.6 * s;
       const out = { id: n.id, staff: stIdx, x, rest: n.rest, note: n, fromSource, onPrint };
       const here = staffAt(st, x);
-      if (n.rest) { out.y = (here.top + here.bottom) / 2; out.check = 'rest'; notes.push(out); continue; }
+      if (n.rest) { out.y = restY(m, n, here, s); out.check = 'rest'; notes.push(out); continue; }
       out.y = pitchToY(here, n.step, n.octave, n.clef || m.clefs[n.staff]);
       out.outside = out.y < here.top - 0.75 * s || out.y > here.bottom + 0.75 * s; // braucht Hilfslinien
       notes.push(out);

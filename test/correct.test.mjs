@@ -48,6 +48,21 @@ test('Zwei Stimmen, gleicher Ton, verschiedener Notenwert: die richtige Stimme �
   }
 });
 
+test('Neue Pause: steht in der MusicXML und wird als geändert markiert', () => {
+  const ex = extractNotes(demo), mi = ex.measures.findIndex((m) => m.notes.some((n) => n.staff === 0 && n.type === 'quarter' && !n.chord));
+  const before = currentReading(demo, ex, mi), after = clone(before);
+  const v = after.staves[0].voices[0], k = v.findIndex((n) => n.duration === 'quarter' && n.pitch !== 'rest');
+  v[k].duration = 'eighth';
+  v.splice(k + 1, 0, { pitch: 'rest', duration: 'eighth', dots: 0, chord: false, grace: false, tuplet: 0, tie: 'none' });
+  const { xml } = applyCorrection(demo, ex, mi, after);
+  const now = extractNotes(xml), rest = now.measures[mi].notes.find((n) => n.rest && n.staff === 0);
+  assert.equal(rest.type, 'eighth');
+  assert.equal(checkRhythm(xml).measures[mi].status, 'ok');
+  const ids = changedNoteIds(diffReadings(before, after), now, mi);
+  assert.ok(ids.has(rest.id));
+  assert.equal(ids.size, 2);
+});
+
 test('Rhythmusfehler: Takt neu schreiben, übrige Takte gleich, Taktlänge geht wieder auf', () => {
   // Fehler einbauen: erste Note des Takts mit doppeltem Wert
   const ex = extractNotes(demo), mi = 2;

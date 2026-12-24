@@ -193,7 +193,7 @@ body[data-stage="empty"] .ws-foot { display: none; }
 .ws-foot .keys span { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }
 .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 5px; vertical-align: -0.5px; }
 .dot.ok { background: var(--ws-ok); } .dot.weak { background: var(--ws-weak); } .dot.bad { background: var(--ws-bad); }
-.dot.claude { background: var(--ws-ai); } .dot.edited { background: var(--ws-edited); }
+.dot.rest { background: #965f2d; } .dot.claude { background: var(--ws-ai); } .dot.edited { background: var(--ws-edited); }
 
 /* ---------- Prüfliste rechts ---------- */
 .ws-issues { min-width: 0; display: flex; flex-direction: column; border-left: 1px solid var(--line); background: var(--paper); }

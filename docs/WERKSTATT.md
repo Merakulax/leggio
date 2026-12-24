@@ -193,6 +193,8 @@ und liefert den ganzen Takt als „Lesung“ (Schema in `src/score/takt.js`).
 **An der MusicXML ändert sich nichts, bevor der Vorschlag bestätigt ist.** Die Karte in der Prüfliste zeigt:
 - die Änderungen in Worten („Zeile 1, Zählzeit 1: fis'' statt h'“),
 - drei Bilder desselben Ausschnitts: Original, jetzige Partitur, Partitur nach der Korrektur,
+  Pausen erscheinen als Zeichen in einem braunen Feld (geändert: blau). Sie werden nicht gegen das
+  Bild geprüft, ihre Lage ist nur ungefähr,
 - lokale Prüfungen: Gehört der Ausschnitt laut Claude und laut Pixelvergleich zu diesem Takt? Geht die
   Taktlänge auf? Liegen danach alle Notenköpfe auf dem Druck?
 
