@@ -518,17 +518,18 @@ async function resolveLayout(token, saved) {
   S.view?.setMeasureLayout?.(null);
   updateLayoutUi();
   if (S.kind !== 'pdf' || !S.score || !S.xmlText || !S.view?.doc) return;
-  const xmlText = S.xmlText;
-  const key = await hashBytes(new TextEncoder().encode(xmlText));
-  if (stale()) return;
   const want = { measureCount: S.score.measures.length, pageCount: S.view.pageCount };
-  let lay = null;
   if (TABLET) {
-    // Der Laptop hat die Takte schon gesucht oder ist dabei; das Ergebnis kommt als Teil des Dokuments
+    // Der Laptop hat die Takte schon gesucht oder ist dabei; das Ergebnis kommt als Teil des Dokuments.
+    // Ohne await davor: sonst käme eine Meldung „nicht gefunden“ vom Laptop zu früh und ginge verloren.
     if (validLayout(S.doc?.layout, want)) applyLayout(S.doc.layout);
     else { S.layoutStatus = 'searching'; updateLayoutUi(); }
     return;
   }
+  const xmlText = S.xmlText;
+  const key = await hashBytes(new TextEncoder().encode(xmlText));
+  if (stale()) return;
+  let lay = null;
   if (saved?.layout?.scoreKey === key && validLayout(saved.layout, want)) { lay = saved.layout; if (host && S.doc.layout?.scoreKey !== key) { S.doc.layout = lay; scheduleSave(); } }
   else if (S.doc?.layout?.scoreKey === key && validLayout(S.doc.layout, want)) lay = S.doc.layout;
   if (!lay) {
