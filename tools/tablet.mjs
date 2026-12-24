@@ -365,11 +365,11 @@ export function createTabletShare({ root, cfgDir, port, serveStatic, readBody, a
 
 function httpError(status, message) { const e = new Error(message); e.status = status; return e; }
 
-const STYLE = 'body{font:18px/1.5 system-ui,sans-serif;margin:0;min-height:100vh;display:grid;place-items:center;background:#f4f2ee;color:#23272b}main{max-width:26rem;padding:24px;text-align:center}h1{color:#2f6f73;margin:0 0 8px}input{font:600 34px/1.2 ui-monospace,monospace;letter-spacing:.3em;width:7.5em;padding:10px 0 10px .3em;text-align:center;border:1px solid #b9b4aa;border-radius:10px;margin:12px 0}button{font:600 18px system-ui;padding:12px 28px;border:0;border-radius:10px;background:#2f6f73;color:#fff}.err{color:#a32020;min-height:1.5em}';
+const STYLE = 'body{font:18px/1.5 system-ui,sans-serif;margin:0;min-height:100vh;display:grid;place-items:center;background:#0e0d0c;color:#f0ebdf}main{max-width:26rem;padding:24px;text-align:center}h1{font:400 34px/1.2 "Times New Roman",Times,serif;margin:0 0 12px}input{font:600 34px/1.2 ui-monospace,monospace;letter-spacing:.3em;width:7.5em;padding:10px 0 10px .3em;text-align:center;border:1px solid #575044;border-radius:4px;margin:12px 0;background:#15120d;color:inherit}button{font:600 18px system-ui;padding:12px 28px;border:0;border-radius:4px;background:#f2b54b;color:#15120d}.err{color:#ff8a75;min-height:1.5em}';
 const goHome = () => `<!DOCTYPE html><html lang="de"><meta charset="utf-8"><title>Leggio</title><script>location.replace('/')</script><a href="/">Weiter zu Leggio</a></html>`;
 const pairPage = (msg = '') => `<!DOCTYPE html>
 <html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Leggio koppeln</title><style>${STYLE}</style></head>
-<body><main><h1>Leggio</h1><p>Auf dem Laptop im Menü „Tablet verbinden“ öffnen und den Code von dort eingeben – oder den QR-Code mit der Kamera scannen.</p>
+<body><main><h1>Leggio</h1><p>Tippe am Laptop auf „Tablet verbinden“ und gib den Code von dort ein. Oder scanne den QR-Code mit der Kamera.</p>
 <form><input name="code" inputmode="numeric" autocomplete="off" maxlength="7" aria-label="Code" autofocus><br><button>Koppeln</button></form><p class="err" role="alert">${msg}</p></main>
 <script>
 document.querySelector('form').onsubmit = async (e) => {

@@ -1,7 +1,7 @@
 /**
  * Leggio – Laptop-Seite der Tablet-Anzeige: meldet Stück, Position und Annotationen an den Server und
  * nimmt Zuhören an/aus, „Hier bin ich“, Annotationen und Tempo vom Tablet entgegen.
- * Dazu das Panel „Tablet verbinden“ mit QR-Code.
+ * Dazu der Abschnitt „Tablet“ der Seite „Mehr“ mit QR-Code.
  */
 
 import { Link, randomId } from './link.js';
@@ -162,8 +162,11 @@ export function createHost(app) {
     svg.append(path); box.append(svg);
   }
 
+  /** Steht der Abschnitt gerade auf dem Bildschirm? */
+  const panelShown = () => $('#tabletPanel').getClientRects().length > 0;
+
   function renderPanel() {
-    if ($('#tabletPanel').hidden) return;
+    if (!panelShown()) return;
     const on = !!status?.running;
     $('#tabOff').hidden = on; $('#tabOn').hidden = !on;
     $('#tabUnpair').hidden = !status?.paired;
@@ -204,10 +207,10 @@ export function createHost(app) {
   let renewTimer = 0;
   function renew() {
     clearTimeout(renewTimer);
-    if ($('#tabletPanel').hidden || !status?.running) return;
+    if (!panelShown() || !status?.running) return;
     const left = status.pairing ? status.pairing.until - Date.now() - 20e3 : 0;
     renewTimer = setTimeout(async () => {
-      if ($('#tabletPanel').hidden) return;
+      if (!panelShown()) return;
       try { status = await api('/pair', { method: 'POST' }); renderPanel(); renew(); } catch { refresh(); }
     }, Math.max(0, left));
   }

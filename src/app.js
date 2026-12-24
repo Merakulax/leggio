@@ -13,11 +13,13 @@ import { PdfView } from './view/pdfview.js';
 import { XmlView } from './view/xmlview.js';
 import { validLayout, hitMeasure, pageMapFromLayout, layoutCoverage, describeLayout, measureRect } from './score/layout.js';
 import {
-  BEAT_UNITS, quarterBpm, convertTempo, unitKey, parseUnitKey, unitGlyph, unitName, unitQuarters, defaultTempo, roundBpm,
+  BEAT_UNITS, quarterBpm, convertTempo, unitKey, unitGlyph, unitName, unitQuarters, defaultTempo, roundBpm,
 } from './score/tempo.js';
 import { applyPlayOrder, hasRepeats, passesOf, nearestPass } from './score/passes.js';
 import { normalizeTempo } from './annot/storage.js';
-import { createFollowPanel } from './view/followpanel.js';
+import { createFollowPanel, MODE_TEXT } from './view/followpanel.js';
+import { createPult } from './ui/pult.js';
+import { createWhere } from './ui/wo.js';
 import { createHost } from './remote/host.js';
 import { createTablet, isTablet } from './remote/tablet.js';
 
@@ -58,6 +60,8 @@ const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => [...document.querySelectorAll(sel)];
 const body = document.body;
 const stage = $('#stage');
+/** Gedrückte Taste (für Aussehen und Vorlesehilfen) */
+const press = (el, on) => el.setAttribute('aria-pressed', String(!!on));
 
 const settings = loadSettings();
 const S = {
@@ -66,6 +70,7 @@ const S = {
   score: null,           // Score-Modell (für Follower), falls MusicXML vorhanden
   xmlText: null,
   files: { pdf: null, xml: null },  // { name, hash }
+  libPath: null,         // Pfad der PDF im Noten-Ordner, falls von dort geöffnet
   doc: null,             // Annotationsdokument (pageMap + items)
   bus: new BusClass(),
   follower: null,
@@ -86,6 +91,7 @@ const S = {
   debug: false,
   lastClick: null,       // Fehlersuche: letzter Klick „Hier bin ich“
 };
+const WRITING = new Set(['finger', 'text', 'ink', 'erase', 'select']); // Werkzeuge, mit denen man „Schreiben“ tut
 // Tablet im Heimnetz (src/remote/): Auf dem Laptop meldet `host` Stück und Position, auf dem Tablet kommt
 // beides von dort. Je Gerät gibt es nur eines von beiden.
 const TABLET = isTablet();
@@ -172,7 +178,7 @@ async function openFiles(fileList, { attachXml = false, libPath = null } = {}) {
       const xml = writerMod.midiToMusicXML(it.bytes, { title: it.name.replace(/\.[^.]+$/, '') });
       it.bytes = new TextEncoder().encode(xml);
       it.kind = 'xml';
-      toast(`MIDI „${it.name}“ umgewandelt – Notenwerte sind aus den Zeiten geschätzt.`, { ms: 4500 });
+      toast(`MIDI „${it.name}“ umgewandelt, die Notenwerte sind aus den Zeiten geschätzt.`, { ms: 4500 });
     } catch (e) {
       toast(`MIDI konnte nicht gelesen werden: ${e.message}`, { error: true });
       it.kind = 'failed'; // eigene Meldung kam schon, nicht zusätzlich „Unbekanntes Format“
@@ -247,6 +253,7 @@ async function loadScore({ pdf, xml, xmlKeep = false, pageMapDefault = null, rem
     destroyView();
     S.score = score; S.xmlText = xmlText;
     S.files = { pdf: pdfFile, xml: xmlFile };
+    S.libPath = pdf ? libPath : null;
     S.state = null; S.heardNote = false; S.lastClick = null; S.range = null;
 
     let savedEntry = null;
@@ -256,7 +263,7 @@ async function loadScore({ pdf, xml, xmlKeep = false, pageMapDefault = null, rem
       view.setLayout({ fit: settings.fit, spread: settings.spread, zoom: settings.fit === 'rows' ? settings.rowZoom || 1 : settings.pdfZoom || 1 });
       S.view = view; S.kind = 'pdf';
       body.dataset.view = 'pdf';
-      syncBars();
+      pult.sync(); // Platz und Tasten stehen, bevor die Seiten gezeichnet werden
       await view.load(pdf.bytes);
       if (token !== S.pending) return;
       S.doc = remote ? normalizeDoc(remote, pdfFile) : loadAnnotationDoc(pdfFile.hash, pdfFile.name);
@@ -287,9 +294,11 @@ async function loadScore({ pdf, xml, xmlKeep = false, pageMapDefault = null, rem
       }
     } else {
       const view = new XmlView(stage, { onRendered: onViewRendered, onPageChange: onPageChanged, onUserTurn, onLayout: onXmlLayout });
+      view.labelFor = (mi) => measureLabel(mi);
       view.setTaktZoom({ zoom: settings.xmlZoom, measuresPerSystem: settings.xmlMeasuresPerSystem });
       S.view = view; S.kind = 'xml';
       body.dataset.view = 'xml';
+      pult.sync();
       S.doc = remote ? normalizeDoc(remote, xmlFile) : loadAnnotationDoc(xmlFile.hash, xmlFile.name);
       await view.load(xmlText, xml?.name?.replace(/\.[^.]+$/, ''));
       if (token !== S.pending) return;
@@ -299,10 +308,10 @@ async function loadScore({ pdf, xml, xmlKeep = false, pageMapDefault = null, rem
     initTempo();
     updateTitle();
     updatePageIndicator();
-    renderPageMapTable();
+    updateViewUi();
+    renderPageMap();
     if (S.kind === 'pdf') resolveLayout(token, savedEntry);
     host?.publish();
-    if (S.kind === 'pdf' && !S.score && !remote) toast('PDF geladen. Für automatisches Blättern die passende MusicXML-Datei dazuladen (Menü).', { ms: 5000 });
   } catch (e) {
     console.error(e);
     if (remote) throw e; // das Tablet meldet es selbst und versucht es später erneut
@@ -327,10 +336,10 @@ async function attachScoreToPdf(xml) {
     setupFollower();
     initTempo();
     updateTitle();
-    renderPageMapTable();
+    renderPageMap();
     resolveLayout(S.pending, null);
     host?.publish();
-    toast(`Partitur „${score.title || xml.name}“ verbunden – PDF-Modus mit Partitur.`);
+    toast(`Noten „${score.title || xml.name}“ mit der PDF verbunden.`);
   } catch (e) {
     toast(`MusicXML konnte nicht geladen werden: ${e.message}`, { error: true });
   }
@@ -355,7 +364,7 @@ async function loadDemo(withPdf = false) {
     try { const r = await fetch(DEMO.pagemap); if (r.ok) { const j = await r.json(); pm = Array.isArray(j) ? j : j.pageMap; } } catch { /* optional */ }
     return loadScore({ pdf, xml, pageMapDefault: pm });
   } catch (e) {
-    toast(`Demo konnte nicht geladen werden (${e.message}). Bitte über tools/serve.mjs starten.`, { error: true, ms: 6000 });
+    toast(`Demo konnte nicht geladen werden (${e.message}). Läuft Leggio über start.bat?`, { error: true, ms: 6000 });
   }
 }
 
@@ -371,43 +380,79 @@ function showEmpty() {
   hidePassMenu();
   S.kind = 'empty'; S.score = null; S.doc = null; S.follower = null; S.turner = null;
   S.layout = null; S.layoutStatus = 'none'; S.layoutError = ''; S.layoutJob = null; S.tempo = null; S.lastClick = null;
+  S.libPath = null; S.range = null; S.state = null;
   updateTempoUi();
   updateRepeatsUi();
   body.dataset.view = 'empty';
+  body.classList.remove('has-score');
   annots.setDoc(null);
   setTool('none');
+  pult.close();
+  pult.sync();
+  document.title = 'Leggio';
   refreshLibrary();
   host?.publish();
 }
 
-// Startseite: zuletzt geöffnet + Noten-Ordner
-async function openLibraryFile(f) {
+// ---- Regal (Startseite) ----
+
+/**
+ * Ein Stück aus dem Regal öffnen; jeder Weg vom Regal zu den Noten geht hier durch.
+ * @param {{path?:string, score?:string, stored?:string, name:string}} p  aus dem Noten-Ordner oder dem Browser
+ * @param {string} [act]  womit es losgeht: play | practice
+ */
+async function openPiece(p, act) {
   try {
-    const files = [await libMod.fetchLibraryFile(f.path)];
-    if (f.score) files.push(await libMod.fetchLibraryFile(f.score));
-    await openFiles(files, { libPath: f.path });
-  } catch (e) { toast(`Konnte „${f.name}“ nicht öffnen: ${e.message}`, { error: true }); }
+    if (p.path) {
+      const files = [await libMod.fetchLibraryFile(p.path)];
+      if (p.score) files.push(await libMod.fetchLibraryFile(p.score));
+      await openFiles(files, { libPath: p.path });
+    } else {
+      const e = await omrStore?.getEntry(p.stored);
+      if (!e?.pdf) throw new Error('nicht mehr gespeichert');
+      await loadScore({ pdf: { kind: 'pdf', name: e.name, bytes: new Uint8Array(await e.pdf.arrayBuffer()) } });
+    }
+    if (act && S.score) setActivity(act);
+  } catch (e) { toast(`Konnte „${p.name}“ nicht öffnen: ${e.message}`, { error: true }); }
 }
-async function openStoredScore(hash) {
-  const e = await omrStore?.getEntry(hash).catch(() => null);
-  if (!e?.pdf) { toast('Eingelesene Noten nicht gefunden.', { error: true }); return; }
-  await loadScore({ pdf: { kind: 'pdf', name: e.name, bytes: new Uint8Array(await e.pdf.arrayBuffer()) } });
-}
+const studioUrl = (p) => `einlesen.html?${p.path ? `lib=${encodeURIComponent(p.path)}` : `stueck=${p.stored}`}`;
 function refreshLibrary() {
   if (TABLET || !libMod || S.kind !== 'empty') return;
-  libMod.renderLibrary($('#library'), { openLib: openLibraryFile, openStored: openStoredScore, listStored: omrStore?.listEntries, toast }).catch((e) => console.warn(e));
+  libMod.renderLibrary($('#library'), {
+    open: openPiece, read: (p) => { location.href = studioUrl(p); },
+    listStored: omrStore?.listEntries, getStored: omrStore?.getEntry, drop: $('#dropCard'), info: $('#shelfInfo'),
+  }).catch((e) => console.warn(e));
+}
+
+/** Noten zu dieser PDF einlesen oder prüfen: auf der Seite „Noten einlesen“, mit dem, was hier schon da ist. */
+async function openStudio() {
+  if (S.kind !== 'pdf' || TABLET) return;
+  flushSave();
+  const { hash, name } = S.files.pdf;
+  // Im Noten-Ordner? Dann von dort, damit das Ergebnis wieder neben der PDF landet
+  const path = S.libPath || libMod?.loadRecent().find((r) => r.hash === hash)?.libPath;
+  if (path && (await libMod.fetchLibrary())?.files.some((f) => f.path === path)) { location.href = studioUrl({ path }); return; }
+  try {
+    const saved = await omrStore.getEntry(hash);
+    if (!saved?.pdf) await omrStore.putEntry({ hash, name, pdf: new Blob([await S.view.doc.getData()], { type: 'application/pdf' }) });
+    if (!saved?.xml && S.xmlText) sessionStorage.setItem('leggio.stueck.xml', JSON.stringify({ hash, name: S.files.xml.name, xml: S.xmlText }));
+    location.href = studioUrl({ stored: hash });
+  } catch (e) { toast(`„Noten einlesen“ konnte nicht geöffnet werden: ${e.message}`, { error: true }); }
 }
 
 function updateTitle() {
   const t = S.score?.title || (S.files.pdf || S.files.xml)?.name?.replace(/\.[^.]+$/, '') || '–';
   $('#pieceTitle').textContent = t;
   document.title = `${t} – Leggio`;
-  let mode = '';
-  if (S.kind === 'pdf') mode = S.score ? 'PDF-Modus mit Partitur' : 'PDF-Modus (ohne Partitur)';
-  else if (S.kind === 'xml') mode = 'MusicXML-Modus';
-  $('#pieceMode').textContent = mode;
-  $('#btnListen').disabled = !S.score || !S.follower;
-  $('#btnListen').title = S.score ? 'Zuhören starten/stoppen (Enter)' : 'Für das Mitverfolgen wird eine MusicXML-Partitur benötigt';
+  body.classList.toggle('has-score', !!S.score);
+  const n = S.score?.measures.length;
+  $('#pieceInfo').textContent = [
+    S.kind === 'pdf' ? `PDF, ${S.view.pageCount} ${S.view.pageCount === 1 ? 'Seite' : 'Seiten'}` : 'Notensatz',
+    S.score ? `${n} ${n === 1 ? 'Takt' : 'Takte'}` : 'noch nicht eingelesen',
+  ].join(', ');
+  $('#btnListen').disabled = !S.follower;
+  $('#btnImprove').textContent = S.score ? 'In „Prüfen“ nachbessern' : 'Noten einlesen';
+  pult.sync();
 }
 
 // ---------------------------------------------------------------------------
@@ -429,25 +474,40 @@ function turnerPageMap() {
   return S.doc?.pageMap || [];
 }
 
-function renderPageMapTable() {
-  const tb = $('#pmBody');
-  tb.textContent = '';
-  if (S.kind !== 'pdf' || !S.doc) return;
-  $('#pmNoScore').hidden = !!S.score;
-  const visible = new Set(S.view.visiblePages());
-  for (const entry of S.doc.pageMap) {
-    const tr = document.createElement('tr');
-    if (visible.has(entry.page)) tr.className = 'current';
-    const td1 = document.createElement('td');
+/** Seitenanfänge als kleine Seiten: Kasten um den ersten Takt, darunter seine Nummer zum Ändern. */
+let pmThumbs = { doc: null, canvas: new Map() };
+let pmWatch = null;
+function renderPageMap() {
+  const box = $('#pmBody');
+  pmWatch?.disconnect();
+  if (S.kind !== 'pdf' || !S.doc || TABLET || !pult.more) { box.textContent = ''; return; }
+  updateLayoutUi();
+  const doc = S.view.doc;
+  if (pmThumbs.doc !== doc) pmThumbs = { doc, canvas: new Map() };
+  // Vorschauen erst zeichnen, wenn sie ins Bild kommen
+  pmWatch = new IntersectionObserver((entries) => {
+    for (const e of entries) if (e.isIntersecting) { pmWatch.unobserve(e.target); drawPageThumb(doc, +e.target.dataset.page, e.target); }
+  }, { root: box, rootMargin: '200px' });
+  box.replaceChildren(...S.doc.pageMap.map((entry) => {
+    const card = document.createElement('article');
+    const size = S.view.pageSizes[entry.page - 1];
     const go = document.createElement('button');
-    go.className = 'btn'; go.textContent = `Seite ${entry.page}`; go.title = 'Seite anzeigen';
-    go.onclick = () => manualShow(entry.page);
-    td1.appendChild(go);
-    const td2 = document.createElement('td');
+    go.className = 'cover'; go.title = `Seite ${entry.page} zeigen`; go.dataset.page = entry.page;
+    go.style.aspectRatio = `${size.w} / ${size.h}`;
+    go.onclick = () => { pult.close(); manualShow(entry.page); };
+    const r = S.score && S.layout ? measureRect(S.layout, entry.firstMeasureIndex) : null;
+    if (r?.page === entry.page) {
+      const frame = document.createElement('i');
+      Object.assign(frame.style, { left: `${r.x0 * 100}%`, top: `${r.top * 100}%`, width: `${(r.x1 - r.x0) * 100}%`, height: `${(r.bottom - r.top) * 100}%` });
+      go.append(frame);
+    }
+    const lab = document.createElement('label');
     const inp = document.createElement('input');
-    inp.type = 'text'; inp.inputMode = 'numeric';
-    inp.value = measureLabel(entry.firstMeasureIndex);
+    inp.className = 'num'; inp.inputMode = 'numeric'; inp.autocomplete = 'off';
+    inp.value = S.score ? measureLabel(entry.firstMeasureIndex) : '';
     inp.disabled = !S.score || entry.page === 1;
+    inp.onfocus = () => inp.select();
+    inp.onkeydown = (e) => { if (e.key === 'Enter') inp.blur(); };
     inp.onchange = () => {
       const mi = findMeasureByNumber(inp.value.trim());
       if (mi == null) { toast(`Takt „${inp.value}“ nicht gefunden`, { error: true }); inp.value = measureLabel(entry.firstMeasureIndex); return; }
@@ -455,16 +515,24 @@ function renderPageMapTable() {
       S.doc.pageMapAuto = false;
       pageMapChanged();
     };
-    td2.appendChild(inp);
-    const td3 = document.createElement('td');
-    td3.className = 'pm-range';
-    const i = S.doc.pageMap.indexOf(entry);
-    const nextFirst = S.doc.pageMap[i + 1]?.firstMeasureIndex ?? (S.score?.measures.length ?? 0);
-    td3.textContent = S.score ? (nextFirst > entry.firstMeasureIndex ? `${measureLabel(entry.firstMeasureIndex)}–${measureLabel(nextFirst - 1)}` : '—') : '';
-    tr.append(td1, td2, td3);
-    tb.appendChild(tr);
+    lab.append(`S. ${entry.page} ab Takt`, inp);
+    card.append(go, lab);
+    pmWatch.observe(go);
+    return card;
+  }));
+}
+async function drawPageThumb(doc, page, cover) {
+  let c = pmThumbs.canvas.get(page);
+  if (!c) {
+    try {
+      const bmp = await doc.render(page, 260 / doc.sizes[page - 1].w);
+      c = Object.assign(document.createElement('canvas'), { width: bmp.width, height: bmp.height });
+      c.getContext('2d').drawImage(bmp, 0, 0);
+      bmp.close();
+    } catch { return; } // Stück inzwischen geschlossen
+    if (pmThumbs.doc === doc) pmThumbs.canvas.set(page, c);
   }
-  updateLayoutUi();
+  cover.prepend(c);
 }
 
 function pageMapChanged() {
@@ -474,7 +542,7 @@ function pageMapChanged() {
   scheduleSave();
   rebuildTurner(true);
   reportView(false);
-  renderPageMapTable();
+  renderPageMap();
 }
 
 function findMeasureByNumber(txt) {
@@ -491,7 +559,7 @@ function findMeasureByNumber(txt) {
 
 function setLearn(on) {
   S.learn = on && S.kind === 'pdf' && !!S.score;
-  $('#btnPmLearn').classList.toggle('active', S.learn);
+  press($('#btnPmLearn'), S.learn);
   $('#pmLearnHint').hidden = !S.learn;
   $('#learnBadge').hidden = !S.learn;
 }
@@ -580,34 +648,29 @@ function applyLayout(lay) {
     S.doc.pageMap = pageMapFromLayout(lay, P);
     S.doc.pageMapAuto = true; // weiterhin automatisch: ein besseres Layout darf es ersetzen
     pageMapChanged();
-  }
+  } else renderPageMap(); // Kästen um die ersten Takte
   const cov = layoutCoverage(lay);
-  if (cov < 0.9) toast(`Nur ${Math.round(cov * 100)} % der Takte im Notenbild gefunden – Markierung kann stellenweise fehlen.`, { ms: 5000 });
+  if (cov < 0.9) toast(`Nur ${Math.round(cov * 100)} % der Takte im Notenbild gefunden, die Markierung kann stellenweise fehlen.`, { ms: 5000 });
   updateLayoutUi();
   annots.render();
   updateStatus();
 }
 
 function updateLayoutUi() {
-  const opt = $('#optRows');
-  if (opt) opt.textContent = S.layoutStatus === 'ready' ? 'Zeilen · so viele Takte wie passen'
-    : S.layoutStatus === 'searching' ? 'Zeilen · (Takte werden gesucht …)' : 'Zeilen · (braucht gefundene Takte)';
-  const st = $('#pmStatus');
-  if (st) {
-    let html = '';
-    if (S.kind !== 'pdf') html = '';
-    else if (!S.score) html = 'Ohne MusicXML-Partitur gibt es keine Takte.';
-    else if (S.layoutStatus === 'searching') html = `Takte im Notenbild werden gesucht … ${Math.round((S.layoutProgress || 0) * 100)} %`;
-    else if (S.layoutStatus === 'ready') {
-      const auto = JSON.stringify(S.doc.pageMap) === JSON.stringify(pageMapFromLayout(S.layout, S.view.pageCount));
-      const n = S.layout.measures.filter(Boolean).length;
-      html = `<b>${n} von ${S.layout.measures.length} Takten</b> im Notenbild gefunden (${S.layout.source === 'einlesen' ? 'beim Einlesen geprüft' : 'automatisch'}). ` +
-        (auto ? 'Die Seitenanfänge unten kommen von dort – nichts zu tun.' : 'Die Seitenanfänge unten wurden von Hand geändert.');
-    } else if (S.layoutStatus === 'failed') html = '<span class="bad">Takte im Notenbild nicht gefunden.</span> Seitenanfänge bitte unten eintragen oder mit dem Lernmodus aufzeichnen.';
-    st.innerHTML = html;
-  }
-  const b = $('#btnPmLayout'); if (b) b.disabled = S.layoutStatus !== 'ready';
-  const f = $('#btnPmFrames'); if (f) { f.classList.toggle('active', !!S.debug); f.disabled = S.layoutStatus !== 'ready'; }
+  setText($('#rowsText'), S.layoutStatus === 'ready' ? 'so viele Takte wie passen' : S.layoutStatus === 'searching' ? 'Takte werden gesucht …' : 'braucht eingelesene Noten');
+  let html = '';
+  if (S.kind !== 'pdf') html = '';
+  else if (!S.score) html = 'Welcher Takt auf welcher Seite beginnt, steht hier, sobald die Noten eingelesen sind.';
+  else if (S.layoutStatus === 'searching') html = `Die Takte werden im Notenbild gesucht … ${Math.round((S.layoutProgress || 0) * 100)} %`;
+  else if (S.layoutStatus === 'ready') {
+    const auto = JSON.stringify(S.doc.pageMap) === JSON.stringify(pageMapFromLayout(S.layout, S.view.pageCount));
+    const n = S.layout.measures.filter(Boolean).length;
+    html = `<b>${n} von ${S.layout.measures.length} Takten</b> im Notenbild gefunden${S.layout.source === 'einlesen' ? ' und beim Einlesen geprüft' : ''}. ${auto ? 'Die Seitenanfänge kommen von dort, zu tun ist nichts.' : 'Die Seitenanfänge sind von Hand geändert.'}`;
+  } else if (S.layoutStatus === 'failed') html = '<b class="bad">Die Takte wurden im Notenbild nicht gefunden.</b> Trag die Seitenanfänge ein, oder lass sie Leggio beim Spielen lernen.';
+  $('#pmStatus').innerHTML = html;
+  $('#pmActions').hidden = !S.score;
+  $('#btnPmLayout').disabled = $('#btnPmFrames').disabled = S.layoutStatus !== 'ready';
+  press($('#btnPmFrames'), S.debug);
   if (S.debug) updateDebug();
 }
 
@@ -629,6 +692,7 @@ function setDebug(on) {
   body.classList.toggle('debug', S.debug);
   S.view?.setDebug?.(S.debug);
   $('#debugPanel').hidden = !S.debug;
+  $('#chkDebug').checked = S.debug;
   updateLayoutUi();
   updateDebug();
 }
@@ -685,19 +749,28 @@ function applyTempo(save = true) {
 }
 
 function updateTempoUi() {
-  const ctl = $('#tempoCtl');
-  ctl.hidden = !S.tempo;
   if (!S.tempo) return;
-  const sel = $('#selBeatUnit');
-  if (!sel.options.length) {
-    for (const u of BEAT_UNITS) sel.appendChild(new Option(`${unitGlyph(u.beatUnit, u.dots)}  ${unitName(u.beatUnit, u.dots)}`, unitKey(u.beatUnit, u.dots)));
+  const { beatUnit, dots, bpm } = S.tempo;
+  const text = String(bpm).replace('.', ',');
+  $('#tempoGlyph').textContent = unitGlyph(beatUnit, dots);
+  $('#tempoBpm').textContent = text;
+  $('#btnTempo').title = `Tempo: ${unitName(beatUnit, dots)} = ${text}. Tippen zum Ändern.`;
+  const box = $('#tempoUnits');
+  if (!box.childElementCount) {
+    for (const u of BEAT_UNITS) {
+      const b = document.createElement('button');
+      b.className = 'key mid'; b.textContent = unitGlyph(u.beatUnit, u.dots); b.title = unitName(u.beatUnit, u.dots);
+      b.dataset.unit = unitKey(u.beatUnit, u.dots);
+      // gleiche Geschwindigkeit, nur anders gezählt (♩ = 120 → ♪ = 240)
+      b.onclick = () => { S.tempo = convertTempo(S.tempo, u.beatUnit, u.dots); applyTempo(true); };
+      box.append(b);
+    }
   }
-  sel.value = unitKey(S.tempo.beatUnit, S.tempo.dots);
-  sel.title = `Bezugsnote: ${unitName(S.tempo.beatUnit, S.tempo.dots)}`;
+  for (const b of box.children) press(b, b.dataset.unit === unitKey(beatUnit, dots));
   const inp = $('#inpBpm');
-  if (document.activeElement !== inp) inp.value = String(S.tempo.bpm).replace('.', ',');
-  const orig = S.scoreTempoBpm ? Math.round(S.scoreTempoBpm / unitQuarters(S.tempo.beatUnit, S.tempo.dots)) : null;
-  ctl.title = `Tempo des Stücks: ${unitName(S.tempo.beatUnit, S.tempo.dots)} = ${S.tempo.bpm} pro Minute (♩ = ${Math.round(quarterBpm(S.tempo))})${orig ? `; laut Partitur ${unitGlyph(S.tempo.beatUnit, S.tempo.dots)} = ${orig}` : ''}. Der Simulator spielt so, beim Mitverfolgen wird ungefähr dieses Tempo erwartet.`;
+  if (document.activeElement !== inp) inp.value = text;
+  const orig = S.scoreTempoBpm ? Math.round(S.scoreTempoBpm / unitQuarters(beatUnit, dots)) : null;
+  $('#tempoHint').textContent = `${unitName(beatUnit, dots)} pro Minute${orig ? `, in den Noten steht ${orig}` : ''}. Ungefähr dieses Tempo erwartet Leggio beim Zuhören.`;
 }
 
 /** Geschätztes Tempo in der gewählten Bezugsnote. */
@@ -713,13 +786,6 @@ function setTempoBpm(v) {
   S.tempo = { ...S.tempo, bpm: Math.max(10, Math.min(400, roundBpm(v))) };
   applyTempo(true);
 }
-$('#selBeatUnit').onchange = (e) => {
-  const u = parseUnitKey(e.target.value);
-  // gleiche Geschwindigkeit, nur anders gezählt (♩ = 120 → ♪ = 240)
-  S.tempo = convertTempo(S.tempo, u.beatUnit, u.dots);
-  applyTempo(true);
-  e.target.blur();
-};
 $('#inpBpm').addEventListener('keydown', (e) => {
   e.stopPropagation();
   if (e.key === 'Enter') { setTempoBpm(parseFloat(e.target.value.replace(',', '.'))); e.target.blur(); }
@@ -729,15 +795,16 @@ $('#inpBpm').addEventListener('keydown', (e) => {
 $('#inpBpm').addEventListener('change', (e) => setTempoBpm(parseFloat(e.target.value.replace(',', '.'))));
 $('#inpBpm').addEventListener('focus', (e) => e.target.select());
 $('#inpBpm').addEventListener('blur', () => updateTempoUi());
-$('#btnBpmDown').onclick = (e) => setTempoBpm(S.tempo.bpm - (e.shiftKey ? 5 : 1));
-$('#btnBpmUp').onclick = (e) => setTempoBpm(S.tempo.bpm + (e.shiftKey ? 5 : 1));
+for (const b of $$('[data-bpm]')) b.onclick = () => setTempoBpm(S.tempo.bpm + +b.dataset.bpm);
+$('#btnSlower').onclick = () => setTempoBpm(S.tempo.bpm - 5);
+$('#btnFaster').onclick = () => setTempoBpm(S.tempo.bpm + 5);
 
 // ---------------------------------------------------------------------------
 // Follower & PageTurner
 
 function setupFollower() {
   S.follower = null; S.turner = null; S.turnerKey = '';
-  S.ask = -1;
+  S.ask = -1; passShown = -1; setText($('#passText'), '');
   hidePassMenu();
   if (S.score) applyPlayOrder(S.score, { skipRepeats: S.doc?.skipRepeats });
   updateRepeatsUi();
@@ -793,9 +860,33 @@ function onTabletView(v, byHand) {
   if (v) S.follower?.setView?.(v[0], v[1], byHand); else { viewKey = ''; reportView(false); }
 }
 
+/** Was der Mensch gerade tut. Folgt aus Werkzeug und Mithör-Stufe, gilt also auf Laptop und Tablet gleich. */
+const followMode = () => (TABLET ? S.followMode || 'ueben' : settings.followMode);
+const activity = () => (WRITING.has(body.dataset.annotMode) ? 'write' : followMode() === 'hier' ? 'play' : 'practice');
+function setActivity(a) {
+  pult.show(null); // zurück zu den Noten, falls „Mehr“ offen ist
+  if (a === 'write') { setTool(activity() === 'write' ? 'none' : lastTool); return; }
+  setTool('none');
+  if (a === 'play') {
+    if (S.range) toast('Übebereich aufgehoben, gespielt wird das ganze Stück.', { ms: 2500 });
+    if (followMode() !== 'hier') setFollowMode('hier');
+  } else if (followMode() === 'hier') setFollowMode(settings.practiceMode === 'frei' ? 'frei' : 'ueben');
+}
+function updateActivity() {
+  const a = activity();
+  if (body.dataset.activity === a) return;
+  body.dataset.activity = a;
+  for (const b of $$('.act[data-activity]')) press(b, b.dataset.activity === a);
+  setText($('#nowRest'), MODE_TEXT[followMode() === 'hier' ? 'hier' : 'ueben'].name);
+  pult.sync();
+}
+for (const b of $$('.act[data-activity]')) b.onclick = () => setActivity(b.dataset.activity);
+
 function setFollowMode(mode) {
+  if (mode !== 'hier') { settings.practiceMode = mode; persistSettings(); }
   if (TABLET) { if (!tablet.follow({ mode })) toast('Keine Verbindung zum Laptop.', { error: true }); return; }
   settings.followMode = mode; persistSettings();
+  if (mode === 'hier' && S.range) setPracticeRange(null); // Übebereich gibt es nur beim Üben
   S.follower?.setMode?.(mode);
   updateFollowUi();
   host?.stateChanged();
@@ -803,8 +894,9 @@ function setFollowMode(mode) {
 
 function setPracticeRange(range) {
   if (TABLET) { if (!tablet.follow({ range })) toast('Keine Verbindung zum Laptop.', { error: true }); return; }
-  if (!S.score || !S.follower) { toast('Zum Mitverfolgen wird eine MusicXML-Partitur benötigt.', { error: true }); return; }
+  if (!S.score || !S.follower) { toast(NO_SCORE, { error: true }); return; }
   if (range && !S.score.performance.some((p) => p.measureIndex >= range[0] && p.measureIndex <= range[1])) { toast('In diesem Bereich gibt es nichts zu spielen.', { error: true }); return; }
+  if (range && settings.followMode === 'hier') setFollowMode(settings.practiceMode);
   S.range = range;
   const before = S.follower.state?.perfIndex;
   S.follower.setRange?.(...(range || []));
@@ -822,7 +914,7 @@ function answerJump(perfIndex, yes) {
   else { S.follower?.refuseSuggestion?.(); updateFollowUi(); host?.stateChanged(); }
 }
 
-const followPanel = createFollowPanel({ body: $('#followBody'), ask: $('#jumpAsk'), button: $('#btnFollow') }, {
+const followPanel = createFollowPanel({ body: $('#followBody'), ask: $('#jumpAsk'), button: $('#btnRange') }, {
   onMode: setFollowMode, onRange: setPracticeRange, onAnswer: answerJump, toast,
   label: (mi) => measureLabel(mi), find: (t) => findMeasureByNumber(t), visible: visibleMeasures,
   pageOf: (mi) => pageOfMeasure(mi), pageStarts: () => turnerPageMap().map((e) => e.firstMeasureIndex),
@@ -832,9 +924,11 @@ const pageOfMeasure = (mi) => (S.kind === 'xml' ? S.view.pageOfMeasure(mi) : pdf
 
 function updateFollowUi(force = false) {
   if (!TABLET) S.ask = S.listening ? S.follower?.suggestion ?? -1 : -1;
-  const mode = TABLET ? S.followMode || 'ueben' : settings.followMode;
+  updateActivity();
+  $('#btnRangeOff').hidden = !S.range;
+  S.view?.setRange?.(rangeFrom == null ? S.range : [rangeFrom, rangeFrom]);
   followPanel.update({
-    mode, range: S.range, ask: S.ask, measure: S.state?.measureIndex ?? 0, force,
+    mode: followMode(), range: S.range, ask: S.ask, measure: S.state?.measureIndex ?? 0, force,
     askMeasure: S.ask >= 0 ? S.score?.performance[S.ask]?.measureIndex ?? 0 : 0,
   });
 }
@@ -862,9 +956,8 @@ function toggleSkipRepeats() {
   toast(S.doc.skipRepeats ? 'Wiederholungen werden ausgelassen, von Klammern gilt die letzte.' : 'Wiederholungen werden gespielt.');
 }
 function updateRepeatsUi() {
-  const b = $('#miSkipRepeats');
-  b.hidden = !hasRepeats(S.score);
-  b.setAttribute('aria-checked', String(!!S.score?.skipRepeats));
+  $('#repeatsGroup').hidden = !hasRepeats(S.score);
+  $('#chkSkipRepeats').checked = !!S.score?.skipRepeats;
 }
 
 function rebuildTurner(force = false) {
@@ -950,36 +1043,50 @@ function eventById(id) {
 
 function followState(st) {
   if (TABLET && !tablet?.connected) return 'offline';
-  if (!S.listening && !st) return 'idle';
-  if (!st || !S.heardNote) return S.listening ? 'wait' : 'idle';
+  if (!S.listening) return 'idle';
+  if (!st || !S.heardNote) return 'wait';
   if (st.lost) return 'lost';
   if ((st.confidence ?? 0) < 0.6) return 'unsure';
   return 'follow';
 }
+const NO_SCORE = 'Dafür müssen die Noten eingelesen sein.';
 const STATE_TEXT = { idle: 'bereit', wait: 'wartet …', follow: 'folgt', unsure: 'unsicher', lost: 'verloren', offline: 'getrennt' };
 
 /** Text nur schreiben, wenn er sich ändert: beim Spielen läuft das bis zu 60-mal pro Sekunde. */
 function setText(el, t) { if (el._text !== t) { el._text = t; el.textContent = t; } }
-function setState(el, st) { if (el.dataset.state !== st) el.dataset.state = st; }
+
+/** Die große Zahl: der Takt, ohne eingelesene Noten die Seite. */
+function showNumber() {
+  const page = S.view?.visiblePages()[0];
+  const t = S.score ? (S.state?.measureIndex != null ? measureLabel(S.state.measureIndex) : '–') : String(page || '–');
+  const b = $('#nowNumber');
+  setText(b, t);
+  b.dataset.len = Math.min(4, t.length);
+  setText($('#nowLabel'), S.score ? 'Takt' : 'Seite');
+}
+let passShown = -1;
 
 function updateStatus() {
   const st = S.state;
   const fs = followState(st);
-  const chip = $('#stateChip');
-  setState(chip, fs); setText(chip, STATE_TEXT[fs]);
-  setState($('#miniStatus'), fs);
-  const inp = $('#inpMeasure');
-  const mtxt = st && st.measureIndex != null ? measureLabel(st.measureIndex) : '–';
-  if (document.activeElement !== inp && inp.value !== mtxt) inp.value = mtxt;
+  if (body.dataset.follow !== fs) body.dataset.follow = fs;
+  setText($('#stateText'), STATE_TEXT[fs]);
+  setText($('#nowState'), STATE_TEXT[fs]);
+  showNumber();
+  if (S.score && st && st.perfIndex !== passShown) {
+    passShown = st.perfIndex;
+    const passes = passesOf(S.score, st.measureIndex);
+    setText($('#passText'), passes.length > 1 ? passes.findLast((p) => p.perfIndex <= st.perfIndex)?.label || '' : '');
+  }
   updateFollowUi();
-  setText($('#statConf'), st && S.heardNote ? `${Math.round((st.confidence ?? 0) * 100)} %` : '–');
+  $('#stateMore').hidden = !(S.listening && S.heardNote);
+  setText($('#statConf'), `${Math.round((st?.confidence ?? 0) * 100)} %`);
   setText($('#statTempo'), tempoStatText(st));
-  setText($('#miniText'), S.listening ? `Takt ${mtxt} · ${STATE_TEXT[fs]}` : `Seite ${$('#pageInd').textContent}`);
   if (S.debug) updateDebug();
   // Markierung (nur MusicXML-Modus kennt Taktpositionen)
   if (S.view && st && S.heardNote && settings.showHighlight) {
     if (S.kind === 'xml') {
-      S.view.setHighlight({ measureIndex: st.measureIndex, beat: beatInMeasure(st), uncertain: fs !== 'follow' });
+      S.view.setHighlight({ measureIndex: st.measureIndex, beat: beatInMeasure(st), uncertain: S.listening && fs !== 'follow' });
     } else {
       const m = S.score?.measures?.[st.measureIndex];
       const b = beatInMeasure(st);
@@ -987,7 +1094,7 @@ function updateStatus() {
         page: pdfPageOfMeasure(st.measureIndex),
         measureIndex: S.layout ? st.measureIndex : null,
         frac: S.layout && m?.beats && b != null ? b / m.beats : null,
-        uncertain: fs !== 'follow',
+        uncertain: S.listening && fs !== 'follow',
       });
     }
   } else S.view?.setHighlight(null);
@@ -1014,7 +1121,6 @@ function showRemoteListening(on) {
   body.classList.toggle('listening', on);
   $('#btnListen .label').textContent = on ? 'Stopp' : 'Zuhören';
   if (on) armAutoHide(); else showChrome();
-  syncBars();
 }
 
 /** Zustand vom Laptop (nur Tablet): läuft durch dieselbe Blätter- und Markierungslogik wie dort. */
@@ -1070,7 +1176,6 @@ async function startListening() {
     if (S.input?.kind !== 'audio') decayMeter();
   }, 50);
   armAutoHide();
-  syncBars();
   updateStatus();
   host?.stateChanged();
 }
@@ -1093,7 +1198,6 @@ function stopListening() {
   body.classList.remove('listening');
   $('#btnListen .label').textContent = 'Zuhören';
   showChrome();
-  syncBars();
   setMeter(0);
   updateStatus();
   host?.stateChanged();
@@ -1160,7 +1264,7 @@ async function createInput(kind) {
     if (!midiMod?.startMidi) throw new Error('MIDI-Eingabe (midi.js) nicht verfügbar');
     const h = await midiMod.startMidi(bus, { inputId: settings.midiInputId || null });
     const n = h?.inputs?.length ?? 0;
-    toast(n ? `MIDI: ${h.inputs.map((i) => i.name).join(', ')}` : 'Kein MIDI-Gerät gefunden – bitte anschließen.', { ms: 3000, error: !n });
+    toast(n ? `MIDI: ${h.inputs.map((i) => i.name).join(', ')}` : 'Kein MIDI-Gerät gefunden. Ist es angeschlossen und an?', { ms: 3000, error: !n });
     refreshDevices(h?.inputs);
     return { kind, obj: h, stop: () => h?.stop?.() };
   }
@@ -1178,7 +1282,7 @@ function pulseMeter(v) { setMeter(Math.max(meterValue, 0.35 + 0.65 * v)); }
 function decayMeter() { if (meterValue > 0) setMeter(meterValue * 0.8 - 0.01); }
 
 // ---------------------------------------------------------------------------
-// Eingabe wählen und testen (Panel unten links)
+// Eingabe wählen und testen (Schublade „Zuhören“)
 
 const INPUT_NAME = { audio: 'Mikrofon', midi: 'MIDI', sim: 'Simulator' };
 let micDevices = [];      // [{deviceId,label}]
@@ -1191,12 +1295,12 @@ let micTestError = '';    // Fehler des letzten Testversuchs (bleibt sichtbar, b
 function micErrorText(e) {
   const n = e?.name || '';
   if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
-    return 'Mikrofon geht nur, wenn Leggio über http://localhost läuft (start.bat), nicht als Datei oder über eine Netzwerkadresse.';
+    return 'Das Mikrofon geht nur, wenn Leggio über http://localhost läuft (start.bat), nicht als Datei oder über eine Netzwerkadresse.';
   }
-  if (n === 'NotAllowedError' || n === 'SecurityError') return 'Kein Zugriff auf das Mikrofon. Im Browser erlauben (Schloss-Symbol links in der Adresszeile → Mikrofon → Zulassen) und in Windows unter Einstellungen → Datenschutz → Mikrofon den Zugriff für Desktop-Apps einschalten.';
-  if (n === 'NotFoundError') return 'Kein Mikrofon gefunden. Ist eines angeschlossen und in Windows aktiviert (Sound-Einstellungen → Eingabe)?';
-  if (n === 'NotReadableError' || n === 'AbortError') return 'Das Mikrofon ist belegt oder gesperrt: ein anderes Programm nutzt es (Teams, Zoom, Discord, OBS) oder Windows blockiert es. Programm schließen und erneut versuchen.';
-  if (n === 'OverconstrainedError') return 'Das gewählte Mikrofon ist nicht mehr da. Bitte ein anderes wählen.';
+  if (n === 'NotAllowedError' || n === 'SecurityError') return 'Kein Zugriff auf das Mikrofon. Erlaub es im Browser (Schloss-Symbol links in der Adresszeile, Mikrofon, Zulassen) und schalte in Windows unter Einstellungen, Datenschutz, Mikrofon den Zugriff für Desktop-Apps ein.';
+  if (n === 'NotFoundError') return 'Kein Mikrofon gefunden. Ist eines angeschlossen und in Windows aktiviert (Sound-Einstellungen, Eingabe)?';
+  if (n === 'NotReadableError' || n === 'AbortError') return 'Das Mikrofon ist belegt oder gesperrt: ein anderes Programm nutzt es (Teams, Zoom, Discord, OBS) oder Windows blockiert es. Schließ das Programm und versuch es noch einmal.';
+  if (n === 'OverconstrainedError') return 'Das gewählte Mikrofon ist nicht mehr da. Wähl ein anderes.';
   return `Mikrofon konnte nicht gestartet werden: ${e?.message || e}`;
 }
 
@@ -1229,7 +1333,7 @@ async function openMicrophone(bus, extra = {}) {
   await loadMicDevices();
   let id = resolveMicId();
   if (id === null) {
-    toast(`Mikrofon „${settings.audioDeviceLabel || 'gespeichert'}“ nicht gefunden – nehme das Standard-Mikrofon.`, { ms: 4500 });
+    toast(`Mikrofon „${settings.audioDeviceLabel || 'gespeichert'}“ nicht gefunden, es gilt das Standard-Mikrofon.`, { ms: 4500 });
     id = '';
   }
   const opts = { sensitivity: settings.sensitivity, ...extra };
@@ -1237,7 +1341,7 @@ async function openMicrophone(bus, extra = {}) {
     return await start(bus, { ...opts, deviceId: id || undefined });
   } catch (e) {
     if (id && (e?.name === 'OverconstrainedError' || e?.name === 'NotFoundError' || e?.name === 'NotReadableError')) {
-      toast(`Gewähltes Mikrofon nicht verfügbar (${e.name}) – versuche das Standard-Mikrofon.`, { ms: 4500 });
+      toast(`Das gewählte Mikrofon ist nicht verfügbar (${e.name}), Leggio versucht das Standard-Mikrofon.`, { ms: 4500 });
       return start(bus, { ...opts });
     }
     throw e;
@@ -1259,10 +1363,8 @@ async function loadMicDevices() {
 
 function renderInputPanel() {
   const kind = settings.input;
-  $$('#inputKindRow [data-input]').forEach((b) => b.classList.toggle('active', b.dataset.input === kind));
-  $$('#inputPanel section[data-for]').forEach((sec) => { sec.hidden = sec.dataset.for !== kind; });
-  // Leistenknopf
-  $('#inputKind').textContent = INPUT_NAME[kind];
+  $$('#inputKindRow [data-input]').forEach((b) => press(b, b.dataset.input === kind));
+  $$('#listenPanel .input').forEach((sec) => { sec.hidden = sec.dataset.for !== kind; });
   let dev = '';
   if (kind === 'audio') {
     const id = settings.audioDeviceId;
@@ -1270,19 +1372,17 @@ function renderInputPanel() {
   } else if (kind === 'midi') {
     dev = settings.midiInputId ? ((midiInputs || []).find((i) => i.id === settings.midiInputId)?.name || '') : (midiInputs ? `${midiInputs.length} Gerät${midiInputs.length === 1 ? '' : 'e'}` : '');
   }
-  $('#inputDev').textContent = dev ? shortLabel(dev) : '';
-  $('#btnInput').title = `Eingabe: ${INPUT_NAME[kind]}${dev ? ` – ${dev}` : ''}. Klicken zum Wählen und Testen.`;
-  $('#simCtl').hidden = kind !== 'sim';
-  if ($('#inputPanel').hidden) return;
+  $('#listenText').textContent = TABLET ? 'hört am Laptop' : INPUT_NAME[kind] + (dev && dev !== 'Standard' ? `, ${shortLabel(dev)}` : '');
+  if (!pult.drawer) return;
 
   if (kind === 'audio') {
     const status = $('#micStatus');
     const needAllow = micPermission !== 'granted';
     $('#btnMicAllow').hidden = !needAllow || micPermission === 'denied';
     if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) status.textContent = micErrorText(null);
-    else if (micPermission === 'denied') status.innerHTML = '<b>Mikrofon ist im Browser gesperrt.</b> Schloss-Symbol links in der Adresszeile → Mikrofon → Zulassen, dann die Seite neu laden.';
-    else if (needAllow) status.textContent = 'Der Browser zeigt die Mikrofone erst nach einer Freigabe. Einmal erlauben, dann erscheinen alle Geräte mit Namen.';
-    else status.textContent = micDevices.length ? 'Gerät wählen und mit „Testen“ prüfen.' : 'Kein Mikrofon gefunden. Ist eines angeschlossen und in Windows aktiviert?';
+    else if (micPermission === 'denied') status.innerHTML = '<b>Das Mikrofon ist im Browser gesperrt.</b> Klick auf das Schloss-Symbol links in der Adresszeile, erlaub das Mikrofon und lade die Seite neu.';
+    else if (needAllow) status.textContent = 'Der Browser zeigt die Mikrofone erst, wenn du es einmal erlaubt hast. Dann erscheinen alle Geräte mit Namen.';
+    else status.textContent = micDevices.length ? 'Wähl ein Gerät und prüf es mit „Testen“.' : 'Kein Mikrofon gefunden. Ist eines angeschlossen und in Windows aktiviert?';
     if (micTestError) status.textContent = micTestError;
     const list = $('#micList');
     list.textContent = '';
@@ -1294,9 +1394,9 @@ function renderInputPanel() {
     $('#btnMicTest').disabled = S.listening && S.input?.kind === 'audio';
   } else if (kind === 'midi') {
     const st = $('#midiStatus');
-    if (!navigator.requestMIDIAccess) st.textContent = 'Dieser Browser kann kein MIDI. Bitte Chrome oder Edge verwenden.';
+    if (!navigator.requestMIDIAccess) st.textContent = 'Dieser Browser kann kein MIDI. Nimm Chrome oder Edge.';
     else if (midiInputs === null) st.textContent = 'Noch nicht gesucht.';
-    else st.textContent = midiInputs.length ? `${midiInputs.length} MIDI-Eingang${midiInputs.length === 1 ? '' : 'e'} gefunden.` : 'Kein MIDI-Gerät gefunden. Kabel und Gerät prüfen, dann erneut suchen.';
+    else st.textContent = midiInputs.length ? `${midiInputs.length} MIDI-Eingang${midiInputs.length === 1 ? '' : 'e'} gefunden.` : 'Kein MIDI-Gerät gefunden. Prüf Kabel und Gerät und such dann noch einmal.';
     const list = $('#midiList');
     list.textContent = '';
     const cur = settings.midiInputId || '';
@@ -1356,13 +1456,13 @@ async function startMicTest() {
     $('#micTestNotes').textContent = notes.join(' · ');
   });
   bus.on('level', (v) => { $('#micTestFill').style.transform = `scaleX(${Math.max(0, Math.min(1, v?.meter ?? 0)).toFixed(3)})`; });
-  $('#micTestNotes').textContent = 'Spielen Sie ein paar Töne …';
+  $('#micTestNotes').textContent = 'Spiel ein paar Töne …';
   renderInputPanel();
   try {
     const h = await openMicrophone(bus);
     if (!micTest) { h.stop(); return; }
     micTest.h = h;
-    $('#micTestNotes').textContent = `Hört zu: ${h.deviceLabel}. Spielen Sie ein paar Töne …`;
+    $('#micTestNotes').textContent = `Hört zu: ${h.deviceLabel}. Spiel ein paar Töne …`;
   } catch (e) {
     micTest = null; // zuerst: sonst zeigt der Knopf weiter „Test beenden“
     micTestError = micErrorText(e);
@@ -1378,16 +1478,9 @@ function stopMicTest() {
   micTest = null;
   try { t?.h?.stop(); } catch { /* egal */ }
   $('#micTestFill').style.transform = 'scaleX(0)';
-  if (!$('#inputPanel').hidden) renderInputPanel();
+  renderInputPanel();
 }
 
-$('#btnInput').onclick = (e) => {
-  e.stopPropagation();
-  if (!$('#inputPanel').hidden) { $('#inputPanel').hidden = true; stopMicTest(); return; }
-  openPanel('#inputPanel');
-  refreshDevices.userAction = true;
-  refreshDevices();
-};
 $$('#inputKindRow [data-input]').forEach((b) => b.addEventListener('click', () => {
   const kind = b.dataset.input;
   if (kind === settings.input) return;
@@ -1445,14 +1538,13 @@ function onPageChanged() {
   reportView(false);
   annots.select(null);
   updatePageIndicator();
-  renderPageMapTableHighlight();
 }
 
 function onViewRendered() {
-  syncBars();
   annots.render();
   rebuildTurner();
   updateStatus();
+  updateViewUi(); // nach dem Drehen passen mehr oder weniger Seiten nebeneinander
 }
 
 function onXmlLayout() {
@@ -1466,15 +1558,9 @@ function updatePageIndicator() {
   const v = S.view.visiblePages();
   const n = S.view.pageCount;
   $('#pageInd').textContent = v.length > 1 ? `${v[0]}–${v[v.length - 1]} / ${n}` : `${v[0]} / ${n}`;
-  $('#btnPrev').disabled = $('#btnEditPrev').disabled = !S.view.canPrev();
-  $('#btnNext').disabled = $('#btnEditNext').disabled = !S.view.canNext();
-  if (!S.listening) setText($('#miniText'), `Seite ${$('#pageInd').textContent}`);
-}
-
-function renderPageMapTableHighlight() {
-  if (S.kind !== 'pdf' || $('#pageMapPanel').hidden) return;
-  const visible = new Set(S.view.visiblePages());
-  $$('#pmBody tr').forEach((tr, i) => tr.classList.toggle('current', visible.has(i + 1)));
+  $('#btnPrev').disabled = !S.view.canPrev();
+  $('#btnNext').disabled = !S.view.canNext();
+  showNumber();
 }
 
 // ---------------------------------------------------------------------------
@@ -1492,7 +1578,7 @@ function passesFor(measureIndex, beat = 0) {
 
 /** @param {{x:number, y:number}|null} at  Bildschirmstelle für die Frage nach dem Durchgang; ohne sie gilt der nächstgelegene */
 function jumpToMeasure(measureIndex, beat = 0, at = null) {
-  if (!S.follower) { toast('Zum Mitverfolgen wird eine MusicXML-Partitur benötigt.', { error: true }); return; }
+  if (!S.follower) { toast(NO_SCORE, { error: true }); return; }
   const passes = passesFor(measureIndex, beat);
   if (!passes.length) return;
   const near = nearestPass(passes, S.state?.perfIndex ?? 0);
@@ -1509,7 +1595,7 @@ function askPass(passes, near, { x, y }) {
   row.textContent = '';
   for (const p of passes) {
     const b = document.createElement('button');
-    b.className = 'btn' + (p === near ? ' active' : '');
+    b.className = 'key mid' + (p === near ? ' near' : '');
     b.textContent = p.label;
     b.onclick = () => { hidePassMenu(); jumpToPerf(p.perfIndex); };
     row.appendChild(b);
@@ -1554,7 +1640,7 @@ function jumpToPerf(pi, skip = !!S.score?.skipRepeats) {
   host?.jumped();
   const passes = passesOf(S.score, pe.measureIndex);
   const pass = passes.length > 1 ? passes.findLast((p) => p.perfIndex <= pi) : null;
-  toast(`Position: Takt ${measureLabel(pe.measureIndex)}${pass ? `, ${pass.label}` : ''}`, { ms: 1500 });
+  toast(`Du bist in Takt ${measureLabel(pe.measureIndex)}${pass ? `, ${pass.label}` : ''}.`, { ms: 1500 });
 }
 
 /** Ansicht nach einem Sprung zum Takt nachziehen. */
@@ -1565,15 +1651,11 @@ function showPosition(mi) {
   notifyTurnerManual(S.view.visiblePages()[0]);
 }
 
-function handlePositionClick(ev) {
-  const at = { x: ev.clientX, y: ev.clientY };
-  if (S.kind === 'xml') {
-    const hit = S.view.measureAt(ev.clientX, ev.clientY);
-    if (hit) jumpToMeasure(hit.measureIndex, hit.beat, at);
-    return;
-  }
-  const pt = S.view.pagePointAt(ev.clientX, ev.clientY);
-  if (!pt || !S.score) { if (!S.score) toast('Zum Mitverfolgen wird eine MusicXML-Partitur benötigt.', { error: true }); return; }
+/** Welcher Takt liegt an dieser Bildschirmstelle? null, wenn dort keine Noten sind. */
+function measureUnder({ clientX, clientY }) {
+  if (S.kind === 'xml') return S.view.measureAt(clientX, clientY);
+  const pt = S.view.pagePointAt(clientX, clientY);
+  if (!pt || !S.score) { if (!S.score) toast(NO_SCORE, { error: true }); return null; }
   let mi = null, beat = 0, how = '';
   // 1. Taktkästen im Notenbild (genau)
   if (S.layout) {
@@ -1594,33 +1676,82 @@ function handlePositionClick(ev) {
     const f = Math.max(0, Math.min(0.999, (pt.y - 0.08) / 0.86));
     mi = Math.round(first + f * (last - first));
     how = 'geschätzt aus der Höhe (Takte im Notenbild noch nicht gefunden)';
-    if (S.layoutStatus === 'searching') toast('Die Takte im Notenbild werden noch gesucht – die Position ist nur geschätzt.', { ms: 3000 });
-    else if (S.layoutStatus !== 'ready') toast('Takte im Notenbild nicht gefunden – die Position ist nur geschätzt. Fehlersuche mit Taste D.', { ms: 4000 });
+    if (S.layoutStatus === 'searching') toast('Die Takte werden im Notenbild noch gesucht, die Stelle ist nur geschätzt.', { ms: 3000 });
+    else if (S.layoutStatus !== 'ready') toast('Die Takte wurden im Notenbild nicht gefunden, die Stelle ist nur geschätzt.', { ms: 4000 });
   }
   S.lastClick = { page: pt.page, x: pt.x, y: pt.y, measureIndex: mi, beat, how };
-  jumpToMeasure(mi, beat, at);
+  return { measureIndex: mi, beat };
 }
+
+function handlePositionClick(ev) {
+  const hit = measureUnder(ev);
+  if (!hit) return;
+  setTool('none'); // einmal gesagt genügt
+  jumpToMeasure(hit.measureIndex, hit.beat, { x: ev.clientX, y: ev.clientY });
+}
+
+/** Taktnummer aus dem Tastenfeld; ohne eingelesene Noten ist es die Seite. */
+function jumpToTyped(text) {
+  if (!S.score) {
+    if (!(+text >= 1 && +text <= S.view.pageCount)) { toast(`Es gibt ${S.view.pageCount} ${S.view.pageCount === 1 ? 'Seite' : 'Seiten'}.`, { error: true }); return; }
+    pult.show(null);
+    manualShow(+text);
+    return;
+  }
+  const mi = findMeasureByNumber(text);
+  if (mi == null) { toast(`Takt ${text} gibt es nicht.`, { error: true }); return; }
+  const r = $('#jumpValue').getBoundingClientRect();
+  pult.show(null);
+  jumpToMeasure(mi, 0, { x: r.left + r.width / 2, y: r.top });
+}
+
+// ---- Übebereich: ersten und letzten Takt antippen ----
+
+let rangeFrom = null; // schon angetippter erster Takt
+function handleRangeClick(ev) {
+  const hit = measureUnder(ev);
+  if (!hit) return;
+  if (rangeFrom == null) { rangeFrom = hit.measureIndex; updateRangeHint(); updateFollowUi(); return; }
+  const a = Math.min(rangeFrom, hit.measureIndex), b = Math.max(rangeFrom, hit.measureIndex);
+  setTool('none');
+  setPracticeRange([a, b]);
+}
+function updateRangeHint() {
+  $('#rangeHint').textContent = rangeFrom == null ? 'Tippe in den Noten den ersten Takt an, dann den letzten.' : `Ab Takt ${measureLabel(rangeFrom)}. Tippe jetzt den letzten Takt an.`;
+  $('#btnRangePage').disabled = !visibleMeasures();
+}
+$('#btnRange').onclick = () => toggleTool('range');
+$('#btnRangeOff').onclick = $('#btnRangeAll').onclick = () => { setTool('none'); setPracticeRange(null); };
+$('#btnRangePage').onclick = () => { const v = visibleMeasures(); setTool('none'); if (v) setPracticeRange(v); };
 
 // ---------------------------------------------------------------------------
 // Werkzeuge, Bedienung
 
-const WRITING = new Set(['finger', 'text', 'ink', 'erase', 'select']); // Werkzeuge mit der Schreib-Leiste unten
 const HELPERS = new Set(['erase', 'select']); // gehören zum Werkzeug, von dem aus man sie einschaltet
-let toolBefore = 'ink';
+let toolBefore = 'finger'; // dorthin kehrt der Radierer zurück
+let lastTool = 'finger';   // damit beginnt „Schreiben“
+const TOOL_NAME = { finger: 'Fingersatz', text: 'Notiz', ink: 'Stift', select: 'Auswählen', erase: 'Radieren' };
 
 function setTool(tool) {
   const from = body.dataset.annotMode;
-  if (HELPERS.has(tool) && !HELPERS.has(from)) toolBefore = WRITING.has(from) ? from : 'ink';
-  const shown = HELPERS.has(tool) ? toolBefore : tool;
-  $$('[data-tool]').forEach((b) => b.classList.toggle('active', b.dataset.tool === shown));
-  $('#btnErase').classList.toggle('active', tool === 'erase');
-  $('#btnSelect').classList.toggle('active', tool === 'select');
-  body.dataset.palette = WRITING.has(shown) ? shown : 'none';
+  if (HELPERS.has(tool) && !HELPERS.has(from)) toolBefore = WRITING.has(from) ? from : lastTool;
+  if (WRITING.has(tool) && !HELPERS.has(tool)) lastTool = tool;
+  $$('.tools [data-tool]').forEach((b) => press(b, b.dataset.tool === tool));
+  press($('#btnErase'), tool === 'erase');
+  press($('#btnSelect'), tool === 'select');
+  setText($('#toolName'), TOOL_NAME[tool] || '');
+  body.dataset.palette = WRITING.has(tool) ? tool : 'none';
   body.dataset.annotMode = tool;
-  annots.setMode(tool === 'position' ? 'none' : tool);
+  annots.setMode(WRITING.has(tool) ? tool : 'none');
+  if (rangeFrom != null) { rangeFrom = null; updateFollowUi(); }
+  updateActivity();
+  if (tool === 'position') pult.show('here');
+  else if (tool === 'range') { updateRangeHint(); pult.show('range'); }
+  else if (tool !== 'none') { pult.openDrawer(false); pult.show(null); }
+  else if (pult.deck === 'here' || pult.deck === 'range') pult.show(null);
   showChrome();
-  syncBars();
 }
+const toggleTool = (tool) => setTool(body.dataset.annotMode === tool ? 'none' : tool);
 
 // ---- Stift ----
 
@@ -1629,12 +1760,12 @@ if (!INK_COLORS.includes(ink.color)) ink.color = 'red';
 function inkStyle() { return { tool: ink.tool, color: ink.color, size: INK_SIZES[ink.tool][ink[ink.tool]] }; }
 function updateInkUi() {
   settings.ink = { ...ink }; persistSettings();
-  $$('#inkPalette [data-ink-tool]').forEach((b) => b.classList.toggle('active', b.dataset.inkTool === ink.tool));
-  $$('#inkPalette [data-color]').forEach((b) => b.classList.toggle('active', b.dataset.color === ink.color));
-  $$('#inkPalette [data-size]').forEach((b) => b.classList.toggle('active', +b.dataset.size === ink[ink.tool]));
+  $$('#inkPalette [data-ink-tool]').forEach((b) => press(b, b.dataset.inkTool === ink.tool));
+  $$('#inkPalette [data-color]').forEach((b) => press(b, b.dataset.color === ink.color));
+  $$('#inkPalette [data-size]').forEach((b) => press(b, +b.dataset.size === ink[ink.tool]));
   const f = $('#btnFingerDraws');
   f.hidden = !settings.penSeen;
-  f.classList.toggle('active', !!settings.fingerDraws);
+  $('#fingerDrawsText').textContent = settings.fingerDraws ? 'Stift und Finger' : 'nur der Stift';
 }
 $('#inkPalette').addEventListener('click', (e) => {
   const b = e.target.closest('button');
@@ -1659,6 +1790,7 @@ $('#btnSelect').onclick = () => toggleHelper('select');
 function rememberZoom(z) {
   if (S.kind === 'xml') settings.xmlZoom = z; else if (S.view.continuous) settings.rowZoom = z; else settings.pdfZoom = z;
   persistSettings();
+  updateViewUi();
 }
 
 const gestures = new Gestures(stage, {
@@ -1679,26 +1811,29 @@ function setDigit(d) {
   settings.fingerDigit = String(d);
   persistSettings();
   annots.digit = String(d);
-  $$('#fingerPalette .digit').forEach((b) => b.classList.toggle('active', b.dataset.digit === String(d)));
+  $$('#fingerPalette .digit').forEach((b) => press(b, b.dataset.digit === String(d)));
 }
 
 // Der Stift kommt über onTap (oben); sein click wäre dasselbe Antippen ein zweites Mal
 stage.addEventListener('click', (ev) => { if (ev.button === 0 && ev.pointerType !== 'pen') tapStage(ev); });
 function tapStage(ev) {
-  if (!S.view || closeOverlays()) return;
+  if (!S.view) return;
   const tool = body.dataset.annotMode;
-  if (passDismissed && tool !== 'position') return;
+  if (/jump|tempo|view/.test(pult.deck)) pult.show(null);
+  if (passDismissed && tool === 'none') return;
   if (tool === 'finger' || tool === 'text') { annots.handleScoreClick(ev); return; }
   if (tool === 'select') { annots.select(null); return; } // daneben getippt
   if (tool === 'position') { handlePositionClick(ev); return; }
+  if (tool === 'range') { handleRangeClick(ev); return; }
   if (tool !== 'none') return; // Stift und Radierer: siehe gestures.js
   const type = ev.pointerType || 'mouse';
   if (type === 'mouse' && ev.target.closest('.annot')) return;
   tapScore(ev.clientX, type);
 }
-/** Antippen beim Ansehen. Maus: linke/rechte Hälfte blättert. Finger/Stift: Rand blättert, Mitte zeigt die Leisten. */
+/** Antippen beim Ansehen. Maus: linke/rechte Hälfte blättert. Finger/Stift: Rand blättert, Mitte zeigt das Pult oder lässt es ruhen. */
 function tapScore(x, type) {
-  const f = x / window.innerWidth;
+  const r = stage.getBoundingClientRect();
+  const f = (x - r.left) / r.width;
   if (type === 'mouse') { manualTurn(f < 0.5 ? -1 : 1); return; }
   if (f > 0.3 && f < 0.7) { if (body.classList.contains('chrome-hidden')) showChrome(); else hideChrome(); return; }
   hideChrome();
@@ -1706,57 +1841,88 @@ function tapScore(x, type) {
 }
 stage.addEventListener('contextmenu', (ev) => { if (!ev.target.closest('.annot')) ev.preventDefault(); });
 
-$$('[data-tool]').forEach((b) => b.addEventListener('click', () => setTool(b.dataset.tool)));
+$$('.tools [data-tool]').forEach((b) => b.addEventListener('click', () => setTool(b.dataset.tool)));
+$('#btnHere').onclick = () => toggleTool('position');
+$('#btnToolsBack').onclick = () => setTool('finger');
+$('#btnDone').onclick = () => setTool('none');
 $$('#fingerPalette .digit').forEach((b) => b.addEventListener('click', () => annots.setDigit(b.dataset.digit) ?? setDigit(b.dataset.digit)));
 // Notiz-Arten (Text, Dynamik, Pedal, Zeichen …)
 function setStamp(btn) {
   annots.stamp = { kind: btn.dataset.kind, value: btn.dataset.value };
   settings.stamp = { ...annots.stamp }; persistSettings();
-  $$('#stampPalette .stamp').forEach((b) => b.classList.toggle('active', b === btn));
+  $$('#stampPalette .stamp').forEach((b) => press(b, b === btn));
+  showStamps(btn.closest('[data-stamps]').dataset.stamps);
 }
+function showStamps(group) {
+  $('#stampPalette').dataset.group = group;
+  $$('#stampGroups [data-group]').forEach((b) => press(b, b.dataset.group === group));
+}
+$$('#stampGroups [data-group]').forEach((b) => b.addEventListener('click', () => showStamps(b.dataset.group)));
 $$('#stampPalette .stamp').forEach((b) => b.addEventListener('click', () => { setStamp(b); if (body.dataset.annotMode !== 'text') setTool('text'); }));
 {
   const st = settings.stamp;
   const btn = st && $$('#stampPalette .stamp').find((b) => b.dataset.kind === st.kind && b.dataset.value === st.value);
-  if (btn) setStamp(btn);
+  if (btn) setStamp(btn); else showStamps('dyn');
 }
 
-$('#btnOpen').onclick = () => openDialog();
 $('#btnOpenEmpty').onclick = () => openDialog();
 $('#btnDemo').onclick = () => loadDemo(false);
 $('#btnDemoPdf').onclick = () => loadDemo(true);
-$('#btnPrev').onclick = $('#btnEditPrev').onclick = () => manualTurn(-1);
-$('#btnNext').onclick = $('#btnEditNext').onclick = () => manualTurn(1);
+$('#btnPrev').onclick = () => manualTurn(-1);
+$('#btnNext').onclick = () => manualTurn(1);
 $('#btnListen').onclick = () => toggleListening();
+$('#btnRead').onclick = $('#btnCheck').onclick = $('#btnImprove').onclick = () => openStudio();
+$('#btnReveal').onclick = () => libMod?.revealLibrary();
+$('#btnClose').onclick = () => showEmpty();
+$('#btnAttach').onclick = () => openDialog(true);
+$('#rest').onclick = () => showChrome();
 
 let attachNext = false;
-$('#btnTabletEmpty').onclick = () => { openPanel('#tabletPanel'); host?.openPanel(); };
-$('#tabletChip').onclick = (e) => { e.stopPropagation(); openPanel('#tabletPanel'); host?.openPanel(); };
+$('#btnTabletEmpty').onclick = $('#tabletChip').onclick = () => pult.topic('app', 'tablet');
 function openDialog(attach = false) { attachNext = attach; $('#fileInput').value = ''; $('#fileInput').click(); }
 $('#fileInput').addEventListener('change', (e) => { const a = attachNext; attachNext = false; openFiles(e.target.files, { attachXml: a }); });
 
 // Mit der Maus geklickte Knöpfe nicht fokussiert lassen: sonst löst die Leertaste (Pedal) sie erneut aus
 document.addEventListener('click', (e) => {
   const b = e.target.closest('button');
-  if (b && e.detail > 0 && !b.closest('.panel-body .pm-table')) b.blur();
+  if (b && e.detail > 0) b.blur();
 });
 
-// Ansichtseinstellungen
-$('#selSpread').value = settings.spread;
-$('#selFit').value = settings.fit;
-$('#selMeasures').value = String(settings.xmlMeasuresPerSystem);
-$('#selSpread').onchange = (e) => { settings.spread = e.target.value; persistSettings(); S.kind === 'pdf' && S.view.setLayout({ spread: settings.spread }); rebuildTurner(true); updatePageIndicator(); e.target.blur(); };
-$('#selFit').onchange = (e) => {
-  settings.fit = e.target.value; persistSettings();
-  if (S.kind === 'pdf') {
-    if (settings.fit === 'rows' && !S.layout) toast(S.layoutStatus === 'searching' ? 'Die Takte werden noch gesucht – die Zeilen-Ansicht erscheint gleich.' : 'Für die Zeilen-Ansicht müssen die Takte im Notenbild gefunden sein (braucht MusicXML zur PDF).', { ms: 4500 });
-    S.view.setLayout({ fit: settings.fit, zoom: settings.fit === 'rows' ? settings.rowZoom || 1 : settings.pdfZoom || 1 });
-    rebuildTurner(true); updatePageIndicator();
-  }
-  e.target.blur();
-};
-$('#selMeasures').onchange = (e) => { settings.xmlMeasuresPerSystem = +e.target.value; persistSettings(); S.kind === 'xml' && S.view.setTaktZoom({ measuresPerSystem: settings.xmlMeasuresPerSystem }); e.target.blur(); };
-function zoomBy(f) {
+// Ansicht
+const PER_LINE = [0, 1, 2, 3, 4, 5, 6, 8]; // Takte pro Zeile im Notensatz, 0 = automatisch
+function updateViewUi() {
+  $$('[data-spread]').forEach((b) => press(b, b.dataset.spread === settings.spread));
+  $$('[data-fit]').forEach((b) => press(b, b.dataset.fit === settings.fit));
+  const m = settings.xmlMeasuresPerSystem, xml = S.kind === 'xml';
+  $('#perLine').textContent = m || 'automatisch';
+  $('#btnFewer').disabled = !m; $('#btnMore').disabled = m === PER_LINE.at(-1);
+  const zoom = xml ? settings.xmlZoom : S.view?.continuous ? settings.rowZoom : settings.pdfZoom;
+  $('#zoomText').textContent = `${Math.round((zoom || 1) * 100)} %`;
+  const n = S.view?.spreadCount || 1;
+  $('#viewText').textContent = xml ? (m ? `${m} ${m === 1 ? 'Takt' : 'Takte'} pro Zeile` : 'Takte wie es passt')
+    : settings.fit === 'rows' ? 'Zeilen' : `${n === 1 ? 'eine Seite' : `${n} Seiten`}${settings.fit === 'width' ? ', ganze Breite' : ''}`;
+}
+function setPdfLayout(p) {
+  Object.assign(settings, p); persistSettings();
+  if (settings.fit === 'rows' && !S.layout) toast(S.layoutStatus === 'searching' ? 'Die Takte werden noch gesucht, die Zeilen erscheinen gleich.' : 'Für Zeilen muss Leggio die Takte kennen. Dafür müssen die Noten eingelesen sein.', { ms: 4500 });
+  S.view.setLayout({ ...p, zoom: settings.fit === 'rows' ? settings.rowZoom || 1 : settings.pdfZoom || 1 });
+  rebuildTurner(true);
+  updatePageIndicator();
+  updateViewUi();
+}
+$$('[data-spread]').forEach((b) => b.addEventListener('click', () => setPdfLayout({ spread: b.dataset.spread, ...(settings.fit === 'rows' ? { fit: 'height' } : {}) })));
+$$('[data-fit]').forEach((b) => b.addEventListener('click', () => setPdfLayout({ fit: b.dataset.fit })));
+function stepPerLine(d) {
+  const i = Math.max(0, PER_LINE.indexOf(settings.xmlMeasuresPerSystem));
+  settings.xmlMeasuresPerSystem = PER_LINE[Math.max(0, Math.min(PER_LINE.length - 1, i + d))];
+  persistSettings();
+  if (S.kind === 'xml') S.view.setTaktZoom({ measuresPerSystem: settings.xmlMeasuresPerSystem });
+  updateViewUi();
+}
+$('#btnFewer').onclick = () => stepPerLine(-1);
+$('#btnMore').onclick = () => stepPerLine(1);
+function zoomBy(f) { applyZoom(f); updateViewUi(); }
+function applyZoom(f) {
   if (S.kind === 'pdf') {
     if (S.view.continuous) {
       settings.rowZoom = Math.max(0.5, Math.min(3, Math.round((settings.rowZoom || 1) * f * 100) / 100));
@@ -1776,79 +1942,65 @@ function zoomBy(f) {
   persistSettings();
   S.view.setTaktZoom({ zoom: settings.xmlZoom });
 }
-// Schmale Bildschirme: Ansichts-Knöpfe klappen aus der Leiste auf
-$('#btnView').onclick = (e) => { e.stopPropagation(); const open = $('#viewOpts').classList.contains('open'); closeOverlays(); $('#viewOpts').classList.toggle('open', !open); };
 $('#btnZoomIn').onclick = () => zoomBy(1.15);
 $('#btnZoomOut').onclick = () => zoomBy(1 / 1.15);
 
-// Taktnummer eingeben → springen
-$('#inpMeasure').addEventListener('keydown', (e) => {
-  e.stopPropagation();
-  if (e.key === 'Enter') {
-    e.preventDefault(); // sonst drückt dasselbe Enter gleich den Durchgangs-Knopf
-    const box = e.target.getBoundingClientRect();
-    const mi = findMeasureByNumber(e.target.value.trim());
-    e.target.blur();
-    if (mi == null) toast(`Takt „${e.target.value}“ nicht gefunden`, { error: true }); else jumpToMeasure(mi, 0, { x: box.left + box.width / 2, y: box.top });
-  } else if (e.key === 'Escape') { e.target.blur(); updateStatus(); }
-});
-$('#inpMeasure').addEventListener('focus', (e) => e.target.select());
-$('#inpMeasure').addEventListener('blur', () => updateStatus());
+// ---- Pult: was gerade zu sehen ist (src/ui/pult.js) ----
 
-// Menü
-$('#btnMenu').onclick = (e) => { e.stopPropagation(); toggleMenu(); };
-function toggleMenu(force) {
-  const m = $('#menu');
-  const show = force ?? m.hidden;
-  closeOverlays();
-  m.hidden = !show;
-}
-$('#menu').addEventListener('click', (e) => {
-  const act = e.target.closest('[data-act]')?.dataset.act;
-  if (!act) return;
-  $('#menu').hidden = true;
-  ({
-    open: () => openDialog(),
-    attachXml: () => openDialog(true),
-    tablet: () => { openPanel('#tabletPanel'); host?.openPanel(); },
-    werkstatt: () => { location.href = 'einlesen.html'; },
-    export: exportAnnotations,
-    import: () => { $('#importInput').value = ''; $('#importInput').click(); },
-    clearAnnot: () => { if (S.doc && S.doc.items.length && confirm(`Alle ${S.doc.items.length} Annotationen dieser Noten löschen?`)) annots.clearAll(); },
-    skipRepeats: toggleSkipRepeats,
-    settings: () => openPanel('#settings'),
-    fullscreen: toggleFullscreen,
-    help: () => openPanel('#help'),
-    debug: () => setDebug(!S.debug),
-    close: showEmpty,
-  })[act]?.();
+const pult = createPult({
+  onDeck(name, before) {
+    if (name) showChrome();
+    $('#jumpTitle').textContent = S.score ? 'Zu Takt' : 'Zu Seite';
+    if (before === 'here' && body.dataset.annotMode === 'position') setTool('none');
+    if (before === 'range' && body.dataset.annotMode === 'range') setTool('none');
+  },
+  onDrawer(open) {
+    showChrome();
+    if (open) { refreshDevices.userAction = true; if (!TABLET) refreshDevices(); updateFollowUi(true); } else stopMicTest();
+  },
+  onMore(part) {
+    showChrome();
+    if (!part) { stopFound(); return; }
+    if (WRITING.has(body.dataset.annotMode)) setTool('none');
+    $('#clearAsk').hidden = true;
+    renderPageMap();
+    where.render();
+    host?.openPanel();
+    if (part === 'where' && canHover.matches) $('#whereSearch').focus();
+  },
+  onJump: jumpToTyped,
 });
-document.addEventListener('click', (e) => {
-  if (!$('#menu').hidden && !e.target.closest('#menu') && !e.target.closest('#btnMenu')) $('#menu').hidden = true;
-  if (!e.target.closest('#viewOpts, #btnView')) $('#viewOpts').classList.remove('open');
+const stopFound = () => $$('#more .found').forEach((e) => e.classList.remove('found'));
+
+const where = createWhere({ list: $('#whereList'), search: $('#whereSearch') }, {
+  is: (x) => ({ piece: !!S.view, pdf: S.kind === 'pdf', score: !!S.score, host: !TABLET, server: body.classList.contains('has-tablet') })[x],
+  go(action) {
+    const [what, a, b] = action.split(':');
+    if (what === 'topic') { pult.topic(a, b); return; }
+    if (what === 'fullscreen') { toggleFullscreen(); return; }
+    pult.close(); // die Noten zeigen
+    ({
+      listen: toggleListening, here: () => setTool('position'), range: () => setTool('range'), tool: () => setTool(a),
+      jump: () => pult.show('jump'), tempo: () => pult.show('tempo'), view: () => pult.show('view'), listenSetup: () => pult.openDrawer(true),
+      open: () => openDialog(), close: showEmpty, read: openStudio,
+    })[what]();
+  },
 });
 
-function openPanel(sel) {
-  closeOverlays();
-  $(sel).hidden = false;
-  if (sel === '#pageMapPanel') renderPageMapTable();
-  showChrome();
-}
-/** Schließt offene Menüs/Panels; true, wenn etwas offen war. */
-function closeOverlays() {
-  let any = $('#viewOpts').classList.contains('open');
-  $('#viewOpts').classList.remove('open');
-  for (const sel of ['#menu', '#settings', '#pageMapPanel', '#help', '#inputPanel', '#followPanel', '#tabletPanel']) {
-    if (!$(sel).hidden) { $(sel).hidden = true; any = true; }
-  }
-  stopMicTest();
-  return any;
-}
-$$('[data-close]').forEach((b) => b.addEventListener('click', () => { b.closest('.panel, .modal').hidden = true; stopMicTest(); }));
-$('#help').addEventListener('click', (e) => { if (e.target.id === 'help') $('#help').hidden = true; });
-const toggleFollowPanel = () => ($('#followPanel').hidden ? openPanel('#followPanel') : ($('#followPanel').hidden = true));
-$('#btnFollow').onclick = toggleFollowPanel;
-$('#btnPageMap').onclick = () => ($('#pageMapPanel').hidden ? openPanel('#pageMapPanel') : ($('#pageMapPanel').hidden = true));
+$('#chkSkipRepeats').onchange = (e) => { e.target.blur(); toggleSkipRepeats(); };
+$('#chkDebug').onchange = (e) => { e.target.blur(); setDebug(e.target.checked); };
+$('#chkFull').onchange = (e) => { e.target.blur(); toggleFullscreen(); };
+document.addEventListener('fullscreenchange', () => { $('#chkFull').checked = !!document.fullscreenElement; });
+$('#btnExport').onclick = () => exportAnnotations();
+$('#btnImport').onclick = () => { $('#importInput').value = ''; $('#importInput').click(); };
+$('#btnClear').onclick = () => {
+  const n = S.doc?.items.length;
+  if (!n) { toast('Hier ist noch nichts geschrieben.'); return; }
+  $('#clearText').textContent = n === 1 ? 'Den einen Eintrag löschen?' : `Alle ${n} Einträge löschen?`;
+  $('#clearAsk').hidden = false;
+};
+$('#btnClearYes').onclick = () => { $('#clearAsk').hidden = true; annots.clearAll(); toast('Gelöscht. Unter „Schreiben“ lässt es sich rückgängig machen.'); };
+$('#btnClearNo').onclick = () => { $('#clearAsk').hidden = true; };
 $('#btnPmLayout').onclick = () => {
   if (S.kind !== 'pdf' || !S.layout) return;
   S.doc.pageMap = pageMapFromLayout(S.layout, S.view.pageCount); S.doc.pageMapAuto = true;
@@ -1862,9 +2014,7 @@ $('#btnPmEven').onclick = () => {
   pageMapChanged();
 };
 $('#btnPmLearn').onclick = () => {
-  if (!S.score) { toast('Für den Lernmodus wird eine MusicXML-Partitur benötigt.', { error: true }); return; }
   setLearn(!S.learn);
-  if (S.learn) toast('Lernmodus: Zuhören starten, spielen und im letzten Takt jeder Seite umblättern.', { ms: 5000 });
 };
 
 function toggleFullscreen() {
@@ -1874,7 +2024,7 @@ function toggleFullscreen() {
 
 // Export / Import
 function exportAnnotations() {
-  if (!S.doc) { toast('Keine Noten geladen.'); return; }
+  if (!S.doc) return;
   const base = (S.doc.file.name || 'noten').replace(/\.[^.]+$/, '');
   const { pageMapAuto, ...doc } = S.doc;
   void pageMapAuto;
@@ -1886,7 +2036,7 @@ $('#importInput').addEventListener('change', async (e) => {
   try {
     const json = JSON.parse(await f.text());
     if (json.file?.hash && json.file.hash !== S.doc.file.hash &&
-      !confirm('Die Annotationen gehören zu einer anderen Datei (Hash weicht ab). Trotzdem übernehmen?')) return;
+      !confirm('Das gehört zu einer anderen Notendatei. Trotzdem übernehmen?')) return;
     const doc = normalizeDoc(json, S.doc.file);
     if (!validPageMap(doc.pageMap, S.kind === 'pdf' ? S.view.pageCount : -1)) doc.pageMap = S.doc.pageMap;
     S.doc = doc;
@@ -1894,17 +2044,17 @@ $('#importInput').addEventListener('change', async (e) => {
     saveNow();
     playOrderChanged();
     rebuildTurner(true);
-    renderPageMapTable();
-    toast(`${doc.items.length} Annotationen importiert.`);
+    renderPageMap();
+    toast(`${doc.items.length} ${doc.items.length === 1 ? 'Eintrag' : 'Einträge'} übernommen.`);
   } catch (err) {
     toast(`Import fehlgeschlagen: ${err.message}`, { error: true });
   }
 });
 
-// Einstellungen-Panel
+// Einstellungen
 function applyTheme() {
   body.dataset.theme = settings.theme;
-  $$('#themeRow [data-theme]').forEach((b) => b.classList.toggle('active', b.dataset.theme === settings.theme));
+  $$('#themeRow [data-theme]').forEach((b) => press(b, b.dataset.theme === settings.theme));
 }
 $$('#themeRow [data-theme]').forEach((b) => b.addEventListener('click', () => { settings.theme = b.dataset.theme; persistSettings(); applyTheme(); }));
 function bindRange(id, valId, key, fmt, after) {
@@ -1915,33 +2065,23 @@ function bindRange(id, valId, key, fmt, after) {
   // Fokus zurückgeben, damit Pfeiltasten/Pedal wieder blättern
   el.addEventListener('change', () => el.blur());
 }
-bindRange('#rngLead', '#valLead', 'leadBeats', (v) => String(v).replace('.', ','), () => rebuildTurner(true));
-for (const [rng, val] of [['#rngSens', '#valSens'], ['#rngSens2', '#valSens2']]) {
-  bindRange(rng, val, 'sensitivity', (v) => `${Math.round(v * 100)} %`, () => {
-    const o = S.input?.obj; o?.setSensitivity?.(settings.sensitivity);
-    micTest?.h?.setSensitivity?.(settings.sensitivity);
-    for (const [r2, v2] of [['#rngSens', '#valSens'], ['#rngSens2', '#valSens2']]) { $(r2).value = settings.sensitivity; $(v2).textContent = `${Math.round(settings.sensitivity * 100)} %`; }
-  });
-}
+bindRange('#rngLead', '#valLead', 'leadBeats', (v) => `${String(v).replace('.', ',')} ${v === 1 ? 'Schlag' : 'Schläge'}`, () => rebuildTurner(true));
+bindRange('#rngSens', '#valSens', 'sensitivity', (v) => `${Math.round(v * 100)} %`, () => {
+  S.input?.obj?.setSensitivity?.(settings.sensitivity);
+  micTest?.h?.setSensitivity?.(settings.sensitivity);
+});
 bindRange('#rngSimVol', '#valSimVol', 'simVolume', (v) => `${Math.round(v * 100)} %`, () => synthMod?.setVolume(settings.simVolume));
-function setSimSound(on) {
-  settings.simSound = on; persistSettings();
-  $('#chkSimSound').checked = on;
-  $('#btnSimSound').setAttribute('aria-pressed', String(on));
-  body.classList.toggle('sim-muted', !on);
-  if (!on) synthMod?.allOff();
-  else synthMod?.resumeSynth().catch(() => {}); // Klick = Nutzergeste: Audio darf jetzt starten
-}
 $('#chkSimSound').checked = settings.simSound;
-body.classList.toggle('sim-muted', !settings.simSound);
-$('#btnSimSound').setAttribute('aria-pressed', String(settings.simSound));
-$('#chkSimSound').onchange = (e) => { setSimSound(e.target.checked); e.target.blur(); };
-$('#btnSimSound').onclick = () => setSimSound(!settings.simSound);
+$('#chkSimSound').onchange = (e) => {
+  settings.simSound = e.target.checked; persistSettings(); e.target.blur();
+  if (!settings.simSound) synthMod?.allOff();
+  else synthMod?.resumeSynth().catch(() => {}); // Klick = Nutzergeste: Audio darf jetzt starten
+};
 async function refreshOutputs() {
   const sel = $('#selOutput');
   if (!synthMod?.canChooseOutput()) {
     sel.disabled = true;
-    $('#outputHint').textContent = 'Dieser Browser kann das Ausgabegerät nicht wählen – es gilt das Standardgerät von Windows (Lautstärkemixer).';
+    $('#outputHint').textContent = 'Dieser Browser kann das Ausgabegerät nicht wählen, es gilt das Standardgerät von Windows.';
     return;
   }
   let outs = [];
@@ -1951,7 +2091,7 @@ async function refreshOutputs() {
   for (const o of outs) if (o.id && o.id !== 'default' && o.id !== 'communications') sel.appendChild(new Option(o.label, o.id));
   sel.value = [...sel.options].some((o) => o.value === settings.audioOutputId) ? settings.audioOutputId : '';
   $('#outputHint').textContent = outs.some((o) => o.label.startsWith('Ausgabe '))
-    ? 'Gerätenamen zeigt der Browser erst, wenn einmal das Mikrofon erlaubt wurde.' : '';
+    ? 'Die Namen zeigt der Browser erst, wenn du einmal das Mikrofon erlaubt hast.' : '';
 }
 $('#selOutput').onchange = async (e) => {
   settings.audioOutputId = e.target.value; persistSettings(); e.target.blur();
@@ -1960,8 +2100,14 @@ $('#selOutput').onchange = async (e) => {
 refreshOutputs();
 navigator.mediaDevices?.addEventListener?.('devicechange', refreshOutputs);
 bindRange('#rngSimErr', '#valSimErr', 'simErrors', (v) => `${Math.round(v * 100)} %`);
-$('#chkAutoTurn').checked = settings.autoTurn;
-$('#chkAutoTurn').onchange = (e) => { settings.autoTurn = e.target.checked; persistSettings(); e.target.blur(); };
+function setAutoTurn(on) {
+  settings.autoTurn = on; persistSettings();
+  $('#chkAutoTurn').checked = on;
+  $('#autoText').textContent = on ? 'von selbst' : 'nur von Hand';
+}
+setAutoTurn(settings.autoTurn);
+$('#chkAutoTurn').onchange = (e) => { setAutoTurn(e.target.checked); e.target.blur(); };
+$('#btnAutoTurn').onclick = () => setAutoTurn(!settings.autoTurn);
 $('#chkHighlight').checked = settings.showHighlight;
 $('#chkHighlight').onchange = (e) => { e.target.blur(); settings.showHighlight = e.target.checked; persistSettings(); body.classList.toggle('no-highlight', !settings.showHighlight); updateStatus(); };
 body.classList.toggle('no-highlight', !settings.showHighlight);
@@ -1969,7 +2115,7 @@ body.classList.toggle('no-highlight', !settings.showHighlight);
 // ---------------------------------------------------------------------------
 // Tastatur (inkl. Bluetooth-Pedale: senden Pfeil-/Bild-Tasten)
 
-// Strg + Mausrad zoomt die Noten statt der ganzen Seite (sonst wächst nur die Bedienleiste)
+// Strg + Mausrad zoomt die Noten statt der ganzen Seite (sonst wächst nur das Pult)
 // Mehrere Rad-Rasten werden gesammelt und einmal angewendet (Neuaufbau/Rendern ist teuer)
 let wheelZoom = 1, wheelTimer = 0;
 stage.addEventListener('wheel', (e) => {
@@ -1987,11 +2133,13 @@ window.addEventListener('keydown', (e) => {
   const k = e.key;
   const has = !!S.view;
   if (!$('#passMenu').hidden && /^[1-9]$/.test(k)) { $('#passRow').children[k - 1]?.click(); return; }
+  if (pult.jumpKey(k)) { e.preventDefault(); return; }
+  if (pult.more && /^(Arrow|Page|Home|End|Enter| )/.test(k)) return; // blättert und scrollt auf der Seite „Mehr“
   if (/^(ArrowRight|ArrowDown|PageDown| )$/.test(k)) {
     if (!has) return;
     e.preventDefault();
     if (S.kind === 'pdf' && k !== 'ArrowRight' && S.view.scrollStep?.(1)) return;
-    if (!e.repeat) manualTurn(1); showChromeIfIdle(); return;
+    if (!e.repeat) manualTurn(1); return;
   }
   if (/^(ArrowLeft|ArrowUp|PageUp)$/.test(k)) {
     if (!has) return;
@@ -2001,21 +2149,22 @@ window.addEventListener('keydown', (e) => {
   }
   if (k === 'Home' && has) { e.preventDefault(); manualShow(1); return; }
   if (k === 'End' && has) { e.preventDefault(); manualShow(S.view.pageCount); return; }
-  if (k === 'Escape') { if (!hidePassMenu() && !closeOverlays()) setTool('none'); return; }
-  if (k === '?' || (k === 'F1')) { e.preventDefault(); $('#help').hidden ? openPanel('#help') : ($('#help').hidden = true); return; }
+  if (k === 'Escape') { if (!hidePassMenu() && !pult.close()) setTool('none'); return; }
+  if (k === '?' || k === 'F1') { e.preventDefault(); if (pult.more === 'where') pult.close(); else pult.openMore('where'); return; }
   if (k === 'Enter' && has) { e.preventDefault(); toggleListening(); return; }
   const lower = k.toLowerCase();
   if (lower === 'o') { if (!TABLET) openDialog(); return; }
   if (lower === 'v') { toggleFullscreen(); return; }
-  if (lower === 'e') { $('#settings').hidden ? openPanel('#settings') : ($('#settings').hidden = true); return; }
+  if (lower === 'e') { if (pult.more === 'app') pult.close(); else pult.openMore('app'); return; }
   if (!has) return;
-  if (lower === 'b') { toggleFollowPanel(); return; }
-  if (lower === 'g') setTool(body.dataset.annotMode === 'finger' ? 'none' : 'finger');
-  else if (lower === 'n') setTool(body.dataset.annotMode === 'text' ? 'none' : 'text');
-  else if (lower === 's') setTool(body.dataset.annotMode === 'ink' ? 'none' : 'ink');
+  if (lower === 't') { pult.show(pult.deck === 'jump' ? null : 'jump'); return; }
+  if (lower === 'b' && S.score) { toggleTool('range'); return; }
+  if (lower === 'g') toggleTool('finger');
+  else if (lower === 'n') toggleTool('text');
+  else if (lower === 's') toggleTool('ink');
   else if (lower === 'r') toggleHelper('erase');
   else if (lower === 'a') toggleHelper('select');
-  else if (lower === 'h') setTool(body.dataset.annotMode === 'position' ? 'none' : 'position');
+  else if (lower === 'h' && S.score) toggleTool('position');
   else if (lower === 'd') setDebug(!S.debug);
   else if (k === '+' || k === '=') zoomBy(1.15);
   else if (k === '-') zoomBy(1 / 1.15);
@@ -2023,51 +2172,32 @@ window.addEventListener('keydown', (e) => {
 });
 
 // ---------------------------------------------------------------------------
-// Leisten automatisch ausblenden (beim Spielen)
+// Ruhe: beim Spielen bleibt vom Pult nur die Stelle stehen. Sein Platz bleibt frei, die Noten rücken nicht.
 
 let hideTimer = 0;
 function showChrome() {
   clearTimeout(hideTimer);
-  if (body.classList.contains('chrome-hidden')) { body.classList.remove('chrome-hidden'); syncBars(); }
+  body.classList.remove('chrome-hidden');
   if (S.listening) armAutoHide();
 }
-/**
- * Sichtbare Leisten bekommen eigenen Platz, statt Noten zu verdecken. Ausnahme: Beim Spielen kommen und gehen
- * sie von selbst, da sollen die Noten stehen bleiben.
- */
-function syncBars() {
-  const writing = WRITING.has(body.dataset.annotMode);
-  const room = !body.classList.contains('chrome-hidden') && (writing || !S.listening);
-  const h = (sel) => (room ? $(sel).offsetHeight : 0);
-  S.view?.setBarsInset(h('#topbar'), h(writing ? '#subbar' : '#statusbar'));
-}
-{ // Leisten brechen auf schmalen Bildschirmen um
-  const ro = new ResizeObserver(() => syncBars());
-  for (const sel of ['#topbar', '#subbar', '#statusbar']) ro.observe($(sel));
-}
+const busyAtPult = () => WRITING.has(body.dataset.annotMode) || !!pult.deck || pult.drawer || !!pult.more || !$('#passMenu').hidden;
 function hideChrome() {
-  if (WRITING.has(body.dataset.annotMode)) return;
-  closeOverlays();
+  if (!S.view || busyAtPult()) return;
   body.classList.add('chrome-hidden');
-  syncBars();
 }
-const canHover = matchMedia('(hover: hover)'); // auf Touch-Geräten bleibt :hover nach dem Antippen hängen
+const canHover = matchMedia('(hover: hover)');
 function armAutoHide() {
   clearTimeout(hideTimer);
   hideTimer = setTimeout(() => {
     if (!S.listening) return;
-    if (!$('#passMenu').hidden || !$('#menu').hidden || !$('#settings').hidden || !$('#pageMapPanel').hidden || !$('#help').hidden || !$('#inputPanel').hidden || !$('#followPanel').hidden || !$('#tabletPanel').hidden) { armAutoHide(); return; }
-    if (WRITING.has(body.dataset.annotMode) || $('#viewOpts').classList.contains('open')) { armAutoHide(); return; }
-    if ((canHover.matches && document.querySelector('.bar:hover')) || document.activeElement?.matches?.('.bar input, .bar select')) { armAutoHide(); return; }
+    if (busyAtPult()) { armAutoHide(); return; }
     document.activeElement?.blur?.();
-    body.classList.add('chrome-hidden');
-    syncBars();
+    hideChrome();
   }, 2500);
 }
-function showChromeIfIdle() { /* Pedale sollen die Leisten nicht einblenden */ }
 let lastMove = { x: -1, y: -1 };
 window.addEventListener('pointermove', (e) => {
-  if (e.pointerType !== 'mouse') return; // Finger und Stift: Leisten kommen beim Tippen in die Mitte
+  if (e.pointerType !== 'mouse') return; // Finger und Stift: das Pult kommt beim Tippen in die Mitte
   if (Math.abs(e.clientX - lastMove.x) + Math.abs(e.clientY - lastMove.y) < 4) return;
   lastMove = { x: e.clientX, y: e.clientY };
   showChrome();
@@ -2095,7 +2225,9 @@ applyTheme();
 updateInkUi();
 updateUndoUi();
 setDigit(settings.fingerDigit || '1');
+updateViewUi();
 if (TABLET) startTablet(); else startHost();
+renderInputPanel();
 if (!TABLET) refreshDevices();
 updateStatus();
 if (!TABLET) navigator.mediaDevices?.addEventListener?.('devicechange', () => refreshDevices());

@@ -28,7 +28,7 @@ function writeMigrating(key, legacyKey, value) {
 export const DEFAULT_SETTINGS = Object.freeze({
   theme: 'light',          // 'light' | 'dark' | 'sepia'
   fit: 'height',           // 'height' | 'width' | 'rows' (Takte in Zeilen neu umbrochen)
-  spread: 'auto',          // 'auto' | 'single' | 'double'
+  spread: 'auto',          // 'auto' | 'single' | 'double' | 'triple'
   leadBeats: 2,
   sensitivity: 0.5,
   input: 'sim',            // 'audio' | 'midi' | 'sim'
@@ -46,6 +46,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   xmlMeasuresPerSystem: 0, // 0 = automatisch
   autoTurn: true,
   followMode: 'ueben',     // 'hier' | 'ueben' | 'frei': wie leicht die verfolgte Stelle springt
+  practiceMode: 'ueben',   // 'ueben' | 'frei': wohin „Üben“ nach „Spielen“ zurückkehrt
   showHighlight: true,
   fingerDigit: '1',
   ink: null,               // zuletzt benutzter Stift { tool, color, pen, marker }

@@ -6,7 +6,7 @@ kurz vor Seitenende selbst um. Fingersätze (1–5) und Notizen lassen sich dire
 
 Prototyp, entstanden in einer Nacht. Läuft komplett offline im Browser. Nur für die optionale KI-Prüfung beim Noten-Einlesen wird ein npm-Paket installiert (`start.bat` erledigt das).
 
-![MusicXML-Modus mit Simulator](docs/screenshots/05-simulator-musicxml-umgeblaettert.png)
+![Spielansicht: links das Pult, daneben die Noten](docs/screenshots/12-pult-spielen.png)
 
 ## Starten (Windows)
 
@@ -16,13 +16,22 @@ Prototyp, entstanden in einer Nacht. Läuft komplett offline im Browser. Nur fü
 
 Ausführlicher Testplan (Installation, Klavier, MIDI, Noten einlesen): [docs/TESTEN.md](docs/TESTEN.md)
 
-Ohne Klavier ausprobieren: „Demo laden“ → unten Eingabe **Simulator** → **Zuhören** (Enter). Der Simulator spielt hörbar
-(Lautsprecher-Knopf daneben, Ausgabegerät unter Einstellungen); das Tempo stellt der Regler in der Statusleiste.
+Ohne Klavier ausprobieren: links unten „Demo zum Ausprobieren“ → „Zuhören einstellen“ → Eingabe **Simulator** →
+**Zuhören** (Enter). Der Simulator spielt hörbar; Lautstärke und Ausgabegerät stehen gleich darunter.
 
-**Noten-Ordner:** Die Startseite zeigt „Zuletzt geöffnet“ und alle PDFs/MusicXML/MIDI aus `Dokumente\Leggio`
-(änderbar unter Einstellungen). Eingelesene Noten landen als `.musicxml` neben der PDF.
+**Das Pult:** Alle Tasten stehen in einer Leiste, am Laptop und quer gehaltenen Tablet links, hochkant unten. Darin wählst
+du, was du gerade tust: **Spielen**, **Üben**, **Schreiben** oder **Prüfen** (eingelesene Noten nachbessern). Die Mitte
+zeigt nur die Tasten dafür. Tippe auf die Taktzahl, um zu einem Takt zu springen, und auf das Tempo, um es zu ändern.
+Beim Zuhören bleibt nach ein paar Sekunden nur die Stelle stehen; Maus bewegen oder in die Mitte tippen holt das Pult
+zurück. Die Noten verdeckt und verschiebt es dabei nie. Seltenes steht hinter dem Stücktitel (gilt für das Stück) und
+dem Zahnrad (gilt für Leggio). Dort findet **„Wo ist was?“** (Taste ?) jede Funktion.
 
-**Tablet als Notenpult:** Auf dem Laptop „Tablet verbinden …“ (Startseite oder Menü) → *Fürs Tablet freigeben* →
+**Regal:** Die Startseite zeigt alle PDFs/MusicXML/MIDI aus dem Noten-Ordner `Dokumente\Leggio` (änderbar hinter dem
+Zahnrad), zuletzt geöffnete vorn. Eingelesene Noten landen als `.musicxml` neben der PDF.
+
+![Regal: das zuletzt gespielte Stück groß, daneben die übrigen](docs/screenshots/13-regal.png)
+
+**Tablet als Notenpult:** Auf dem Laptop „Tablet verbinden“ (im Regal oder hinter dem Zahnrad) → *Fürs Tablet freigeben* →
 QR-Code mit der Tablet-Kamera scannen. Das Tablet zeigt die Noten im Browser, markiert die Stelle und blättert mit; Mikrofon
 und Verfolgung bleiben am Laptop. Braucht Node.js und dasselbe WLAN. Details: [docs/TABLET.md](docs/TABLET.md)
 
@@ -30,7 +39,7 @@ und Verfolgung bleiben am Laptop. Braucht Node.js und dasselbe WLAN. Details: [d
 
 | Funktion | Stand |
 |---|---|
-| PDF per Drag & Drop oder Öffnen-Dialog, Einzel-/Doppelseite, auf Höhe/Breite | ✅ |
+| PDF per Drag & Drop oder Öffnen-Dialog, eine bis drei Seiten nebeneinander, ganze Höhe/Breite oder neu umbrochene Zeilen | ✅ |
 | MusicXML / .mxl, neu gesetzt mit OpenSheetMusicDisplay, **Takt-Zoom** (1–8 Takte pro Zeile + Zoom) | ✅ |
 | Touch: wischen, mit zwei Fingern zoomen, mit Stift oder Finger schreiben, radieren, rückgängig | ✅ gebaut, auf echtem Tablet ungetestet |
 | PDF **und** MusicXML zusammen laden: PDF wird angezeigt, MusicXML steuert die Verfolgung | ✅ |
@@ -41,7 +50,7 @@ und Verfolgung bleiben am Laptop. Braucht Node.js und dasselbe WLAN. Details: [d
 | Manuell blättern: Pfeiltasten, Bild↑↓, Leertaste, Klick, **Bluetooth-Pedal** | ✅ |
 | Fingersätze 1–5 und Textnotizen setzen, ziehen, bearbeiten, löschen; Autosave + JSON-Export | ✅ |
 | PDF: Seite ↔ Takt-Zuordnung von Hand oder per **Lernmodus** (einmal spielen und selbst blättern) | ✅ |
-| Hell / Sepia / Dunkel, Bedienleisten verschwinden beim Spielen | ✅ |
+| Blatt hell / sepia / dunkel, das Pult tritt beim Spielen zurück | ✅ |
 | **MIDI-Dateien** (.mid) laden: werden in MusicXML umgewandelt (Tonart geschätzt, 16tel-Raster) | ✅ |
 | **Noten einlesen** (`einlesen.html`, früher „Werkstatt“): PDF → MusicXML per Audiveris, durchsichtiges Overlay über der PDF-Seite, Pixel-Abgleich, optional Prüfung durch Claude (eigener API-Key), Korrektur per Tastatur | ✅ gebaut, Audiveris und Claude-API live ungetestet, siehe [docs/WERKSTATT.md](docs/WERKSTATT.md) |
 | **Tablet im Heimnetz**: gleiche Noten, eigene Ansicht, Zuhören / „Hier bin ich“ / Annotationen / Tempo auch vom Tablet | ✅ gebaut, auf echtem Tablet ungetestet |
@@ -50,8 +59,8 @@ und Verfolgung bleiben am Laptop. Braucht Node.js und dasselbe WLAN. Details: [d
 ### Wichtig für den PDF-Modus
 
 Die App kann Noten **nur verfolgen, wenn eine MusicXML- oder MIDI-Datei des Stücks vorliegt**. Aus einem PDF
-macht **Noten einlesen** (Menü → „Noten einlesen (PDF erkennen) …“ oder auf der Startseite „einlesen“ neben einer PDF) eine geprüfte MusicXML samt
-Seitenzuordnung. Ohne Einlesen: PDF und MusicXML zusammen ins Fenster ziehen → „Seiten ↔ Takte“ öffnen → für
+macht **Noten einlesen** (im Regal „Einlesen“ unter der PDF) eine geprüfte MusicXML samt
+Seitenzuordnung. Ohne Einlesen: PDF und MusicXML zusammen ins Fenster ziehen → Stücktitel antippen → unter „Seitenanfänge“ für
 jede Seite den ersten Takt eintragen, *oder* Lernmodus: einmal durchspielen und im letzten Takt jeder Seite
 selbst umblättern. Die Zuordnung wird mit den Annotationen gespeichert.
 
@@ -63,15 +72,17 @@ selbst umblättern. Die Zuordnung wird mit den Annotationen gespeichert.
 | ← Bild↑ | zurückblättern |
 | Enter | Zuhören starten/stoppen |
 | H | „Hier bin ich“: Takt anklicken, Verfolgung und Simulator springen dorthin; kommt der Takt mehrfach vor, den Durchgang wählen |
-| B | Mithören einstellen: wie leicht die Stelle springt, Übebereich |
-| G, dann 1–5 | Fingersatz setzen |
+| T, dann die Zahl | zu einem Takt springen |
+| B | Nur hier üben: ersten und letzten Takt antippen |
+| G oder 1–5 | Fingersatz setzen |
 | N | Notiz setzen |
 | S / R | Stift / Radierer |
 | A | Auswählen: vorhandene Annotationen verschieben, ändern, löschen |
 | Strg+Z / Strg+Y | Annotation rückgängig / wiederholen |
 | Entf / Rechtsklick | Annotation löschen |
-| + / − | Zoom (MusicXML) |
-| V / E / O / ? | Vollbild / Einstellungen / Öffnen / Hilfe |
+| + / − | größer / kleiner |
+| Esc | zurück: Taste, Schublade oder Seite schließen, Schreiben beenden |
+| V / E / O / ? | Vollbild / Leggio einstellen / Datei öffnen / Wo ist was? |
 
 ## Wie es funktioniert
 
@@ -90,7 +101,7 @@ Simulator ─────────────────────┘    
   Latenz ~110 ms (Bass ~200 ms), CPU ~2–3 % eines Kerns.
 - **Score Following** (`src/follow/follower.js`): Wahrscheinlichkeitsverteilung über alle Stellen, die jeder Ton
   fortschreibt; toleriert falsche, fehlende und zusätzliche Töne sowie Oktavfehler. Die Stelle springt erst, wenn das Ziel
-  klar wahrscheinlicher ist, je weiter weg, desto klarer. Einstellbar („Bleib hier“, „Üben“, „Spring mit“, Übebereich),
+  klar wahrscheinlicher ist, je weiter weg, desto klarer. Einstellbar („Spielen“, „Üben“, „Spring mit“, Übebereich),
   Messwerte: [docs/MITHOEREN.md](docs/MITHOEREN.md). Tempo wird laufend geschätzt.
 - **Blätterlogik** (`src/turn/pageturner.js`): blättert, wenn die nächste gespielte Stelle auf einer anderen
   Seite liegt und weniger als *Vorlauf* Schläge fehlen; nie bei geringer Sicherheit; nach manuellem
@@ -123,7 +134,7 @@ blättert korrekt um.
 
 **Ehrlich:** Alles Audio ist bisher synthetisch. Ein echtes E-Piano über ein Laptop-Mikrofon im Zimmer
 wird schlechter abschneiden (Raum, Lautsprecher, Lüfter, Sprache erzeugt falsche Töne). Der erste echte
-Test entscheidet, wo nachgeschärft werden muss. Regler „Empfindlichkeit“ in den Einstellungen.
+Test entscheidet, wo nachgeschärft werden muss. Regler „Empfindlichkeit“ unter „Zuhören einstellen“.
 
 ## Entwicklung
 
@@ -138,7 +149,7 @@ node tools/eval-detector.mjs  # Detektor-Metriken
 node tools/make-samples.mjs   # Demo-Stücke neu erzeugen
 ```
 
-Laufzeit-Abhängigkeiten: `vendor/` (pdf.js, Apache-2.0, mit Bilddecodern aus PDFium, OpenJPEG und qcms, Lizenzen in `vendor/pdfjs/wasm/`; OpenSheetMusicDisplay, BSD-3-Clause; qrcode-generator, MIT).
+Laufzeit-Abhängigkeiten: `vendor/` (pdf.js, Apache-2.0, mit Bilddecodern aus PDFium, OpenJPEG und qcms, Lizenzen in `vendor/pdfjs/wasm/`; OpenSheetMusicDisplay, BSD-3-Clause; qrcode-generator, MIT; Schriften Instrument Sans, Old Standard TT und Noto Music, SIL OFL 1.1, Lizenzen in `vendor/fonts/`).
 Dazu serverseitig `@anthropic-ai/sdk` (nur für die optionale KI-Prüfung; `start.bat` installiert es). Demo-Stücke in `samples/` sind eigene Kompositionen.
 
 ## Bekannte Grenzen
@@ -147,6 +158,6 @@ Dazu serverseitig `@anthropic-ai/sdk` (nur für die optionale KI-Prüfung; `star
 - Im PDF-Modus keine Takt-Markierung auf der Seite, nur ein Balken; Takt-Positionen im PDF sind unbekannt.
 - Notengleiche Passagen sind nicht unterscheidbar, bis die Musik abweicht.
 - Verzierungen, Triller, Vorschläge werden nicht ausgeschrieben (gelten als Zusatztöne).
-- „Ohne Wiederholungen spielen“ (Menü, gilt pro Stück) lässt Wiederholungszeichen aus und nimmt die letzte Klammer; D.C./D.S. wird weiter gespielt.
+- „Ohne Wiederholungen“ (hinter dem Stücktitel, gilt pro Stück) lässt Wiederholungszeichen aus und nimmt die letzte Klammer; D.C./D.S. wird weiter gespielt.
 - Verschachtelte Wiederholungen nicht unterstützt; D.C./D.S. nur an Taktgrenzen.
 - Sprache im Raum erzeugt falsche Töne.

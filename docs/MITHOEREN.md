@@ -3,16 +3,19 @@
 Wer ein Stück neu lernt, stockt, spielt falsch und setzt neu an. Die Verfolgung soll dabei an Ort und Stelle
 bleiben, echten Neuansätzen aber folgen.
 
-## Bedienung (Knopf neben der Eingabe, Taste B, auch am Tablet)
+## Bedienung (im Pult, auch am Tablet)
+
+„Spielen“ und „Üben“ im Pult schalten die Stufe um. „Spring mit“ steht unter „Zuhören einstellen“; „Üben“ merkt sich, ob
+es zuletzt `ueben` oder `frei` war (`settings.practiceMode`).
 
 | Stufe | im Code | Verhalten |
 |---|---|---|
-| Bleib hier | `hier` | springt nur auf der sichtbaren Seite oder höchstens 4 Takte weit; weiter weg fragt Leggio „Weiter bei Takt …?“ |
+| Spielen | `hier` | springt nur auf der sichtbaren Seite oder höchstens 4 Takte weit; weiter weg fragt Leggio „Weiter bei Takt …?“ |
 | **Üben** (Standard) | `ueben` | springt überallhin, aber je weiter weg, desto klarer muss die neue Stelle sein |
 | Spring mit | `frei` | findet am schnellsten, springt öfter falsch |
 
-**Nur hier üben:** Takt von–bis. Die Verfolgung bleibt darin, am Ende wird nicht weitergeblättert, der Simulator
-wiederholt den Bereich. „Hier bin ich“ außerhalb hebt ihn auf, ebenso ein neues Stück.
+**Nur hier üben** (Taste B, dann ersten und letzten Takt antippen, oder Zahlen eintragen): Die Verfolgung bleibt darin, am Ende wird nicht weitergeblättert, der Simulator
+wiederholt den Bereich. „Hier bin ich“ außerhalb hebt ihn auf, ebenso „Spielen“ und ein neues Stück.
 Die Karte zeigt auf dem Laptop live, wo Leggio die Stelle vermutet.
 
 Einstellung: `settings.followMode`, Bereich `S.range` (notierte Takte), Nachfrage `S.ask`. Oberfläche:
@@ -51,17 +54,17 @@ bei unbekanntem Fehlerbild, und sie lässt sich anzeigen.
 
 | Stufe (zurückgehaltene Stücke) | falsch gesprungen | falsch geblättert | naher Neuansatz | weiter Sprung |
 |---|---|---|---|---|
-| Bleib hier (Nachfrage nach 1,5 s bejaht) | 0,4 | 0,2 | 1,3 s | 2,4 s |
+| Spielen (Nachfrage nach 1,5 s bejaht) | 0,4 | 0,2 | 1,3 s | 2,4 s |
 | Üben | 0,5 | 0,2 | 1,4 s | 2,1 s |
 | Spring mit | 1,2 | 0,2 | 1,0 s | 1,7 s |
 
 ## Grenzen
 
 - **Alles simuliert.** Das Fehlerbild ist ausgedacht, echtes Üben kann anders aussehen. Echte Aufnahmen entscheiden.
-- Bleibt die Nachfrage unbeantwortet, steht „Bleib hier“ öfter falsch: gemessen auf Trainingsstücken 10,0 statt 7,2 % der Zeit
+- Bleibt die Nachfrage unbeantwortet, steht „Spielen“ öfter falsch: gemessen auf Trainingsstücken 10,0 statt 7,2 % der Zeit
   mehr als einen Takt daneben.
 - Anfänger per MIDI: auf den Trainingsstücken wurden nahe Neuansätze öfter gar nicht gefunden (13,6 statt 6,4 %, 44 Fälle);
   auf den zurückgehaltenen war es umgekehrt (1,1 statt 7,8 %).
 - Weite Sprünge fanden sich bei fremdem Fehlerbild seltener (41,5 statt 35,0 % verpasst, rund 40 Fälle).
 - Gleich klingende Stellen bleiben ununterscheidbar, bis die Musik abweicht.
-- In der Zeilen-Ansicht kennt der Follower die sichtbaren Takte nicht; dann springen „Bleib hier“ und „Üben“ gleich.
+- In der Zeilen-Ansicht kennt der Follower die sichtbaren Takte nicht; dann springen „Spielen“ und „Üben“ gleich.

@@ -1864,9 +1864,19 @@ window.addEventListener('drop', async (e) => {
 refreshStatus();
 updateButtons();
 
-// Von der Startseite: einlesen.html?lib=<Pfad im Noten-Ordner>
+// Aus dem Regal oder aus geöffneten Noten: einlesen.html?lib=<Pfad im Noten-Ordner> oder ?stueck=<Hash der PDF>
 {
-  const libPath = new URLSearchParams(location.search).get('lib');
+  const params = new URLSearchParams(location.search);
+  const libPath = params.get('lib'), hash = params.get('stueck');
+  if (hash) {
+    getEntry(hash).then(async (e) => {
+      if (!e?.pdf) throw new Error('nicht mehr im Browser gespeichert');
+      await openPdf(new File([e.pdf], e.name));
+      // Noten, die nur zur geöffneten PDF dazugelegt waren
+      const beside = JSON.parse(sessionStorage.getItem('leggio.stueck.xml') || 'null');
+      if (S.pdf && !S.xmlText && beside?.hash === hash) await openScoreFile(new File([beside.xml], beside.name));
+    }).catch((e) => toast(`Die PDF konnte nicht geladen werden: ${e.message}`, { error: true }));
+  }
   if (libPath) {
     fetchLibraryFile(libPath)
       .then(async (file) => {

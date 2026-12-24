@@ -1,0 +1,90 @@
+/**
+ * Leggio – „Wo ist was?“: jede Funktion mit ihrem Ort und Tastenkürzel, durchsuchbar. Ein Klick führt hin.
+ *
+ * Neue Funktion? Hier eine Zeile dazu, dann ist sie auffindbar. `is` begrenzt sie: piece (Noten sind offen), pdf,
+ * score (mit Noten im Sinn von MusicXML), host (Laptop), server (Leggio läuft über Node).
+ */
+
+export const ORTE = [
+  ['Spielen und Üben', [
+    ['Zuhören starten und stoppen', 'Haupttaste unten', 'Enter', 'listen', 'score', 'mithören mikrofon stopp'],
+    ['Zu einem Takt springen', 'auf die Taktzahl tippen', 'T', 'jump', 'piece', 'seite gehe zu'],
+    ['„Hier bin ich“', 'Pult, dann Takt antippen', 'H', 'here', 'score', 'position stelle'],
+    ['Durchgang wählen', 'fragt „Hier bin ich“ bei Wiederholungen', '', '', 'score', 'wiederholung mal'],
+    ['Nur einen Bereich üben', 'Üben: Nur hier üben', 'B', 'range', 'score', 'übebereich schleife loop takte'],
+    ['Wie weit Leggio dir folgt', 'Zuhören einstellen', '', 'listenSetup', 'score', 'springen stufe folgen mithören'],
+    ['Tempo und Bezugsnote', 'auf das Tempo tippen', '', 'tempo', 'score', 'bpm metronom achtel punktiert schneller langsamer'],
+    ['Von selbst umblättern, Vorlauf', 'Zuhören einstellen', '', 'listenSetup', 'score', 'automatisch blättern'],
+    ['Takt markieren', 'Zuhören einstellen', '', 'listenSetup', 'score', 'markierung hervorheben'],
+    ['Blättern', 'Pfeile im Pult, Pedal, Wischen', '← →', '', 'piece', 'umblättern fußpedal seite'],
+    ['Seiten nebeneinander', 'Ansicht', '', 'view', 'pdf', 'doppelseite zwei drei'],
+    ['Ganze Höhe, ganze Breite, Zeilen', 'Ansicht', '', 'view', 'pdf', 'größe einpassen umbrechen'],
+    ['Größer und kleiner', 'Ansicht, Strg + Mausrad, zwei Finger', '+ −', 'view', 'piece', 'zoom'],
+    ['Ohne Wiederholungen spielen', 'Dieses Stück', '', 'topic:piece:repeats', 'score', 'klammer da capo'],
+    ['Mikrofon, MIDI oder Simulator', 'Zuhören einstellen', '', 'listenSetup', 'score host', 'eingabe klavier gerät pegel test empfindlichkeit lautstärke ausgabe lautsprecher spielfehler'],
+  ]],
+  ['Schreiben', [
+    ['Fingersatz', 'Schreiben, Ziffer wählen, Note antippen', 'G', 'tool:finger', 'piece', 'finger zahl'],
+    ['Notiz, Lautstärke, Pedal, Zeichen', 'Schreiben: Notiz', 'N', 'tool:text', 'piece', 'text dynamik forte piano crescendo atem kreuz stempel zählen hand'],
+    ['Stift und Marker', 'Schreiben: Stift', 'S', 'tool:ink', 'piece', 'zeichnen freihand farbe breite'],
+    ['Geschriebenes ändern oder verschieben', 'Schreiben: Auswählen', 'A', 'tool:select', 'piece', 'löschen größe bearbeiten'],
+    ['Radieren', 'Schreiben, Radiergummi', 'R', 'tool:erase', 'piece', 'löschen weg radierer'],
+    ['Rückgängig und wiederholen', 'Schreiben, Pfeile unten', 'Strg+Z', '', 'piece', 'zurück undo redo'],
+    ['Geschriebenes sichern oder übernehmen', 'Dieses Stück', '', 'topic:piece:written', 'piece', 'export import backup annotationen'],
+    ['Alles Geschriebene löschen', 'Dieses Stück', '', 'topic:piece:written', 'piece', 'annotationen entfernen'],
+  ]],
+  ['Noten', [
+    ['Datei öffnen', 'Regal, oder ins Fenster ziehen', 'O', 'open', 'host', 'pdf musicxml midi laden'],
+    ['Zurück ins Regal', 'Stücktitel, dann oben im Pult', '', 'close', 'piece host', 'schließen startseite anderes stück'],
+    ['Noten einlesen', 'Haupttaste, wenn nur das Bild da ist', '', 'read', 'pdf host', 'erkennen omr audiveris homr'],
+    ['Prüfen und verbessern', 'Pult: Prüfen', '', 'read', 'pdf host', 'korrigieren fehler claude takte nachbessern'],
+    ['Noten zur PDF dazulegen', 'Dieses Stück', '', 'topic:piece:score', 'pdf host', 'musicxml midi verbinden'],
+    ['Seitenanfänge', 'Dieses Stück', '', 'topic:piece:pages', 'pdf host', 'seitenzuordnung takte seite beginnt lernen'],
+    ['Noten-Ordner', 'Leggio', '', 'topic:app:folder', 'host server', 'bibliothek verzeichnis'],
+  ]],
+  ['Leggio', [
+    ['Tablet verbinden', 'Leggio', '', 'topic:app:tablet', 'host server', 'qr code koppeln wlan freigabe'],
+    ['Blatt hell, sepia oder dunkel', 'Leggio', '', 'topic:app:sheet', '', 'farbe nacht thema papier'],
+    ['Vollbild', 'Leggio', 'V', 'fullscreen', '', 'ganzer bildschirm'],
+    ['Taktrahmen und Fehlersuche', 'Leggio', 'D', 'topic:app:debug', '', 'debug kasten'],
+    ['Diese Liste', 'Zahnrad', '?', '', '', 'hilfe tasten kürzel'],
+  ]],
+];
+
+/**
+ * @param {{list:HTMLElement, search:HTMLInputElement}} els
+ * @param {{go:(action:string) => void, is:(what:string) => boolean}} app  `is`: piece | pdf | score | host | server
+ */
+export function createWhere({ list, search }, app) {
+  function render() {
+    const words = search.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    list.textContent = '';
+    for (const [group, rows] of ORTE) {
+      const hits = rows.filter(([name, place, key, , is, more]) => {
+        // Was dieses Gerät nie kann, steht nicht da; was nur gerade fehlt (kein Stück offen), schon
+        if (is.split(' ').some((x) => (x === 'host' || x === 'server') && !app.is(x))) return false;
+        const text = `${name} ${place} ${key} ${more}`.toLowerCase();
+        return words.every((w) => text.includes(w));
+      });
+      if (!hits.length) continue;
+      const h = document.createElement('h3');
+      h.textContent = group;
+      list.append(h);
+      for (const [name, place, key, action, is] of hits) {
+        const can = !!action && is.split(' ').every((x) => !x || app.is(x));
+        const row = document.createElement(can ? 'button' : 'div');
+        row.className = can ? 'where-row' : 'where-row still';
+        if (can) row.onclick = () => app.go(action);
+        for (const [tag, t] of [['span', name], ['span', place], ['kbd', key]]) { const e = document.createElement(tag); e.textContent = t; row.append(e); }
+        list.append(row);
+      }
+    }
+    if (!list.childElementCount) { const p = document.createElement('p'); p.className = 'say'; p.textContent = 'Nichts gefunden.'; list.append(p); }
+  }
+  search.addEventListener('input', render);
+  search.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') { e.preventDefault(); if (search.value) { search.value = ''; render(); } else search.blur(); }
+    else if (e.key === 'Enter') list.querySelector('button')?.click();
+  });
+  return { render };
+}

@@ -304,7 +304,7 @@ export class AnnotationManager {
     const w = this.bar.offsetWidth, h = this.bar.offsetHeight;
     const above = r.top - h - 12;
     this.bar.style.left = `${Math.max(6, Math.min(innerWidth - w - 6, r.left + r.width / 2 - w / 2))}px`;
-    this.bar.style.top = `${above > 58 ? above : Math.min(innerHeight - h - 62, r.bottom + 12)}px`;
+    this.bar.style.top = `${above > 6 ? above : Math.min(innerHeight - h - 6, r.bottom + 12)}px`;
   }
 
   edit(id, isNew = false) {
