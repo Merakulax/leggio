@@ -44,7 +44,7 @@ export function korrekturPrompt(o) {
   const lines = [
     s.prompt,
     `Image 1 shows the system header (clefs, key signature) on the left, separated by a blue bar, and on the right exactly one measure (measure ${o.number}) of a piano score.`,
-    o.overlay ? 'Image 2 shows the same measure with the CURRENT transcription drawn on top (coloured dots = transcribed noteheads). A dot on a different line/space than the printed head is a pitch error; a printed head without a dot is a missing note.' : '',
+    o.overlay ? 'Image 2 shows the same measure with the CURRENT transcription drawn on top (coloured dots = transcribed noteheads). A dot on a different line/space than the printed head is a pitch error; a printed head without a dot is a missing note. Outlined boxes with a rest symbol = transcribed rests (value as drawn, position approximate); a printed rest without such a box is a missing rest.' : '',
     `Context: time signature ${o.timeSig?.[0] ?? '?'}/${o.timeSig?.[1] ?? '?'}, key signature ${keyName(o.keyFifths || 0)}, clefs ${(o.clefs || []).map((c, i) => `staff ${i + 1}: ${clefName(c)}`).join(', ')}.`,
     '',
     READING_TEXT_LEGEND,

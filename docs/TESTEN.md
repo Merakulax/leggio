@@ -124,6 +124,9 @@ Darauf achten:
   Hälse können als falsche Taktstriche erkannt werden (bekanntes Problem, siehe Screenshot-Review). Wie viele Fehler stehen in der Prüfliste, und sind es echte?
 - Fehler, die **nicht** gemeldet werden (Stichprobe mit Blinken).
 - KI-Prüfung: Sind die Meldungen richtig? Wie stimmen die angezeigten Kosten?
+- Übersicht der Vorschläge: Stimmen die als „Sicher“ eingestuften wirklich? Bitte die ersten 20 bis 30 trotzdem
+  gegen den Druck halten; ein falscher „sicherer“ Vorschlag ist die wichtigste Rückmeldung.
+- Takt bearbeiten (Taste **E**): eine Pause ergänzen, einen Notenwert ändern, einen Akkordton setzen.
 - Korrekturvorschläge (kommen nach der KI-Prüfung von selbst): Zeigen die drei Bilder wirklich
   denselben Takt? Stimmt „Nach der Korrektur“ mit dem Druck überein? Einen Vorschlag mit **Enter**
   bestätigen, mit **Strg+Z** zurücknehmen, einen ablehnen. Danach die MusicXML im Noten-Ordner prüfen.

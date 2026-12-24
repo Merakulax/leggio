@@ -12,7 +12,8 @@ import { assignMeasures, layoutNotes, refineAssignment } from './geometry.js';
 import { assessMeasures } from './suspicion.js';
 import { drawOverlay, hitTest } from './overlay.js';
 import { applyEdits, shiftStep } from './edit.js';
-import { applyCorrection, assess, changedNoteIds, currentReading, describeDiff, diffReadings, fingerprint } from './correct.js';
+import { createEditor } from './editor.js';
+import { applyCorrection, assess, changedNoteIds, currentReading, describeDiff, diffReadings, fingerprint, trust } from './correct.js';
 import { readingToText, validateReading } from '../score/takt.js';
 import { transcriptionToMusicXML } from './transcription.js';
 import { getEntry, putEntry } from './store.js';
@@ -46,7 +47,7 @@ const S = {
   fixFailed: 0, // Takte, deren Anfrage im letzten Durchlauf scheiterte
   proposals: new Map(), // Takt-Index → Korrekturvorschlag von Claude (siehe requestProposal)
   fixNotes: new Map(),  // Takt-Index → Hinweis, wenn Claude nichts zu ändern fand oder der Vorschlag nicht passte
-  corrections: [],      // übernommene Vorschläge (Protokoll: Takt, Änderungen, vorher/nachher)
+  corrections: [],      // Protokoll: übernommene und abgelehnte Vorschläge, eigene Änderungen (Takt, Einstufung, vorher/nachher)
   edited: new Set(),
   reviewed: new Set(),  // Takt-Indizes, die von Hand als passend markiert wurden
   kiReviewed: new Set(), // Takt-Indizes, die die KI-Prüfung ohne Befund gesehen hat (schließt keine Regel-Befunde)
@@ -808,6 +809,7 @@ $('#issueList').addEventListener('click', (e) => {
   const it = S.issues.find((i) => i.key === li.dataset.key);
   if (!it) return;
   const act = e.target.closest('[data-act]')?.dataset.act;
+  if (act === 'ignore' && it.proposal) { rejectProposal(it); return; }
   if (act === 'done' || act === 'ignore' || act === 'reopen') {
     pushUndo();
     S.issueState.set(it.key, act === 'reopen' ? 'open' : act === 'done' ? 'done' : 'ignored');
@@ -816,6 +818,7 @@ $('#issueList').addEventListener('click', (e) => {
   }
   if (act === 'propose' || act === 'again') { runProposals([it.measureIndex]); return; }
   if (act === 'accept') { acceptProposal(it.measureIndex); return; }
+  if (act === 'edit') { editMeasure(it.measureIndex, it.proposal); return; }
   if (act === 'apply') {
     applyPitch(it.noteId, it.suggest);
     S.issueState.set(it.key, 'done');
@@ -1036,6 +1039,8 @@ $('#cvOverlay').addEventListener('click', (e) => {
   draw();
 });
 
+$('#cvOverlay').addEventListener('dblclick', () => { if (S.selected) editMeasure(S.selected.measureIndex); });
+
 function selectedNote() {
   if (!S.selected?.noteId) return null;
   const pm = S.placed.find((p) => p.measureIndex === S.selected.measureIndex);
@@ -1054,6 +1059,7 @@ function updateInspector() {
   $('#inspInfo').textContent = n ? `Takt ${m.number}, Zeile ${n.staff + 1}, ${n.note.type || ''}${checkTxt ? ' · ' + checkTxt : ''}` : `${measureToText(m)}${S.reviewed.has(S.selected.measureIndex) ? ' · geprüft' : ''}`;
   for (const b of $$('[data-edit]')) b.disabled = b.dataset.edit !== 'ok' && !n;
   for (const b of $$('[data-box]')) b.disabled = !pm?.box;
+  $('#btnEditMeasure').disabled = !pm?.box;
   $('#btnUndo').disabled = !S.undo.length;
 }
 
@@ -1172,6 +1178,12 @@ function undo() {
 
 window.addEventListener('keydown', (e) => {
   if (!$('#dlgSettings').hidden) { if (e.key === 'Escape') $('#dlgSettings').hidden = true; return; }
+  if (editor.isOpen || !$('#dlgEdit').hidden) return; // eigene Tasten, siehe editor.js
+  if (!$('#dlgOverview').hidden) {
+    if (e.key === 'Escape') $('#dlgOverview').hidden = true;
+    else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); renderOverview(); }
+    return;
+  }
   if (e.target.matches('input, select, textarea')) return;
   if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); return; }
   if (e.ctrlKey || e.metaKey || e.altKey) return; // Browser-Kürzel nicht abfangen
@@ -1199,6 +1211,7 @@ window.addEventListener('keydown', (e) => {
       break;
     }
     case 'Escape': S.selected = null; S.selIssue = null; updateInspector(); renderIssues(); draw(); break;
+    case 'e': case 'E': if (S.selected) { e.preventDefault(); editMeasure(S.selected.measureIndex); } break;
     case 'b': case 'B': toggleBlink(); break;
     case 'l': case 'L': $('#chkLabels').checked = !$('#chkLabels').checked; draw(); break;
     case '0': setZoom(1); break;
@@ -1385,14 +1398,17 @@ const measurePrint = (mi) => fingerprint(S.extracted.measures[mi], S.assignment.
 function placeMeasure(xmlText, mi) {
   const extracted = extractNotes(xmlText);
   const boxes = S.assignment.boxes.map((b, i) => (i === mi ? b : null));
-  return { extracted, pm: layoutNotes(extracted, S.adjPages, S.pages.map((p) => p.gray), { ...S.assignment, boxes })[mi] };
+  const images = S.pages.map((p) => p.gray), placed = layoutNotes(extracted, S.adjPages, images, { ...S.assignment, boxes });
+  let suspicion = null;
+  try { suspicion = assessMeasures(extracted, checkRhythm(xmlText), S.adjPages, images, placed)[mi]; } catch (e) { console.warn('Fehlerverdacht:', e); }
+  return { extracted, pm: placed[mi], suspicion };
 }
 
 /**
  * Ausschnitt eines Takts mit blauen Marken an den Taktgrenzen, optional mit Systemanfang (für Claude)
  * und eingezeichneten Noten. Der Rand zeigt etwas vom Nachbartakt: So sieht man, ob der Kasten sitzt.
  */
-function cropMeasure(pm, { header = false, overlay = null, edited = null, width = 1500 } = {}) {
+function cropMeasure(pm, { header = false, overlay = null, edited = null, selected = null, width = 1500 } = {}) {
   const pg = S.pages[pm.page - 1];
   const sys = S.adjPages[pm.page - 1].systems[pm.system];
   const s = sys.spacing, W = pg.width;
@@ -1416,9 +1432,9 @@ function cropMeasure(pm, { header = false, overlay = null, edited = null, width 
   for (const x of [pm.box.x0, pm.box.x1]) for (const [a, b] of [[y0, sys.top - 3 * s], [sys.bottom + 3 * s, y1]]) { ctx.beginPath(); ctx.moveTo(x, a); ctx.lineTo(x, b); ctx.stroke(); }
   if (overlay) {
     ctx.beginPath(); ctx.rect(x0, y0, x1 - x0, h); ctx.clip();
-    drawOverlay(ctx, [overlay], { opacity: 0.8, boxes: false, edited: edited || undefined });
+    drawOverlay(ctx, [overlay], { opacity: 0.8, boxes: false, selected, edited: edited || undefined });
   }
-  return { dataUrl: c.toDataURL('image/png'), header: !!hw };
+  return { canvas: c, get dataUrl() { return c.toDataURL('image/png'); }, header: !!hw, toPage: (fx, fy) => ({ x: fx * w - hw - bar + x0, y: fy * h + y0 }) };
 }
 
 /** Claude nach einem Takt fragen und die Antwort lokal prüfen. Ändert die Partitur nicht. */
@@ -1466,12 +1482,16 @@ function evaluateProposal(mi, p) {
   const m = S.extracted.measures[mi];
   const lines = describeDiff(diff, { timeSig: m.timeSig, staffCount: S.extracted.staffCount });
   const { xml } = applyCorrection(S.xmlText, S.extracted, mi, p.reading);
-  const { extracted, pm } = placeMeasure(xml, mi);
+  const { extracted, pm, suspicion } = placeMeasure(xml, mi);
   const placedBefore = S.placed.find((x) => x.measureIndex === mi);
   const ids = changedNoteIds(diff, extracted, mi);
   const verdict = assess({ before, after: p.reading, newXml: xml, mi, placedBefore, placedAfter: pm, match: p.match, confidence: p.confidence });
+  const safe = trust({
+    checks: verdict.checks, diff, before, confidence: p.confidence, rhythmBefore: S.rhythm?.measures[mi]?.status,
+    placedAfter: pm, ids, suspicionBefore: S.suspicion[mi], suspicionAfter: suspicion,
+  });
   const v = {
-    lines, ids, before, ...verdict,
+    lines, ids, before, ...verdict, trust: safe, suspicion: [S.suspicion[mi]?.p, suspicion?.p],
     images: pm?.box ? { orig: cropMeasure(pm, { width: 900 }).dataUrl, now: cropMeasure(pm, { width: 900, overlay: placedBefore }).dataUrl, then: cropMeasure(pm, { width: 900, overlay: pm, edited: ids }).dataUrl } : null,
   };
   evalCache.set(mi, { p: p.at, v });
@@ -1482,6 +1502,9 @@ function evaluateProposal(mi, p) {
 function renderFixMeta() {
   if (S.busy) return;
   const open = S.issues.filter((i) => i.proposal && i.state === 'open').length;
+  $('#btnOverview').hidden = !open;
+  $('#btnOverview').textContent = `Alle ${open} Vorschläge auf einen Blick`;
+  if (open === 1) $('#btnOverview').textContent = 'Vorschlag in der Übersicht';
   $('#fixMeta').textContent = [
     open ? `${open} Vorschl${open === 1 ? 'ag wartet' : 'äge warten'} rechts auf deine Bestätigung.` : S.proposals.size ? 'Alle Vorschläge sind entschieden.' : '',
     S.fixFailed ? `${S.fixFailed} Takt${S.fixFailed === 1 ? '' : 'e'} ohne Vorschlag, weil die Anfrage fehlschlug.` : '',
@@ -1516,6 +1539,7 @@ async function runProposals(list) {
   }
   const first = S.issues.find((i) => i.proposal && i.state === 'open' && list.includes(i.measureIndex));
   if (first) focusIssue(first);
+  if (list.length > 1 && openProposals().length > 1) openOverview();
 }
 
 /** Vorschläge als Einträge der Prüfliste; veraltete (Takt inzwischen geändert) fallen weg. */
@@ -1540,6 +1564,15 @@ function absorbFindings(list) {
   }
 }
 
+const TRUST_DE = { sure: 'Sicher', look: 'Kurz ansehen', critical: 'Kritisch' };
+const pct = (p) => (p === undefined || p === null ? '?' : p < 0.01 ? '< 1 %' : `${Math.round(p * 100)} %`);
+/** Einstufung mit Begründung. Die Prozentzahl ist der Fehlerverdacht des Takts (docs/VERDACHT.md), keine Trefferquote. */
+function trustBadge(v) {
+  const extra = v.trust.reasons.filter((r) => !v.checks.some((c) => c.text === r)); // Widersprüche stehen schon bei den Prüfungen
+  return `<div class="ptrust ${v.trust.level}"><b>${TRUST_DE[v.trust.level]}</b><span title="Geschätzt aus Taktlänge, Notenköpfen und Vorzeichen im Bild. Übersieht einen Teil der Fehler.">Fehlerverdacht im Takt: ${pct(v.suspicion[0])} → ${pct(v.suspicion[1])}</span></div>
+    ${extra.length ? `<ul class="pwhy">${extra.map((r) => `<li>${esc(r)}</li>`).join('')}</ul>` : ''}`;
+}
+
 function proposalCard(it, cls) {
   let v;
   try { v = evaluateProposal(it.measureIndex, it.proposal); } catch (e) {
@@ -1549,46 +1582,183 @@ function proposalCard(it, cls) {
   const dis = S.busy ? ' disabled' : '';
   return `<li class="${cls} proposal${v.ok ? '' : ' warn'}" data-key="${esc(it.key)}">
       <div class="ihead"><b>${esc(it.title)}</b><span class="src">KI · Korrektur</span></div>
+      ${trustBadge(v)}
       ${it.description ? `<p class="idesc">${esc(it.description)}</p>` : ''}
       <ul class="pdiff">${v.lines.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>
       <div class="pfigs">${figs}</div>
       <ul class="pchecks">${v.checks.map((c) => `<li class="${c.ok ? 'ok' : 'bad'}">${esc(c.text)}</li>`).join('')}</ul>
       ${it.absorbed?.length ? `<details class="pfind"><summary>${it.absorbed.length} Befund${it.absorbed.length > 1 ? 'e' : ''} in diesem Takt</summary><ul>${it.absorbed.map((i) => `<li>${esc([i.title.replace(/^Takt [^,:]*[,:]?\s*/, ''), i.description, i.fix].filter(Boolean).join(' · '))}</li>`).join('')}</ul></details>` : ''}
-      <div class="iact"><button class="btn" data-act="accept"${dis}>${v.ok ? 'Übernehmen' : 'Trotzdem übernehmen'}</button><button class="btn" data-act="ignore">Ablehnen</button><button class="btn" data-act="again"${dis} title="Claude liest den Takt noch einmal">Neu fragen</button></div>
+      <div class="iact"><button class="btn" data-act="accept"${dis}>${v.ok ? 'Übernehmen' : 'Trotzdem übernehmen'}</button><button class="btn" data-act="edit"${dis}>Bearbeiten</button><button class="btn" data-act="ignore">Ablehnen</button><button class="btn" data-act="again"${dis} title="Claude liest den Takt noch einmal">Neu fragen</button></div>
     </li>`;
 }
 
+/**
+ * Neue Fassung eines Takts in die Partitur schreiben und protokollieren. Rechnet nicht neu und legt
+ * keinen Undo-Schritt an, damit mehrere Takte zusammen übernommen werden können.
+ */
+function writeMeasure(mi, reading, { lines, ids, before }, log) {
+  const absorbed = S.issues.find((i) => i.key === `fix:${mi}`)?.absorbed || [];
+  S.xmlText = applyCorrection(S.xmlText, S.extracted, mi, reading).xml;
+  // Noten-IDs dieses Takts gelten nicht mehr; Pixel-, Verdachts- und Regelbefunde werden neu gerechnet
+  const mine = (id) => String(id || '').startsWith(`${mi}:`);
+  S.edited = new Set([...[...S.edited].filter((id) => !mine(id)), ...ids]);
+  for (const k of [...S.issueState.keys()]) if (/^(px|rh|acc|head|tie|clash|sus):/.test(k) && k.split(':')[1] === String(mi)) S.issueState.delete(k);
+  for (const ci of S.claudeIssues) if (ci.measureIndex === mi && mine(ci.noteId)) { ci.noteId = null; ci.suggest = null; }
+  for (const i of absorbed) if (i.source === 'claude') S.issueState.set(i.key, 'done');
+  // mit Pixel-Meldungen zusammengeführte KI-Befunde haben keinen eigenen Eintrag in der Liste
+  for (const ci of S.claudeIssues) if (ci.measureIndex === mi && canPropose(ci)) S.issueState.set(ci.key, 'done');
+  // „Takt passt“ galt dem alten Inhalt; neue Befunde müssen wieder offen erscheinen
+  S.reviewed.delete(mi); S.kiReviewed.delete(mi); S.fixNotes.delete(mi);
+  S.corrections.push({ measureIndex: mi, measure: S.extracted.measures[mi].number, at: new Date().toISOString(), ...log, changes: lines, before: readingToText(before), after: readingToText(reading) });
+}
+
+const warningsOf = (v) => v.checks.filter((c) => !c.ok).map((c) => c.text);
+function writeProposal(mi, p, v, how) {
+  writeMeasure(mi, p.reading, v, { source: 'claude', how, model: p.model, effort: p.effort, trust: v.trust.level, suspicion: v.suspicion, warnings: warningsOf(v) });
+  S.proposals.set(mi, { ...p, applied: true });
+  S.issueState.set(`fix:${mi}`, 'done');
+}
+const openProposals = () => S.issues.filter((i) => i.proposal && i.state === 'open');
+
 /** Bestätigter Vorschlag → MusicXML ändern, protokollieren, speichern. Strg+Z nimmt es zurück. */
-function acceptProposal(mi) {
+function acceptProposal(mi, { stay = false } = {}) {
   const p = S.proposals.get(mi);
   if (!p || p.applied || S.busy) return;
   try {
     const v = evaluateProposal(mi, p);
-    const { xml } = applyCorrection(S.xmlText, S.extracted, mi, p.reading);
     const number = S.extracted.measures[mi].number;
-    const absorbed = S.issues.find((i) => i.key === `fix:${mi}`)?.absorbed || [];
     pushUndo();
-    S.xmlText = xml;
-    // Noten-IDs dieses Takts gelten nicht mehr; Pixel-, Verdachts- und Regelbefunde werden neu gerechnet
-    const mine = (id) => String(id || '').startsWith(`${mi}:`);
-    S.edited = new Set([...[...S.edited].filter((id) => !mine(id)), ...v.ids]);
-    for (const k of [...S.issueState.keys()]) if (/^(px|rh|acc|head|tie|clash|sus):/.test(k) && k.split(':')[1] === String(mi)) S.issueState.delete(k);
-    for (const ci of S.claudeIssues) if (ci.measureIndex === mi && mine(ci.noteId)) { ci.noteId = null; ci.suggest = null; }
-    for (const i of absorbed) if (i.source === 'claude') S.issueState.set(i.key, 'done');
-    // mit Pixel-Meldungen zusammengeführte KI-Befunde haben keinen eigenen Eintrag in der Liste
-    for (const ci of S.claudeIssues) if (ci.measureIndex === mi && canPropose(ci)) S.issueState.set(ci.key, 'done');
-    // „Takt passt“ galt dem alten Inhalt; neue Befunde müssen wieder offen erscheinen
-    S.reviewed.delete(mi); S.kiReviewed.delete(mi); S.fixNotes.delete(mi);
-    S.proposals.set(mi, { ...p, applied: true });
-    S.issueState.set(`fix:${mi}`, 'done');
-    S.corrections.push({ measureIndex: mi, measure: number, at: new Date().toISOString(), model: p.model, effort: p.effort, changes: v.lines, warnings: v.checks.filter((c) => !c.ok).map((c) => c.text), before: readingToText(v.before), after: readingToText(p.reading) });
+    try { writeProposal(mi, p, v, 'einzeln'); } catch (e) { S.undo.pop(); throw e; }
     recompute(); updateInspector();
     saveSoon();
     toast(`Takt ${number} korrigiert. Strg+Z nimmt es zurück.`);
-    const next = S.issues.find((i) => i.proposal && i.state === 'open' && i.measureIndex > mi) || S.issues.find((i) => i.proposal && i.state === 'open');
+    if (stay) return;
+    const next = openProposals().find((i) => i.measureIndex > mi) || openProposals()[0];
     if (next) focusIssue(next);
   } catch (e) { toast(e.message, { error: true }); }
 }
+
+/** Alle als sicher eingestuften Vorschläge in einem Schritt übernehmen (ein Strg+Z nimmt alle zurück). */
+function acceptSure() {
+  if (S.busy) return;
+  const list = proposalViews().filter((x) => x.v?.trust.level === 'sure');
+  if (!list.length) return;
+  const old = { xml: S.xmlText, ex: S.extracted };
+  pushUndo();
+  try {
+    for (const { it, v } of list) {
+      writeProposal(it.measureIndex, it.proposal, v, 'gesammelt');
+      S.extracted = extractNotes(S.xmlText);
+    }
+  } catch (e) {
+    S.extracted = old.ex;
+    undo();
+    toast(`Nichts übernommen: ${e.message}`, { error: true });
+    return;
+  }
+  recompute(); updateInspector();
+  saveSoon();
+  toast(`${list.length} Takt${list.length === 1 ? '' : 'e'} korrigiert. Ein Strg+Z nimmt alle zurück.`);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Übersicht: alle offenen Vorschläge auf einen Blick, die dringenden zuerst
+
+function proposalViews() {
+  return openProposals().map((it) => {
+    try { return { it, v: evaluateProposal(it.measureIndex, it.proposal) }; } catch (e) { return { it, v: null, error: e.message }; }
+  });
+}
+
+function openOverview() { $('#dlgOverview').hidden = false; renderOverview(); $('#dlgOverview .modal-card').scrollTop = 0; }
+function renderOverview() {
+  const all = proposalViews();
+  const of = (l) => all.filter((x) => (x.v ? x.v.trust.level : 'critical') === l);
+  const sure = of('sure').length;
+  $('#ovCount').textContent = all.length ? `${all.length} offen: ${of('critical').length} kritisch, ${of('look').length} kurz ansehen, ${sure} sicher` : '';
+  $('#ovSure').hidden = !sure;
+  $('#ovSure').disabled = S.busy;
+  $('#ovSure').textContent = sure === 1 ? 'Den sicheren übernehmen' : `Alle ${sure} sicheren übernehmen`;
+  $('#ovBody').innerHTML = all.length ? `<div class="ov-grid">${['critical', 'look', 'sure'].flatMap(of).map(ovCard).join('')}</div>` : '<p class="ov-empty">Alle Vorschläge sind entschieden.</p>';
+}
+function ovCard({ it, v, error }) {
+  const dis = S.busy ? ' disabled' : '', level = v ? v.trust.level : 'critical';
+  const head = `<div class="ihead"><b>Takt ${esc(it.number)}</b><span class="src">Seite ${esc(it.page ?? '–')}</span><span class="ptrust ${level}"><b>${TRUST_DE[level]}</b></span></div>`;
+  if (!v) return `<article class="ov-card ${level}" data-mi="${it.measureIndex}">${head}<p class="idesc">Lässt sich nicht einsetzen: ${esc(error)}</p><div class="iact"><button class="btn" data-ov="ignore">Verwerfen</button></div></article>`;
+  const why = v.trust.reasons;
+  return `<article class="ov-card ${level}" data-mi="${it.measureIndex}">${head}
+      <ul class="pdiff">${v.lines.slice(0, 4).map((l) => `<li>${esc(l)}</li>`).join('')}${v.lines.length > 4 ? `<li class="muted">und ${v.lines.length - 4} weitere</li>` : ''}</ul>
+      ${v.images ? `<button class="ov-img" data-ov="show" title="Im Blatt und mit allen Bildern zeigen"><img src="${v.images.orig}" alt="Original, Takt ${esc(it.number)}"><img src="${v.images.then}" alt="Nach der Korrektur, Takt ${esc(it.number)}"></button><div class="ov-cap"><span>Original</span><span>Nach der Korrektur</span></div>` : ''}
+      ${why.length ? `<ul class="pwhy">${why.map((r) => `<li>${esc(r)}</li>`).join('')}</ul>` : ''}
+      <p class="ov-num">Fehlerverdacht: ${pct(v.suspicion[0])} → ${pct(v.suspicion[1])}</p>
+      <div class="iact"><button class="btn" data-ov="accept"${dis}>${v.ok ? 'Übernehmen' : 'Trotzdem übernehmen'}</button><button class="btn" data-ov="edit"${dis}>Bearbeiten</button><button class="btn" data-ov="ignore">Ablehnen</button></div>
+    </article>`;
+}
+$('#dlgOverview').addEventListener('click', (e) => {
+  if (e.target.closest('[data-close]') || e.target.id === 'dlgOverview') { $('#dlgOverview').hidden = true; return; }
+  const act = e.target.closest('[data-ov]')?.dataset.ov;
+  if (!act) return;
+  if (act === 'sure') { acceptSure(); renderOverview(); return; }
+  const mi = Number(e.target.closest('[data-mi]').dataset.mi), it = openProposals().find((i) => i.measureIndex === mi);
+  if (!it) return;
+  if (act === 'show') { $('#dlgOverview').hidden = true; focusIssue(it); return; }
+  if (act === 'edit') { editMeasure(mi, it.proposal); return; }
+  if (act === 'accept') acceptProposal(mi, { stay: true });
+  if (act === 'ignore') rejectProposal(it);
+  renderOverview();
+});
+$('#btnOverview').onclick = openOverview;
+
+/** Ablehnen wird mit der Einstufung protokolliert: So lässt sich später messen, wie gut sie trifft. */
+function rejectProposal(it) {
+  pushUndo();
+  S.issueState.set(it.key, 'ignored');
+  let v = null;
+  try { v = evaluateProposal(it.measureIndex, it.proposal); } catch { /* ließ sich nicht einsetzen */ }
+  S.corrections.push({ measureIndex: it.measureIndex, measure: it.number, at: new Date().toISOString(), source: 'claude', how: 'abgelehnt', model: it.proposal.model, effort: it.proposal.effort, trust: v?.trust.level, suspicion: v?.suspicion, changes: v?.lines || [] });
+  rebuildIssues(); draw();
+  saveSoon();
+}
+
+// ---------------------------------------------------------------------------------------------
+// Takt von Hand bearbeiten (editor.js)
+
+const editor = createEditor({
+  toast,
+  render(mi, reading, { selected }) {
+    const before = currentReading(S.xmlText, S.extracted, mi), diff = diffReadings(before, reading), m = S.extracted.measures[mi];
+    const { xml } = applyCorrection(S.xmlText, S.extracted, mi, reading);
+    const { extracted, pm } = placeMeasure(xml, mi);
+    const crop = cropMeasure(pm, { width: 1400, overlay: pm, edited: changedNoteIds(diff, extracted, mi), selected: selected(extracted.measures[mi]) });
+    return { canvas: crop.canvas, toPage: crop.toPage, pm, measure: extracted.measures[mi], lines: describeDiff(diff, { timeSig: m.timeSig, staffCount: S.extracted.staffCount }) };
+  },
+  onAccept({ mi, reading, fromProposal, changed }) {
+    if (S.busy) { toast('Bitte warten, bis die laufende Erkennung/Prüfung fertig ist.'); return false; }
+    if (fromProposal && !changed) { acceptProposal(mi, { stay: !$('#dlgOverview').hidden }); refreshOverview(); return true; }
+    try {
+      const before = currentReading(S.xmlText, S.extracted, mi), diff = diffReadings(before, reading), m = S.extracted.measures[mi];
+      const xml = applyCorrection(S.xmlText, S.extracted, mi, reading).xml;
+      const p = S.proposals.get(mi);
+      pushUndo();
+      writeMeasure(mi, reading, { before, lines: describeDiff(diff, { timeSig: m.timeSig, staffCount: S.extracted.staffCount }), ids: changedNoteIds(diff, extractNotes(xml), mi) },
+        { source: 'hand', how: fromProposal ? 'Vorschlag bearbeitet' : 'von Hand', ...(fromProposal ? { model: p?.model, effort: p?.effort } : {}) });
+      if (p && !p.applied) { S.proposals.set(mi, { ...p, applied: true }); S.issueState.set(`fix:${mi}`, 'done'); }
+      recompute(); updateInspector(); saveSoon(); refreshOverview();
+      toast(`Takt ${m.number} geändert. Strg+Z nimmt es zurück.`);
+      return true;
+    } catch (e) { toast(e.message, { error: true }); return false; }
+  },
+});
+const refreshOverview = () => { if (!$('#dlgOverview').hidden) renderOverview(); };
+
+function editMeasure(mi, proposal = null) {
+  if (S.busy) { toast('Bitte warten, bis die laufende Erkennung/Prüfung fertig ist.'); return; }
+  const pm = S.placed.find((p) => p.measureIndex === mi), m = S.extracted?.measures[mi];
+  if (!m) return;
+  if (!pm?.box) { toast('Dieser Takt hat keinen Platz auf der Seite. Erst die Taktkästen richten.'); return; }
+  editor.open({ mi, number: m.number, timeSig: m.timeSig, fifths: m.keyFifths || 0, fromProposal: !!proposal, reading: proposal ? proposal.reading : currentReading(S.xmlText, S.extracted, mi) });
+}
+$('#btnEditMeasure').onclick = () => { if (S.selected) editMeasure(S.selected.measureIndex); };
 
 $('#btnFixAll').onclick = () => runProposals(fixableMeasures());
 

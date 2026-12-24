@@ -193,7 +193,7 @@ export function createApi(root, { cfgDir = configDir(), tablet = null, anthropic
       imageBlock(image),
     ];
     if (overlay) {
-      content.push({ type: 'text', text: 'Bild 2 – derselbe Ausschnitt mit eingeblendeter Erkennung (farbige Punkte = erkannte Notenköpfe, Kästen = erkannte Takte):' });
+      content.push({ type: 'text', text: 'Bild 2 – derselbe Ausschnitt mit eingeblendeter Erkennung (farbige Punkte = erkannte Notenköpfe, kleine Felder mit Pausenzeichen = erkannte Pausen, große Kästen = erkannte Takte):' });
       content.push(imageBlock(overlay));
     }
     content.push({ type: 'text', text: validatePrompt({ text, style, pageInfo }) });
