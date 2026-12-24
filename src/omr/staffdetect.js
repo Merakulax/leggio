@@ -534,15 +534,21 @@ export function bottomLineDiatonic(clef = { sign: 'G', line: 2 }) {
   return ref - (line - 1) * 2 + octaveShift;
 }
 
+/**
+ * Höhe über der untersten Linie (in Linienabständen) → Pixel. Hilfslinien liegen im Druck oft weiter
+ * auseinander als die Linien der Zeile; `staff.ledger` (Standard 1) ist dieser Faktor. Beide Richtungen.
+ */
+function stretch(u, f) { return u > 4 ? 4 + (u - 4) * f : u < 0 ? u * f : u; }
+
 /** y-Position (Pixel) einer Tonhöhe auf einer Notenzeile. */
 export function pitchToY(staff, step, octave, clef) {
-  const d = diatonic(step, octave);
-  return staff.bottom - (d - bottomLineDiatonic(clef)) * (staff.spacing / 2);
+  const u = (diatonic(step, octave) - bottomLineDiatonic(clef)) / 2;
+  return staff.bottom - stretch(u, staff.ledger || 1) * staff.spacing;
 }
 
 /** Umkehrung: y → nächstliegender diatonischer Index und Name. */
 export function yToPitch(staff, y, clef) {
-  const d = Math.round(bottomLineDiatonic(clef) + (staff.bottom - y) / (staff.spacing / 2));
+  const d = Math.round(bottomLineDiatonic(clef) + 2 * stretch((staff.bottom - y) / staff.spacing, 1 / (staff.ledger || 1)));
   const octave = Math.floor(d / 7);
   const step = 'CDEFGAB'[((d % 7) + 7) % 7];
   return { step, octave, diatonic: d };
@@ -559,23 +565,31 @@ export function noteheadEvidence(img, staff, x, y, win, { hollow = false } = {})
   // hohle Köpfe (Halbe/Ganze): höheres Fenster, damit der Rand oben/unten mitzählt
   const hw = Math.max(2, Math.round(s * 0.55)), hh = Math.max(1, Math.round(s * (hollow ? 0.5 : 0.35)));
   let best = { score: 0, x };
+  const all = [];
   const xa = Math.max(hw, Math.round(x - win)), xb = Math.min(width - hw - 1, Math.round(x + win));
   const step = Math.max(1, Math.round(s / 6));
   const half = Math.max(1, Math.ceil(staff.lineThickness / 2));
   const top = staff.curve ? topAt(staff, x) : staff.top;
+  const f = staff.ledger || 1;
   for (let cx = xa; cx <= xb; cx += step) {
     // auf schiefen Scans wandert die gesuchte Höhe mit der Notenzeile
     const drift = staffDrift(staff, x, cx), yc = Math.round(y + drift);
     let c = 0, n = 0;
     for (let yy = Math.max(0, yc - hh); yy <= Math.min(height - 1, yc + hh); yy++) {
       // Notenlinien und Hilfslinien (bis sechs über/unter der Zeile) herausrechnen
-      const k = Math.round((yy - top - drift) / s);
-      if (k >= -6 && k <= 10 && Math.abs(yy - Math.round(top + drift + k * s)) <= half) continue;
+      const k = Math.round(stretch((yy - top - drift) / s, 1 / f));
+      if (k >= -6 && k <= 10 && Math.abs(yy - Math.round(top + drift + stretch(k, f) * s)) <= half) continue;
       const o = yy * width;
       for (let xx = cx - hw; xx <= cx + hw; xx++, n++) if (data[o + xx] < DARK) c++;
     }
     const sc = n ? c / n : 0;
+    if (hollow) all.push({ score: sc, x: cx });
     if (sc > best.score) best = { score: sc, x: cx };
+  }
+  // Ein Kreuz oder Auflöser ist so dunkel wie ein hohler Kopf, steht aber links davon: das rechteste gute Maximum zählt
+  for (let i = all.length - 1; i >= 0; i--) {
+    const c = all[i].score;
+    if (c >= 0.8 * best.score && c >= (all[i - 1]?.score ?? 0) && c >= (all[i + 1]?.score ?? 0)) return all[i];
   }
   return best;
 }

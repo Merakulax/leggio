@@ -2,7 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { analyzePage, staffAt, pitchToY, bottomLineDiatonic, yToPitch } from '../src/omr/staffdetect.js';
 import { extractNotes, measureToText, noteLabel } from '../src/omr/notes.js';
-import { assignMeasures, layoutNotes } from '../src/omr/geometry.js';
+import { assignMeasures, layoutNotes, refineAssignment } from '../src/omr/geometry.js';
+import { expectedAccidentals, inkCheck } from '../src/omr/inkcheck.js';
+import { assessMeasures } from '../src/omr/suspicion.js';
+import { checkRhythm } from '../src/score/rhythmcheck.js';
 import { applyEdits } from '../src/omr/edit.js';
 import { neutralToMusicXML } from '../src/score/writer.js';
 import { transcriptionToMusicXML, sciToMidi } from '../src/omr/transcription.js';
@@ -54,10 +57,10 @@ function drawPage() {
   return img;
 }
 
-function scoreXml(rh = RH) {
+function scoreXml(rh = RH, left = []) {
   return neutralToMusicXML({
     keyFifths: 0, timeSigs: [{ beat: 0, num: 4, den: 4 }],
-    staves: [{ clef: 'G', notes: rh.flat().map((midi, i) => ({ onset: i, dur: 1, midi })) }],
+    staves: [{ clef: 'G', notes: rh.flat().map((midi, i) => ({ onset: i, dur: 1, midi })) }, ...left],
   });
 }
 
@@ -305,4 +308,53 @@ test('Vorschlagsnoten: Overlay vor der Hauptnote, nur Hinweis bei der Pixelprüf
   for (let yy = -SP * 0.3; yy <= SP * 0.3; yy++) for (let xx = -SP * 0.42; xx <= SP * 0.42; xx++) img.data[Math.round(y + yy) * W + Math.round(g.x + xx)] = 0;
   const again = layoutNotes(xml, [page], [img], assignMeasures([page], xml))[1].notes.find((n) => n.grace);
   assert.equal(again.check, 'ok');
+});
+
+// --- Fehlerverdacht -------------------------------------------------------------------------
+/** Partitur `rh` auf die gezeichnete Seite legen, wie in „Noten einlesen“. */
+function assess(rh) {
+  const img = drawPage(), page = analyzePage(img), text = scoreXml(rh, [{ clef: 'F', notes: [] }]), xml = extractNotes(text);
+  const asg = refineAssignment(xml, [page], [img], assignMeasures([page], xml));
+  const placed = layoutNotes(xml, [page], [img], asg);
+  return { asg, ink: inkCheck(xml, [page], [img], placed), rated: assessMeasures(xml, checkRhythm(text), [page], [img], placed) };
+}
+
+test('Weiter gesetzte Hilfslinien: Höhe und Tonhöhe passen in beide Richtungen', () => {
+  const st = { top: 160, bottom: 200, spacing: 10, ledger: 1.2 }, clef = { sign: 'G', line: 2 };
+  assert.equal(pitchToY(st, 'F', 5, clef), 160); // auf den Notenlinien ohne Einfluss
+  assert.equal(pitchToY(st, 'C', 4, clef), 212);
+  for (const [step, octave] of [['A', 3], ['C', 4], ['B', 4], ['A', 5], ['E', 6]]) {
+    const p = yToPitch(st, pitchToY(st, step, octave, clef), clef);
+    assert.deepEqual([p.step, p.octave], [step, octave]);
+  }
+});
+
+test('Vorzeichen: gilt bis Taktende, übergebundene Noten brauchen keins', () => {
+  const n = (id, onset, step, alter, more) => ({ id, onset, dur: 1, step, alter, octave: 4, staff: 0, fifths: 1, ...more });
+  const e = expectedAccidentals({ keyFifths: 1, notes: [n('a', 0, 'F', 1), n('b', 1, 'F', 0), n('c', 2, 'F', 0), n('d', 3, 'C', 1, { tieStop: true }), n('e', 3, 'F', 1)] });
+  assert.deepEqual([...e], [['a', 'none'], ['b', 'needed'], ['c', 'optional'], ['d', 'optional'], ['e', 'needed']]);
+});
+
+test('Fehlerverdacht: richtige Lesung unauffällig, falsche Note und übersehener Kopf fallen auf', () => {
+  const right = assess(RH);
+  assert.deepEqual(right.rated.map((r) => r.level), RH.map(() => null));
+  assert.ok(right.ink.every((m) => !m.unclaimed.length && !m.accidentals.length));
+
+  const wrong = RH.map((b) => b.slice());
+  wrong[1][2] = 72; // e' gelesen als c'': der gedruckte Kopf bleibt übrig
+  const bad = assess(wrong);
+  assert.equal(bad.rated[1].hints.filter((h) => h.code === 'unclaimed').length, 1);
+  assert.ok(bad.rated[1].p > 2 * right.rated[1].p);
+});
+
+test('Vorzeichen gelesen, das nicht gedruckt ist: Zweifel an genau dieser Note', () => {
+  const wrong = RH.map((b) => b.slice());
+  wrong[0][3] = 66; // f' → fis'
+  const { ink } = assess(wrong);
+  assert.deepEqual(ink.map((m) => m.accidentals.length), [1, 0, 0, 0, 0, 0]);
+});
+
+test('Ein nicht gelesener Takt verschiebt die folgenden nicht', () => {
+  const { asg } = assess(RH.filter((_, i) => i !== 2));
+  assert.deepEqual(asg.boxes.slice(2).map((b) => [b.system, Math.round(b.x0 / 50)]), assess(RH).asg.boxes.slice(3).map((b) => [b.system, Math.round(b.x0 / 50)]));
 });

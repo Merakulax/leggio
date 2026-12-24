@@ -39,6 +39,8 @@ Das Holdout wird nie zum Einstellen benutzt; `--optimieren` lehnt es ab.
 | Saubere Drucke, Training (55): Taktzahl exakt | 19 | 39 |
 | Trainings-Scans, richtige Partitur aufgelegt: von der Pixelprüfung bestätigte Notenköpfe | 25 % | 92 % |
 
+Seit dem Fehlerverdacht ([VERDACHT.md](VERDACHT.md)) liegt der letzte Wert höher, weil die Pixelprüfung selbst genauer misst.
+
 „Vorher“ ist die alte Erkennung mit lesbar gerenderten Fax-Scans, also ohne den Fehler der weißen Seiten.
 Das Holdout wurde erst nach dem Einstellen gemessen. Danach kam noch eine Korrektur für gewölbte Seiten dazu,
 ausgelöst von einem künstlichen Test, nicht vom Holdout; die Endfassung wurde dort noch einmal gemessen. Die Schwellen wurden auf allen

@@ -6,7 +6,7 @@ Ein Befehl misst, wie gut die Einlese-Kette auf echten PDFs ist, gegen geprüfte
 | --- | --- | --- |
 | **A** | Wie gut ist Audiveris mit Werkseinstellungen? | `A` |
 | **B** | Bringen die Erkennungsschalter aus PR 7 (Vorschlagsnoten, Fingersatz …) etwas, und schaden sie woanders? | `B-orakel`: Schalter, die laut Referenz passen (= perfekter Vorabscan) · `B-vorabscan`: Schalter aus dem Claude-Vorabscan (braucht PR 7) · `B-alle`: Vorschlags-/Fingersatz-/Tremolo-Schalter immer an |
-| **C** | Wie viele *echte* Audiveris-Fehler finden die Prüfungen, und wie oft melden sie Unsinn? | Regel (Taktlängen), Pixel, KI (wie in der App), Kombinationen; optional „KI gezielt“, homr-Abgleich, Schiedsrichter |
+| **C** | Wie viele *echte* Audiveris-Fehler finden die Prüfungen, und wie oft melden sie Unsinn? | Regel (Taktlängen), Pixel, Verdacht (alle kostenlosen Hinweise verbunden, [VERDACHT.md](VERDACHT.md)), KI (wie in der App), Kombinationen; optional „KI gezielt“, homr-Abgleich, Schiedsrichter |
 
 Ergebnis ist ein Bericht `bericht.html` (dazu `bericht.md` und `ergebnis.json`) mit Noten-F1 je Variante,
 Vorschlagsnoten-/Fingersatz-Treffern, und für C je Prüfung: *gefunden* (Recall), *treffsicher*
@@ -87,7 +87,7 @@ Am Ende steht der Pfad zum Bericht (`.leggio\benchmark\berichte\<zeit>\bericht.h
 | `--nur slug1,slug2` | nur diese Stücke |
 | `--ki <modell\|aus>` | Modell der KI-Prüfung in C, Standard `claude-sonnet-5-5` |
 | `--ki-modus alle\|verdaechtig` | alle Systeme (misst den echten Recall, Standard) oder nur verdächtige wie in der App |
-| `--ki-gezielt [modell]` | Erweiterung: verdächtige Takte (Regel/Pixel/homr) mit Takt-Ausschnitt (Systemkopf + Takt, höher aufgelöst) und den Befunden im Prompt prüfen lassen |
+| `--ki-gezielt [modell]` | Erweiterung: verdächtige Takte (Regel/Pixel/Verdacht/homr) mit Takt-Ausschnitt (Systemkopf + Takt, höher aufgelöst) und den Befunden im Prompt prüfen lassen |
 | `--schiedsrichter [modell]` | Erweiterung: wo Audiveris und homr sich in einem Takt widersprechen, entscheidet ein Vision-Modell anhand des Takt-Ausschnitts |
 | `--vorabscan-modell <m>` | Modell für B-vorabscan, Standard `claude-haiku-5-5` |
 | `--c-auf A,B-orakel` | Teil C auf weitere Varianten anwenden |

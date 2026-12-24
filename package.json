@@ -8,7 +8,8 @@
     "start": "node tools/serve.mjs",
     "test": "node --test test/*.test.mjs",
     "benchmark": "node tools/benchmark.mjs",
-    "takterkennung": "node tools/takterkennung.mjs"
+    "takterkennung": "node tools/takterkennung.mjs",
+    "verdacht": "node tools/verdacht.mjs"
   },
   "license": "MIT",
   "dependencies": {
