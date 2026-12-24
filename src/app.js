@@ -1492,7 +1492,7 @@ const gestures = new Gestures(stage, {
   annots,
   onPen: () => { if (!settings.penSeen) { settings.penSeen = true; updateInkUi(); } },
   onInkStart: () => setTool('ink'),
-  onTap: (e) => tapScore(e.clientX, 'pen'),
+  onTap: (e) => tapStage(e),
   onZoom: rememberZoom,
   onSwipe: (dir) => manualTurn(dir),
 });
@@ -1504,9 +1504,10 @@ function setDigit(d) {
   $$('#fingerPalette .digit').forEach((b) => b.classList.toggle('active', b.dataset.digit === String(d)));
 }
 
-stage.addEventListener('click', (ev) => {
-  if (!S.view || ev.button !== 0) return;
-  if (closeOverlays()) return;
+// Der Stift kommt über onTap (oben); sein click wäre dasselbe Antippen ein zweites Mal
+stage.addEventListener('click', (ev) => { if (ev.button === 0 && ev.pointerType !== 'pen') tapStage(ev); });
+function tapStage(ev) {
+  if (!S.view || closeOverlays()) return;
   const tool = body.dataset.annotMode;
   if (tool === 'finger' || tool === 'text') { annots.handleScoreClick(ev); return; }
   if (tool === 'position') { handlePositionClick(ev); return; }
@@ -1514,7 +1515,7 @@ stage.addEventListener('click', (ev) => {
   const type = ev.pointerType || 'mouse';
   if (type === 'mouse' && ev.target.closest('.annot')) return;
   tapScore(ev.clientX, type);
-});
+}
 /** Antippen beim Ansehen. Maus: linke/rechte Hälfte blättert. Finger/Stift: Rand blättert, Mitte zeigt die Leisten. */
 function tapScore(x, type) {
   const f = x / window.innerWidth;

@@ -357,17 +357,20 @@ export class XmlView {
     return pts[pts.length - 1].beat;
   }
 
-  /** Client-Punkt → Inhaltskoordinaten (px) */
+  /** Client-Punkt → Inhaltskoordinaten (px); null, solange nichts gesetzt ist */
   _toContent(clientX, clientY) {
-    const r = this.sheets[this.page - 1].el.getBoundingClientRect();
+    const el = this.sheets[this.page - 1]?.el;
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
     return { x: clientX - r.left, y: clientY - r.top };
   }
 
   /** Takt unter einem Punkt (auf der aktuellen Seite), mit Schlag. */
   measureAt(clientX, clientY) {
-    const { x, y } = this._toContent(clientX, clientY);
+    const at = this._toContent(clientX, clientY);
     const page = this.pages[this.page - 1];
-    if (!page) return null;
+    if (!at || !page) return null;
+    const { x, y } = at;
     // nächstes System auf der Seite
     let best = null, bestD = Infinity;
     for (const si of page.systems) {

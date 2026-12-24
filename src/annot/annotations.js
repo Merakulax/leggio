@@ -78,6 +78,9 @@ export class AnnotationManager {
   handleScoreClick(ev) {
     if ((this.mode !== 'finger' && this.mode !== 'text') || !this.doc) return false;
     if (ev.target.closest('.annot')) return true;
+    // Ein offenes Textfeld nur schließen (beim Stift tut der Browser das nicht von selbst)
+    const open = document.activeElement?.closest('.annot.editing');
+    if (open) { open.blur(); return true; }
     // Dieser Klick hat gerade ein Textfeld geschlossen: nicht gleich die nächste Notiz setzen
     if (performance.now() - this._editEnd < 400) return true;
     // Finger: erst die Auswahl aufheben, sonst setzt man beim Weglegen versehentlich etwas Neues
@@ -279,7 +282,7 @@ export class AnnotationManager {
     const onKey = (e) => {
       e.stopPropagation();
       if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); el.blur(); }
-      else if (e.key === 'Escape') { e.preventDefault(); if (!isNew) el.textContent = item.value; finish(!isNew ? false : true); }
+      else if (e.key === 'Escape') { e.preventDefault(); finish(false); } // neue Notiz: verwerfen, sonst alter Text
     };
     el.addEventListener('blur', onBlur);
     el.addEventListener('keydown', onKey);

@@ -3,14 +3,17 @@
 //  • Ein Finger: Wischen und Scrollen macht der Browser selbst (touch-action, siehe Pager).
 //  • Zwei Finger: Zoom mit Verschieben, als Vorschau per Transform; scharf gezeichnet wird am Ende.
 //  • Stift: schreibt immer. Beim Ansehen beginnt mit der ersten Bewegung ein Strich, ein Antippen
-//    blättert wie ein Finger. Sobald ein Stift gesehen wurde, schreiben Finger nicht mehr mit:
-//    sie wischen, und die aufliegende Hand hinterlässt keine Spuren.
+//    blättert wie ein Finger. Antippen mit dem Stift kommt in jedem Werkzeug von hier (onTap), nicht als
+//    click: Android liefert nach dem unterdrückten touchstart keinen, Windows schon.
+//    Sobald ein Stift gesehen wurde, schreiben Finger nicht mehr mit: sie wischen, und die aufliegende
+//    Hand hinterlässt keine Spuren.
 //
 // Der Browser fragt beim Wischen erst nach, ob die Seite die Geste selbst will (touchstart ist hier nicht
 // passiv). Das geht nur schnell, solange der Hauptthread frei ist – darum zeichnen Worker die Seiten.
 
 const PEN_GUARD_MS = 500;   // so lange nach dem Stift gelten Berührungen als Handballen
 const PEN_SLOP = 5;         // Stift beim Ansehen: ab so viel Bewegung wird geschrieben (px)
+const TAP_SLOP = 12;        // Stift in den übrigen Werkzeugen: bis hierhin ist es ein Antippen (px)
 const PINCH_GRACE_MS = 220; // zweiter Finger so kurz nach dem ersten: Zoom, nicht Strich
 const SWIPE_MIN = 90;       // Zwei-Finger-Wischen im Schreibmodus (px)
 
@@ -26,7 +29,7 @@ export class Gestures {
    * @param {import('../annot/annotations.js').AnnotationManager} o.annots
    * @param {() => void} o.onPen               Stift berührt die Noten
    * @param {() => void} o.onInkStart          Strich beginnt beim Ansehen
-   * @param {(e: PointerEvent) => void} o.onTap  Stift tippt beim Ansehen
+   * @param {(e: PointerEvent) => void} o.onTap  Stift tippt (außer beim Schreiben und Radieren)
    * @param {(zoom:number) => void} o.onZoom
    * @param {(dir:number) => void} o.onSwipe   zwei Finger wischen im Schreibmodus
    */
@@ -63,9 +66,12 @@ export class Gestures {
     const flip = pen && (e.button === 2 || e.button === 5 || (e.buttons & 34) !== 0);
     if (e.button !== 0 && !flip) return;
     const write = mode === 'ink' || mode === 'erase';
-    if (!write && !(pen && (mode === 'none' || flip))) return;
+    // Fingersatz, Notiz, „Hier bin ich“: der Stift tippt nur. Vorhandene Annotationen fassen sich selbst an.
+    const tap = pen && !flip && !write && mode !== 'none';
+    if (tap && e.target.closest('.annot')) return;
+    if (!write && !pen) return;
     if (!pen && (!write || (e.pointerType === 'touch' && (this.o.penOnly() || this._palmTime)))) return;
-    const s = this.stroke = { id: e.pointerId, type: e.pointerType, erase: mode === 'erase' || flip, t0: performance.now(), live: false, x0: e.clientX, y0: e.clientY };
+    const s = this.stroke = { id: e.pointerId, type: e.pointerType, erase: mode === 'erase' || flip, t0: performance.now(), live: false, tap, x0: e.clientX, y0: e.clientY };
     try { this.stage.setPointerCapture(e.pointerId); } catch { /* Zeiger schon wieder weg */ }
     e.stopPropagation();
     if (write || flip) this._begin(s, e);
@@ -92,6 +98,7 @@ export class Gestures {
     const s = this.stroke;
     if (!s || e.pointerId !== s.id) return;
     if (!s.live) {
+      if (s.tap) return;
       if (Math.hypot(e.clientX - s.x0, e.clientY - s.y0) < PEN_SLOP) return;
       this.o.onInkStart();
       this._begin(s, e);
@@ -113,7 +120,7 @@ export class Gestures {
     if (!s || e.pointerId !== s.id) return;
     this.stroke = null;
     if (e.pointerType === 'pen') this._penAt = performance.now();
-    if (!s.live) { this.o.onTap(e); return; }
+    if (!s.live) { if (!s.tap || Math.hypot(e.clientX - s.x0, e.clientY - s.y0) < TAP_SLOP) this.o.onTap(e); return; }
     if (s.erase) { this.o.ink.hideRing(); this.o.annots.endErase(); return; }
     const pts = this.o.ink.end();
     if (pts.length) this.o.annots.addInk(pts, this.o.getStyle());

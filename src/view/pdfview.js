@@ -56,6 +56,7 @@ export class PdfView {
     this.highlight = null;
     this._queue = [];
     this._rendering = false;
+    this._drawing = null;      // was _pump gerade zeichnet
     this._epoch = 0;
     this._userScrollAt = -Infinity;
     this._visibleKey = '';
@@ -445,6 +446,7 @@ export class PdfView {
         const entry = this.continuous ? this._queue.pop() : this._queue.shift();
         if (entry.done) continue;
         entry.busy = true;
+        this._drawing = entry;
         try {
           await this._renderEntry(entry);
           entry.done = true;
@@ -455,17 +457,24 @@ export class PdfView {
           if (e?.name !== 'RenderingCancelledException' && !this._dead) console.warn('PDF-Seite konnte nicht gerendert werden', e);
         }
         entry.busy = false;
+        this._drawing = null;
         this._evict();
+        if (!this._pagesPending()) this._releaseIdle();
       }
     } finally {
       this._rendering = false;
-      this._idle?.resolve(); this._idle = null;
+      this._drawing = null;
+      this._releaseIdle();
     }
   }
 
-  /** Erfüllt, sobald keine Seite mehr auf das Zeichnen wartet (für Nebenarbeiten wie die Takt-Suche). */
+  /** Wartet noch eine richtige Seite aufs Zeichnen? Vorschaubilder zählen nicht. */
+  _pagesPending() { return (!!this._drawing && !this._drawing.thumb) || this._queue.some((e) => !e.thumb && !e.done); }
+  _releaseIdle() { this._idle?.resolve(); this._idle = null; }
+
+  /** Erfüllt, sobald das sichtbare Blatt und seine Nachbarn gezeichnet sind (für Nebenarbeiten wie die Takt-Suche). */
   whenIdle() {
-    if (!this._rendering) return Promise.resolve();
+    if (!this._rendering || !this._pagesPending()) return Promise.resolve();
     if (!this._idle) { this._idle = {}; this._idle.promise = new Promise((r) => { this._idle.resolve = r; }); }
     return this._idle.promise;
   }
