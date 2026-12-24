@@ -24,6 +24,7 @@ Follower kennt nur `NoteEvent`s und weiß über `source`/`confidence`, wie sehr 
 | `src/input/audio.js` | Mikrofon → AudioNoteDetector → NoteEvents | Pipeline |
 | `src/input/detector.js` | `AudioNoteDetector`, rein rechnend, in Node testbar | Pipeline |
 | `src/input/simulator.js` | spielt ein Score-Modell als NoteEvents ab (Tempo, Fehler) | Pipeline |
+| `src/score/passes.js` | Durchgänge eines Takts, Ablauf ohne Wiederholungen | Following |
 | `src/score/musicxml.js` | MusicXML-Text → Score-Modell (inkl. Wiederholungen auffalten) | Following |
 | `src/score/midifile.js`, `src/score/writer.js` | MIDI-Datei → neutrale Noten → MusicXML | Import |
 | `src/omr/*` | Werkstatt: Notenlinien-/Taktstrich-Erkennung, Takt↔Seite, Overlay, Pixel-Abgleich, Edits, IndexedDB | Import |

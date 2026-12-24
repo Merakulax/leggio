@@ -29,6 +29,8 @@ läuft mit und blättert kurz vor Seitenende. Darauf achten:
 - **Ton:** Lautsprecher-Knopf neben dem Tempo-Regler schaltet den Ton ohne Neustart. Lautstärke und
   Ausgabegerät (z. B. Kopfhörer) stehen unter Einstellungen → Simulator. Knackt oder stottert es?
 - **Tempo:** Regler in der Statusleiste ziehen. Folgt die Markierung, blättert sie trotzdem rechtzeitig?
+- **Durchgang:** „Hier bin ich“ (H) → einen Takt der Wiederholung antippen → „2. Durchgang“, auch während der
+  Simulator läuft: Er spielt dort weiter. Menü → „Ohne Wiederholungen spielen“: jeder Abschnitt nur einmal.
 Wenn das nicht geht, liegt es nicht am Klavier.
 
 ### A2. Noten-Ordner und PDF-Ansicht

@@ -137,7 +137,8 @@ export function createTablet(app) {
       if (connected) link.send({ t: 'doc', piece: piece.id, patch });
     },
     listen(on) { return connected && link.send({ t: 'listen', on }); },
-    jump(perfIndex) { return !!piece && connected && link.send({ t: 'jump', piece: piece.id, perfIndex }); },
+    /** perfIndex gilt nur für denselben Ablauf, daher `skip` (ohne Wiederholungen) dazu */
+    jump(perfIndex, skip) { return !!piece && connected && link.send({ t: 'jump', piece: piece.id, perfIndex, skip: !!skip }); },
     close() { link.close(); keepAwake(false); },
     get debug() { return { piece, ready, connected, outbox: sync.outbox.length }; },
   };

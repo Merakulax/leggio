@@ -336,7 +336,7 @@ export function createTabletShare({ root, cfgDir, port, serveStatic, readBody, a
   /** Nur diese vier Dinge darf ein Tablet auslösen. */
   function fromTablet(m) {
     if (m.t === 'listen') toHost({ t: 'listen', on: m.on === true });
-    else if (m.t === 'jump' && piece && m.piece === piece.id && Number.isInteger(m.perfIndex) && m.perfIndex >= 0) toHost({ t: 'jump', piece: piece.id, perfIndex: m.perfIndex });
+    else if (m.t === 'jump' && piece && m.piece === piece.id && Number.isInteger(m.perfIndex) && m.perfIndex >= 0) toHost({ t: 'jump', piece: piece.id, perfIndex: m.perfIndex, skip: m.skip === true });
     else if (m.t === 'doc') {
       // Ohne Laptop nicht annehmen: das Tablet behält die Änderung und schickt sie später erneut
       const out = host && piece && host.piece === piece.id && applyDoc(m, TABLET_FIELDS);
