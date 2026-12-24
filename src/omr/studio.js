@@ -8,7 +8,8 @@ import { isMidi } from '../score/midifile.js';
 import { midiToMusicXML } from '../score/writer.js';
 import { analyzePage, toGray } from './staffdetect.js';
 import { extractNotes, measureToText, noteLabel } from './notes.js';
-import { assignMeasures, layoutNotes } from './geometry.js';
+import { assignMeasures, layoutNotes, refineAssignment } from './geometry.js';
+import { assessMeasures } from './suspicion.js';
 import { drawOverlay, hitTest } from './overlay.js';
 import { applyEdits, shiftStep } from './edit.js';
 import { applyCorrection, assess, changedNoteIds, currentReading, describeDiff, diffReadings, fingerprint } from './correct.js';
@@ -17,6 +18,7 @@ import { transcriptionToMusicXML } from './transcription.js';
 import { getEntry, putEntry } from './store.js';
 import { buildMeasureLayout } from '../score/layout.js';
 import { fetchLibraryFile, saveScoreBeside, rememberRecent } from '../library.js';
+import { openPdfDocument } from '../view/pdfjs.js';
 import { pickPages, planBands, limitBands, effectiveSwitches } from './prescan.js';
 
 const $ = (s) => document.querySelector(s);
@@ -35,6 +37,7 @@ const S = {
   xmlText: null, source: null, sourceName: '',
   extracted: null, assignment: null, placed: [],
   rhythm: null,         // checkRhythm: Taktlängen je Takt
+  suspicion: [],        // assessMeasures: Fehlerverdacht je Takt
   skeleton: null,       // buildSkeleton: Taktgerüst (Takte, Taktart, Tonart, Wiederholungen, Systeme)
   skeletonConfirmed: null, // { signature, at } – von Hand bestätigtes Gerüst
   issues: [],           // siehe makeIssue
@@ -331,15 +334,6 @@ $('#btnPrescan').onclick = () => runPrescan();
 // ---------------------------------------------------------------------------------------------
 // PDF laden und analysieren
 
-let pdfjs = null;
-async function loadPdfjs() {
-  if (!pdfjs) {
-    pdfjs = await import(new URL('../../vendor/pdfjs/pdf.min.mjs', import.meta.url).href);
-    pdfjs.GlobalWorkerOptions.workerSrc = new URL('../../vendor/pdfjs/pdf.worker.min.mjs', import.meta.url).href;
-  }
-  return pdfjs;
-}
-
 async function openPdf(file) {
   const bytes = new Uint8Array(await file.arrayBuffer());
   if (!(bytes[0] === 0x25 && bytes[1] === 0x50)) { toast('Das ist keine PDF-Datei.', { error: true }); return; }
@@ -347,9 +341,7 @@ async function openPdf(file) {
   resetScore();
   S.busy = true; updateButtons();
   try {
-    const lib = await loadPdfjs();
-    const task = lib.getDocument({ data: bytes.slice(), isEvalSupported: false });
-    const doc = await task.promise;
+    const doc = await openPdfDocument(bytes);
     S.pdf = { name: file.name, hash: await hashBytes(bytes), bytes, doc };
     S.prescan = { state: 'idle', result: null, suggested: null, overrides: {}, error: '' }; // Schalter der vorigen PDF nicht stehen lassen
     renderSwitches();
@@ -377,7 +369,7 @@ async function openPdf(file) {
       meta.querySelector('i').style.width = `${(100 * p) / doc.numPages}%`;
       if (p === 1) showPage(1);
     }
-    task.destroy(); // alles Nötige steckt jetzt in S.pages
+    doc.loadingTask.destroy(); // alles Nötige steckt jetzt in S.pages
     const sys = S.pages.reduce((a, p) => a + p.analysis.systems.length, 0);
     const meas = S.pages.reduce((a, p) => a + p.analysis.systems.reduce((b, s) => b + s.measures.length, 0), 0);
     meta.innerHTML = `<b>${S.pages.length}</b> Seiten, <b>${sys}</b> Systeme, <b>${meas}</b> Taktkästen gefunden.` + (sys === 0 ? '<br><span class="bad">Keine Notenlinien gefunden – ist das ein Notenblatt? Sehr schiefe Scans erst begradigen.</span>' : '');
@@ -584,9 +576,11 @@ function recompute() {
   const t0 = performance.now();
   S.extracted = extractNotes(S.xmlText);
   S.adjPages = adjustedPages();
-  S.assignment = assignMeasures(S.adjPages, S.extracted);
-  S.placed = layoutNotes(S.extracted, S.adjPages, S.pages.map((p) => p.gray), S.assignment);
+  const images = S.pages.map((p) => p.gray);
+  S.assignment = refineAssignment(S.extracted, S.adjPages, images, assignMeasures(S.adjPages, S.extracted));
+  S.placed = layoutNotes(S.extracted, S.adjPages, images, S.assignment);
   try { S.rhythm = checkRhythm(S.xmlText); } catch (e) { S.rhythm = null; console.warn('Taktlängen-Prüfung:', e); }
+  try { S.suspicion = assessMeasures(S.extracted, S.rhythm, S.adjPages, images, S.placed); } catch (e) { S.suspicion = []; console.warn('Fehlerverdacht:', e); }
   try { S.skeleton = buildSkeleton(parseMusicXML(S.xmlText), S.extracted, S.assignment, { rhythm: S.rhythm }); S.skeletonError = ''; } catch (e) { S.skeleton = null; S.skeletonError = e.message || String(e); console.warn('Taktgerüst:', e); }
   const counts = { ok: 0, weak: 0, suspect: 0, missing: 0 };
   let notesOk = 0, notesAll = 0;
@@ -599,6 +593,7 @@ function recompute() {
     `<b>${M}</b> Takte, <b>${notesAll}</b> Noten in der Partitur.`,
     `Pixelprüfung: <b>${notesAll ? Math.round((100 * notesOk) / notesAll) : 0} %</b> der Köpfe gefunden; ${counts.suspect || 0} Takte verdächtig, ${counts.weak || 0} unsicher${counts.missing ? `, <span class="bad">${counts.missing} ohne Platz auf der Seite</span>` : ''}.`,
     rhythmLine(),
+    `Fehlerverdacht: <b>${S.suspicion.filter((m) => m.level).length}</b> von ${M} Takten, davon ${S.suspicion.filter((m) => m.level === 'high').length} dringend.`,
     ...S.assignment.log.map((l) => `<span class="warn">${esc(l)}</span>`),
     `Seitenzuordnung: ${esc(S.assignment.pageMap.map((p) => `S.${p.page} ab T.${S.extracted.measures[p.firstMeasureIndex]?.number ?? p.firstMeasureIndex + 1}`).join(', '))}`,
   ].join('<br>');
@@ -718,6 +713,22 @@ function rebuildIssues() {
       }
     }
   }
+  // Gegenprobe: übersehene Köpfe, unpassende Vorzeichen, halbe Haltebögen – nur in insgesamt verdächtigen Takten
+  S.suspicion.forEach((m, mi) => {
+    const pm = S.placed[mi];
+    if (!m.level || !pm?.page) return;
+    m.hints.forEach((h, k) => {
+      const o = h.noteId ? pm.notes.find((n) => n.id === h.noteId) : null;
+      const sug = o && h.printed !== null ? { step: o.note.step, octave: o.note.octave, alter: h.printed } : null;
+      list.push(makeIssue({
+        key: o ? `acc:${o.id}:${o.note.step}${o.note.alter}${o.note.octave}` : h.code === 'unclaimed' ? `head:${mi}:${h.staff}:${Math.round(h.x)}:${Math.round(h.y)}` : `${h.code}:${mi}:${k}`,
+        source: 'pixel', kind: { unclaimed: 'Note fehlt?', accidental: 'Vorzeichen', tie: 'Haltebogen', clash: 'Vorzeichen' }[h.code],
+        severity: m.level, measureIndex: mi, number: pm.number, page: pm.page, noteId: h.noteId, x: h.x, y: h.y,
+        title: `Takt ${pm.number}${h.staff !== undefined ? `, Zeile ${h.staff + 1}` : ''}${o ? `: ${noteLabel(o.note)}` : ''}`,
+        description: h.text, fix: sug ? `Vorschlag: ${noteLabel({ ...o.note, ...sug })}` : '', suggest: sug,
+      }));
+    });
+  });
   // Regelprüfung: Taktlängen (sieht, was die Pixelprüfung nicht sieht: Notenwerte, Punkte, Triolen)
   if (S.rhythm) {
     const pageOf = (mi) => S.placed.find((p) => p.measureIndex === mi)?.page ?? null;
@@ -725,6 +736,16 @@ function rebuildIssues() {
       list.push(makeIssue({ key: `rh:${r.measureIndex}:${r.code}`, source: 'regel', kind: r.kind, severity: r.severity, measureIndex: r.measureIndex, number: r.number, page: pageOf(r.measureIndex), title: r.title, description: r.description }));
     }
   }
+  // Verdächtig, aber keine Prüfung nennt eine Stelle: der Takt soll trotzdem in der Liste stehen
+  const named = new Set(list.map((i) => i.measureIndex));
+  S.suspicion.forEach((m, mi) => {
+    if (!m.level || named.has(mi)) return;
+    const pm = S.placed[mi];
+    list.push(makeIssue({
+      key: `sus:${mi}`, source: 'pixel', kind: 'Takt auffällig', severity: m.level, measureIndex: mi, number: pm?.number ?? mi + 1, page: pm?.page ?? null,
+      title: `Takt ${pm?.number ?? mi + 1}`, description: 'Mehrere schwache Hinweise zusammen, keine einzelne Stelle. Bitte mit dem Druck vergleichen.',
+    }));
+  });
   // KI-Meldungen zur selben Note wie eine Pixel-Meldung zusammenführen (zwei Quellen, ein Eintrag)
   for (const ci of S.claudeIssues) {
     const twin = ci.noteId && list.find((i) => i.source === 'pixel' && i.noteId === ci.noteId);
@@ -1249,7 +1270,7 @@ async function runCheck(pageNums) {
       const placed = S.placed.filter((p) => p.page === pn && p.system === si);
       if (!placed.length) return;
       const ruleOpen = (mi) => S.issues.some((i) => i.source === 'regel' && i.state === 'open' && i.measureIndex === mi);
-      if (onlySuspect && !placed.some((p) => p.status !== 'ok' || ruleOpen(p.measureIndex))) return;
+      if (onlySuspect && !placed.some((p) => p.status !== 'ok' || S.suspicion[p.measureIndex]?.level || ruleOpen(p.measureIndex))) return;
       jobs.push({ pn, pg, sys, si, placed });
     });
   }
@@ -1548,10 +1569,10 @@ function acceptProposal(mi) {
     const absorbed = S.issues.find((i) => i.key === `fix:${mi}`)?.absorbed || [];
     pushUndo();
     S.xmlText = xml;
-    // Noten-IDs dieses Takts gelten nicht mehr; Pixel- und Regelbefunde werden neu gerechnet
+    // Noten-IDs dieses Takts gelten nicht mehr; Pixel-, Verdachts- und Regelbefunde werden neu gerechnet
     const mine = (id) => String(id || '').startsWith(`${mi}:`);
     S.edited = new Set([...[...S.edited].filter((id) => !mine(id)), ...v.ids]);
-    for (const k of [...S.issueState.keys()]) if (k.startsWith(`px:${mi}:`) || k.startsWith(`rh:${mi}:`)) S.issueState.delete(k);
+    for (const k of [...S.issueState.keys()]) if (/^(px|rh|acc|head|tie|clash|sus):/.test(k) && k.split(':')[1] === String(mi)) S.issueState.delete(k);
     for (const ci of S.claudeIssues) if (ci.measureIndex === mi && mine(ci.noteId)) { ci.noteId = null; ci.suggest = null; }
     for (const i of absorbed) if (i.source === 'claude') S.issueState.set(i.key, 'done');
     // mit Pixel-Meldungen zusammengeführte KI-Befunde haben keinen eigenen Eintrag in der Liste

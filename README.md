@@ -22,12 +22,17 @@ Ohne Klavier ausprobieren: „Demo laden“ → unten Eingabe **Simulator** → 
 **Noten-Ordner:** Die Startseite zeigt „Zuletzt geöffnet“ und alle PDFs/MusicXML/MIDI aus `Dokumente\Leggio`
 (änderbar unter Einstellungen). Eingelesene Noten landen als `.musicxml` neben der PDF.
 
+**Tablet als Notenpult:** Auf dem Laptop „Tablet verbinden …“ (Startseite oder Menü) → *Fürs Tablet freigeben* →
+QR-Code mit der Tablet-Kamera scannen. Das Tablet zeigt die Noten im Browser, markiert die Stelle und blättert mit; Mikrofon
+und Verfolgung bleiben am Laptop. Braucht Node.js und dasselbe WLAN. Details: [docs/TABLET.md](docs/TABLET.md)
+
 ## Was geht
 
 | Funktion | Stand |
 |---|---|
 | PDF per Drag & Drop oder Öffnen-Dialog, Einzel-/Doppelseite, auf Höhe/Breite | ✅ |
 | MusicXML / .mxl, neu gesetzt mit OpenSheetMusicDisplay, **Takt-Zoom** (1–8 Takte pro Zeile + Zoom) | ✅ |
+| Touch: wischen, mit zwei Fingern zoomen, mit Stift oder Finger schreiben, radieren, rückgängig | ✅ gebaut, auf echtem Tablet ungetestet |
 | PDF **und** MusicXML zusammen laden: PDF wird angezeigt, MusicXML steuert die Verfolgung | ✅ |
 | Eingang **Mikrofon** → eigene polyphone Noten-Erkennung → MIDI-artige Note-Events | ✅ (nur mit synthetischem Klang getestet) |
 | Eingang **MIDI** (Web MIDI, Hot-Plug, Sustain-Pedal) | ✅ (gebaut, mangels Gerät nicht live getestet) |
@@ -39,6 +44,7 @@ Ohne Klavier ausprobieren: „Demo laden“ → unten Eingabe **Simulator** → 
 | Hell / Sepia / Dunkel, Bedienleisten verschwinden beim Spielen | ✅ |
 | **MIDI-Dateien** (.mid) laden: werden in MusicXML umgewandelt (Tonart geschätzt, 16tel-Raster) | ✅ |
 | **Noten einlesen** (`einlesen.html`, früher „Werkstatt“): PDF → MusicXML per Audiveris, durchsichtiges Overlay über der PDF-Seite, Pixel-Abgleich, optional Prüfung durch Claude (eigener API-Key), Korrektur per Tastatur | ✅ gebaut, Audiveris und Claude-API live ungetestet, siehe [docs/WERKSTATT.md](docs/WERKSTATT.md) |
+| **Tablet im Heimnetz**: gleiche Noten, eigene Ansicht, Zuhören / „Hier bin ich“ / Annotationen / Tempo auch vom Tablet | ✅ gebaut, auf echtem Tablet ungetestet |
 | Taktweises Weiterschieben statt Seitenblättern | ❌ später (Logik `lineTurnTarget` ist vorbereitet) |
 
 ### Wichtig für den PDF-Modus
@@ -59,6 +65,8 @@ selbst umblättern. Die Zuordnung wird mit den Annotationen gespeichert.
 | H | „Hier bin ich“: Takt anklicken, Verfolgung springt dorthin |
 | G, dann 1–5 | Fingersatz setzen |
 | N | Notiz setzen |
+| S / R | Stift / Radierer |
+| Strg+Z / Strg+Y | Annotation rückgängig / wiederholen |
 | Entf / Rechtsklick | Annotation löschen |
 | + / − | Zoom (MusicXML) |
 | V / E / O / ? | Vollbild / Einstellungen / Öffnen / Hilfe |
@@ -126,7 +134,7 @@ node tools/eval-detector.mjs  # Detektor-Metriken
 node tools/make-samples.mjs   # Demo-Stücke neu erzeugen
 ```
 
-Laufzeit-Abhängigkeiten: `vendor/` (pdf.js, Apache-2.0; OpenSheetMusicDisplay, BSD-3-Clause).
+Laufzeit-Abhängigkeiten: `vendor/` (pdf.js, Apache-2.0, mit Bilddecodern aus PDFium, OpenJPEG und qcms, Lizenzen in `vendor/pdfjs/wasm/`; OpenSheetMusicDisplay, BSD-3-Clause; qrcode-generator, MIT).
 Dazu serverseitig `@anthropic-ai/sdk` (nur für die optionale KI-Prüfung; `start.bat` installiert es). Demo-Stücke in `samples/` sind eigene Kompositionen.
 
 ## Bekannte Grenzen

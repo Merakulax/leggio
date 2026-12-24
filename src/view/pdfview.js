@@ -1,10 +1,11 @@
 // PDF-Ansicht (pdf.js).
 //
 // Zwei Darstellungen:
-//  • Seiten: eine oder mehrere Seiten nebeneinander (auf breiten Bildschirmen bis zu drei), eingepasst
-//    auf Höhe oder Breite, vorgerenderte Nachbarseiten, Blätter-Animation. Ist bekannt, wo die Takte
-//    stehen (Takt-Layout), scrollt die Ansicht beim Spielen mit, wenn die Seite höher als der
-//    Bildschirm ist (Breite einpassen, Zoom).
+//  • Seiten: ein Blatt (eine bis drei Seiten nebeneinander) je Bildschirm, eingepasst auf Höhe oder
+//    Breite. Alle Blätter liegen nebeneinander im Pager (src/view/pager.js), man wischt wie in einem
+//    Buch. Gezeichnet werden nur das sichtbare Blatt und seine Nachbarn, der Rest hat kleine
+//    Vorschaubilder. Ist bekannt, wo die Takte stehen (Takt-Layout), scrollt die Ansicht beim Spielen
+//    mit, wenn die Seite höher als der Bildschirm ist (Breite einpassen, Zoom).
 //  • Zeilen: die Takte werden aus den Seiten ausgeschnitten und neu umbrochen – so viele pro Zeile,
 //    wie in die Bildschirmbreite passen. Zeilen, die mitten im System beginnen, bekommen Schlüssel
 //    und Tonart vorangestellt. Die Ansicht scrollt beim Spielen mit. Braucht das Takt-Layout.
@@ -13,34 +14,25 @@
 // Darstellungen an die richtige Stelle gerechnet.
 
 import { flowRows, measureRect } from '../score/layout.js';
+import { openPdf } from './pdfhost.js';
+import { Pager } from './pager.js';
 
-const PDFJS_URL = new URL('../../vendor/pdfjs/pdf.min.mjs', import.meta.url).href;
-const WORKER_URL = new URL('../../vendor/pdfjs/pdf.worker.min.mjs', import.meta.url).href;
-
-let pdfjsPromise = null;
-function loadPdfjs() {
-  if (!pdfjsPromise) {
-    pdfjsPromise = import(PDFJS_URL).then((lib) => {
-      lib.GlobalWorkerOptions.workerSrc = WORKER_URL;
-      return lib;
-    });
-  }
-  return pdfjsPromise;
-}
-
-const CACHE_LIMIT = 12;
+const CACHE_PIXELS = 40e6;      // so viele Bildpunkte dürfen gezeichnete Seiten zusammen belegen (4 Byte je Punkt)
 const MAX_EDGE = 4096;          // größte Kante eines Seiten-Bildpuffers (px)
 const MAX_PIXELS = 4096 * 4096;
+const THUMB_W = 260;            // Breite der Vorschaubilder (px)
+const THUMB_RANGE = 24;         // Vorschaubilder für so viele Seiten vor und hinter der aktuellen
 const GAP = 16;        // Abstand zwischen zwei Seiten (px)
 const PAD = 8;         // Rand um die Seiten (px)
-const ROW_GAP = 10;    // Abstand zwischen zwei Zeilen (px)
+const BARS = 60;       // Höhe, die eine Leiste oben bzw. unten verdeckt (px); wie --bars in styles.css
 const MAX_SPREAD = 3;  // höchstens so viele Seiten nebeneinander (Seiten: auto)
 const USER_SCROLL_HOLD_MS = 2500; // nach eigenem Scrollen so lange nicht automatisch mitscrollen
 
 export class PdfView {
   /**
    * @param {HTMLElement} host
-   * @param {object} opts { onRendered(), onPageChange(page) }
+   * @param {object} opts { onRendered(), onPageChange(page), onUserTurn(fromPages, toPages) }
+   *   onPageChange feuert bei jedem Seitenwechsel, onUserTurn zusätzlich nach dem Wischen.
    */
   constructor(host, opts = {}) {
     this.mode = 'pdf';
@@ -53,43 +45,43 @@ export class PdfView {
     this.zoom = 1;             // Faktor auf die eingepasste Größe; > 1 = scrollbar
     this.spread = 'auto';
     this.cache = new Map();    // key → { canvas, promise, used }
-    this.slots = [];           // Seitenmodus: angezeigte Seiten { page, el, layer, hl, dbg, w, h }
+    this.thumbs = new Map();   // Seite → { canvas, promise } (kleine Vorschau)
+    this.spreads = [];         // Seitenmodus: je Blatt { pages, pane, el, slots }
+    this.slots = [];           // Seitenmodus: alle Seiten { page, el, layer, hl, dbg, w, h, shown }
     this.rows = [];            // Zeilenmodus: { el, layer, hl, dbg, cells, width, height, firstMeasureIndex, drawn }
     this.layoutData = null;    // Takt-Layout (Seitenanteile), siehe src/score/layout.js
     this.debug = false;
+    this.barsInset = false;    // Platz für die Leisten freihalten (beim Schreiben)
     this.labelFor = (mi) => String(mi + 1);
     this.highlight = null;
     this._queue = [];
     this._rendering = false;
+    this._drawing = null;      // was _pump gerade zeichnet
     this._epoch = 0;
-    this._userScrollAt = 0;
-    this._autoScrolling = 0;
+    this._userScrollAt = -Infinity;
     this._visibleKey = '';
 
     this.stage = document.createElement('div');
     this.stage.className = 'pdf-stage';
     host.appendChild(this.stage);
+    this.pager = new Pager(this.stage, {
+      onChange: (i) => this._paneChanged(i),
+      onUserSettle: (from, to) => this.opts.onUserTurn?.(this.spreads[from]?.pages || [], this.spreads[to]?.pages || []),
+    });
     this._ro = new ResizeObserver(() => this._onResize());
     this._ro.observe(host);
     this._lastSize = { w: host.clientWidth, h: host.clientHeight };
     const userScroll = () => { this._userScrollAt = performance.now(); };
     this.stage.addEventListener('wheel', userScroll, { passive: true });
     this.stage.addEventListener('touchmove', userScroll, { passive: true });
-    this.stage.addEventListener('pointerdown', (e) => { if (e.target === this.stage) userScroll(); });
-    this.stage.addEventListener('scroll', () => this._onScroll(), { passive: true });
+    this.stage.addEventListener('pointerdown', (e) => { if (e.target === this.scroller) userScroll(); });
   }
 
   async load(bytes) {
-    const lib = await loadPdfjs();
-    // pdf.js übernimmt den Puffer (transfer) → Kopie übergeben
-    const data = bytes instanceof Uint8Array ? bytes.slice() : new Uint8Array(bytes.slice(0));
-    this.doc = await lib.getDocument({ data, isEvalSupported: false }).promise;
-    this.pageSizes = [];
-    for (let i = 1; i <= this.doc.numPages; i++) {
-      const p = await this.doc.getPage(i);
-      const vp = p.getViewport({ scale: 1 });
-      this.pageSizes.push({ w: vp.width, h: vp.height });
-    }
+    const doc = await openPdf(bytes);
+    if (this._dead) { doc.destroy(); return; } // inzwischen andere Noten geöffnet
+    this.doc = doc;
+    this.pageSizes = doc.sizes;
     this.page = 1;
     this.layout();
   }
@@ -98,6 +90,12 @@ export class PdfView {
 
   /** true im Zeilenmodus (fortlaufend, kein Blättern im eigentlichen Sinn). */
   get continuous() { return this.fit === 'rows' && !!this.layoutData; }
+
+  /** true, solange gerade gewischt wird: automatisches Blättern soll dann warten. */
+  get busy() { return !this.continuous && this.pager.busy; }
+
+  /** Das Element, das senkrecht scrollt: die Zeilen oder das aktuelle Blatt. */
+  get scroller() { return this.continuous ? this.rowsBox : this.spreads[this.pager.index]?.pane || this.stage; }
 
   /** Wie viele Seiten nebeneinander stehen (Seitenmodus). */
   get spreadCount() {
@@ -131,13 +129,12 @@ export class PdfView {
 
   visiblePages() {
     if (this.continuous) return this._rowsVisiblePages();
-    return this.slots.map((s) => s.page);
+    return this.spreads[this.pager.index]?.pages.slice() || [];
   }
 
   setLayout({ fit, spread, zoom } = {}) {
-    const onlyZoom = zoom && !fit && !spread;
     if (fit) this.fit = fit;
-    if (zoom) this.zoom = Math.max(this.fit === 'rows' ? 0.5 : 1, Math.min(4, zoom));
+    if (zoom) this.zoom = this._clampZoom(zoom);
     if (spread) this.spread = spread;
     if (!this.doc) return;
     if (this.continuous) {
@@ -146,35 +143,90 @@ export class PdfView {
       if (keep != null) this._scrollToMeasure(keep, { smooth: false, at: 0.04 });
       return;
     }
-    if (!onlyZoom) { this.layout(); return; }
-    // Beim Zoomen die Stelle in der Mitte des Fensters festhalten, statt nach oben zu springen
-    const st = this.stage;
-    const fx = st.scrollWidth > st.clientWidth ? (st.scrollLeft + st.clientWidth / 2) / st.scrollWidth : 0.5;
-    const fy = st.scrollHeight > st.clientHeight ? (st.scrollTop + st.clientHeight / 2) / st.scrollHeight : 0;
+    if (!zoom || fit || spread) { this.layout(); return; }
+    const r = this.stage.getBoundingClientRect();
+    this._zoomAround(this.zoom, r.left + r.width / 2, r.top + r.height / 2);
+  }
+
+  _clampZoom(z) { return Math.max(this.fit === 'rows' ? 0.5 : 1, Math.min(4, z)); }
+
+  // ---- Zwei-Finger-Zoom: Vorschau per Transform, scharf erst am Ende ------------------------------
+
+  /** Vorschau während der Geste. (x, y) = Mitte der Finger am Anfang, (dx, dy) = ihre Verschiebung. */
+  previewZoom(f, x, y, dx = 0, dy = 0) {
+    const el = this.continuous ? this.rowsInner : this.spreads[this.pager.index]?.el;
+    if (!el) return;
+    if (!this._pinch) {
+      const r = el.getBoundingClientRect();
+      this._pinch = { el, zoom: this.zoom, ox: x - r.left, oy: y - r.top };
+      el.style.transformOrigin = `${this._pinch.ox}px ${this._pinch.oy}px`;
+      el.style.willChange = 'transform';
+    }
+    const real = this._clampZoom(this._pinch.zoom * f) / this._pinch.zoom;
+    el.style.transform = `translate3d(${dx}px,${dy}px,0) scale(${real})`;
+  }
+
+  /** Geste beendet: Vorschau weg, richtige Größe setzen. Gibt den neuen Zoom zurück. */
+  commitZoom(f, x, y, dx = 0, dy = 0) {
+    const p = this._pinch;
+    this._pinch = null;
+    if (p) { p.el.style.transform = ''; p.el.style.transformOrigin = ''; p.el.style.willChange = ''; }
+    const z = Math.round(this._clampZoom((p?.zoom || this.zoom) * f) * 100) / 100;
+    if (this.continuous) { if (z !== this.zoom) this.setLayout({ zoom: z }); return this.zoom; }
+    this._zoomAround(z < 1.04 ? 1 : z, x, y, dx, dy);
+    return this.zoom;
+  }
+
+  /** Zoomen und dabei die Stelle unter (x, y) festhalten, verschoben um (dx, dy). */
+  _zoomAround(zoom, x, y, dx = 0, dy = 0) {
+    const sp = this.spreads[this.pager.index];
+    let near = null;
+    for (const s of sp?.slots || []) {
+      const r = s.el.getBoundingClientRect();
+      const d = Math.max(r.left - x, x - r.right, 0) + Math.max(r.top - y, y - r.bottom, 0);
+      if (!near || d < near.d) near = { d, s, fx: (x - r.left) / r.width, fy: (y - r.top) / r.height };
+    }
+    this.zoom = zoom;
     this.layout();
-    st.scrollLeft = fx * st.scrollWidth - st.clientWidth / 2;
-    st.scrollTop = fy * st.scrollHeight - (fy ? st.clientHeight / 2 : 0);
+    if (!near) return;
+    const r = near.s.el.getBoundingClientRect();
+    const pane = this.scroller;
+    pane.scrollLeft += r.left + near.fx * r.width - (x + dx);
+    pane.scrollTop += r.top + near.fy * r.height - (y + dy);
+  }
+
+  /** Beim Schreiben verdecken die Leisten Noten: dann lässt sich das Blatt um ihre Höhe verschieben. */
+  setBarsInset(on) {
+    if (this.barsInset === !!on) return;
+    this.barsInset = !!on;
+    if (!this.doc || this.continuous) return;
+    const s = this.spreads[this.pager.index]?.slots[0];
+    const before = s?.el.getBoundingClientRect().top;
+    for (const sp of this.spreads) this._paneClasses(sp);
+    this._homeOthers();
+    if (s) this.scroller.scrollTop += s.el.getBoundingClientRect().top - before; // Noten bleiben, wo sie waren
   }
 
   /** Takt-Layout setzen (oder entfernen). Baut den Zeilenmodus neu und zeichnet Markierung/Rahmen. */
   setMeasureLayout(layout) {
     this.layoutData = layout || null;
     if (!this.doc) return;
-    if (this.fit === 'rows') { this.layout(); return; }
+    if (this.fit === 'rows') { this.layout(); this.opts.onPageChange?.(this.page); return; }
     this._drawOverlays();
   }
 
-  /** Taktrahmen + Nummern einblenden (Fehlersuche). */
   setDebug(on) {
     this.debug = !!on;
+    this.stage.classList.toggle('debug', this.debug);
     this._drawOverlays();
   }
 
   /** Bild-↓ bei Zoom: erst innerhalb des Blatts scrollen. Gibt true zurück, wenn gescrollt wurde. */
   scrollStep(dir) {
-    const st = this.stage;
+    const st = this.scroller;
     const max = st.scrollHeight - st.clientHeight;
-    if (max <= 4) return false;
+    // beim Schreiben ist jedes Blatt um die Leistenhöhe verschiebbar – das zählt nicht als Scrollen
+    if (max <= (this.barsInset && !this._tall ? 2 * BARS + 4 : 4)) return false;
     if (dir > 0 && st.scrollTop >= max - 4) return false;
     if (dir < 0 && st.scrollTop <= 4) return false;
     st.scrollBy({ top: dir * st.clientHeight * 0.85, behavior: 'smooth' });
@@ -182,21 +234,15 @@ export class PdfView {
   }
 
   canNext() {
-    if (this.continuous) return this.stage.scrollTop < this.stage.scrollHeight - this.stage.clientHeight - 4;
-    const v = this.pagesFor(this.page); return v[v.length - 1] < this.pageCount;
+    if (this.continuous) { const st = this.scroller; return st.scrollTop < st.scrollHeight - st.clientHeight - 4; }
+    return this.pager.index < this.spreads.length - 1;
   }
   canPrev() {
-    if (this.continuous) return this.stage.scrollTop > 4;
-    return this.pagesFor(this.page)[0] > 1;
+    if (this.continuous) return this.scroller.scrollTop > 4;
+    return this.pager.index > 0;
   }
-  next() {
-    if (this.continuous) return this.scrollStep(1);
-    const v = this.pagesFor(this.page); return this.showPage(v[v.length - 1] + 1);
-  }
-  prev() {
-    if (this.continuous) return this.scrollStep(-1);
-    const v = this.pagesFor(this.page); return this.showPage(v[0] - 1);
-  }
+  next() { return this.continuous ? this.scrollStep(1) : this.pager.goTo(this.pager.index + 1); }
+  prev() { return this.continuous ? this.scrollStep(-1) : this.pager.goTo(this.pager.index - 1); }
 
   /** Zeigt das Blatt mit der Seite `page`. Gibt true zurück, wenn sich etwas geändert hat. */
   showPage(page, { animate = true } = {}) {
@@ -209,21 +255,14 @@ export class PdfView {
       this._scrollRowTo(r, 0.02, true);
       return true;
     }
-    const target = this.pagesFor(page);
-    const current = this.slots.map((s) => s.page);
-    if (target.join() === current.join()) return false;
-    const dir = target[0] > (current[0] || 0) ? 1 : -1;
-    this.page = target[0];
-    this._build(target, animate ? dir : 0);
-    this.opts.onPageChange?.(this.page);
-    return true;
+    return this.pager.goTo(this.spreads.findIndex((s) => s.pages.includes(page)), { animate });
   }
 
   /** Neu aufbauen (nach Laden, Größenänderung, Layoutwechsel). */
   layout() {
     if (!this.doc) return;
     if (this.continuous) { this._buildRows(); return; }
-    this._build(this.pagesFor(this.page), 0);
+    this._buildPages();
   }
 
   _avail() {
@@ -240,175 +279,237 @@ export class PdfView {
     return { w: Math.floor(ps.w * scale), h: Math.floor(ps.h * scale) };
   }
 
-  _build(pages, dir) {
+  // ---- Seitenmodus ------------------------------------------------------
+
+  /** Blätter anlegen oder, wenn die Aufteilung gleich bleibt, nur ihre Größe ändern. */
+  _buildPages() {
     this._epoch++;
     this._teardownRows();
-    const spread = document.createElement('div');
-    spread.className = 'pdf-spread' + (this.fit === 'width' ? ' fit-width' : '') + (this.zoom > 1 ? ' zoomed' : '');
-    const slots = pages.map((p) => {
-      const size = this._cssSize(p, pages.length);
-      const el = document.createElement('div');
-      el.className = 'pdf-page';
-      el.dataset.page = String(p);
-      el.style.width = `${size.w}px`;
-      el.style.height = `${size.h}px`;
-      const hl = document.createElement('div'); hl.className = 'hl-layer';
-      const dbg = document.createElement('div'); dbg.className = 'dbg-layer';
-      const layer = document.createElement('div'); layer.className = 'annot-layer';
-      el.append(hl, dbg, layer);
-      spread.appendChild(el);
-      const slot = { page: p, el, layer, hl, dbg, w: size.w, h: size.h, epoch: this._epoch };
-      this._attachCanvas(slot);
-      return slot;
-    });
-
-    const old = this.stage.querySelector('.pdf-spread:not(.leaving)');
-    this.slots = slots;
-    this.stage.appendChild(spread);
-    this.stage.scrollTop = 0;
-    this.stage.scrollLeft = 0;
-    if (old) {
-      if (dir !== 0 && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
-        old.classList.add('leaving');
-        spread.classList.add('entering');
-        spread.style.transform = `translate3d(${dir * 6}%,0,0)`;
-        spread.style.opacity = '0';
-        old.style.transform = 'translate3d(0,0,0)';
-        // Zwei Frames abwarten, damit der Startzustand übernommen wird
-        requestAnimationFrame(() => requestAnimationFrame(() => {
-          spread.style.transform = 'translate3d(0,0,0)';
-          spread.style.opacity = '1';
-          old.style.transform = `translate3d(${-dir * 6}%,0,0)`;
-          old.style.opacity = '0';
-        }));
-        const cleanup = () => { old.remove(); spread.classList.remove('entering'); };
-        setTimeout(cleanup, 260);
-      } else {
-        old.remove();
+    this.pager.el.hidden = false;
+    const count = this.spreadCount;
+    const groups = [];
+    for (let p = 1; p <= this.pageCount; p += count) groups.push(this.pagesFor(p));
+    const index = groups.findIndex((g) => g.includes(this.page));
+    const same = groups.length === this.spreads.length && groups.every((g, i) => g.join() === this.spreads[i].pages.join());
+    if (!same) {
+      const old = new Map(this.slots.map((s) => [s.page, s]));
+      this.spreads = groups.map((pages) => {
+        const pane = document.createElement('section');
+        pane.className = 'pane';
+        const el = document.createElement('div');
+        el.className = 'pdf-spread';
+        const slots = pages.map((p) => old.get(p) || this._makeSlot(p));
+        el.append(...slots.map((s) => s.el));
+        pane.appendChild(el);
+        return { pages, pane, el, slots };
+      });
+      this.slots = this.spreads.flatMap((s) => s.slots);
+      this.pager.setPanes(this.spreads.map((s) => s.pane), index);
+    }
+    for (const sp of this.spreads) {
+      this._paneClasses(sp);
+      for (const s of sp.slots) {
+        const size = this._cssSize(s.page, sp.pages.length);
+        s.el.style.width = `${size.w}px`; s.el.style.height = `${size.h}px`;
+        s.w = size.w; s.h = size.h;
       }
     }
-    for (const leftover of this.stage.querySelectorAll('.pdf-spread.leaving')) {
-      if (leftover !== old) leftover.remove();
-    }
+    if (!same) for (const sp of this.spreads) sp.pane.scrollTop = this._homeTop();
+    this.pager.realign();
+    this.page = this.spreads[this.pager.index]?.pages[0] || 1;
+    this._fill();
     this._drawOverlays();
     this.opts.onRendered?.();
-    this._prefetch(pages);
   }
 
-  _key(page, w, h) { return `${page}|${w}x${h}|${devicePixelRatio}`; }
+  /** Ist das Blatt höher oder breiter als der Bildschirm (dann lässt es sich verschieben)? */
+  get _tall() { return this.fit === 'width' || this.zoom > 1; }
 
-  _attachCanvas(slot) {
-    const key = this._key(slot.page, slot.w, slot.h);
-    let entry = this.cache.get(key);
-    if (!entry) {
-      // Platzhalter: eine vorhandene Version derselben Seite in anderer Größe skaliert anzeigen
-      const stale = [...this.cache.entries()].find(([k, e]) => k.startsWith(`${slot.page}|`) && e.done);
-      if (stale) this._placeCanvas(slot, stale[1].canvas.cloneNode(false), stale[1].canvas);
-      entry = this._enqueue(slot.page, slot.w, slot.h, true);
+  _paneClasses(sp) {
+    sp.pane.classList.toggle('scrolls', this._tall);
+    sp.pane.classList.toggle('bars-inset', this.barsInset);
+  }
+
+  _makeSlot(page) {
+    const el = document.createElement('div');
+    el.className = 'pdf-page';
+    el.dataset.page = String(page);
+    const hl = document.createElement('div'); hl.className = 'hl-layer';
+    const dbg = document.createElement('div'); dbg.className = 'dbg-layer';
+    const layer = document.createElement('div'); layer.className = 'annot-layer';
+    el.append(hl, dbg, layer);
+    return { page, el, layer, hl, dbg, w: 0, h: 0, shown: null };
+  }
+
+  /** Ein anderes Blatt ist sichtbar (gewischt oder geblättert). */
+  _paneChanged(i) {
+    const sp = this.spreads[i];
+    if (!sp) return;
+    this.page = sp.pages[0];
+    // Alle anderen Blätter wieder nach oben links stellen, sobald sie sicher nicht mehr zu sehen sind
+    clearTimeout(this._homeT);
+    this._homeT = setTimeout(() => this._homeOthers(), 450);
+    this._fill();
+    this.opts.onPageChange?.(this.page);
+  }
+
+  _homeOthers() {
+    if (this.busy) { this._homeT = setTimeout(() => this._homeOthers(), 450); return; }
+    this.spreads.forEach((s, k) => { if (k !== this.pager.index) { s.pane.scrollLeft = 0; s.pane.scrollTop = this._homeTop(); } });
+  }
+
+  /** Ruhelage eines Blatts: beim Schreiben um die Leiste verschoben, sonst ganz oben. */
+  _homeTop() { return this.barsInset && !this._tall ? BARS : 0; }
+
+  _near(k) { return Math.abs(k - this.pager.index) <= 1; }
+
+  /**
+   * Bilder für das sichtbare Blatt und die Nachbarn besorgen. Reihenfolge = Dringlichkeit:
+   * sichtbar, nächstes, voriges, übernächstes; danach kleine Vorschaubilder für die Umgebung.
+   */
+  _fill() {
+    const i = this.pager.index;
+    this._queue = []; // was noch wartet, gehört evtl. zu einem längst überblätterten Blatt
+    const order = [i, i + 1, i - 1];
+    if (this.zoom <= 1) order.push(i + 2);
+    for (const k of order) {
+      for (const s of this.spreads[k]?.slots || []) {
+        const e = this._enqueue(s.page, s.w, s.h);
+        if (this._near(k)) this._show(s, e);
+      }
     }
+    // gleich etwas zeigen: ältere Größe derselben Seite oder die Vorschau
+    this.spreads.forEach((sp, k) => { if (this._near(k)) for (const s of sp.slots) if (!s.shown) this._placeholder(s); });
+    const p0 = this.page;
+    for (let d = 1; d <= THUMB_RANGE; d++) for (const p of [p0 + d, p0 - d]) if (p >= 1 && p <= this.pageCount) this._enqueueThumb(p);
+    this._pump();
+  }
+
+  _show(slot, entry) {
+    const want = (slot.want = entry.key);
     entry.used = performance.now();
     const place = () => {
-      if (slot.epoch !== this._epoch) return; // Blatt wurde inzwischen ersetzt
-      this._placeCanvas(slot, entry.canvas);
+      if (slot.want !== want || !entry.canvas.width) return; // inzwischen andere Größe gewünscht
+      this._setCanvas(slot, entry.canvas);
     };
     if (entry.done) place(); else entry.promise.then(place, () => {});
   }
 
-  _placeCanvas(slot, canvas, copyFrom) {
-    if (copyFrom) {
-      canvas.width = copyFrom.width; canvas.height = copyFrom.height;
-      canvas.getContext('2d').drawImage(copyFrom, 0, 0);
-    }
-    const prev = slot.el.querySelector('canvas');
+  _setCanvas(slot, canvas) {
+    if (slot.shown === canvas) return;
     canvas.className = 'pdf-canvas';
-    if (prev === canvas) return;
-    if (prev) prev.replaceWith(canvas); else slot.el.prepend(canvas);
+    if (slot.shown?.parentNode === slot.el) slot.shown.replaceWith(canvas); else slot.el.prepend(canvas);
+    slot.shown = canvas;
   }
 
-  _enqueue(page, w, h, urgent = false) {
+  _placeholder(slot) {
+    const stale = [...this.cache.values()].find((e) => e.page === slot.page && e.done && !e.canvas.isConnected);
+    const c = stale?.canvas || (this.thumbs.get(slot.page)?.done ? this.thumbs.get(slot.page).canvas : null);
+    if (c) this._setCanvas(slot, c);
+  }
+
+  // ---- Zeichnen: eine Seite nach der anderen, im Worker (pdfhost.js) --------------------------------
+
+  _key(page, w, h) { return `${page}|${w}x${h}|${devicePixelRatio}`; }
+
+  _enqueue(page, w, h) {
     const key = this._key(page, w, h);
     let entry = this.cache.get(key);
-    if (entry) {
-      if (urgent && !entry.done) { const i = this._queue.indexOf(entry); if (i > 0) { this._queue.splice(i, 1); this._queue.unshift(entry); } }
-      return entry;
+    if (!entry) {
+      entry = { key, page, w, h, canvas: document.createElement('canvas'), done: false, used: performance.now() };
+      entry.promise = new Promise((resolve, reject) => { entry.resolve = resolve; entry.reject = reject; });
+      entry.promise.catch(() => {});
+      this.cache.set(key, entry);
     }
-    const canvas = document.createElement('canvas');
-    entry = { key, page, w, h, canvas, done: false, used: performance.now() };
-    entry.promise = new Promise((resolve, reject) => { entry.resolve = resolve; entry.reject = reject; });
-    this.cache.set(key, entry);
-    if (urgent) this._queue.unshift(entry); else this._queue.push(entry);
-    this._pump();
+    if (!entry.done && !entry.busy && !this._queue.includes(entry)) this._queue.push(entry);
     return entry;
+  }
+
+  _enqueueThumb(page) {
+    if (this.thumbs.has(page)) {
+      const t = this.thumbs.get(page);
+      if (!t.done && !t.busy && !this._queue.includes(t)) this._queue.push(t);
+      return;
+    }
+    const ps = this.pageSizes[page - 1];
+    const t = { page, w: THUMB_W, h: Math.round((THUMB_W * ps.h) / ps.w), canvas: document.createElement('canvas'), done: false, thumb: true, resolve() {}, reject() {} };
+    this.thumbs.set(page, t);
+    this._queue.push(t);
   }
 
   async _pump() {
     if (this._rendering) return;
     this._rendering = true;
     try {
-      while (this._queue.length) {
-        const entry = this._queue.shift();
-        if (entry.done || !this.cache.has(entry.key)) continue;
+      while (this._queue.length && this.doc) {
+        // Zeilen: das zuletzt Angeforderte zuerst (dort ist man beim schnellen Scrollen gerade angekommen)
+        const entry = this.continuous ? this._queue.pop() : this._queue.shift();
+        if (entry.done) continue;
+        entry.busy = true;
+        this._drawing = entry;
         try {
           await this._renderEntry(entry);
           entry.done = true;
           entry.resolve(entry.canvas);
         } catch (e) {
-          this.cache.delete(entry.key);
+          if (entry.thumb) this.thumbs.delete(entry.page); else this.cache.delete(entry.key);
           entry.reject(e);
-          if (e?.name !== 'RenderingCancelledException') console.warn('PDF-Seite konnte nicht gerendert werden', e);
+          if (e?.name !== 'RenderingCancelledException' && !this._dead) console.warn('PDF-Seite konnte nicht gerendert werden', e);
         }
+        entry.busy = false;
+        this._drawing = null;
         this._evict();
-        // dem Browser zwischen zwei Seiten Luft lassen
-        await new Promise((r) => (window.requestIdleCallback ? requestIdleCallback(r, { timeout: 60 }) : setTimeout(r, 0)));
+        if (!this._pagesPending()) this._releaseIdle();
       }
     } finally {
       this._rendering = false;
+      this._drawing = null;
+      this._releaseIdle();
     }
+  }
+
+  /** Wartet noch eine richtige Seite aufs Zeichnen? Vorschaubilder zählen nicht. */
+  _pagesPending() { return (!!this._drawing && !this._drawing.thumb) || this._queue.some((e) => !e.thumb && !e.done); }
+  _releaseIdle() { this._idle?.resolve(); this._idle = null; }
+
+  /** Erfüllt, sobald das sichtbare Blatt und seine Nachbarn gezeichnet sind (für Nebenarbeiten wie die Takt-Suche). */
+  whenIdle() {
+    if (!this._rendering || !this._pagesPending()) return Promise.resolve();
+    if (!this._idle) { this._idle = {}; this._idle.promise = new Promise((r) => { this._idle.resolve = r; }); }
+    return this._idle.promise;
   }
 
   async _renderEntry(entry) {
-    const page = await this.doc.getPage(entry.page);
-    const base = page.getViewport({ scale: 1 });
-    const dpr = Math.min(3, window.devicePixelRatio || 1);
+    const base = this.pageSizes[entry.page - 1];
+    const dpr = entry.thumb ? 1 : Math.min(3, window.devicePixelRatio || 1);
     // Bildpuffer begrenzen (Kante ≤ 4096 px, ≤ 16 Mio. Pixel): sonst bleiben Seiten bei starkem Zoom
     // auf großen/HiDPI-Bildschirmen leer oder der Tab läuft voll. Darüber wird der Puffer gestreckt.
-    const scale = Math.min((entry.w / base.width) * dpr, MAX_EDGE / Math.max(base.width, base.height), Math.sqrt(MAX_PIXELS / (base.width * base.height)));
-    const viewport = page.getViewport({ scale });
+    const scale = Math.min((entry.w / base.w) * dpr, MAX_EDGE / Math.max(base.w, base.h), Math.sqrt(MAX_PIXELS / (base.w * base.h)));
+    const bitmap = await this.doc.render(entry.page, scale);
     const c = entry.canvas;
-    c.width = Math.round(viewport.width);
-    c.height = Math.round(viewport.height);
-    c.style.width = '100%';
-    c.style.height = '100%';
-    await page.render({ canvas: c, viewport, background: 'rgb(255,255,255)' }).promise;
+    c.width = bitmap.width; c.height = bitmap.height;
+    c.getContext('bitmaprenderer').transferFromImageBitmap(bitmap); // übernimmt das Bild, ohne es zu kopieren
   }
 
-  _prefetch(pages) {
-    // Nächstes und vorheriges Blatt in gleicher Größe vorrendern
-    const count = pages.length;
-    const after = pages[pages.length - 1] + 1;
-    const before = pages[0] - count;
-    const targets = [];
-    for (let i = 0; i < count; i++) targets.push(after + i);
-    if (this.zoom <= 1) { // vergrößert: nur das nächste Blatt vorrendern (Speicher)
-      for (let i = 0; i < count; i++) targets.push(after + count + i);
-      for (let i = 0; i < count; i++) targets.push(before + i);
-    }
-    for (const p of targets) {
-      if (p < 1 || p > this.pageCount) continue;
-      const s = this._cssSize(p, count);
-      this._enqueue(p, s.w, s.h);
-    }
-  }
-
+  /** Bilder freigeben, die am längsten nicht gebraucht wurden, bis das Budget wieder reicht. */
   _evict() {
-    const limit = this.zoom > 1 ? 4 : CACHE_LIMIT;
-    if (this.cache.size <= limit) return;
-    const visible = new Set(this.slots.map((s) => this._key(s.page, s.w, s.h)));
-    for (const [k, n] of this._pinned || []) if (n > 0) visible.add(k); // Zeilen warten noch auf diese Seiten
-    const entries = [...this.cache.values()].filter((e) => e.done && !visible.has(e.key)).sort((a, b) => a.used - b.used);
-    while (this.cache.size > limit && entries.length) {
-      const e = entries.shift();
+    const keep = new Set();
+    this.spreads.forEach((sp, k) => { if (this._near(k)) for (const s of sp.slots) { keep.add(s.shown); keep.add(this.cache.get(s.want)?.canvas); } });
+    for (const [k, n] of this._pinned || []) if (n > 0) keep.add(this.cache.get(k)?.canvas); // Zeilen warten noch auf diese Seiten
+    let used = 0;
+    const free = [];
+    for (const e of this.cache.values()) {
+      if (!e.done) continue;
+      used += e.canvas.width * e.canvas.height;
+      if (!keep.has(e.canvas)) free.push(e);
+    }
+    free.sort((a, b) => a.used - b.used);
+    while (used > CACHE_PIXELS && free.length) {
+      const e = free.shift();
+      used -= e.canvas.width * e.canvas.height;
       this.cache.delete(e.key);
+      const s = this.slots.find((x) => x.shown === e.canvas);
+      if (s) { e.canvas.remove(); s.shown = null; }
       e.canvas.width = e.canvas.height = 0; // Speicher freigeben
     }
   }
@@ -416,42 +517,25 @@ export class PdfView {
   _onResize() {
     const w = this.host.clientWidth, h = this.host.clientHeight;
     if (w === this._lastSize.w && h === this._lastSize.h) return;
+    // Bildschirmtastatur beim Notizschreiben: Noten nicht neu aufbauen, sonst verliert das Textfeld den Fokus
+    if (w === this._lastSize.w && document.activeElement?.isContentEditable) return;
     this._lastSize = { w, h };
     if (!this.doc) return;
-    if (this.continuous) {
-      clearTimeout(this._resizeTimer);
-      this._resizeTimer = setTimeout(() => {
-        const keep = this._firstVisibleMeasure();
-        this._queue = [];
-        this.layout();
-        if (keep != null) this._scrollToMeasure(keep, { smooth: false, at: 0.04 });
-      }, 180);
-      return;
-    }
-    // Sofort CSS-Größen anpassen (Bitmap wird skaliert), scharf neu rendern nach kurzer Pause
-    const pages = this.pagesFor(this.page);
-    if (pages.join() === this.slots.map((s) => s.page).join()) {
-      for (const s of this.slots) {
-        const size = this._cssSize(s.page, pages.length);
-        s.el.style.width = `${size.w}px`; s.el.style.height = `${size.h}px`;
-        s.w = size.w; s.h = size.h;
-      }
-      this._drawOverlays();
-      this.opts.onRendered?.();
-    }
+    if (!this.continuous) this.pager.realign();
     clearTimeout(this._resizeTimer);
     this._resizeTimer = setTimeout(() => {
-      this._queue = [];
+      const keep = this.continuous ? this._firstVisibleMeasure() : null;
       this.layout();
+      if (keep != null) this._scrollToMeasure(keep, { smooth: false, at: 0.04 });
       this.opts.onPageChange?.(this.page); // Seitenzahl nebeneinander kann sich geändert haben
-    }, 180);
+    }, 120);
   }
 
-  _onScroll() {
-    if (!this.continuous) return;
+  _onRowsScroll() {
     if (this._scrollRaf) return;
     this._scrollRaf = requestAnimationFrame(() => {
       this._scrollRaf = 0;
+      if (!this.continuous) return;
       const key = this.visiblePages().join();
       if (key !== this._visibleKey) {
         this._visibleKey = key;
@@ -476,19 +560,21 @@ export class PdfView {
     this._io?.disconnect(); this._io = null;
     this.rows = [];
     this._pinned = new Map(); // Seitenbild-Schlüssel → Zahl der Zeilen, die noch darauf warten
-    const old = this.stage.querySelector('.pdf-rows');
-    if (old) old.remove();
+    this.rowsBox?.remove();
+    this.rowsBox = this.rowsInner = null;
   }
 
   _buildRows() {
     this._epoch++;
-    for (const el of this.stage.querySelectorAll('.pdf-spread')) el.remove();
     this._teardownRows();
-    this.slots = [];
+    this._queue = [];
+    this.pager.el.hidden = true;
+    this.pager.setPanes([]);
+    this.spreads = []; this.slots = [];
     const avail = this._avail();
     const rows = flowRows(this.layoutData, (p) => this._rowPageSize(p), avail.w);
-    const box = document.createElement('div');
-    box.className = 'pdf-rows';
+    const inner = document.createElement('div');
+    inner.className = 'pdf-rows';
     this.rows = rows.map((r, i) => {
       const el = document.createElement('div');
       el.className = 'pdf-row';
@@ -502,63 +588,79 @@ export class PdfView {
       const dbg = document.createElement('div'); dbg.className = 'dbg-layer';
       const layer = document.createElement('div'); layer.className = 'annot-layer';
       el.append(hl, dbg, layer, label);
-      box.appendChild(el);
-      return { ...r, index: i, el, hl, dbg, layer, drawn: false };
+      inner.appendChild(el);
+      return { ...r, index: i, el, hl, dbg, layer, canvas: null, near: false };
     });
+    const box = document.createElement('div');
+    box.className = 'pdf-rows-box';
+    box.appendChild(inner);
+    box.addEventListener('scroll', () => this._onRowsScroll(), { passive: true });
+    this.rowsBox = box; this.rowsInner = inner;
     this.stage.appendChild(box);
-    this.stage.scrollTop = 0;
-    this.stage.scrollLeft = 0;
-    // Zeilen erst zeichnen, wenn sie in die Nähe des sichtbaren Bereichs kommen
+    // Zeilen nur in der Nähe des sichtbaren Bereichs zeichnen und danach wieder freigeben:
+    // lange Stücke würden sonst den Speicher eines Tablets füllen
     this._io = new IntersectionObserver((entries) => {
-      for (const e of entries) if (e.isIntersecting) this._drawRow(this.rows[+e.target.dataset.row]);
-    }, { root: this.stage, rootMargin: '120% 0px' });
+      for (const e of entries) {
+        const row = this.rows[+e.target.dataset.row];
+        if (!row) continue;
+        row.near = e.isIntersecting;
+        if (row.near) this._drawRow(row); else this._clearRow(row);
+      }
+    }, { root: box, rootMargin: '150% 0px' });
     for (const r of this.rows) this._io.observe(r.el);
     this._visibleKey = '';
     this._drawOverlays();
     this.opts.onRendered?.();
-    this._onScroll();
+    this._onRowsScroll();
+  }
+
+  _clearRow(row) {
+    if (!row.canvas) return;
+    row.canvas.remove();
+    row.canvas.width = row.canvas.height = 0;
+    row.canvas = null;
   }
 
   _drawRow(row) {
-    if (!row || row.drawn) return;
-    row.drawn = true;
+    if (row.canvas || row.pending) return;
+    row.pending = true;
     const epoch = this._epoch;
     const pages = [...new Set(row.cells.map((c) => c.page))];
-    const entries = pages.map((p) => { const s = this._rowPageSize(p); return [p, this._enqueue(p, s.w, s.h, true)]; });
+    const entries = pages.map((p) => { const s = this._rowPageSize(p); return [p, this._enqueue(p, s.w, s.h)]; });
     // Seitenbilder festhalten, bis diese Zeile gezeichnet ist (Referenzzähler: mehrere Zeilen teilen Seiten)
-    const pins = this._pinned || (this._pinned = new Map());
-    for (const [, e] of entries) pins.set(e.key, (pins.get(e.key) || 0) + 1);
+    const pins = this._pinned;
+    for (const [, e] of entries) { e.used = performance.now(); pins.set(e.key, (pins.get(e.key) || 0) + 1); }
     const unpin = () => {
+      row.pending = false;
       for (const [, e] of entries) {
         const n = (pins.get(e.key) || 0) - 1;
         if (n > 0) pins.set(e.key, n); else pins.delete(e.key);
       }
     };
+    this._pump();
     Promise.all(entries.map(([, e]) => e.promise)).then(() => {
-      if (epoch !== this._epoch) return;
+      if (epoch !== this._epoch || !row.near) return;
       const dpr = Math.min(3, window.devicePixelRatio || 1);
       const c = document.createElement('canvas');
       c.className = 'pdf-canvas';
       c.width = Math.round(row.width * dpr); c.height = Math.round(row.height * dpr);
-      const ctx = c.getContext('2d');
+      const ctx = c.getContext('2d', { alpha: false });
       ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
       const map = new Map(entries);
-      let missing = false;
       for (const cell of row.cells) {
-        const src = map.get(cell.page)?.canvas;
-        if (!src || !src.width) { missing = true; continue; }
+        const src = map.get(cell.page).canvas;
         const sx = cell.sx0 * src.width, sy = cell.sy0 * src.height;
         const sw = (cell.sx1 - cell.sx0) * src.width, sh = (cell.sy1 - cell.sy0) * src.height;
         ctx.drawImage(src, sx, sy, sw, sh, cell.x * dpr, cell.y * dpr, cell.w * dpr, cell.h * dpr);
       }
-      const prev = row.el.querySelector('canvas');
-      if (prev) prev.replaceWith(c); else row.el.prepend(c);
-      if (missing) row.drawn = false; // beim nächsten Sichtbarwerden erneut versuchen
-    }, () => { row.drawn = false; }).finally(unpin);
+      row.canvas = c;
+      row.el.prepend(c);
+    }).catch(() => {}).finally(unpin);
   }
 
   _rowsVisiblePages() {
-    const st = this.stage;
+    const st = this.scroller;
+    if (!st) return [];
     const top = st.scrollTop, bottom = top + st.clientHeight;
     const pages = new Set();
     for (const r of this.rows) {
@@ -572,7 +674,7 @@ export class PdfView {
 
   _firstVisibleMeasure() {
     if (!this.rows.length) return null;
-    const top = this.stage.scrollTop;
+    const top = this.scroller.scrollTop;
     const r = this.rows.find((row) => row.el.offsetTop + row.height > top + 4) || this.rows[0];
     return r.firstMeasureIndex;
   }
@@ -582,9 +684,8 @@ export class PdfView {
   }
 
   _scrollRowTo(row, at = 0.08, smooth = true) {
-    const top = Math.max(0, row.el.offsetTop - at * this.stage.clientHeight);
-    this._autoScrolling = performance.now();
-    this.stage.scrollTo({ top, behavior: smooth ? 'smooth' : 'auto' });
+    const top = Math.max(0, row.el.offsetTop - at * this.scroller.clientHeight);
+    this.scroller.scrollTo({ top, behavior: smooth ? 'smooth' : 'auto' });
   }
 
   _scrollToMeasure(mi, { smooth = true, at = 0.08 } = {}) {
@@ -598,8 +699,9 @@ export class PdfView {
    */
   followMeasure(mi, aheadMi = mi) {
     if (mi == null || !this.layoutData) return;
-    if (performance.now() - this._userScrollAt < USER_SCROLL_HOLD_MS) return;
-    const st = this.stage;
+    if (this.busy || performance.now() - this._userScrollAt < USER_SCROLL_HOLD_MS) return;
+    if (!this.continuous && !this._tall) return;
+    const st = this.scroller;
     const H = st.clientHeight;
     if (st.scrollHeight - H <= 4) return; // nichts zu scrollen
     const cur = this._measureBand(mi);
@@ -612,7 +714,6 @@ export class PdfView {
     if (!need) return;
     // aktuelle Zeile oben (mit etwas Luft), damit möglichst viel Kommendes sichtbar ist
     const top = Math.max(0, cur.top - H * 0.06);
-    this._autoScrolling = performance.now();
     st.scrollTo({ top, behavior: 'smooth' });
   }
 
@@ -621,8 +722,8 @@ export class PdfView {
     const r = measureRect(this.layoutData, mi);
     if (!r) return false;
     if (this.continuous) { this._scrollToMeasure(mi, { at: 0.08 }); return true; }
-    if (!this.slots.some((s) => s.page === r.page)) this.showPage(r.page);
-    this._userScrollAt = 0;
+    if (!this.visiblePages().includes(r.page)) this.showPage(r.page);
+    this._userScrollAt = -Infinity;
     requestAnimationFrame(() => this.followMeasure(mi));
     return true;
   }
@@ -635,10 +736,11 @@ export class PdfView {
     }
     const r = measureRect(this.layoutData, mi);
     if (!r) return null;
-    const slot = this.slots.find((s) => s.page === r.page);
+    const slot = this.spreads[this.pager.index]?.slots.find((s) => s.page === r.page);
     if (!slot) return null;
-    const sr = slot.el.getBoundingClientRect(), stR = this.stage.getBoundingClientRect();
-    const y0 = sr.top - stR.top + this.stage.scrollTop;
+    const st = this.scroller;
+    const sr = slot.el.getBoundingClientRect(), stR = st.getBoundingClientRect();
+    const y0 = sr.top - stR.top + st.scrollTop;
     return { top: y0 + r.bandTop * sr.height, bottom: y0 + r.bandBottom * sr.height };
   }
 
@@ -680,9 +782,13 @@ export class PdfView {
       layer.appendChild(el);
     }
     const pad = Math.max(4, box.pad * 2.2); // etwas über und unter die Notenlinien hinaus
-    el.style.transform = `translate(${box.left}px, ${box.top - pad}px)`;
-    el.style.width = `${box.width}px`;
-    el.style.height = `${box.height + 2 * pad}px`;
+    const key = `${box.left}|${box.top}|${box.width}|${box.height}|${pad}`;
+    if (el._box !== key) { // nur beim Taktwechsel: Breite und Höhe lösen ein Layout aus
+      el._box = key;
+      el.style.transform = `translate(${box.left}px, ${box.top - pad}px)`;
+      el.style.width = `${box.width}px`;
+      el.style.height = `${box.height + 2 * pad}px`;
+    }
     const f = info?.frac;
     const beat = el.firstChild;
     beat.hidden = !(f >= 0 && f <= 1);
@@ -752,7 +858,7 @@ export class PdfView {
       }
       return null;
     }
-    for (const s of this.slots) {
+    for (const s of this.spreads[this.pager.index]?.slots || []) {
       const r = s.el.getBoundingClientRect();
       if (clientX >= r.left && clientX <= r.right && clientY >= r.top && clientY <= r.bottom) {
         return { mode: 'pdf', page: s.page, x: round4((clientX - r.left) / r.width), y: round4((clientY - r.top) / r.height) };
@@ -774,14 +880,14 @@ export class PdfView {
           x: c.x + ((anchor.x - c.sx0) / (c.sx1 - c.sx0)) * c.w,
           y: c.y + ((anchor.y - c.sy0) / (c.sy1 - c.sy0)) * c.h,
           scale: this._annotScale(anchor, ph),
+          unit: this._rowPageSize(c.page).w / 1000,
         };
       }
       return null;
     }
     const s = this.slots.find((x) => x.page === anchor.page);
     if (!s) return null;
-    const w = parseFloat(s.el.style.width), h = parseFloat(s.el.style.height);
-    return { layer: s.layer, x: anchor.x * w, y: anchor.y * h, scale: this._annotScale(anchor, h) };
+    return { layer: s.layer, x: anchor.x * s.w, y: anchor.y * s.h, scale: this._annotScale(anchor, s.h), unit: s.w / 1000 };
   }
 
   /**
@@ -811,12 +917,17 @@ export class PdfView {
   }
 
   destroy() {
+    this._dead = true;
     this._ro.disconnect();
     this._io?.disconnect();
+    clearTimeout(this._resizeTimer); clearTimeout(this._homeT);
     this._queue = [];
-    this.cache.clear();
+    this.pager.destroy();
+    for (const e of [...this.cache.values(), ...this.thumbs.values()]) if (!e.busy) e.canvas.width = e.canvas.height = 0;
+    this.cache.clear(); this.thumbs.clear();
     this.stage.remove();
-    this.doc?.destroy?.();
+    this.doc?.destroy();
+    this.doc = null;
   }
 }
 

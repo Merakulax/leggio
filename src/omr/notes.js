@@ -16,6 +16,9 @@ const txt = (n, name) => { const c = child(n, name); return c ? c.text.trim() : 
 const num = (n, name, d = NaN) => { const v = parseFloat(txt(n, name)); return Number.isFinite(v) ? v : d; };
 const SEMI = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
 
+/** Unter 8va/8vb liest sich die Zeile wie mit einem oktavierten Schlüssel. */
+const withShift = (clef, shift) => ({ ...clef, octaveChange: (clef.octaveChange || 0) + shift });
+
 /**
  * @param {string} text MusicXML (partwise)
  * @returns {{
@@ -25,7 +28,7 @@ const SEMI = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
  *     clefs:Array<{sign:string,line:number,octaveChange:number}>,
  *     notes:Array<{id:string, staff:number, voice:string, rest:boolean, step?:string, alter?:number, octave?:number,
  *       midi?:number, onset:number, dur:number, type:string, dots:number, chord:boolean, grace:boolean,
- *       tieStop:boolean, defaultX:number|null}>}>
+ *       tieStop:boolean, defaultX:number|null, fifths:number}>}>
  * }}
  */
 export function extractNotes(text) {
@@ -50,7 +53,7 @@ export function extractNotes(text) {
 
   const partMeasures = parts.map((p) => kids(p, 'measure'));
   const count = Math.max(0, ...partMeasures.map((m) => m.length));
-  const state = partInfo.map((pi) => ({ divisions: 1, fifths: 0, time: [4, 4], clefs: Array.from({ length: pi.staves }, (_, k) => (k === 1 ? { sign: 'F', line: 4, octaveChange: 0 } : { sign: 'G', line: 2, octaveChange: 0 })) }));
+  const state = partInfo.map((pi) => ({ divisions: 1, shift: Array(pi.staves).fill(0), fifths: 0, time: [4, 4], clefs: Array.from({ length: pi.staves }, (_, k) => (k === 1 ? { sign: 'F', line: 4, octaveChange: 0 } : { sign: 'G', line: 2, octaveChange: 0 })) }));
 
   const measures = [];
   for (let mi = 0; mi < count; mi++) {
@@ -118,7 +121,7 @@ export function extractNotes(text) {
             id: `${mi}:${pi}:${seq++}`, staff: info.firstStaff + staffNo - 1, voice: txt(el, 'voice') || '1', rest,
             onset, dur, type: txt(el, 'type'), dots: kids(el, 'dot').length, chord, grace, tieStop,
             defaultX: Number.isFinite(dx) ? dx : null,
-            clef: { ...st.clefs[staffNo - 1] },
+            clef: withShift(st.clefs[staffNo - 1], st.shift[staffNo - 1]), fifths: st.fifths,
           };
           if (p) {
             n.step = txt(p, 'step').toUpperCase();
@@ -135,6 +138,14 @@ export function extractNotes(text) {
         } else if (el.name === 'harmony') {
           const off = num(el, 'offset', 0) / st.divisions;
           harmonies.push({ onset: cursor + (Number.isFinite(off) ? off : 0), text: chordText(el) });
+        } else if (el.name === 'direction') {
+          for (const t of kids(el, 'direction-type')) for (const o of kids(t, 'octave-shift')) {
+            const k = Math.min(info.staves, Math.max(1, parseInt(txt(el, 'staff') || '1', 10))) - 1;
+            const oct = Math.round((parseInt(o.attrs.size || '8', 10) - 1) / 7);
+            if (o.attrs.type === 'stop') st.shift[k] = 0;
+            else if (o.attrs.type === 'down') st.shift[k] = oct; // 8va: tiefer gedruckt, als es klingt
+            else if (o.attrs.type === 'up') st.shift[k] = -oct;
+          }
         } else if (el.name === 'backup') {
           cursor = Math.max(0, cursor - num(el, 'duration', 0) / st.divisions);
         } else if (el.name === 'forward') {

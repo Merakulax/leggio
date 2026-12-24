@@ -3,7 +3,9 @@ import http from 'node:http';
 import { readFile, realpath, stat } from 'node:fs/promises';
 import { extname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createApi } from './api.mjs';
+import { createApi, readBody } from './api.mjs';
+import { configDir } from './config.mjs';
+import { createTabletShare } from './tablet.mjs';
 
 const types = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript',
@@ -45,22 +47,32 @@ export async function resolveStatic(root, urlPath) {
   return real;
 }
 
+/** Datei aus dem Programmordner ausliefern (GET/HEAD). */
+async function serveStatic(root, req, res, urlPath) {
+  const file = await resolveStatic(root, urlPath);
+  if (file === null) { res.writeHead(403).end(); return; }
+  if (file === undefined) { res.writeHead(404).end('not found'); return; }
+  const st = await stat(file);
+  if (!st.isFile()) { res.writeHead(404).end(); return; }
+  res.writeHead(200, { 'Content-Type': types[extname(file).toLowerCase()] || 'application/octet-stream', 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff' });
+  res.end(req.method === 'HEAD' ? undefined : await readFile(file));
+}
+
+/** opts: cfgDir, lanPort (Port fürs Tablet, Standard port + 1), addresses (Tests) */
 export function createServer(root, port, opts = {}) {
-  const api = createApi(root, opts);
-  return http.createServer(async (req, res) => {
+  // Freigabe fürs Tablet: eigener Server auf eigenem Port, läuft erst nach Knopfdruck (tools/tablet.mjs)
+  const tablet = createTabletShare({ root, cfgDir: opts.cfgDir || configDir(), port: opts.lanPort ?? port + 1, addresses: opts.addresses, serveStatic, readBody });
+  const api = createApi(root, { ...opts, tablet });
+  const server = http.createServer(async (req, res) => {
     try {
       if (!hostAllowed(req.headers.host, port)) { res.writeHead(421, { 'Content-Type': 'text/plain' }).end('Nur über localhost erreichbar'); return; }
       if (await api(req, res, { originOk: originAllowed(req.headers.origin, port) })) return; // Werkstatt-API (/api/...)
       if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405).end(); return; }
-      const file = await resolveStatic(root, new URL(req.url, 'http://localhost').pathname);
-      if (file === null) { res.writeHead(403).end(); return; }
-      if (file === undefined) { res.writeHead(404).end('not found'); return; }
-      const st = await stat(file);
-      if (!st.isFile()) { res.writeHead(404).end(); return; }
-      res.writeHead(200, { 'Content-Type': types[extname(file).toLowerCase()] || 'application/octet-stream', 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff' });
-      res.end(req.method === 'HEAD' ? undefined : await readFile(file));
+      await serveStatic(root, req, res, new URL(req.url, 'http://localhost').pathname);
     } catch { if (!res.headersSent) res.writeHead(404).end('not found'); }
   });
+  server.on('close', () => tablet.stop());
+  return server;
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
