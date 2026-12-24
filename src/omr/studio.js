@@ -23,7 +23,7 @@ const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const ANALYSIS_WIDTH = 1800;   // Pixelbreite, in der jede Seite analysiert und gezeigt wird
 const DEFAULT_MODEL = 'claude-sonnet-5-6';
-const DEFAULT_FIX_MODEL = 'claude-opus-5-6';
+const DEFAULT_FIX_MODEL = 'claude-sonnet-5-6';
 const PRICES = { 'claude-opus-5-6': [4, 20], 'claude-sonnet-5-6': [2, 10], 'claude-haiku-5-5': [0.1, 0.5], 'claude-opus-5-5': [4, 20], 'claude-sonnet-5-5': [2, 10] }; // $ pro 1 Mio. Token (Ein-/Ausgabe)
 
 const S = {
@@ -121,7 +121,7 @@ async function refreshStatus() {
 
 function fillSelects() {
   const styles = S.status?.styles || { engraved: 'Gestochener Notensatz', scan: 'Älterer Scan', jazz: 'Real-Book-/Handschrift-Stil' };
-  const models = S.status?.models || { [DEFAULT_MODEL]: 'Sonnet 5.6', [DEFAULT_FIX_MODEL]: 'Opus 5.6' };
+  const models = S.status?.models || { [DEFAULT_MODEL]: 'Sonnet 5.6' };
   const ss = $('#selStyle'), sm = $('#selModel');
   const keepS = ss.value || localStorage.getItem('leggio.ws.style') || 'engraved';
   const keepM = sm.value || localStorage.getItem('leggio.ws.model') || S.status?.claude.model || DEFAULT_MODEL;

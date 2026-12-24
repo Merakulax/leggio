@@ -36,13 +36,13 @@ import { VALIDATE_SCHEMA, CORRECT_SCHEMA, CORRECT_SYSTEM, TRANSCRIBE_SCHEMA, val
 import { PRESCAN_SCHEMA, PRESCAN_SYSTEM, prescanPrompt, switchesFromFeatures, sanitizeSwitches, SWITCHES } from './prescan.mjs';
 
 export const MODELS = {
-  'claude-opus-5-6': 'Opus 5.6 (liest am genauesten)',
-  'claude-sonnet-5-6': 'Sonnet 5.6 (halber Preis)',
+  'claude-opus-5-6': 'Opus 5.6 (stärker, doppelter Preis)',
+  'claude-sonnet-5-6': 'Sonnet 5.6 (Standard)',
   'claude-haiku-5-5': 'Haiku 5.5 (sehr günstig, schwächer beim Lesen)',
 };
-// Arbeitsteilung: Sonnet sieht alle Systeme durch (viele Token), Opus schreibt nur die Korrekturen.
+// Prüfen und Korrigieren sind getrennt wählbar; Standard ist für beides Sonnet.
 const DEFAULT_MODEL = 'claude-sonnet-5-6';
-const DEFAULT_CORRECT_MODEL = 'claude-opus-5-6';
+const DEFAULT_CORRECT_MODEL = 'claude-sonnet-5-6';
 /** Gründlichkeit (effort) für Prüfung, Korrektur und Abschrift; der Vorabscan bleibt fest auf „medium“. */
 export const EFFORTS = { medium: 'mittel (Standard)', low: 'niedrig (schneller, günstiger)' };
 const DEFAULT_EFFORT = 'medium';

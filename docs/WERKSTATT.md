@@ -164,12 +164,12 @@ strukturiertes JSON (Takt, Zeile, Art, Schwere, Lage im Bild, „erkannt“ vs. 
 selben Note wie die Pixelprüfung werden zu einem Eintrag zusammengeführt („Pixel + KI“); bei
 Tonhöhenfehlern gibt es einen „Übernehmen“-Knopf.
 
-- Arbeitsteilung: **Sonnet 5.6** sieht alle Systeme durch (viele Token, auch bei der KI-Abschrift),
-  **Opus 5.6** schreibt nur die Korrekturen der fehlerhaften Takte. Beide Modelle sind getrennt
-  wählbar, Haiku 5.5 ist sehr billig, liest aber schlechter. Gründlichkeit **mittel** (Standard) oder **niedrig** (billiger, schneller). Kosten
+- Standard ist **Sonnet 5.6**, zum Prüfen, zum Korrigieren und für die KI-Abschrift. Prüf- und
+  Korrekturmodell sind getrennt wählbar: Opus 5.6 ist stärker und kostet das Doppelte, Haiku 5.5 ist
+  sehr billig, liest aber schlechter. Gründlichkeit **mittel** (Standard) oder **niedrig** (billiger, schneller). Kosten
   werden vorab geschätzt und mitgezählt; die Schätzung ist noch nicht an echten Läufen geeicht.
 - Opus 5.6 setzt voraus, dass Anthropic Anfragen 30 Tage aufbewahren darf. Ist für den API-Zugang
-  „Zero Data Retention“ vereinbart, lehnt die API ab; dann auch für Korrekturen Sonnet 5.6 wählen.
+  „Zero Data Retention“ vereinbart, lehnt die API ab; dann bei Sonnet 5.6 bleiben.
 - „nur Systeme mit Pixel-Auffälligkeiten“ spart Geld, übersieht aber Rhythmusfehler, die die
   Pixelprüfung nicht sehen kann.
 - Der Schlüssel liegt nur lokal in der Einstellungsdatei des Benutzers, außerhalb des
@@ -262,7 +262,7 @@ mit. Wer sie weitergeben will, fragt AICoevolution vorher nach einer Lizenz (z. 
   echte Lauf auf deinem Rechner ist der eigentliche Test. Falls Audiveris unter Windows anders heißt
   oder liegt: Pfad in den Werkstatt-Einstellungen eintragen.
 - **Die Claude-Aufrufe sind ohne echten Schlüssel getestet** (Antworten simuliert). Schema und
-  Ablauf stimmen; wie gut Sonnet und Opus Notenbilder lesen und
+  Ablauf stimmen; wie gut Sonnet 5.6 Notenbilder liest und
   wie oft die Korrekturvorschläge stimmen, zeigt erst der echte Betrieb. Erwartung:
   Tonhöhen und fehlende Noten gut, dichte Akkorde und Rhythmen schwächer.
 - **Regel- und KI-Befunde**: Eine KI-Prüfung ohne Befund hakt nur Pixel-Meldungen ab, nie

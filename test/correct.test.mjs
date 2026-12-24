@@ -104,20 +104,20 @@ test('API: Korrektur mit Opus 5.6, Effort wählbar, Schema-Abbruch wird einmal w
   await new Promise((r) => srv.listen(0, '127.0.0.1', r));
   t.after(() => srv.close());
   const post = async (body) => { const r = await fetch(`http://127.0.0.1:${srv.address().port}/api/correct`, { method: 'POST', headers: { 'X-Leggio': '1' }, body: JSON.stringify(body) }); return { status: r.status, body: await r.json() }; };
-  const ok = { stop_reason: 'end_turn', model: 'claude-opus-5-6', usage: { input_tokens: 10, output_tokens: 5 }, content: [{ type: 'text', text: '{"unchanged":true}' }] };
+  const ok = { stop_reason: 'end_turn', model: 'claude-sonnet-5-6', usage: { input_tokens: 10, output_tokens: 5 }, content: [{ type: 'text', text: '{"unchanged":true}' }] };
   const cut = { ...ok, stop_reason: 'schema_enforcement_failed', content: [{ type: 'text', text: '{"unch' }] };
   const body = { image: 'data:image/png;base64,AAAA', overlay: 'data:image/png;base64,AAAA', current: 'Zeile 1: C4/4', number: '7', timeSig: [3, 4], clefs: [{ sign: 'G', line: 2 }], findings: ['fis fehlt'] };
   replies.push(ok);
   assert.equal((await post(body)).status, 200);
-  assert.equal(calls[0].model, 'claude-opus-5-6');
+  assert.equal(calls[0].model, 'claude-sonnet-5-6');
   assert.equal(calls[0].output_config.effort, 'medium');
   assert.equal(calls[0].thinking, undefined);
   assert.match(calls[0].messages[0].content.at(-1).text, /measure 7[\s\S]*fis fehlt/);
   replies.push(cut, ok);
-  const r = await post({ ...body, effort: 'low', model: 'claude-sonnet-5-6' });
+  const r = await post({ ...body, effort: 'low', model: 'claude-opus-5-6' });
   assert.equal(r.body.usage.input_tokens, 20); // beide Versuche zählen
   assert.equal(calls[2].output_config.effort, 'low');
-  assert.equal(calls[2].model, 'claude-sonnet-5-6');
+  assert.equal(calls[2].model, 'claude-opus-5-6');
   replies.push(cut, cut);
   assert.equal((await post(body)).status, 502);
   assert.equal((await post({ ...body, clefs: 'x' })).status, 400);
@@ -125,5 +125,5 @@ test('API: Korrektur mit Opus 5.6, Effort wählbar, Schema-Abbruch wird einmal w
   // alte Modellnamen (gespeicherte Einstellung) fallen auf den Standard zurück
   replies.push(ok);
   await post({ ...body, model: 'claude-opus-5-5' });
-  assert.equal(calls.at(-1).model, 'claude-opus-5-6');
+  assert.equal(calls.at(-1).model, 'claude-sonnet-5-6');
 });
