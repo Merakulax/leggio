@@ -12,10 +12,7 @@
 
 import { createHash } from 'node:crypto';
 
-/**
- * Startpunkt: Audiveris mit Werkseinstellungen, keine Korrektur (= Variante A des Benchmarks).
- * Modelle: Opus korrigiert die Takte, Sonnet macht die Arbeit mit vielen Token (Prüfung, Schiedsrichter).
- */
+/** Startpunkt: Audiveris mit Werkseinstellungen, keine Korrektur (= Variante A des Benchmarks). */
 export const START_REZEPT = Object.freeze({
   erkennung: { schalter: 'werk', liste: [] },
   vorabscan: { modell: 'claude-haiku-5-5', effort: 'medium' },
@@ -26,7 +23,7 @@ export const START_REZEPT = Object.freeze({
   validator: { modell: 'claude-sonnet-5-6' },
   schiedsrichter: { an: false, modell: 'claude-sonnet-5-6', effort: 'medium', promptZusatz: '' },
   korrektur: {
-    an: false, modell: 'claude-opus-5-6', effort: 'medium', maxTakteProStueck: 30, minQuellen: 1,
+    an: false, modell: 'claude-sonnet-5-6', effort: 'medium', maxTakteProStueck: 30, minQuellen: 1,
     kontext: { homr: true, befunde: true, overlay: false, nachbarn: false },
     annahme: 'regel', nurSicher: false, promptZusatz: '',
   },

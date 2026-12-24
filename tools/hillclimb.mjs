@@ -330,7 +330,7 @@ export function schaetzung(rezept, bewertungen, prices, { operatorSpec = DEFAULT
   const opUsd = opP ? (EST.operator[0] * opP[0] + EST.operator[1] * opP[1]) / 1e6 : null;
   const varianten = [
     ['KI-Korrektur Haiku (low)', { korrektur: { an: true, modell: 'claude-haiku-5-5', effort: 'low' } }],
-    ['KI-Korrektur Sonnet (medium)', { korrektur: { an: true, modell: 'claude-sonnet-5-6' } }],
+    ['KI-Korrektur Sonnet (medium)', { korrektur: { an: true } }],
     ['KI-Korrektur Opus (medium)', { korrektur: { an: true, modell: 'claude-opus-5-6' } }],
     ['Schiedsrichter Sonnet', { schiedsrichter: { an: true } }],
     ['KI-Prüfung aller Systeme (Sonnet)', { verdacht: { ki: 'alle' } }],

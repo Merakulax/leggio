@@ -109,11 +109,10 @@ freigeschaltet (404/403) oder lehnt es ab, übernimmt `--operator-ersatz` (Stand
 `claude-opus-5-6`, effort medium); das steht im Bericht. Andere Modelle: `--operator anthropic:…`, `openai:…`,
 `gemini:…` wie im Benchmark.
 
-**Pipeline-Modelle.** Die Korrektur startet mit `claude-opus-5-6`; Prüfung und Schiedsrichter, die Arbeit mit
-vielen Token, mit `claude-sonnet-5-6`. Der Operator darf je Schritt auch Haiku 5.5, Sonnet 5.6 oder Opus 5.6
-wählen, als Effort nur `low` und `medium`. Opus 5.6 setzt beim Claude-Konto die übliche Datenaufbewahrung von
-30 Tagen voraus. Ohne sie (Zero Data Retention) lehnt die API das Modell ab; dann mit
-`--start` ein Rezept `{"korrektur": {"modell": "claude-sonnet-5-6"}}` und `--modelle claude-haiku-5-5,claude-sonnet-5-6` mitgeben.
+**Pipeline-Modelle.** Prüfung, Schiedsrichter und Korrektur starten mit `claude-sonnet-5-6`, der Operator darf
+auf Haiku 5.5 oder Opus 5.6 wechseln. Als Effort stehen ihm nur `low` und `medium` offen. Opus 5.6 setzt
+beim Claude-Konto die übliche Datenaufbewahrung von 30 Tagen voraus; ohne sie (Zero Data Retention) lehnt die
+API das Modell ab, dann `--modelle claude-haiku-5-5,claude-sonnet-5-6` setzen.
 
 ## Kosten
 
@@ -124,12 +123,12 @@ nachgemessen):
 | Schritt | Anfragen | je Anfrage |
 | --- | --- | --- |
 | Operator (Fable 5.2, high) | K je Runde | ≈ 0,35 $ |
-| KI-Korrektur Opus medium | je verdächtigem Takt (bis 30 je Stück) | ≈ 0,07 $ |
-| KI-Korrektur Haiku low / Sonnet medium | dto. | ≈ 0,001 $ / ≈ 0,035 $ |
+| KI-Korrektur Sonnet medium | je verdächtigem Takt (bis 30 je Stück) | ≈ 0,035 $ |
+| KI-Korrektur Haiku low / Opus medium | dto. | ≈ 0,001 $ / ≈ 0,07 $ |
 | Schiedsrichter Sonnet | je Widerspruch | ≈ 0,01 $ |
 
-Beispiel: 20 Trainingsstücke mit je ~15 verdächtigen Takten → eine Messung mit Opus-Korrektur
-≈ 20 $, mit Sonnet ≈ 10 $, mit Haiku ≈ 0,30 $. `--nur-schaetzen` rechnet das mit den echten Verdachtszahlen deines
+Beispiel: 20 Trainingsstücke mit je ~15 verdächtigen Takten → eine Messung mit Sonnet-Korrektur
+≈ 10 $, mit Haiku ≈ 0,30 $. `--nur-schaetzen` rechnet das mit den echten Verdachtszahlen deines
 Korpus aus.
 
 Bremsen:
