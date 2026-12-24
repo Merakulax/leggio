@@ -363,7 +363,7 @@ test('Bewertung und Schätzung: Summen, Pipeline-Fehler zählen als 0 richtig, K
   assert.equal(isAuthError(new Error('Could not resolve authentication method.')), true);
   // Plateau-Zählung: an der Kostengrenze abgebrochene Runden zählen nicht
   assert.equal(countTail({ historie: [{ runde: 1, angenommen: true }, { runde: 2 }, { runde: 3, unvollstaendig: true }, { runde: 4 }] }), 2);
-  assert.equal(basisOf({ slug: 'menuett-synth-scan', meta: {} }), 'menuett');
+  assert.equal(basisOf({ slug: 'menuett-druck-scan', meta: {} }), 'menuett');
   assert.equal(basisOf({ slug: 'x', meta: { basis: 'lied-7' } }), 'lied-7');
 });
 

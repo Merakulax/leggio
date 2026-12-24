@@ -96,12 +96,12 @@ const fmtRisiko = (p) => (p === null || p === undefined ? '–' : p < 0.001 ? '<
 // ---------------------------------------------------------------------------------------------
 // Daten
 
-/** Werk bzw. Basis-Slug: Varianten eines Stücks (-druck, -synth-scan …) und dasselbe Werk aus zwei Quellen teilen ihn (Korpus: werk, basis). */
+/** Werk bzw. Basis-Slug: Varianten eines Stücks (-druck, -scan) und dasselbe Werk aus zwei Quellen teilen ihn (Korpus: werk, basis). */
 export function basisOf(piece) {
   if (piece.meta?.werk) return String(piece.meta.werk);
   if (piece.meta?.basis) return String(piece.meta.basis);
   if (piece.meta?.herkunft && typeof piece.meta.herkunft === 'string') return piece.meta.herkunft.replace(/\.(musicxml|mxl|xml)$/i, '');
-  return piece.slug.replace(/(-synth)?(-(druck|scan))+$/i, '').replace(/-druck$/i, '');
+  return piece.slug.replace(/(-(druck|scan))+$/i, '');
 }
 
 /** Stücke laden und auf train/holdout verteilen. */
