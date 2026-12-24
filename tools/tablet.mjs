@@ -112,11 +112,16 @@ export function createTabletShare({ root, cfgDir, port, serveStatic, readBody, a
   const snapshot = () => ({ t: 'hello', host: !!host, piece: piece ? { id: piece.id, ...piece.meta, doc: piece.doc } : null, state: lastState });
   const tellCount = () => toHost({ t: 'tablets', n: tablets.size });
 
+  function ping() {
+    if (!host && !tablets.size) { clearInterval(pinger); pinger = 0; return; }
+    toHost({ t: 'ping' }); toTablets({ t: 'ping' });
+  }
+
   function openStream(res) {
     res.writeHead(200, { 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
     res.socket?.setNoDelay(true);
     res.on('error', () => {});
-    if (!pinger) { pinger = setInterval(() => { const l = line({ t: 'ping' }); if (host) write(host.res, l); for (const t of tablets) write(t.res, l); }, PING_MS); pinger.unref?.(); }
+    if (!pinger) { pinger = setInterval(ping, PING_MS); pinger.unref?.(); }
   }
 
   function applyDoc(msg, fields) {
@@ -164,7 +169,9 @@ export function createTabletShare({ root, cfgDir, port, serveStatic, readBody, a
   }
 
   async function stop() {
-    pairing = null;
+    pairing = null; piece = null; staged = null; lastState = null; // Noten nicht länger im Speicher halten
+    clearInterval(pinger); pinger = 0;
+    host?.res.end(); // auch ein anderes Leggio-Fenster soll merken, dass die Freigabe aus ist
     const s = server;
     server = null; lanPort = 0;
     if (!s) return;

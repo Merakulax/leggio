@@ -86,6 +86,53 @@ test('Abgleich nach Verbindungsabbruch: Fremdes übernehmen, Eigenes nachreichen
   assert.deepEqual(n.srv.items.map((i) => `${i.id}${i.value}`), ['a5', 'neu1']);
 });
 
+test('Abgleich nach Verbindungsabbruch: entfernte Felder verschwinden, eigene Änderungen daran bleiben', () => {
+  const n = net(item('a'));
+  n.T.doc.pageMapAuto = true;
+  delete n.srv.tempo;
+  const ch = n.T.sync.resync(n.T.doc, structuredClone(n.srv));
+  assert.ok(!('tempo' in n.T.doc) && !('pageMapAuto' in n.T.doc));
+  assert.deepEqual(ch.fields.sort(), ['pageMapAuto', 'tempo']);
+  assert.deepEqual(n.T.sync.resync(n.T.doc, structuredClone(n.srv)).fields, [], 'beim zweiten Mal ändert sich nichts');
+  n.T.doc.tempo = { bpm: 70 };
+  n.T.sync.resync(n.T.doc, structuredClone(n.srv));
+  assert.deepEqual(n.T.doc.tempo, { bpm: 70 });
+});
+
+test('Tablet: neuer Gesamtstand während des Ladens ersetzt ältere Patches', async (t) => {
+  const old = Object.fromEntries(['document', 'window', 'fetch', 'localStorage'].map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]));
+  const put = (k, value) => Object.defineProperty(globalThis, k, { value, configurable: true, writable: true });
+  const nop = () => {};
+  put('document', { visibilityState: 'hidden', addEventListener: nop, removeEventListener: nop });
+  put('window', { addEventListener: nop, removeEventListener: nop });
+  put('localStorage', { getItem: () => null, setItem: nop, removeItem: nop });
+  let out;
+  put('fetch', async () => new Response(new ReadableStream({ start(c) { out = c; } })));
+  const { createTablet } = await import('../src/remote/tablet.js');
+  let tablet;
+  t.after(() => {
+    tablet.close();
+    for (const [k, d] of Object.entries(old)) if (d) Object.defineProperty(globalThis, k, d); else delete globalThis[k];
+  });
+  let doc = null, loaded;
+  tablet = createTablet({
+    openPiece: async (p) => { await new Promise((r) => { loaded = r; }); doc = structuredClone(p.doc); },
+    closePiece: nop, getDoc: () => doc, onDocChanged: nop, onState: nop, onConnection: nop, toast: nop,
+  });
+  const tick = () => new Promise((r) => setTimeout(r, 5));
+  const say = async (m) => { out.enqueue(new TextEncoder().encode(JSON.stringify(m) + '\n')); await tick(); };
+  const hello = (...items) => ({ t: 'hello', host: true, piece: { id: 'p', kind: 'pdf', files: { pdf: { hash: 'h' } }, doc: { items } } });
+  const patch = (n, it) => ({ t: 'doc', piece: 'p', patch: { from: 'laptop', n, set: [it], del: [] } });
+  await tick();
+  await say(hello(item('a', '1')));
+  await say(patch(1, item('a', '2')));     // älter als der folgende Gesamtstand
+  await say(hello(item('a', '3')));
+  await say(patch(3, item('b', '4')));     // jünger, muss ankommen
+  loaded();
+  await tick();
+  assert.deepEqual(doc.items.map((i) => i.id + i.value), ['a3', 'b4']);
+});
+
 test('Patches aus dem Netz werden geprüft, unbekannte Arten bleiben', () => {
   assert.equal(cleanPatch(null), null);
   assert.equal(cleanPatch({ set: [{ id: 5, kind: 'x', anchor: {} }, { id: 'a', anchor: {} }] }), null);
@@ -125,7 +172,7 @@ async function stream(url, headers) {
   };
 }
 
-test('Tablet-Server: Freigabe, Kopplung, Umfang, Nachrichten', async (t) => {
+test('Tablet-Server: Freigabe, Kopplung, Umfang, Nachrichten', { timeout: 20000 }, async (t) => {
   const root = resolve(fileURLToPath(new URL('..', import.meta.url)));
   const cfgDir = await mkdtemp(join(tmpdir(), 'leggio-tab-'));
   const port = await freePort();
@@ -208,8 +255,15 @@ test('Tablet-Server: Freigabe, Kopplung, Umfang, Nachrichten', async (t) => {
   // Kopplungen aufheben sperrt sofort aus; Freigabe beenden schließt den Port
   await post('/unpair');
   assert.equal((await get('/src/app.js', C)).status, 401);
+  const host2 = await stream(`http://localhost:${port}/api/tablet/stream?host=h2`, H);
+  assert.equal((await host2.next('hello')).piece.id, 'p1');
   await post('/stop');
   await assert.rejects(get('/'));
+  await assert.rejects(host2.next('nie'), /Strom endete/, 'auch andere Leggio-Fenster erfahren davon');
+  const host3 = await stream(`http://localhost:${port}/api/tablet/stream?host=h3`, H);
+  const h3 = await host3.next('hello');
+  assert.deepEqual([h3.running, h3.piece, h3.state], [false, null, null], 'Noten bleiben nicht im Speicher');
+  host3.close();
 });
 
 test('Tablet-Server: nach zehn Fehlversuchen ist der Code verbraucht', async (t) => {

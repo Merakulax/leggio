@@ -134,7 +134,10 @@ export class DocSync {
     void local;
     const ids = new Set((serverDoc.items || []).map((it) => it.id));
     const fields = {};
-    for (const k of HOST_FIELDS) if (has(serverDoc, k)) fields[k] = serverDoc[k];
+    for (const k of HOST_FIELDS) {
+      if (has(serverDoc, k)) fields[k] = serverDoc[k];
+      else if (has(doc, k)) fields[k] = null; // inzwischen entfernt
+    }
     const changed = applyPatch(doc, { set: serverDoc.items || [], del: doc.items.filter((it) => !ids.has(it.id)).map((it) => it.id), fields });
     for (const p of this.outbox) applyPatch(doc, p);
     this.base = this._snap(doc);

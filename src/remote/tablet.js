@@ -58,7 +58,12 @@ export function createTablet(app) {
       setConnected(m.host);
       if (!m.piece) { piece = null; ready = false; app.closePiece(); return; }
       if (piece?.id === m.piece.id) {
-        if (!ready) { lateDoc = m.piece.doc; lastState = m.state || lastState; return; } // lädt noch
+        if (!ready) { // lädt noch
+          lateDoc = m.piece.doc;
+          waiting = []; // der neue Gesamtstand enthält alle bisher eingetroffenen Patches
+          lastState = m.state || lastState;
+          return;
+        }
         merge(m.piece.doc);
         if (m.state) state(m.state);
       } else await open(m.piece, m.state);
@@ -133,6 +138,7 @@ export function createTablet(app) {
     },
     listen(on) { return connected && link.send({ t: 'listen', on }); },
     jump(perfIndex) { return !!piece && connected && link.send({ t: 'jump', piece: piece.id, perfIndex }); },
+    close() { link.close(); keepAwake(false); },
     get debug() { return { piece, ready, connected, outbox: sync.outbox.length }; },
   };
 }
