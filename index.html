@@ -23,8 +23,11 @@
         <button class="btn primary big" id="btnOpenEmpty">Datei öffnen …</button>
         <button class="btn big" id="btnDemo">Demo laden</button>
         <button class="btn big" id="btnDemoPdf" hidden>Demo (PDF-Modus)</button>
+        <button class="btn big host-only" id="btnTabletEmpty">Tablet verbinden …</button>
       </div>
       <div id="library" class="library" hidden></div>
+      <p class="tablet-wait">Das Tablet ist mit dem Laptop gekoppelt. Sobald dort Noten geöffnet sind, erscheinen sie hier.</p>
+      <p class="tablet-off">Keine Verbindung zum Laptop. Läuft Leggio dort, und ist die Tablet-Freigabe an?</p>
       <p class="hint small">Nur eine PDF, keine MusicXML? Unter <a href="einlesen.html">Noten einlesen</a> die Noten erkennen und prüfen lassen.</p>
       <p class="hint small">Taste <kbd>?</kbd> zeigt alle Tastenkürzel.</p>
     </div>
@@ -110,6 +113,7 @@
         <button class="btn icon" id="btnZoomOut" title="Verkleinern (−)" aria-label="Verkleinern"><svg viewBox="0 0 24 24"><path d="M5 11h14v2H5z"/></svg></button>
         <button class="btn icon" id="btnZoomIn" title="Vergrößern (+, Strg + Mausrad)" aria-label="Vergrößern"><svg viewBox="0 0 24 24"><path d="M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z"/></svg></button>
       </span>
+      <button class="btn icon tablet-chip" id="tabletChip" hidden aria-label="Tablet"><svg viewBox="0 0 24 24"><path d="M6 3h12a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zm0 2v12h12V5zm5 13.2v1.2h2v-1.2z"/></svg><span class="chip-dot"></span></button>
       <button class="btn icon" id="btnMenu" title="Menü" aria-label="Menü" aria-haspopup="true">
         <svg viewBox="0 0 24 24"><path d="M4 6h16v2H4zm0 5h16v2H4zm0 5h16v2H4z"/></svg>
       </button>
@@ -121,6 +125,7 @@
     <button role="menuitem" data-act="open">Datei öffnen …<span>O</span></button>
     <button role="menuitem" data-act="attachXml" class="pdf-only">MusicXML/MIDI zum PDF laden …</button>
     <button role="menuitem" data-act="werkstatt">Noten einlesen (PDF erkennen) …</button>
+    <button role="menuitem" data-act="tablet" class="host-only">Tablet verbinden …</button>
     <hr>
     <button role="menuitem" data-act="export">Annotationen exportieren …</button>
     <button role="menuitem" data-act="import">Annotationen importieren …</button>
@@ -202,13 +207,13 @@
         <label class="range">Vorlauf: <b id="valLead"></b> Schläge
           <input type="range" id="rngLead" min="0" max="8" step="0.5"></label>
       </fieldset>
-      <fieldset>
+      <fieldset class="settings-laptop">
         <legend>Mikrofon</legend>
         <label class="range">Empfindlichkeit: <b id="valSens"></b>
           <input type="range" id="rngSens" min="0" max="1" step="0.05"></label>
         <p class="hint small">Gerät wählen und testen: unten links auf die Eingabe klicken.</p>
       </fieldset>
-      <fieldset>
+      <fieldset class="settings-laptop">
         <legend>Simulator (spielt die Noten selbst ab)</legend>
         <p class="hint small">Das Tempo stellen Sie unten in der Leiste ein (mit Bezugsnote, z. B. ♪. = 92).</p>
         <label class="range">Spielfehler: <b id="valSimErr"></b>
@@ -298,6 +303,33 @@
       <section data-for="sim">
         <p class="hint">Der Simulator spielt die Noten selbst ab – zum Ausprobieren des Mitverfolgens und Blätterns ohne Klavier. Tempo unten in der Leiste.</p>
       </section>
+    </div>
+  </aside>
+
+  <!-- Tablet verbinden -->
+  <aside id="tabletPanel" class="panel" hidden aria-label="Tablet verbinden">
+    <div class="panel-head"><h2>Tablet verbinden</h2><button class="btn icon" data-close aria-label="Schließen"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2"/></svg></button></div>
+    <div class="panel-body">
+      <div id="tabOff">
+        <p>Das Tablet zeigt dieselben Noten im Browser, markiert die Stelle und blättert mit. Mikrofon und Mitverfolgen bleiben auf diesem Laptop.</p>
+        <p class="hint small">Laptop und Tablet müssen im selben WLAN sein. Die Freigabe gilt, bis sie beendet oder Leggio geschlossen wird. Nur gekoppelte Tablets sehen die geöffneten Noten; Einstellungen, API-Schlüssel und Noten-Ordner bleiben gesperrt.</p>
+        <button class="btn primary" id="tabStart">Fürs Tablet freigeben</button>
+        <p class="hint small">Fragt Windows beim ersten Mal nach der Firewall: „Private Netzwerke“ zulassen.</p>
+      </div>
+      <div id="tabOn" hidden>
+        <p class="tab-count" id="tabCount"></p>
+        <p id="tabNoNet" hidden>Dieser Laptop ist gerade in keinem Heimnetz. Bitte mit dem WLAN verbinden.</p>
+        <div id="tabPair">
+          <p>Mit der Kamera des Tablets scannen:</p>
+          <div id="tabQr" class="tab-qr" role="img" aria-label="QR-Code zum Koppeln"></div>
+          <p>Oder dort im Browser <b id="tabUrl"></b> öffnen und diesen Code eingeben:</p>
+          <p class="tab-code" id="tabCode"></p>
+        </div>
+        <label class="field-row" id="tabAddrRow" hidden>Adresse <select id="tabAddr" class="sel"></select></label>
+        <p class="hint small">Seite lädt auf dem Tablet nicht? Beide im selben WLAN (kein Gastnetz)? In Windows das WLAN als „Privates Netzwerk“ einstellen und Node.js in der Firewall für private Netzwerke zulassen.</p>
+        <button class="btn" id="tabStop">Freigabe beenden</button>
+        <button class="btn" id="tabUnpair" hidden>Kopplungen aufheben</button>
+      </div>
     </div>
   </aside>
 

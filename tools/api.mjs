@@ -12,6 +12,7 @@
  *   GET  /api/library/file?path Datei aus dem Noten-Ordner
  *   POST /api/library/score?pdf MusicXML als <name>.musicxml neben die PDF legen
  *   POST /api/library/reveal    Noten-Ordner im Explorer öffnen
+ *   …    /api/tablet…           Freigabe fürs Tablet (tools/tablet.mjs, eigener Port im Heimnetz)
  *
  * Schutz: Server lauscht nur auf 127.0.0.1 und beantwortet nur Host localhost/127.0.0.1/[::1]
  * (gegen DNS-Rebinding, geprüft in serve.mjs). Jede API-Anfrage braucht den Kopf `X-Leggio: 1`
@@ -46,7 +47,7 @@ const PRESCAN_MAX_IMAGES = 16;
 const isModel = (m) => typeof m === 'string' && Object.hasOwn(MODELS, m);
 const OMR_TIMEOUT_MS = 30 * 60e3;
 
-export function createApi(root, { cfgDir = configDir() } = {}) {
+export function createApi(root, { cfgDir = configDir(), tablet = null } = {}) {
   let config = {};
   const jobs = new Map();
   let client = null, clientKey = undefined, sdk = undefined;
@@ -281,6 +282,7 @@ export function createApi(root, { cfgDir = configDir() } = {}) {
           switches: job.switches, results: job.state === 'done' ? job.results : undefined,
         });
       }
+      if (tablet && (p === '/api/tablet' || p.startsWith('/api/tablet/'))) return await tablet.handleLocal(req, res, url, sendJson);
       const libDir = config.libraryDir || defaultLibraryDir();
       if (req.method === 'GET' && p === '/api/library') return sendJson(res, 200, await listLibrary(libDir));
       if (req.method === 'GET' && p === '/api/library/file') {
@@ -339,7 +341,7 @@ function sendJson(res, status, obj) {
   res.end(JSON.stringify(obj));
   return true;
 }
-function readBody(req, limit = 30e6) {
+export function readBody(req, limit = 30e6) {
   return new Promise((resolveBody, reject) => {
     const chunks = [];
     let size = 0, over = false;

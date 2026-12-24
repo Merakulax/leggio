@@ -54,6 +54,16 @@ Takte im Notenbild gesucht (dauert pro Seite etwa eine Sekunde, danach gespeiche
   r.H./l.H., Zählhilfe), dann in die Noten klicken. Fingersätze (**G**, Ziffern 1–5) sind so groß wie gedruckte.
 - **Seiten ↔ Takte** zeigt, ob die Takte gefunden wurden; nur wenn nicht, muss man dort etwas eintragen.
 
+### A4. Tablet als Notenpult
+Laptop und Tablet ins selbe WLAN. Am Laptop „Tablet verbinden …“ → „Fürs Tablet freigeben“; fragt die
+Windows-Firewall, **private Netzwerke** zulassen. QR-Code mit der Tablet-Kamera scannen (oder Adresse und
+Code von Hand eingeben), am Laptop ein Stück öffnen. Darauf achten:
+- Läuft die Markierung auf dem Tablet gleichmäßig mit, blättert es rechtzeitig (hoch und quer halten)?
+- **Bleibt der Bildschirm an?** Zehn Minuten nichts berühren. Falls nicht: Modell, Browser und Version notieren.
+- Fingersatz auf dem Tablet setzen: erscheint er am Laptop? „Hier bin ich“ und Zuhören/Stopp vom Tablet aus.
+- WLAN am Tablet kurz aus und wieder an: Anzeige „getrennt“, danach geht es von selbst weiter.
+Seite lädt nicht: siehe [TABLET.md](TABLET.md#wenn-die-seite-nicht-lädt).
+
 ### B. Blattwender mit Mikrofon am Klavier
 Unten links auf die Eingabe klicken → **Mikrofon** → ggf. **Mikrofon erlauben** → Gerät wählen →
 **Testen** und ein paar Töne spielen (Pegel und erkannte Töne erscheinen). Dann Demo-Stück (oder

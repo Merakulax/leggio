@@ -1,0 +1,375 @@
+/**
+ * Leggio – Noten aufs Tablet: zweiter, eigener Server im Heimnetz.
+ *
+ * Der Hauptserver (serve.mjs) bleibt unverändert nur über localhost erreichbar; dort liegen API-Schlüssel,
+ * Audiveris, Noten-Ordner. Fürs Tablet lauscht – erst nach Knopfdruck auf dem Laptop – ein getrennter Port,
+ * der nur das kann, was das Notenpult braucht:
+ *
+ *   ohne Kopplung   GET  /            Seite mit Code-Eingabe
+ *                   GET  /k/<token>   Link aus dem QR-Code → koppeln
+ *                   POST /pair        sechsstelliger Code → koppeln
+ *   mit Kopplung    GET  /            index.html als Tablet-Ansicht; dazu styles.css, src/, vendor/
+ *                   GET  /tablet/stream                  Position, Annotationen … (eine JSON-Zeile je Nachricht)
+ *                   GET  /tablet/file/<stück>/<pdf|xml>  das gerade geöffnete Stück, sonst keines
+ *                   POST /tablet/msg                     Zuhören an/aus, „Hier bin ich“, Annotationen, Tempo
+ *
+ * Auf der Laptop-Seite (nur localhost, geprüft in serve.mjs/api.mjs) unter /api/tablet…: siehe handleLocal.
+ *
+ * Schutz: nur private Absenderadressen; Host muss eine eigene IP-Adresse sein (DNS-Rebinding); Kopplung per
+ * Einmal-Code bzw. -Link, zehn Minuten gültig, höchstens zehn Fehlversuche; danach Cookie (HttpOnly,
+ * SameSite=Strict), hier nur als Hash gespeichert. Die Übertragung selbst ist unverschlüsselt (http).
+ */
+
+import http from 'node:http';
+import dgram from 'node:dgram';
+import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
+import { networkInterfaces } from 'node:os';
+import { readFile, rename, writeFile, mkdir } from 'node:fs/promises';
+import { join } from 'node:path';
+import { applyPatch, cleanPatch, HOST_FIELDS, TABLET_FIELDS } from '../src/remote/docsync.js';
+
+const COOKIE = 'leggio_tablet';
+const PAIR_MS = 10 * 60e3;
+const PAIR_TRIES = 10;
+const MAX_DEVICES = 20;
+const PING_MS = 5000;
+const MAX_BUFFER = 8e6;        // so viel darf sich für ein eingeschlafenes Tablet höchstens stauen
+const PARTS = { pdf: 'application/pdf', xml: 'application/xml; charset=utf-8' };
+
+const sha = (s) => createHash('sha256').update(s).digest('hex');
+const safeEq = (a, b) => { const x = Buffer.from(sha(String(a))), y = Buffer.from(sha(String(b))); return timingSafeEqual(x, y); };
+
+/** IPv4 aus einem privaten Netz? (Socket-Adressen kommen teils als ::ffff:192.168.…) */
+export function isPrivateAddress(addr) {
+  const m = /^(?:::ffff:)?(\d+)\.(\d+)\.(\d+)\.(\d+)$/i.exec(String(addr || ''));
+  if (!m) return false;
+  const [a, b] = [+m[1], +m[2]];
+  return a === 127 || a === 10 || (a === 192 && b === 168) || (a === 172 && b >= 16 && b <= 31) || (a === 169 && b === 254);
+}
+
+/** Eigene private IPv4-Adressen; `preferred` (Weg ins Netz) zuerst, virtuelle Adapter (WSL, VPN …) zuletzt. */
+export function lanAddresses(ifs = networkInterfaces(), preferred = null) {
+  const out = [];
+  for (const [name, list] of Object.entries(ifs)) {
+    for (const i of list || []) {
+      if ((i.family !== 'IPv4' && i.family !== 4) || i.internal || !isPrivateAddress(i.address)) continue;
+      const virtual = /vethernet|virtual|vmware|vbox|docker|hyper-v|wsl|tailscale|zerotier|vpn|^(br-|veth|tun|tap)/i.test(name) || i.address.startsWith('169.254.');
+      out.push({ address: i.address, name, rank: i.address === preferred ? 0 : virtual ? 2 : 1 });
+    }
+  }
+  return out.sort((a, b) => a.rank - b.rank).map(({ address, name }) => ({ address, name }));
+}
+
+/** Welche eigene Adresse führt ins Netz? connect() auf UDP verschickt nichts, fragt nur die Routen ab. */
+function outboundAddress() {
+  return new Promise((res) => {
+    const s = dgram.createSocket('udp4');
+    const done = (v) => { try { s.close(); } catch { /* schon zu */ } res(v); };
+    s.once('error', () => done(null));
+    try { s.connect(53, '192.0.2.1', () => { try { done(s.address().address); } catch { done(null); } }); } catch { done(null); }
+  });
+}
+
+/**
+ * @param {{root:string, cfgDir:string, port:number, serveStatic:Function, readBody:Function, addresses?:Function}} o
+ *   port: Wunschport im Heimnetz (belegt → die nächsten werden probiert)
+ */
+export function createTabletShare({ root, cfgDir, port, serveStatic, readBody, addresses = null }) {
+  const deviceFile = join(cfgDir, 'tablets.json');
+  let server = null, lanPort = 0, starting = null, preferred = null;
+  let devices = [];                 // [{ hash, added }]
+  let pairing = null;               // { code, token, until, tries }
+  let piece = null;                 // { id, meta, doc, files: {pdf?,xml?} }
+  let staged = null;                // Dateien, deren Stück noch angemeldet wird: { id, files }
+  let lastState = null;
+  let host = null;                  // { id, res, piece }
+  const tablets = new Set();        // { res, device }
+  let pinger = 0;
+
+  const ready = readFile(deviceFile, 'utf8').then((t) => {
+    const v = JSON.parse(t);
+    if (Array.isArray(v)) devices = v.filter((d) => d && /^[0-9a-f]{64}$/.test(d.hash)).slice(-MAX_DEVICES);
+  }).catch(() => {});
+
+  async function saveDevices() {
+    await mkdir(cfgDir, { recursive: true, mode: 0o700 });
+    await writeFile(deviceFile + '.tmp', JSON.stringify(devices), { mode: 0o600 });
+    await rename(deviceFile + '.tmp', deviceFile);
+  }
+
+  const myAddresses = () => (addresses ? addresses() : lanAddresses(networkInterfaces(), preferred));
+
+  // ---------------------------------------------------------------- Nachrichten
+
+  const line = (m) => JSON.stringify(m) + '\n';
+  function write(res, text) {
+    if (res.destroyed || res.writableEnded) return;
+    if (res.writableLength > MAX_BUFFER) { res.destroy(); return; }
+    res.write(text);
+  }
+  const toTablets = (m) => { const l = line(m); for (const t of tablets) write(t.res, l); };
+  const toHost = (m) => { if (host) write(host.res, line(m)); };
+  const snapshot = () => ({ t: 'hello', host: !!host, piece: piece ? { id: piece.id, ...piece.meta, doc: piece.doc } : null, state: lastState });
+  const tellCount = () => toHost({ t: 'tablets', n: tablets.size });
+
+  function ping() {
+    if (!host && !tablets.size) { clearInterval(pinger); pinger = 0; return; }
+    toHost({ t: 'ping' }); toTablets({ t: 'ping' });
+  }
+
+  function openStream(res) {
+    res.writeHead(200, { 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+    res.socket?.setNoDelay(true);
+    res.on('error', () => {});
+    if (!pinger) { pinger = setInterval(ping, PING_MS); pinger.unref?.(); }
+  }
+
+  function applyDoc(msg, fields) {
+    const patch = cleanPatch(msg.patch, fields);
+    if (!patch || !piece || msg.piece !== piece.id) return null;
+    applyPatch(piece.doc, patch);
+    return { t: 'doc', piece: piece.id, patch };
+  }
+
+  // ---------------------------------------------------------------- Laptop-Seite (localhost)
+
+  function openPairing() {
+    pairing = { code: String(randomInt(0, 1e6)).padStart(6, '0'), token: randomBytes(16).toString('base64url'), until: Date.now() + PAIR_MS, tries: 0 };
+  }
+  const pairingOpen = () => !!pairing && Date.now() < pairing.until && pairing.tries < PAIR_TRIES;
+
+  function status() {
+    const on = !!server;
+    return {
+      running: on, port: lanPort, tablets: tablets.size, paired: devices.length, host: host?.id || null,
+      urls: on ? myAddresses().map((a) => ({ url: `http://${a.address}:${lanPort}/`, name: a.name })) : [],
+      pairing: on && pairingOpen() ? { code: pairing.code, path: `k/${pairing.token}`, until: pairing.until } : null,
+    };
+  }
+
+  async function start() {
+    if (server) return;
+    if (starting) return starting;
+    starting = (async () => {
+      await ready;
+      preferred = await outboundAddress();
+      for (let p = port; ; p++) {
+        const s = http.createServer(handleLan);
+        try {
+          await new Promise((ok, bad) => { s.once('error', bad); s.listen(p, '0.0.0.0', () => { s.off('error', bad); ok(); }); });
+          s.on('error', (e) => console.error('Tablet-Server:', e.message));
+          server = s; lanPort = s.address().port;
+          return;
+        } catch (e) {
+          if (e.code !== 'EADDRINUSE' || p >= port + 9) throw httpError(500, `Freigabe im Heimnetz nicht möglich: ${e.message}`);
+        }
+      }
+    })().finally(() => { starting = null; });
+    return starting;
+  }
+
+  async function stop() {
+    pairing = null; piece = null; staged = null; lastState = null; // Noten nicht länger im Speicher halten
+    clearInterval(pinger); pinger = 0;
+    host?.res.end(); // auch ein anderes Leggio-Fenster soll merken, dass die Freigabe aus ist
+    const s = server;
+    server = null; lanPort = 0;
+    if (!s) return;
+    for (const t of tablets) t.res.end();
+    await new Promise((r) => { s.close(() => r()); s.closeAllConnections(); });
+  }
+
+  /**
+   * GET  /api/tablet                       Zustand (Adressen, Code, Zahl der Tablets)
+   * POST /api/tablet/start|pair|stop|unpair Freigabe an / neuer Code / aus / alle Kopplungen vergessen
+   * GET  /api/tablet/stream?host=<id>      Nachrichten der Tablets an dieses Leggio-Fenster
+   * POST /api/tablet/file?piece=&part=     Datei des Stücks hinterlegen (Rohbytes)
+   * POST /api/tablet/msg?host=<id>         { t:'piece'|'state'|'doc'|'note', … } an die Tablets
+   */
+  async function handleLocal(req, res, url, sendJson) {
+    await ready;
+    const act = url.pathname.slice('/api/tablet'.length);
+    const q = url.searchParams;
+    if (req.method === 'GET' && act === '') return sendJson(res, 200, status());
+    if (req.method === 'GET' && act === '/stream') {
+      const id = String(q.get('host') || '');
+      if (!id) throw httpError(400, 'host fehlt');
+      if (host && host.id !== id) { write(host.res, line({ t: 'replaced' })); host.res.end(); }
+      openStream(res);
+      const me = (host = { id, res, piece: q.get('piece') || null });
+      res.on('close', () => { if (host === me) { host = null; toTablets({ t: 'host', online: false }); } });
+      toHost({ ...snapshot(), running: !!server, tablets: tablets.size });
+      // Kennt das Fenster den Stand schon, dürfen Tablets jetzt Offenes nachreichen. Sonst meldet es gleich
+      // sein Stück an, und das löst dieselbe Nachricht aus.
+      if (piece && host.piece === piece.id) toTablets(snapshot());
+      return true;
+    }
+    if (req.method !== 'POST') throw httpError(404, 'Unbekannter Endpunkt');
+    if (act === '/start') { await start(); openPairing(); return sendJson(res, 200, status()); }
+    if (act === '/pair') { if (!server) throw httpError(409, 'Freigabe ist aus'); openPairing(); return sendJson(res, 200, status()); }
+    if (act === '/stop') { await stop(); return sendJson(res, 200, status()); }
+    if (act === '/unpair') {
+      devices = []; await saveDevices();
+      for (const t of tablets) t.res.end();
+      return sendJson(res, 200, status());
+    }
+    if (act === '/file') {
+      const id = String(q.get('piece') || ''), part = q.get('part');
+      if (!id || !Object.hasOwn(PARTS, part)) throw httpError(400, 'Stück oder Teil fehlt');
+      const bytes = await readBody(req, 200e6);
+      if (staged?.id !== id) staged = { id, files: {} };
+      staged.files[part] = bytes;
+      return sendJson(res, 200, { ok: true });
+    }
+    if (act === '/msg') {
+      const m = await readObj(req, 30e6);
+      if (!host || host.id !== q.get('host')) throw httpError(409, 'Ein anderes Leggio-Fenster versorgt gerade das Tablet');
+      if (m.t === 'piece') {
+        const p = m.piece;
+        if (p) {
+          const files = staged?.id === p.id ? staged.files : piece?.id === p.id ? piece.files : {};
+          if (!p.id || (p.kind === 'pdf' && !files.pdf) || (p.kind === 'xml' && !files.xml)) throw httpError(400, 'Dateien zum Stück fehlen');
+          const doc = p.doc && typeof p.doc === 'object' ? p.doc : {};
+          if (!Array.isArray(doc.items)) doc.items = [];
+          piece = { id: String(p.id), meta: { kind: p.kind, title: String(p.title || ''), files: p.files || {} }, doc, files };
+        } else piece = null;
+        staged = null;
+        host.piece = piece?.id || null;
+        lastState = m.state || null;
+        toTablets(snapshot());
+      } else if (m.t === 'state') { lastState = m; toTablets(m); }
+      else if (m.t === 'note') toTablets({ t: 'note', text: String(m.text || '').slice(0, 500), error: !!m.error });
+      else if (m.t === 'doc') { const out = applyDoc(m, HOST_FIELDS); if (out) { toTablets(out); toHost(out); } }
+      else throw httpError(400, 'Unbekannte Nachricht');
+      return sendJson(res, 200, { ok: true });
+    }
+    throw httpError(404, 'Unbekannter Endpunkt');
+  }
+
+  // ---------------------------------------------------------------- Heimnetz-Seite
+
+  const hostOk = (h) => myAddresses().some((a) => h === `${a.address}:${lanPort}`);
+
+  function deviceOf(req) {
+    const m = new RegExp(`(?:^|;\\s*)${COOKIE}=([\\w-]{20,})`).exec(req.headers.cookie || '');
+    if (!m) return null;
+    const h = sha(m[1]);
+    return devices.find((d) => d.hash === h) || null;
+  }
+
+  async function pairDevice() {
+    const secret = randomBytes(32).toString('base64url');
+    devices = [...devices, { hash: sha(secret), added: Date.now() }].slice(-MAX_DEVICES);
+    openPairing(); // Code und Link gelten nur einmal
+    await saveDevices();
+    toHost({ t: 'paired' });
+    return `${COOKIE}=${secret}; Path=/; Max-Age=${180 * 86400}; HttpOnly; SameSite=Strict`;
+  }
+
+  async function handleLan(req, res) {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'DENY');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    const text = (code, t, h = {}) => { res.writeHead(code, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', ...h }).end(t); };
+    const html = (code, t, h = {}) => { res.writeHead(code, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', ...h }).end(t); };
+    const json = (code, o, h = {}) => { res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...h }).end(JSON.stringify(o)); };
+    try {
+      if (!isPrivateAddress(req.socket.remoteAddress)) { req.socket.destroy(); return; }
+      if (!hostOk(req.headers.host)) { text(421, 'Unbekannte Adresse'); return; }
+      const path = new URL(req.url, 'http://x').pathname;
+      const isGet = req.method === 'GET' || req.method === 'HEAD';
+      // Schreibende Anfragen: nur von unserer eigenen Seite
+      if (!isGet && (req.headers['x-leggio'] !== '1' || (req.headers.origin && req.headers.origin !== `http://${req.headers.host}`))) { text(403, 'Verboten'); return; }
+
+      if (req.method === 'GET' && path.startsWith('/k/')) {
+        if (deviceOf(req)) { html(200, goHome()); return; }
+        if (!pairingOpen()) { html(410, pairPage('Dieser Link ist abgelaufen. Bitte den neuen QR-Code scannen.')); return; }
+        if (!safeEq(path.slice(3), pairing.token)) { pairing.tries++; html(403, pairPage('Dieser Link gilt nicht mehr. Bitte den aktuellen QR-Code scannen.')); return; }
+        // Kein Redirect, sondern eine Zwischenseite: so steht der Link nicht im Verlauf
+        html(200, goHome(), { 'Set-Cookie': await pairDevice() });
+        return;
+      }
+      if (req.method === 'POST' && path === '/pair') {
+        const { code } = await readObj(req, 1000);
+        if (!pairingOpen()) { json(410, { error: 'Der Code ist abgelaufen. Auf dem Laptop „Tablet verbinden“ öffnen, dort steht ein neuer.' }); return; }
+        if (!safeEq(String(code || '').replace(/\D/g, ''), pairing.code)) { pairing.tries++; json(403, { error: 'Falscher Code.' }); return; }
+        json(200, { ok: true }, { 'Set-Cookie': await pairDevice() });
+        return;
+      }
+      const device = deviceOf(req);
+      if (!device) {
+        if (req.method === 'GET' && (path === '/' || path === '/index.html')) html(200, pairPage());
+        else text(401, 'Nicht gekoppelt');
+        return;
+      }
+      if (req.method === 'GET' && path === '/tablet/stream') {
+        if (req.headers['x-leggio'] !== '1') { text(403, 'Verboten'); return; }
+        openStream(res);
+        const me = { res, device };
+        tablets.add(me);
+        res.on('close', () => { tablets.delete(me); tellCount(); });
+        write(res, line(snapshot()));
+        tellCount();
+        return;
+      }
+      if (req.method === 'POST' && path === '/tablet/msg') { fromTablet(await readObj(req, 5e6)); json(202, { ok: true }); return; }
+      const fm = /^\/tablet\/file\/([\w-]+)\/(pdf|xml)$/.exec(path);
+      if (isGet && fm) {
+        const bytes = piece?.id === fm[1] ? piece.files[fm[2]] : null;
+        if (!bytes) { text(404, 'Stück ist nicht mehr geöffnet'); return; }
+        res.writeHead(200, { 'Content-Type': PARTS[fm[2]], 'Content-Length': bytes.length, 'Cache-Control': 'no-store' }).end(req.method === 'HEAD' ? undefined : bytes);
+        return;
+      }
+      if (isGet && (path === '/' || path === '/index.html')) {
+        const page = await readFile(join(root, 'index.html'), 'utf8');
+        html(200, page.replace('<head>', '<head>\n  <meta name="leggio-role" content="tablet">'));
+        return;
+      }
+      if (isGet && (path === '/styles.css' || /^\/(src|vendor)\//.test(path)) && !/%|\\|\.\./.test(path)) { await serveStatic(root, req, res, path); return; }
+      text(404, 'Nicht gefunden');
+    } catch (e) {
+      if (!res.headersSent) text(e.status || 500, e.status ? e.message : 'Fehler'); else res.destroy();
+      if (!e.status) console.error('Tablet-Server:', e);
+    }
+  }
+
+  /** Nur diese vier Dinge darf ein Tablet auslösen. */
+  function fromTablet(m) {
+    if (m.t === 'listen') toHost({ t: 'listen', on: m.on === true });
+    else if (m.t === 'jump' && piece && m.piece === piece.id && Number.isInteger(m.perfIndex) && m.perfIndex >= 0) toHost({ t: 'jump', piece: piece.id, perfIndex: m.perfIndex });
+    else if (m.t === 'doc') {
+      // Ohne Laptop nicht annehmen: das Tablet behält die Änderung und schickt sie später erneut
+      const out = host && piece && host.piece === piece.id && applyDoc(m, TABLET_FIELDS);
+      if (out) { toHost(out); toTablets(out); }
+    }
+  }
+
+  async function readObj(req, limit) {
+    let v;
+    try { v = JSON.parse((await readBody(req, limit)).toString('utf8')); } catch (e) { throw e.status ? e : httpError(400, 'Ungültiges JSON'); }
+    if (!v || typeof v !== 'object' || Array.isArray(v)) throw httpError(400, 'JSON-Objekt erwartet');
+    return v;
+  }
+
+  return { handleLocal, start, stop, status };
+}
+
+function httpError(status, message) { const e = new Error(message); e.status = status; return e; }
+
+const STYLE = 'body{font:18px/1.5 system-ui,sans-serif;margin:0;min-height:100vh;display:grid;place-items:center;background:#f4f2ee;color:#23272b}main{max-width:26rem;padding:24px;text-align:center}h1{color:#2f6f73;margin:0 0 8px}input{font:600 34px/1.2 ui-monospace,monospace;letter-spacing:.3em;width:7.5em;padding:10px 0 10px .3em;text-align:center;border:1px solid #b9b4aa;border-radius:10px;margin:12px 0}button{font:600 18px system-ui;padding:12px 28px;border:0;border-radius:10px;background:#2f6f73;color:#fff}.err{color:#a32020;min-height:1.5em}';
+const goHome = () => `<!DOCTYPE html><html lang="de"><meta charset="utf-8"><title>Leggio</title><script>location.replace('/')</script><a href="/">Weiter zu Leggio</a></html>`;
+const pairPage = (msg = '') => `<!DOCTYPE html>
+<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Leggio koppeln</title><style>${STYLE}</style></head>
+<body><main><h1>Leggio</h1><p>Auf dem Laptop im Menü „Tablet verbinden“ öffnen und den Code von dort eingeben – oder den QR-Code mit der Kamera scannen.</p>
+<form><input name="code" inputmode="numeric" autocomplete="off" maxlength="7" aria-label="Code" autofocus><br><button>Koppeln</button></form><p class="err" role="alert">${msg}</p></main>
+<script>
+document.querySelector('form').onsubmit = async (e) => {
+  e.preventDefault();
+  const err = document.querySelector('.err'); err.textContent = '';
+  try {
+    const r = await fetch('/pair', { method: 'POST', headers: { 'X-Leggio': '1', 'Content-Type': 'application/json' }, body: JSON.stringify({ code: e.target.code.value }) });
+    if (r.ok) { location.replace('/'); return; }
+    err.textContent = (await r.json()).error;
+  } catch { err.textContent = 'Laptop nicht erreichbar.'; }
+};
+</script></body></html>`;
