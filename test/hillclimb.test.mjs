@@ -27,14 +27,16 @@ test('Rezept: gültige Änderungen, Katalog-Prüfung, Hash unabhängig von der S
   const r0 = normalize(START_REZEPT);
   const { rezept, fehler, geaendert } = applyChanges(r0, [
     { pfad: 'korrektur.an', wert: 'true' },
-    { pfad: 'korrektur.modell', wert: '"claude-opus-5-6"' },
+    { pfad: 'korrektur.modell', wert: '"claude-sonnet-5-6"' },
     { pfad: 'korrektur.maxTakteProStueck', wert: '12' },
     { pfad: 'erkennung.liste', wert: '["smallHeads","smallHeads"]' },
     { pfad: 'korrektur.promptZusatz', wert: 'Watch dotted rhythms.' },
   ], kat);
   assert.deepEqual(fehler, []);
   assert.equal(geaendert.length, 5);
-  assert.equal(rezept.korrektur.modell, 'claude-opus-5-6');
+  assert.equal(r0.korrektur.modell, 'claude-opus-5-6', 'Opus korrigiert');
+  assert.equal(r0.validator.modell, 'claude-sonnet-5-6', 'Sonnet prüft');
+  assert.equal(rezept.korrektur.modell, 'claude-sonnet-5-6');
   assert.deepEqual(rezept.erkennung.liste, ['smallHeads']);
   assert.equal(r0.korrektur.an, false, 'Original bleibt unverändert');
   assert.deepEqual(diffRezept(r0, rezept, kat).length, 5);
@@ -342,7 +344,7 @@ test('Bewertung und Schätzung: Summen, Pipeline-Fehler zählen als 0 richtig, K
   assert.equal(s.stufen.erkennung.korrekt, 6);
   const prices = { 'claude-sonnet-5-6': [2, 10], 'claude-haiku-5-5': [0.1, 0.5], 'claude-opus-5-6': [4, 20], 'claude-fable-5-2': [8, 40] };
   const bew = [{ profil: { systeme: 10, verdachtAb: [12, 5, 1, 0], widersprueche: 6 } }];
-  const kor = normalize({ korrektur: { an: true } });
+  const kor = normalize({ korrektur: { an: true, modell: 'claude-sonnet-5-6' } });
   const e = estimateCost(kor, bew, prices);
   assert.equal(e.calls, 12);
   assert.ok(e.usd > 0.3 && e.usd < 1, `Sonnet-Korrektur von 12 Takten ≈ 0,5 $ (war ${e.usd})`);

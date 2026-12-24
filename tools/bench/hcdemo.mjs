@@ -214,10 +214,10 @@ export const DEMO_VORSCHLAEGE = [
   { hypothese: 'Kleine Noten fehlen: Vorschlags-Schalter einschalten.', aenderungen: [{ pfad: 'erkennung.schalter', wert: '"alle"' }] },
   { hypothese: 'Mutig: bei jedem Widerspruch homrs Lesart nehmen.', aenderungen: [{ pfad: 'konsens.modus', wert: '"zweite-immer"' }] },
   { hypothese: 'Verbleibende Widersprüche vom Schiedsrichter entscheiden lassen.', aenderungen: [{ pfad: 'schiedsrichter.an', wert: 'true' }] },
-  { hypothese: 'Stärkeres Modell für die Takt-Korrektur.', aenderungen: [{ pfad: 'korrektur.modell', wert: '"claude-opus-5-6"' }] },
+  { hypothese: 'Günstigeres Modell für die Takt-Korrektur.', aenderungen: [{ pfad: 'korrektur.modell', wert: '"claude-sonnet-5-6"' }] },
   { hypothese: 'Unsichere Lesarten verwerfen.', aenderungen: [{ pfad: 'korrektur.nurSicher', wert: 'true' }] },
   { hypothese: 'Testfall: ungültiger Pfad (muss abgelehnt werden).', aenderungen: [{ pfad: 'korrektur.gibtEsNicht', wert: '1' }] },
-  { hypothese: 'Billiger: Haiku für die Korrektur.', aenderungen: [{ pfad: 'korrektur.modell', wert: '"claude-haiku-5-5"' }] },
+  { hypothese: 'Noch billiger: Haiku für die Korrektur.', aenderungen: [{ pfad: 'korrektur.modell', wert: '"claude-haiku-5-5"' }] },
   { hypothese: 'Zweites Bild mit eingeblendeter Erkennung mitschicken.', aenderungen: [{ pfad: 'korrektur.kontext.overlay', wert: 'true' }] },
   { hypothese: 'Konsens zusätzlich nach Pixel-Befunden.', aenderungen: [{ pfad: 'konsens.modus', wert: '"regel+pixel"' }] },
 ];
