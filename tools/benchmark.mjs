@@ -54,7 +54,7 @@ import { serializeXML } from '../src/omr/edit.js';
 import { renderPdf, prescanBands, pagePng, renderAvailable } from './bench/render.mjs';
 import { loadSwitches, fullSwitches, switchesForFeatures, runAudiverisBench, PIANO_SWITCHES } from './bench/audiveris-run.mjs';
 import { scoreCandidate, evaluateDetector, sumEvaluations, featuresFromReference } from './bench/metrics.mjs';
-import { ruleDetector, pixelDetector, kiDetector, kiTargetedDetector, homrDiffDetector, arbiterDetector, createBudget, kiSystemJobs, priceOf, mergeFindings } from './bench/detectors.mjs';
+import { ruleDetector, pixelDetector, suspicionDetector, kiDetector, kiTargetedDetector, homrDiffDetector, arbiterDetector, createBudget, kiSystemJobs, priceOf, mergeFindings } from './bench/detectors.mjs';
 import { prepareStartSet, resolveSource, cutPdf } from './bench/startset.mjs';
 import { toMarkdown, toHtml, fmtPct, fmtNum, fmtUsd, fmtDelta } from './bench/report.mjs';
 
@@ -321,6 +321,8 @@ export async function runBenchmark({ dir, opts = {} }, deps = {}) {
           c.px = px;
           c.detectors.pixel = { flagged: px.flagged, findings: px.findings, headsFound: px.headsFound };
           if (px.log.length) c.alignLog = px.log;
+          const v = suspicionDetector(vr.text, pages, px);
+          c.detectors.verdacht = { flagged: v.flagged, findings: v.findings };
         } catch (e) { c.detectors.pixel = { error: e.message }; }
       }
       if (r.variants.homr?.text && target !== 'homr') {
@@ -350,7 +352,7 @@ export async function runBenchmark({ dir, opts = {} }, deps = {}) {
       estimate.total += e || 0;
     }
     if (targetedSpec) {
-      const n = cJobs.reduce((a, j) => a + new Set([...(j.c.detectors.regel?.flagged || []), ...(j.c.detectors.pixel?.flagged || []), ...(j.c.detectors['homr-diff']?.flagged || [])]).size, 0);
+      const n = cJobs.reduce((a, j) => a + new Set([...(j.c.detectors.regel?.flagged || []), ...(j.c.detectors.pixel?.flagged || []), ...(j.c.detectors.verdacht?.flagged || []), ...(j.c.detectors['homr-diff']?.flagged || [])]).size, 0);
       const e = est(n, targetedSpec, 'targeted', await priceFor(targetedSpec));
       estimate.parts.push(`KI gezielt: ${n} Takte mit ${targetedSpec} ≈ ${fmtUsd(e)}`);
       estimate.total += e || 0;
@@ -372,7 +374,7 @@ export async function runBenchmark({ dir, opts = {} }, deps = {}) {
     if (kiOn) {
       try {
         const prov = await getProvider(kiSpec);
-        const suspect = kiMode === 'verdaechtig' ? new Set([...(c.detectors.regel?.flagged || []), ...(c.detectors.pixel?.flagged || [])]) : null;
+        const suspect = kiMode === 'verdaechtig' ? new Set([...(c.detectors.regel?.flagged || []), ...(c.detectors.pixel?.flagged || []), ...(c.detectors.verdacht?.flagged || [])]) : null;
         log(`  ${r.slug}: KI-Prüfung (${kiSpec}) …`);
         const k = await kiDetector({ provider: prov, pages, px: c.px, style, budget, onlySuspect: suspect });
         c.detectors.ki = !k.checked ? { error: 'keine KI-Anfrage erfolgreich' } : { flagged: k.flagged, findings: k.findings, checkedMeasures: k.checkedMeasures, systems: k.systems, checked: k.checked, unassigned: k.unassigned, model: prov.model };
@@ -381,7 +383,7 @@ export async function runBenchmark({ dir, opts = {} }, deps = {}) {
     if (targetedSpec) {
       try {
         const prov = await getProvider(targetedSpec);
-        const suspects = mergeFindings(c.detectors.regel?.findings, c.detectors.pixel?.findings, c.detectors['homr-diff']?.findings);
+        const suspects = mergeFindings(c.detectors.regel?.findings, c.detectors.pixel?.findings, c.detectors.verdacht?.findings, c.detectors['homr-diff']?.findings);
         log(`  ${r.slug}: KI gezielt (${targetedSpec}) für ${suspects.size} Takte …`);
         const k = await kiTargetedDetector({ provider: prov, pages, px: c.px, suspects, style, budget });
         c.detectors['ki-gezielt'] = k.requested && !k.checked ? { error: 'keine KI-Anfrage erfolgreich' } : { flagged: k.flagged, findings: k.findings, requested: k.requested, checked: k.checked, model: prov.model };
@@ -418,6 +420,7 @@ export async function runBenchmark({ dir, opts = {} }, deps = {}) {
         Regel: d.regel?.flagged ? d.regel.flagged : null,
         Pixel: d.pixel?.flagged ? d.pixel.flagged : null,
         'Regel ∪ Pixel': d.regel?.flagged && d.pixel?.flagged ? union('regel', 'pixel') : null,
+        Verdacht: d.verdacht?.flagged || null,
         [`KI (${d.ki?.model || kiSpec})`]: d.ki?.flagged || null,
         'Regel ∪ Pixel ∪ KI': d.ki?.flagged && d.pixel?.flagged ? union('regel', 'pixel', 'ki') : null,
         'KI gezielt (bestätigt)': d['ki-gezielt']?.flagged || null,

@@ -115,6 +115,10 @@ Demo-Menuett: 0 Fehlalarme bei korrekter MusicXML, 3 von 3 absichtlich eingebaut
 Nebenprodukt: die **Seitenzuordnung** (welcher Takt auf welcher Seite) ergibt sich automatisch –
 am Demo identisch mit der Referenz.
 
+**Fehlerverdacht**: Taktlängen, Pixelprüfung, übersehene Köpfe, Vorzeichen und Haltebögen ergeben je Takt eine
+Zahl. Verdächtige Takte stehen in der Liste, auch wenn keine Prüfung eine einzelne Stelle nennen kann. Trefferquote und
+Grenzen: [VERDACHT.md](VERDACHT.md).
+
 **Taktlängen-Prüfung** (Regel, `src/score/rhythmcheck.js`): Jeder Takt muss rhythmisch aufgehen.
 Eine Stimme, die in 3/4 mehr als drei Viertel enthält, hat einen falsch gelesenen Notenwert, Punkt
 oder eine Triole. Das sieht die Pixelprüfung nicht. Gemeldet wird:
@@ -275,6 +279,8 @@ mit. Wer sie weitergeben will, fragt AICoevolution vorher nach einer Lizenz (z. 
 | `src/omr/staffdetect.js` | Notenlinien, Systeme, Taktstriche, Tonhöhe↔Höhe, Kopf-Nachweis |
 | `src/omr/notes.js` | MusicXML → Noten mit Lage, Beschriftungen, Textfassung für die KI |
 | `src/omr/geometry.js` | Takte ↔ Kästen, Noten platzieren, Pixelprüfung, Seitenzuordnung |
+| `src/omr/inkcheck.js`, `accnet.js` | Gegenprobe: übersehene Köpfe, Vorzeichen im Bild |
+| `src/omr/suspicion.js` | Fehlerverdacht je Takt, siehe [VERDACHT.md](VERDACHT.md) |
 | `src/omr/overlay.js` | Geisterköpfe zeichnen, Klicktreffer |
 | `src/omr/edit.js` | Korrekturen in die MusicXML schreiben |
 | `src/omr/transcription.js` | KI-Abschrift (JSON) → MusicXML |
