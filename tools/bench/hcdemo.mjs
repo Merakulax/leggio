@@ -105,7 +105,7 @@ export function demoRecognizer(state) {
 // ---------------------------------------------------------------------------------------------
 // Simulierte Pipeline-KI (kennt die Referenz; Trefferquote je Modell/Effort/Kontext fest)
 
-const TREFFER = { 'claude-haiku-5-5': 0.55, 'claude-sonnet-5-5': 0.8, 'claude-opus-5-5': 0.9 };
+const TREFFER = { 'claude-haiku-5-5': 0.55, 'claude-sonnet-5-6': 0.8, 'claude-opus-5-6': 0.9 };
 const EFFORT = { low: -0.1, medium: 0, high: 0.05 };
 const textOf = (content) => (content || []).filter((b) => b.type === 'text').map((b) => b.text).join('\n');
 
@@ -214,7 +214,7 @@ export const DEMO_VORSCHLAEGE = [
   { hypothese: 'Kleine Noten fehlen: Vorschlags-Schalter einschalten.', aenderungen: [{ pfad: 'erkennung.schalter', wert: '"alle"' }] },
   { hypothese: 'Mutig: bei jedem Widerspruch homrs Lesart nehmen.', aenderungen: [{ pfad: 'konsens.modus', wert: '"zweite-immer"' }] },
   { hypothese: 'Verbleibende Widersprüche vom Schiedsrichter entscheiden lassen.', aenderungen: [{ pfad: 'schiedsrichter.an', wert: 'true' }] },
-  { hypothese: 'Stärkeres Modell für die Takt-Korrektur.', aenderungen: [{ pfad: 'korrektur.modell', wert: '"claude-opus-5-5"' }] },
+  { hypothese: 'Stärkeres Modell für die Takt-Korrektur.', aenderungen: [{ pfad: 'korrektur.modell', wert: '"claude-opus-5-6"' }] },
   { hypothese: 'Unsichere Lesarten verwerfen.', aenderungen: [{ pfad: 'korrektur.nurSicher', wert: 'true' }] },
   { hypothese: 'Testfall: ungültiger Pfad (muss abgelehnt werden).', aenderungen: [{ pfad: 'korrektur.gibtEsNicht', wert: '1' }] },
   { hypothese: 'Billiger: Haiku für die Korrektur.', aenderungen: [{ pfad: 'korrektur.modell', wert: '"claude-haiku-5-5"' }] },

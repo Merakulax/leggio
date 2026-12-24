@@ -28,7 +28,7 @@
  * Optionen:
  *   --varianten A,B-orakel,B-vorabscan,B-alle,homr   (Standard: alle; homr nur, wenn installiert)
  *   --nur slug1,slug2         nur diese Stücke
- *   --ki <modell|aus>         Modell für die KI-Prüfung in C (Standard claude-sonnet-5-5;
+ *   --ki <modell|aus>         Modell für die KI-Prüfung in C (Standard claude-sonnet-5-6;
  *                             andere Anbieter z. B. gemini:<modell>, openai:<modell>, siehe tools/llm/providers.mjs)
  *   --ki-modus alle|verdaechtig  alle Systeme (misst den echten Recall) oder nur verdächtige wie in der App
  *   --ki-gezielt [modell]     zusätzlich: verdächtige Takte mit Takt-Ausschnitt + Befunden im Prompt
@@ -67,7 +67,7 @@ const VARIANT_TEXT = {
   'B-alle': 'Audiveris + Vorschlags-/Fingersatz-/Tremolo-Schalter immer an',
   homr: 'homr (zweite Notenerkennung, nur zum Vergleich)',
 };
-const DEFAULT_KI = 'claude-sonnet-5-5';
+const DEFAULT_KI = 'claude-sonnet-5-6';
 const DEFAULT_PRESCAN = 'claude-haiku-5-5';
 // Grobe Token-Schätzung je Anfrage (wie runCheck in studio.js)
 const EST = { ki: [2600, 900], targeted: [2200, 500], arbiter: [1500, 200] };

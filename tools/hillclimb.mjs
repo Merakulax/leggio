@@ -15,8 +15,8 @@
  *
  * Optionen:
  *   --lauf <name>            Ordner unter .leggio/hillclimb/ (Standard: Datum); ein vorhandener Lauf wird fortgesetzt
- *   --operator <modell>      Standard claude-fable-5-2; --operator-ersatz (Standard claude-opus-5-5), wenn nicht verfügbar
- *   --operator-effort high   Effort des Operators
+ *   --operator <modell>      Standard claude-fable-5-2; --operator-ersatz (Standard claude-opus-5-6), wenn nicht verfügbar
+ *   --operator-effort <e>    Effort des Operators (Standard high, beim Ersatzmodell medium)
  *   --kandidaten 3           Operatoren je Runde, parallel, jeder mit eigenem Schwerpunkt; alle Kandidaten parallel gemessen
  *   --runden 8               höchstens so viele Runden (in diesem Aufruf)
  *   --geduld 3               Abbruch nach so vielen Runden ohne Verbesserung
@@ -57,7 +57,7 @@ import { DEFAULT_OPERATOR, DEFAULT_OPERATOR_ERSATZ, SCHWERPUNKTE, OPERATOR_SYSTE
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 /** $ je 1 Mio Token [ein, aus]; ergänzt PRICES aus tools/llm/providers.mjs (Fable steht dort nicht). */
-export const EXTRA_PRICES = { 'claude-fable-5-2': [8, 40], 'claude-sonnet-5-5': [2, 10], 'claude-haiku-5-5': [0.1, 0.5], 'claude-opus-5-5': [4, 20] };
+export const EXTRA_PRICES = { 'claude-fable-5-2': [8, 40], 'claude-sonnet-5-6': [2, 10], 'claude-haiku-5-5': [0.1, 0.5], 'claude-opus-5-6': [4, 20] };
 /** Geschätzte Token je Anfrage [ein, aus] (aus inkl. Denken; vorsichtig gerechnet). */
 const EST = {
   vorabscan: [6000, 900], validator: [2600, 1200], schiedsrichter: [1600, 600],
@@ -331,7 +331,7 @@ export function schaetzung(rezept, bewertungen, prices, { operatorSpec = DEFAULT
   const varianten = [
     ['KI-Korrektur Haiku (low)', { korrektur: { an: true, modell: 'claude-haiku-5-5', effort: 'low' } }],
     ['KI-Korrektur Sonnet (medium)', { korrektur: { an: true } }],
-    ['KI-Korrektur Opus (medium)', { korrektur: { an: true, modell: 'claude-opus-5-5' } }],
+    ['KI-Korrektur Opus (medium)', { korrektur: { an: true, modell: 'claude-opus-5-6' } }],
     ['Schiedsrichter Sonnet', { schiedsrichter: { an: true } }],
     ['KI-Prüfung aller Systeme (Sonnet)', { verdacht: { ki: 'alle' } }],
   ];
@@ -476,6 +476,7 @@ export async function runHillclimb(opts = {}, deps = {}) {
   const stateFile = join(laufDir, '_state.json');
   const operatorSpec = opts.operator && opts.operator !== true ? String(opts.operator) : DEFAULT_OPERATOR;
   const ersatzSpec = opts['operator-ersatz'] && opts['operator-ersatz'] !== true ? String(opts['operator-ersatz']) : DEFAULT_OPERATOR_ERSATZ;
+  const operatorEffort = opts['operator-effort'] && opts['operator-effort'] !== true ? String(opts['operator-effort']) : null;
   const K = Math.min(SCHWERPUNKTE.length, int(opts.kandidaten, 3, 1, 'kandidaten'));
   if (num(opts.kandidaten, 3) > K) log(`Hinweis: höchstens ${SCHWERPUNKTE.length} Kandidaten je Runde (so viele Schwerpunkte gibt es).`);
   const holdoutModus = opts['holdout-modus'] === 'jede' ? 'jede' : 'ende';
@@ -590,13 +591,13 @@ export async function runHillclimb(opts = {}, deps = {}) {
     const vorschlaege = await Promise.all(Array.from({ length: K }, async (_, k) => {
       const fokus = SCHWERPUNKTE[(runde - 1 + k) % SCHWERPUNKTE.length];
       const prompt = operatorPrompt({ rezept: state.aktuell.rezept, kat, stand: state.aktuell.zeige, jeKategorie: state.jeKategorie, beispiele, historie: historieText, fokus, kostenGrenzeProStueck: num(opts['kosten-je-stueck'], 0.5), runde });
-      const req = { system: OPERATOR_SYSTEM, content: [{ type: 'text', text: prompt }], schema: operatorSchema(Object.keys(kat)), maxTokens: 32000, effort: opts['operator-effort'] && opts['operator-effort'] !== true ? String(opts['operator-effort']) : 'high' };
+      const req = { system: OPERATOR_SYSTEM, content: [{ type: 'text', text: prompt }], schema: operatorSchema(Object.keys(kat)), maxTokens: 32000, effort: operatorEffort || 'high' };
       try {
         let r;
         if (operatorFactory) r = await operatorFactory({ runde, k, fokus, prompt, rezept: state.aktuell.rezept });
         else {
           if (env.budget.spentUsd >= env.budget.limitUsd) throw new Error('Kostengrenze');
-          r = await askOperator(env.getProvider, operatorSpec, ersatzSpec, req, log);
+          r = await askOperator(env.getProvider, operatorSpec, ersatzSpec, req, log, { ersatzEffort: operatorEffort || 'medium' });
           const p = await env.getProvider(r.ersatz ? ersatzSpec : operatorSpec);
           const c = r.costUsd ?? ((r.usage?.input || 0) * (priceFor(p.model, env.prices)?.[0] || 0) + (r.usage?.output || 0) * (priceFor(p.model, env.prices)?.[1] || 0)) / 1e6;
           if (!r.gebucht) env.budget.spentUsd += c;

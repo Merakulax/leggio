@@ -27,14 +27,14 @@ test('Rezept: gültige Änderungen, Katalog-Prüfung, Hash unabhängig von der S
   const r0 = normalize(START_REZEPT);
   const { rezept, fehler, geaendert } = applyChanges(r0, [
     { pfad: 'korrektur.an', wert: 'true' },
-    { pfad: 'korrektur.modell', wert: '"claude-opus-5-5"' },
+    { pfad: 'korrektur.modell', wert: '"claude-opus-5-6"' },
     { pfad: 'korrektur.maxTakteProStueck', wert: '12' },
     { pfad: 'erkennung.liste', wert: '["smallHeads","smallHeads"]' },
     { pfad: 'korrektur.promptZusatz', wert: 'Watch dotted rhythms.' },
   ], kat);
   assert.deepEqual(fehler, []);
   assert.equal(geaendert.length, 5);
-  assert.equal(rezept.korrektur.modell, 'claude-opus-5-5');
+  assert.equal(rezept.korrektur.modell, 'claude-opus-5-6');
   assert.deepEqual(rezept.erkennung.liste, ['smallHeads']);
   assert.equal(r0.korrektur.an, false, 'Original bleibt unverändert');
   assert.deepEqual(diffRezept(r0, rezept, kat).length, 5);
@@ -44,9 +44,10 @@ test('Rezept: gültige Änderungen, Katalog-Prüfung, Hash unabhängig von der S
     { pfad: 'korrektur.maxTakteProStueck', wert: '0' },
     { pfad: 'erkennung.liste', wert: '["unbekannt"]' },
     { pfad: 'korrektur.an', wert: 'vielleicht' },
+    { pfad: 'korrektur.effort', wert: '"high"' }, // Pipeline-Schritte nur auf low oder medium
     { pfad: 'basis', wert: 'audiveris' }, // unverändert → keine Änderung, kein Fehler
   ], kat);
-  assert.equal(bad.fehler.length, 5);
+  assert.equal(bad.fehler.length, 6);
   assert.equal(bad.geaendert.length, 0);
   assert.throws(() => checkValue(kat['schiedsrichter.promptZusatz'], 'x'.repeat(2000)), /zu lang/);
   assert.equal(checkValue(kat['konsens.modus'], 'regel'), 'regel', 'enum auch ohne JSON-Anführungszeichen');
@@ -113,15 +114,20 @@ test('KI-Zwischenspeicher: Treffer kosten nichts, gleichzeitige gleiche Anfragen
 test('Operator: Ersatzmodell bei 404/403/Ablehnung, nicht bei Überlast', async () => {
   const mk = (failFor) => async (spec) => ({ model: spec, async ask() { if (failFor[spec]) throw new Error(failFor[spec]); return { data: { ok: spec }, usage: {}, costUsd: 0, model: spec }; } });
   const log = [];
-  let r = await askOperator(mk({ 'claude-fable-5-2': 'Claude-API-Fehler 404: model: claude-fable-5-2 not_found_error' }), 'claude-fable-5-2', 'claude-opus-5-5', {}, (s) => log.push(s));
-  assert.equal(r.data.ok, 'claude-opus-5-5');
+  let r = await askOperator(mk({ 'claude-fable-5-2': 'Claude-API-Fehler 404: model: claude-fable-5-2 not_found_error' }), 'claude-fable-5-2', 'claude-opus-5-6', {}, (s) => log.push(s));
+  assert.equal(r.data.ok, 'claude-opus-5-6');
   assert.match(r.ersatz, /fable.*→.*opus/);
-  r = await askOperator(mk({ 'claude-fable-5-2': 'Kein Zugriff auf claude-fable-5-2 mit diesem Claude-Schlüssel (403 permission_error): x' }), 'claude-fable-5-2', 'claude-opus-5-5', {});
-  assert.equal(r.data.ok, 'claude-opus-5-5');
-  r = await askOperator(mk({ 'claude-fable-5-2': 'Claude hat die Anfrage abgelehnt.' }), 'claude-fable-5-2', 'claude-opus-5-5', {});
-  assert.equal(r.data.ok, 'claude-opus-5-5');
-  await assert.rejects(askOperator(mk({ 'claude-fable-5-2': 'Zu viele Anfragen an Claude' }), 'claude-fable-5-2', 'claude-opus-5-5', {}), /Zu viele/);
-  r = await askOperator(mk({}), 'claude-fable-5-2', 'claude-opus-5-5', {});
+  r = await askOperator(mk({ 'claude-fable-5-2': 'Kein Zugriff auf claude-fable-5-2 mit diesem Claude-Schlüssel (403 permission_error): x' }), 'claude-fable-5-2', 'claude-opus-5-6', {});
+  assert.equal(r.data.ok, 'claude-opus-5-6');
+  r = await askOperator(mk({ 'claude-fable-5-2': 'Claude hat die Anfrage abgelehnt.' }), 'claude-fable-5-2', 'claude-opus-5-6', {});
+  assert.equal(r.data.ok, 'claude-opus-5-6');
+  // das Ersatzmodell bekommt seinen eigenen Effort
+  const efforts = [];
+  const mitEffort = async (spec) => ({ model: spec, async ask(req) { efforts.push(req.effort); if (/fable/.test(spec)) throw new Error('404 not_found_error'); return { data: {}, model: spec }; } });
+  await askOperator(mitEffort, 'claude-fable-5-2', 'claude-opus-5-6', { effort: 'high' }, () => {}, { ersatzEffort: 'medium' });
+  assert.deepEqual(efforts, ['high', 'medium']);
+  await assert.rejects(askOperator(mk({ 'claude-fable-5-2': 'Zu viele Anfragen an Claude' }), 'claude-fable-5-2', 'claude-opus-5-6', {}), /Zu viele/);
+  r = await askOperator(mk({}), 'claude-fable-5-2', 'claude-opus-5-6', {});
   assert.equal(r.data.ok, 'claude-fable-5-2');
   assert.equal(r.ersatz, undefined);
   // Prompt/Schema: nur Katalog-Pfade, keine Holdout-Angaben
@@ -334,7 +340,7 @@ test('Bewertung und Schätzung: Summen, Pipeline-Fehler zählen als 0 richtig, K
   assert.equal(s.fehlerhafteLaeufe, 1);
   assert.equal(s.stufen.konsens.repariert, 2);
   assert.equal(s.stufen.erkennung.korrekt, 6);
-  const prices = { 'claude-sonnet-5-5': [2, 10], 'claude-haiku-5-5': [0.1, 0.5], 'claude-opus-5-5': [4, 20], 'claude-fable-5-2': [8, 40] };
+  const prices = { 'claude-sonnet-5-6': [2, 10], 'claude-haiku-5-5': [0.1, 0.5], 'claude-opus-5-6': [4, 20], 'claude-fable-5-2': [8, 40] };
   const bew = [{ profil: { systeme: 10, verdachtAb: [12, 5, 1, 0], widersprueche: 6 } }];
   const kor = normalize({ korrektur: { an: true } });
   const e = estimateCost(kor, bew, prices);
@@ -348,9 +354,9 @@ test('Bewertung und Schätzung: Summen, Pipeline-Fehler zählen als 0 richtig, K
   const mitWdh = schaetzung(normalize(START_REZEPT), bew, prices, { operatorSpec: 'claude-fable-5-2', K: 3, runden: 4, wiederholShare: 0.5 });
   assert.ok(mitWdh.rundeMaxUsd > sz.rundeMaxUsd, 'Bestätigungsmessung ist in der Obergrenze enthalten');
   // Modelle mit Anbieter-Präfix haben denselben Preis
-  assert.deepEqual(priceFor('anthropic:claude-opus-5-5', prices), [4, 20]);
-  assert.deepEqual(priceFor('claude-opus-5-5', prices), [4, 20]);
-  const mitPraefix = estimateCost(normalize({ korrektur: { an: true, modell: 'anthropic:claude-sonnet-5-5' } }), bew, prices);
+  assert.deepEqual(priceFor('anthropic:claude-opus-5-6', prices), [4, 20]);
+  assert.deepEqual(priceFor('claude-opus-5-6', prices), [4, 20]);
+  const mitPraefix = estimateCost(normalize({ korrektur: { an: true, modell: 'anthropic:claude-sonnet-5-6' } }), bew, prices);
   assert.equal(mitPraefix.usd, e.usd, 'Präfix hebelt die Kostenschätzung nicht aus');
   assert.ok(schaetzung(normalize(START_REZEPT), bew, prices, { operatorSpec: 'anthropic:claude-fable-5-2' }).operatorUsd > 0.3);
   // Modell ohne Preis: als 0 $ gerechnet, aber gemeldet (Kandidaten damit warten auf --ja)

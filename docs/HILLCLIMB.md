@@ -106,13 +106,19 @@ Prompt-Zusätze allgemein zu formulieren (keine Stück- oder Taktnamen).
 
 **Operator-Modell.** Standard `claude-fable-5-2` (effort high). Ist es für den Schlüssel nicht
 freigeschaltet (404/403) oder lehnt es ab, übernimmt `--operator-ersatz` (Standard
-`claude-opus-5-5`); das steht im Bericht. Andere Modelle: `--operator anthropic:…`, `openai:…`,
+`claude-opus-5-6`, effort medium); das steht im Bericht. Andere Modelle: `--operator anthropic:…`, `openai:…`,
 `gemini:…` wie im Benchmark.
+
+**Pipeline-Modelle.** Prüfung, Schiedsrichter und Korrektur starten mit `claude-sonnet-5-6`, der Operator darf
+auf Haiku 5.5 oder Opus 5.6 wechseln. Als Effort stehen ihm nur `low` und `medium` offen. Opus 5.6 setzt
+beim Claude-Konto die übliche Datenaufbewahrung von 30 Tagen voraus; ohne sie (Zero Data Retention) lehnt die
+API das Modell ab, dann `--modelle claude-haiku-5-5,claude-sonnet-5-6` setzen.
 
 ## Kosten
 
-Preise je 1 Mio Token (Ein/Aus): Fable 5.2 8/40 $, Opus 5.5 4/20 $, Sonnet 5.5 2/10 $, Haiku 5.5
-0,10/0,50 $. Grobe Schätzung je Anfrage (inkl. Denken, eher zu hoch):
+Preise je 1 Mio Token (Ein/Aus): Fable 5.2 8/40 $, Opus 5.6 4/20 $, Sonnet 5.6 2/10 $, Haiku 5.5
+0,10/0,50 $. Grobe Schätzung je Anfrage (inkl. Denken, eher zu hoch, mit den 5.6-Modellen noch nicht
+nachgemessen):
 
 | Schritt | Anfragen | je Anfrage |
 | --- | --- | --- |
@@ -166,8 +172,8 @@ Bremsen:
 | `--train`, `--holdout` | `.leggio\korpus\…` | Benchmark-Ordner |
 | `--max-stuecke <n>` | alle | je Teil die ersten n laut Korpus-`reihenfolge` |
 | `--holdout-anteil` | 0.3 | nur beim Hash-Split ohne Korpus |
-| `--operator`, `--operator-ersatz` | `claude-fable-5-2`, `claude-opus-5-5` | Operator-Modell |
-| `--operator-effort` | high | |
+| `--operator`, `--operator-ersatz` | `claude-fable-5-2`, `claude-opus-5-6` | Operator-Modell |
+| `--operator-effort` | high, Ersatz medium | |
 | `--kandidaten` | 3 | parallele Operatoren/Kandidaten je Runde (1–8) |
 | `--runden` | 8 | höchstens so viele Runden je Aufruf |
 | `--geduld` | 3 | Abbruch nach so vielen Runden ohne Gewinn |
@@ -176,7 +182,7 @@ Bremsen:
 | `--pruef-anteil` | 0.5 | Anteil der Trainingswerke im Prüf-Teil (gilt für den ganzen Lauf) |
 | `--holdout-modus` | ende | `ende` oder `jede` (auch nach jeder Annahme) |
 | `--max-kosten`, `--frage-ab`, `--ja` | 10, 3 | Kostenbremsen |
-| `--modelle a,b,c` | Haiku, Sonnet, Opus 5.5 | Modelle, die der Operator für Pipeline-Schritte wählen darf |
+| `--modelle a,b,c` | Haiku 5.5, Sonnet 5.6, Opus 5.6 | Modelle, die der Operator für Pipeline-Schritte wählen darf |
 | `--ki-parallel` | 4 | gleichzeitige KI-Anfragen |
 | `--start <rezept.json>` | Werkseinstellung, keine KI | eigenes Start-Rezept |
 | `--timeout` | 30 | Minuten je Audiveris-Lauf |

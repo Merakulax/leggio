@@ -2,7 +2,7 @@
  * Leggio – dünne Provider-Schicht für Vision-Prüfungen (Bild + Text + JSON-Schema → JSON).
  * Damit kann ein Benchmark-Skript dieselbe Prüfung wahlweise mit Claude, OpenAI oder Gemini fahren.
  *
- *   const p = createProvider('claude-sonnet-5-5');            // oder 'openai:gpt-6.3-astra', 'gemini:gemini-3.8-flash'
+ *   const p = createProvider('claude-sonnet-5-6');            // oder 'openai:gpt-6.3-astra', 'gemini:gemini-3.8-flash'
  *   const { data, usage, costUsd, model } = await p.ask({ system, content, schema });
  *
  * content: [{ type: 'text', text }, { type: 'image', mediaType: 'image/png'|'image/jpeg', data: <Base64 ohne data:-Präfix> }]
@@ -37,6 +37,8 @@
 
 /** $ je 1 Mio Token [Eingabe, Ausgabe]. Nur Preise, die in offizieller Doku belegt sind (Standard-Tarif, kurzer Kontext). */
 export const PRICES = {
+  'claude-sonnet-5-6': [2, 10],
+  'claude-opus-5-6': [4, 20],
   'claude-sonnet-5-5': [2, 10],
   'claude-haiku-5-5': [0.1, 0.5],
   'claude-opus-5-5': [4, 20],
@@ -52,10 +54,10 @@ export const PRICES = {
 
 const PROVIDERS = { anthropic: 'anthropic', claude: 'anthropic', openai: 'openai', gemini: 'gemini', google: 'gemini' };
 
-/** 'claude-sonnet-5-5' → { provider: 'anthropic', model }; 'openai:gpt-…', 'gemini:gemini-…', 'anthropic:…'. */
+/** 'claude-sonnet-5-6' → { provider: 'anthropic', model }; 'openai:gpt-…', 'gemini:gemini-…', 'anthropic:…'. */
 export function parseModelSpec(spec) {
   const s = String(spec ?? '').trim();
-  if (!s) throw httpError(400, 'Modell fehlt (z. B. „claude-sonnet-5-5“, „openai:gpt-6.3-astra“ oder „gemini:gemini-3.8-flash“).');
+  if (!s) throw httpError(400, 'Modell fehlt (z. B. „claude-sonnet-5-6“, „openai:gpt-6.3-astra“ oder „gemini:gemini-3.8-flash“).');
   const i = s.indexOf(':');
   if (i >= 0) {
     const prefix = s.slice(0, i).toLowerCase();
@@ -104,7 +106,7 @@ function anthropicProvider({ model, apiKey, env, anthropicClient }) {
       max_tokens: maxTokens,
       ...(system ? { system } : {}),
       messages: [{ role: 'user', content: content.map(anthropicBlock) }],
-      // Effort ausdrücklich setzen: Sonnet 5.5 denkt sonst standardmäßig auf „high“ (teurer, langsamer).
+      // Effort ausdrücklich setzen: Der Standard ist je Modell verschieden (Sonnet 5.5 „high“, die 5.6-Modelle „medium“).
       output_config: { ...(effort ? { effort } : {}), format: { type: 'json_schema', schema } },
     };
     let res;
@@ -125,6 +127,8 @@ function anthropicProvider({ model, apiKey, env, anthropicClient }) {
     }
     if (res.stop_reason === 'refusal') throw httpError(422, 'Claude hat die Anfrage abgelehnt.');
     if (res.stop_reason === 'max_tokens') throw httpError(502, 'Antwort von Claude abgeschnitten (max_tokens erreicht).');
+    // Neu bei den 5.6-Modellen: Die Ausgabe hat das Schema nie erfüllt. Die Antwort ist unbrauchbar (oft halbes JSON).
+    if (res.stop_reason === 'schema_enforcement_failed') throw httpError(502, 'Antwort von Claude passt nicht zum JSON-Schema (schema_enforcement_failed) – eine neue Anfrage kann gelingen.');
     const data = parseJson(finalText(res.content), 'Claude');
     const usage = { input: res.usage?.input_tokens ?? 0, output: res.usage?.output_tokens ?? 0 };
     return { data, usage, costUsd: cost(usage, model, res.model), model: res.model ?? model };

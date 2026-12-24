@@ -9,11 +9,11 @@
  *
  * Modell einstellbar (--operator). Standard ist claude-fable-5-2; ist es auf dem Schlüssel nicht
  * verfügbar oder lehnt es ab, übernimmt das Ersatzmodell (--operator-ersatz, Standard
- * claude-opus-5-5) – das steht dann im Bericht.
+ * claude-opus-5-6, mit eigenem Effort) – das steht dann im Bericht.
  */
 
 export const DEFAULT_OPERATOR = 'claude-fable-5-2';
-export const DEFAULT_OPERATOR_ERSATZ = 'claude-opus-5-5';
+export const DEFAULT_OPERATOR_ERSATZ = 'claude-opus-5-6';
 
 export const SCHWERPUNKTE = [
   'Kostenlose Stufen zuerst: Erkennungsschalter, Basis, Konsens mit homr, Pixel-Auto-Fix. Welche Fehlerart (Stufen-Tabelle, Fehlerbeispiele) lässt sich ohne KI-Kosten reparieren?',
@@ -109,11 +109,11 @@ export function operatorPrompt(o) {
 const UNAVAILABLE = /not[_ ]found|404|does not exist|model.*(unavailable|not available|access)|permission|403|abgelehnt|422/i;
 
 /**
- * Operator fragen, mit Ersatzmodell bei Nicht-Verfügbarkeit/Ablehnung.
+ * Operator fragen, mit Ersatzmodell bei Nicht-Verfügbarkeit/Ablehnung (ersatzEffort: dessen Effort, sonst der aus req).
  * @param {(spec:string)=>Promise<{model, ask}>} getProvider
  * @returns {Promise<{data, usage, costUsd, model, ersatz?:string}>}
  */
-export async function askOperator(getProvider, spec, ersatz, req, log = () => {}) {
+export async function askOperator(getProvider, spec, ersatz, req, log = () => {}, { ersatzEffort = req.effort } = {}) {
   try {
     const p = await getProvider(spec);
     return await p.ask(req);
@@ -121,7 +121,7 @@ export async function askOperator(getProvider, spec, ersatz, req, log = () => {}
     if (!ersatz || ersatz === spec || !UNAVAILABLE.test(String(e?.message))) throw e;
     log(`  Operator ${spec} nicht nutzbar (${String(e.message).slice(0, 160)}) – Ersatz ${ersatz}`);
     const p = await getProvider(ersatz);
-    const r = await p.ask(req);
+    const r = await p.ask({ ...req, effort: ersatzEffort });
     return { ...r, ersatz: `${spec} → ${ersatz}` };
   }
 }

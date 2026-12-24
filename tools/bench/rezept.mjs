@@ -20,18 +20,19 @@ export const START_REZEPT = Object.freeze({
   konsens: { modus: 'aus' },
   autofix: { pixelTonhoehe: false, maxProTakt: 1, nurOhneKopf: true },
   verdacht: { regel: true, pixel: true, homr: true, ki: 'aus' },
-  validator: { modell: 'claude-sonnet-5-5' },
-  schiedsrichter: { an: false, modell: 'claude-sonnet-5-5', effort: 'medium', promptZusatz: '' },
+  validator: { modell: 'claude-sonnet-5-6' },
+  schiedsrichter: { an: false, modell: 'claude-sonnet-5-6', effort: 'medium', promptZusatz: '' },
   korrektur: {
-    an: false, modell: 'claude-sonnet-5-5', effort: 'medium', maxTakteProStueck: 30, minQuellen: 1,
+    an: false, modell: 'claude-sonnet-5-6', effort: 'medium', maxTakteProStueck: 30, minQuellen: 1,
     kontext: { homr: true, befunde: true, overlay: false, nachbarn: false },
     annahme: 'regel', nurSicher: false, promptZusatz: '',
   },
 });
 
-export const EFFORTS = ['low', 'medium', 'high'];
+/** Effort der Pipeline-Schritte. „high“ fehlt bewusst: Die 5.6-Modelle sollen hier auf low oder medium laufen. */
+export const EFFORTS = ['low', 'medium'];
 /** Modelle für die Pipeline-Schritte (der Operator darf nur diese wählen; --modelle erweitert). */
-export const PIPELINE_MODELLE = ['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5'];
+export const PIPELINE_MODELLE = ['claude-haiku-5-5', 'claude-sonnet-5-6', 'claude-opus-5-6'];
 
 /**
  * Was der Operator ändern darf. typ: enum | bool | int | text | liste.
