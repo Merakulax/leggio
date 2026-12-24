@@ -203,7 +203,7 @@ export function miss(score, sess, follower, { antwort = true } = {}) {
     }
     last = st.measureIndex;
     if (offen && near(st.measureIndex, tm, 1) && !offen.gefunden) { offen.gefunden = true; offen.ms = clock - offen.s.time; }
-    // Vorschlag „Bist du jetzt bei Takt …?“: stimmt er, tippt der Mensch nach 1,5 s auf Ja, sonst lässt er ihn stehen
+    // Vorschlag „Weiter bei Takt …?“: stimmt er, tippt der Mensch nach 1,5 s auf Ja, sonst lässt er ihn stehen
     const v = f.suggestion ?? -1;
     if (v >= 0) {
       const stimmt = near(perf[v].measureIndex, tm, 2);

@@ -178,7 +178,7 @@ export async function kiDetector({ provider, pages, px, style = 'engraved', budg
     const text = j.placed.map((p) => measureToText(px.extracted.measures[p.measureIndex], names)).join('\n');
     const content = [
       { type: 'text', text: 'Bild 1 – Original-Ausschnitt aus der PDF:' }, orig.image,
-      { type: 'text', text: 'Bild 2 – derselbe Ausschnitt mit eingeblendeter Erkennung (farbige Punkte = erkannte Notenköpfe, Kästen = erkannte Takte):' }, over.image,
+      { type: 'text', text: 'Bild 2 – derselbe Ausschnitt mit eingeblendeter Erkennung (farbige Punkte = erkannte Notenköpfe, kleine Felder mit Pausenzeichen = erkannte Pausen, große Kästen = erkannte Takte):' }, over.image,
       { type: 'text', text: validatePrompt({ text, style, pageInfo: `page ${j.pg.num}, system ${j.si + 1}` }) },
     ];
     const r = await askBudgeted(provider, budget, { system: STYLE_HINTS.system, content, schema: VALIDATE_SCHEMA, maxTokens: 16000, effort: 'medium' });

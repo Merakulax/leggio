@@ -242,9 +242,18 @@ test('Tablet-Server: Freigabe, Kopplung, Umfang, Nachrichten', { timeout: 20000 
   const send = (m, headers = C) => fetch(`${lan}/tablet/msg`, { method: 'POST', headers, body: JSON.stringify(m) });
   assert.equal((await send({ t: 'listen', on: true }, { Cookie: C.Cookie })).status, 403, 'ohne Kopf X-Leggio');
   await send({ t: 'config', apiKey: 'x' }); // unbekannt: verfällt
+  await send({ t: 'jump', piece: 'p1', perfIndex: 7, skip: true });
+  const j = await host.next('jump');
+  assert.deepEqual([j.perfIndex, j.skip], [7, true]);
   await send({ t: 'jump', piece: 'p1', perfIndex: -4 });
   await send({ t: 'listen', on: true });
   assert.equal((await host.next('listen')).on, true);
+  await send({ t: 'follow', piece: 'p1', mode: 'boese', range: [8, 3], extra: 1 });
+  assert.deepEqual(await host.next('follow'), { t: 'follow', piece: 'p1', range: null }, 'nur bekannte Stufen, nur gültige Bereiche');
+  await send({ t: 'follow', piece: 'p1', mode: 'hier', range: [3, 8] });
+  assert.deepEqual(await host.next('follow'), { t: 'follow', piece: 'p1', mode: 'hier', range: [3, 8] });
+  await send({ t: 'view', piece: 'p1', range: [0, 11], byHand: true });
+  assert.deepEqual(await host.next('view'), { t: 'view', piece: 'p1', range: [0, 11], byHand: true });
   await send({ t: 'doc', piece: 'p1', patch: { from: 't', n: 1, set: [item('b')], fields: { layout: { boese: 1 } } } });
   const d = await host.next('doc');
   assert.deepEqual([d.patch.set[0].id, d.patch.fields], ['b', undefined]);

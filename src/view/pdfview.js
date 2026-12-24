@@ -24,7 +24,6 @@ const THUMB_W = 260;            // Breite der Vorschaubilder (px)
 const THUMB_RANGE = 24;         // Vorschaubilder für so viele Seiten vor und hinter der aktuellen
 const GAP = 16;        // Abstand zwischen zwei Seiten (px)
 const PAD = 8;         // Rand um die Seiten (px)
-const BARS = 60;       // Höhe, die eine Leiste oben bzw. unten verdeckt (px); wie --bars in styles.css
 const MAX_SPREAD = 3;  // höchstens so viele Seiten nebeneinander (Seiten: auto)
 const USER_SCROLL_HOLD_MS = 2500; // nach eigenem Scrollen so lange nicht automatisch mitscrollen
 
@@ -51,7 +50,8 @@ export class PdfView {
     this.rows = [];            // Zeilenmodus: { el, layer, hl, dbg, cells, width, height, firstMeasureIndex, drawn }
     this.layoutData = null;    // Takt-Layout (Seitenanteile), siehe src/score/layout.js
     this.debug = false;
-    this.barsInset = false;    // Platz für die Leisten freihalten (beim Schreiben)
+    this.inset = { top: 0, bottom: 0 }; // Platz für sichtbare Leisten (px)
+    this._fitH = 0;            // Höhe, auf die eingepasst wurde; bleibt beim Vergrößern stehen
     this.labelFor = (mi) => String(mi + 1);
     this.highlight = null;
     this._queue = [];
@@ -195,16 +195,41 @@ export class PdfView {
     pane.scrollTop += r.top + near.fy * r.height - (y + dy);
   }
 
-  /** Beim Schreiben verdecken die Leisten Noten: dann lässt sich das Blatt um ihre Höhe verschieben. */
-  setBarsInset(on) {
-    if (this.barsInset === !!on) return;
-    this.barsInset = !!on;
-    if (!this.doc || this.continuous) return;
-    const s = this.spreads[this.pager.index]?.slots[0];
-    const before = s?.el.getBoundingClientRect().top;
-    for (const sp of this.spreads) this._paneClasses(sp);
-    this._homeOthers();
-    if (s) this.scroller.scrollTop += s.el.getBoundingClientRect().top - before; // Noten bleiben, wo sie waren
+  /**
+   * Platz für die Leisten freihalten (Höhen in px, 0 = nichts zu sehen). Eingepasste Blätter werden dafür
+   * etwas kleiner, damit nie eine Notenzeile unter einer Leiste liegt.
+   */
+  setBarsInset(top, bottom) {
+    if (this.inset.top === top && this.inset.bottom === bottom) return;
+    const moved = top - this.inset.top;
+    this.inset = { top, bottom };
+    this.stage.style.top = `${top}px`;
+    this.stage.style.bottom = `${bottom}px`;
+    if (!this.doc) return;
+    if (this.continuous || this._tall) {
+      // Größe bleibt. Die Noten stehen still, außer am Anfang: da soll die erste Zeile unter der Leiste hervorkommen
+      const sc = this.scroller;
+      if (sc.scrollTop > 1) sc.scrollTop += moved;
+      if (!this.continuous) return;
+      this._onRowsScroll();
+      return;
+    }
+    const el = this.spreads[this.pager.index]?.el;
+    const before = el?.firstElementChild?.getBoundingClientRect();
+    this.layout();
+    this._growFrom(el, before);
+  }
+
+  /** Größenwechsel des Blatts kurz überblenden (nur Transform, das macht der Compositor allein). */
+  _growFrom(el, before) {
+    const now = el?.firstElementChild?.getBoundingClientRect();
+    if (!now?.width || !before?.width || !el.animate || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const box = el.getBoundingClientRect(), f = before.width / now.width;
+    const ox = now.left - box.left, oy = now.top - box.top;
+    el.animate([
+      { transformOrigin: `${ox}px ${oy}px`, transform: `translate(${before.left - now.left}px, ${before.top - now.top}px) scale(${f})` },
+      { transformOrigin: `${ox}px ${oy}px`, transform: 'none' },
+    ], { duration: 160, easing: 'ease-out' });
   }
 
   /** Takt-Layout setzen (oder entfernen). Baut den Zeilenmodus neu und zeichnet Markierung/Rahmen. */
@@ -225,8 +250,7 @@ export class PdfView {
   scrollStep(dir) {
     const st = this.scroller;
     const max = st.scrollHeight - st.clientHeight;
-    // beim Schreiben ist jedes Blatt um die Leistenhöhe verschiebbar – das zählt nicht als Scrollen
-    if (max <= (this.barsInset && !this._tall ? 2 * BARS + 4 : 4)) return false;
+    if (max <= 4) return false;
     if (dir > 0 && st.scrollTop >= max - 4) return false;
     if (dir < 0 && st.scrollTop <= 4) return false;
     st.scrollBy({ top: dir * st.clientHeight * 0.85, behavior: 'smooth' });
@@ -265,14 +289,21 @@ export class PdfView {
     this._buildPages();
   }
 
+  /** Platz ohne Rücksicht auf Leisten: Seitenzahl und Zeilenumbruch sollen beim Einblenden nicht springen. */
   _avail() {
     return { w: Math.max(100, this.host.clientWidth - 2 * PAD), h: Math.max(100, this.host.clientHeight - 2 * PAD) };
+  }
+
+  /** Höhe zum Einpassen eines Blatts, zwischen den Leisten. Vergrößert bleibt der letzte Wert. */
+  _fitHeight() {
+    if (this.zoom <= 1 || !this._fitH) this._fitH = Math.max(100, this._avail().h - this.inset.top - this.inset.bottom);
+    return this._fitH;
   }
 
   /** CSS-Größe einer Seite im aktuellen Layout. */
   _cssSize(page, count) {
     const ps = this.pageSizes[page - 1];
-    const { w, h } = this._avail();
+    const { w } = this._avail(), h = this._fitHeight();
     const colW = (w - (count - 1) * GAP) / count;
     let scale = this.fit === 'width' ? colW / ps.w : Math.min(h / ps.h, colW / ps.w);
     scale *= this.zoom || 1;
@@ -314,7 +345,7 @@ export class PdfView {
         s.w = size.w; s.h = size.h;
       }
     }
-    if (!same) for (const sp of this.spreads) sp.pane.scrollTop = this._homeTop();
+    if (!same) for (const sp of this.spreads) sp.pane.scrollTop = 0;
     this.pager.realign();
     this.page = this.spreads[this.pager.index]?.pages[0] || 1;
     this._fill();
@@ -327,7 +358,6 @@ export class PdfView {
 
   _paneClasses(sp) {
     sp.pane.classList.toggle('scrolls', this._tall);
-    sp.pane.classList.toggle('bars-inset', this.barsInset);
   }
 
   _makeSlot(page) {
@@ -355,11 +385,8 @@ export class PdfView {
 
   _homeOthers() {
     if (this.busy) { this._homeT = setTimeout(() => this._homeOthers(), 450); return; }
-    this.spreads.forEach((s, k) => { if (k !== this.pager.index) { s.pane.scrollLeft = 0; s.pane.scrollTop = this._homeTop(); } });
+    this.spreads.forEach((s, k) => { if (k !== this.pager.index) { s.pane.scrollLeft = 0; s.pane.scrollTop = 0; } });
   }
-
-  /** Ruhelage eines Blatts: beim Schreiben um die Leiste verschoben, sonst ganz oben. */
-  _homeTop() { return this.barsInset && !this._tall ? BARS : 0; }
 
   _near(k) { return Math.abs(k - this.pager.index) <= 1; }
 
@@ -520,6 +547,7 @@ export class PdfView {
     // Bildschirmtastatur beim Notizschreiben: Noten nicht neu aufbauen, sonst verliert das Textfeld den Fokus
     if (w === this._lastSize.w && document.activeElement?.isContentEditable) return;
     this._lastSize = { w, h };
+    this._fitH = 0;
     if (!this.doc) return;
     if (!this.continuous) this.pager.realign();
     clearTimeout(this._resizeTimer);

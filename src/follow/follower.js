@@ -61,7 +61,7 @@ const DEFAULTS = {
   lostBoost: 2,          // restarts are likelier once tracking is lost …
   searchBoost: 5,        // … and after a reset
   pauseBoost: 1,         // … and after a pause
-  rangeBoost: 2, rangeEndBoost: 2, // … and while one passage is practised, above all in its last two bars
+  rangeBoost: 2,         // … and while one passage is practised
   // when the reported place moves: log odds of the new neighbourhood against the rest, for `hold` notes in a row
   oddsNear: 1, oddsView: 2, oddsFar: 3, oddsSearch: 0.5, runSearch: 3,
   holdNear: 1, holdView: 1, holdFar: 2,
@@ -435,7 +435,7 @@ export class ScoreFollower {
       let h = P.restart;
       if (!this.everAnchored) h += o.searchBoost; else if (!this.anchored) h += o.lostBoost;
       if (t - this.lastNoteTime > 1000 + 60000 / this.tempo) h += o.pauseBoost;
-      if (this.range) h += o.rangeBoost + (this.meas[this.r] >= this.range[1] - 1 ? o.rangeEndBoost : 0);
+      if (this.range) h += o.rangeBoost;
       const base = exp(Math.min(-0.5, h));
       const lo = this.r - maxBack;
       const hi = this.r + maxSkip;
@@ -532,7 +532,7 @@ export class ScoreFollower {
       const rivals = this.everAnchored ? o.rivals * o.rivalsDecay ** this.gone : o.rivalsSearch;
       const odds = Math.log((m + 1e-9) / (stay + rivals * Math.max(0, 1 - m - stay) + 1e-9));
       const bars = Math.abs(this.bar[far] - this.bar[r]);
-      const near = bars <= o.nearBars && (!this.view || this._inView(far) || !this._inView(r));
+      const near = !!this.range || bars <= o.nearBars && (!this.view || this._inView(far) || !this._inView(r));
       const view = near || this._inView(far);
       const search = !this.everAnchored; // after a reset nothing speaks for the current place
       const need = (search ? o.oddsSearch : near ? o.oddsNear : view ? o.oddsView : o.oddsFar) + o.certainty;

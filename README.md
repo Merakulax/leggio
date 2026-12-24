@@ -62,10 +62,12 @@ selbst umblättern. Die Zuordnung wird mit den Annotationen gespeichert.
 | → Bild↓ Leertaste | weiterblättern (auch Bluetooth-Pedal) |
 | ← Bild↑ | zurückblättern |
 | Enter | Zuhören starten/stoppen |
-| H | „Hier bin ich“: Takt anklicken, Verfolgung springt dorthin |
+| H | „Hier bin ich“: Takt anklicken, Verfolgung und Simulator springen dorthin; kommt der Takt mehrfach vor, den Durchgang wählen |
+| B | Mithören einstellen: wie leicht die Stelle springt, Übebereich |
 | G, dann 1–5 | Fingersatz setzen |
 | N | Notiz setzen |
 | S / R | Stift / Radierer |
+| A | Auswählen: vorhandene Annotationen verschieben, ändern, löschen |
 | Strg+Z / Strg+Y | Annotation rückgängig / wiederholen |
 | Entf / Rechtsklick | Annotation löschen |
 | + / − | Zoom (MusicXML) |
@@ -86,9 +88,10 @@ Simulator ─────────────────────┘    
   spektralen Fluss, Tonhöhen über harmonische Summen mit Unterdrückung von Obertönen. Der Follower meldet
   die als Nächstes erwarteten Töne zurück (informierte Erkennung), das verbessert Akkorde und Bass deutlich.
   Latenz ~110 ms (Bass ~200 ms), CPU ~2–3 % eines Kerns.
-- **Score Following** (`src/follow/follower.js`): Viterbi-Strahlsuche über die gespielte Reihenfolge der
-  Anschlagsgruppen, toleriert falsche, fehlende und zusätzliche Töne sowie Oktavfehler; Neuorientierung
-  (Sprung) nur nach mehreren passenden Tönen. Tempo wird laufend geschätzt.
+- **Score Following** (`src/follow/follower.js`): Wahrscheinlichkeitsverteilung über alle Stellen, die jeder Ton
+  fortschreibt; toleriert falsche, fehlende und zusätzliche Töne sowie Oktavfehler. Die Stelle springt erst, wenn das Ziel
+  klar wahrscheinlicher ist, je weiter weg, desto klarer. Einstellbar („Bleib hier“, „Üben“, „Spring mit“, Übebereich),
+  Messwerte: [docs/MITHOEREN.md](docs/MITHOEREN.md). Tempo wird laufend geschätzt.
 - **Blätterlogik** (`src/turn/pageturner.js`): blättert, wenn die nächste gespielte Stelle auf einer anderen
   Seite liegt und weniger als *Vorlauf* Schläge fehlen; nie bei geringer Sicherheit; nach manuellem
   Blättern 4 s Sperre.
@@ -105,10 +108,10 @@ richtigem Takt (±1):
 |---|---|
 | sauber gespielt, Rubato, Tempo 0,6–1,6× | 100 % / 100 % |
 | 10 % falsche + fehlende + zusätzliche Töne | 100 % / 100 % |
-| audio-ähnlich (Oktavfehler, Akkordlücken) | 99,8 % / 100 % |
+| audio-ähnlich (Oktavfehler, Akkordlücken) | 99,9 % / 100 % |
 | 5 s Pause | 100 % / 100 % |
-| 8 Takte zurück springen (Üben) | 97,6 % / 98,6 % |
-| Einstieg mitten im Stück (Takt 17) | 98,8 % / 82,6 %* |
+| 8 Takte zurück springen (Üben) | 97,3 % / 97,0 % |
+| Einstieg mitten im Stück (Takt 17) | 99,1 % / 82,2 %* |
 
 \* Im Rondo ist Takt 17 notengleich mit Takt 1; die App bleibt dort, bis sich die Musik unterscheidet.
 Bei 140 simulierten Seitenwechseln pro Szenario: kein Blättern verpasst, keins zu viel, keins zu früh.
@@ -130,6 +133,7 @@ npm test                      # Tests (node --test)
 node tools/omr-batch.mjs <ordner> [--jazz]  # PDFs stapelweise mit Audiveris erkennen
 node tools/pruefstand.mjs holen|regeln|selbsttest|vergleich  # Noten-Einlesen an geprüften Referenznoten messen
 node tools/eval-follower.mjs  # Follower-Metriken
+node tools/eval-uebung.mjs    # wie oft die Verfolgung beim Üben falsch springt
 node tools/eval-detector.mjs  # Detektor-Metriken
 node tools/make-samples.mjs   # Demo-Stücke neu erzeugen
 ```
@@ -143,5 +147,6 @@ Dazu serverseitig `@anthropic-ai/sdk` (nur für die optionale KI-Prüfung; `star
 - Im PDF-Modus keine Takt-Markierung auf der Seite, nur ein Balken; Takt-Positionen im PDF sind unbekannt.
 - Notengleiche Passagen sind nicht unterscheidbar, bis die Musik abweicht.
 - Verzierungen, Triller, Vorschläge werden nicht ausgeschrieben (gelten als Zusatztöne).
+- „Ohne Wiederholungen spielen“ (Menü, gilt pro Stück) lässt Wiederholungszeichen aus und nimmt die letzte Klammer; D.C./D.S. wird weiter gespielt.
 - Verschachtelte Wiederholungen nicht unterstützt; D.C./D.S. nur an Taktgrenzen.
 - Sprache im Raum erzeugt falsche Töne.

@@ -137,7 +137,8 @@ export function createTablet(app) {
       if (connected) link.send({ t: 'doc', piece: piece.id, patch });
     },
     listen(on) { return connected && link.send({ t: 'listen', on }); },
-    jump(perfIndex) { return !!piece && connected && link.send({ t: 'jump', piece: piece.id, perfIndex }); },
+    /** perfIndex gilt nur für denselben Ablauf, daher `skip` (ohne Wiederholungen) dazu */
+    jump(perfIndex, skip) { return !!piece && connected && link.send({ t: 'jump', piece: piece.id, perfIndex, skip: !!skip }); },
     /** Mithören einstellen: { mode } | { range } | { refuse } */
     follow(m) { return !!piece && connected && link.send({ t: 'follow', piece: piece.id, ...m }); },
     /** Welche Takte hier gerade zu sehen sind; der Laptop sucht dort zuerst. */

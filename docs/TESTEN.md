@@ -29,7 +29,12 @@ läuft mit und blättert kurz vor Seitenende. Darauf achten:
 - **Ton:** Lautsprecher-Knopf neben dem Tempo-Regler schaltet den Ton ohne Neustart. Lautstärke und
   Ausgabegerät (z. B. Kopfhörer) stehen unter Einstellungen → Simulator. Knackt oder stottert es?
 - **Tempo:** Regler in der Statusleiste ziehen. Folgt die Markierung, blättert sie trotzdem rechtzeitig?
+- **Durchgang:** „Hier bin ich“ (H) → einen Takt der Wiederholung antippen → „2. Durchgang“, auch während der
+  Simulator läuft: Er spielt dort weiter. Menü → „Ohne Wiederholungen spielen“: jeder Abschnitt nur einmal.
 Wenn das nicht geht, liegt es nicht am Klavier.
+
+- **Mithören:** Knopf neben „Simulator“ (B) → „Takt 5 bis 8“ eintragen: der Simulator wiederholt die Stelle, die Markierung
+  bleibt darin. „Bleib hier“ wählen, am Klavier weit weg weiterspielen: es kommt eine Nachfrage statt eines Sprungs.
 
 ### A2. Noten-Ordner und PDF-Ansicht
 Startseite: Erscheinen die Dateien aus dem Noten-Ordner? Neben jeder PDF steht „einlesen“ (noch
@@ -72,7 +77,12 @@ Bisher nur mit nachgebildetem Touchscreen geprüft, nicht auf einem echten Gerä
 - **Stift** (Werkzeug „Stift“): Stift oder Marker, Farbe, Dicke wählen und schreiben. Hängt die Linie hinterher?
 - **S Pen**, falls vorhanden: Er schreibt sofort, auch bei „Ansehen“. Hinterlässt der aufliegende Handballen Striche?
   Radiert die Seitentaste? Danach wischen Finger nur noch; das lässt sich in der Stift-Leiste umstellen.
-- **Radierer, Rückgängig**: über die Leiste. Fingersatz oder Notiz antippen zeigt A−, A+ und Löschen.
+- **Leisten:** Ist bei jedem Werkzeug die erste Notenzeile ganz zu sehen, hoch und quer?
+- **Fingersatz, Notiz:** kurz tippen setzt, auch dicht neben Vorhandenem. Finger kurz liegen lassen: Eine Lupe zeigt die
+  Stelle, schieben zielt, loslassen setzt. Kommt die Lupe zu früh (beim Tippen) oder zu spät?
+- **Auswählen** (unten in der Leiste): Nur hier fasst man Vorhandenes an. Antippen zeigt A−, A+ und Löschen, ziehen
+  verschiebt. Trifft man die richtige, wenn zwei dicht beieinander liegen?
+- **Radierer, Rückgängig:** über die Leiste.
 Zurückmelden: Tablet-Modell, Browser, Stück (Scan oder Druck).
 
 ### B. Blattwender mit Mikrofon am Klavier
@@ -117,6 +127,9 @@ Darauf achten:
   Hälse können als falsche Taktstriche erkannt werden (bekanntes Problem, siehe Screenshot-Review). Wie viele Fehler stehen in der Prüfliste, und sind es echte?
 - Fehler, die **nicht** gemeldet werden (Stichprobe mit Blinken).
 - KI-Prüfung: Sind die Meldungen richtig? Wie stimmen die angezeigten Kosten?
+- Übersicht der Vorschläge: Stimmen die als „Sicher“ eingestuften wirklich? Bitte die ersten 20 bis 30 trotzdem
+  gegen den Druck halten; ein falscher „sicherer“ Vorschlag ist die wichtigste Rückmeldung.
+- Takt bearbeiten (Taste **E**): eine Pause ergänzen, einen Notenwert ändern, einen Akkordton setzen.
 - Korrekturvorschläge (kommen nach der KI-Prüfung von selbst): Zeigen die drei Bilder wirklich
   denselben Takt? Stimmt „Nach der Korrektur“ mit dem Druck überein? Einen Vorschlag mit **Enter**
   bestätigen, mit **Strg+Z** zurücknehmen, einen ablehnen. Danach die MusicXML im Noten-Ordner prüfen.

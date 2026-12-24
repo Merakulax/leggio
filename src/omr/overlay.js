@@ -16,7 +16,7 @@ export const COLORS = {
   nohead: [205, 40, 40],     // Rot: kein Kopf an der Stelle
   edited: [40, 90, 220],     // Blau: von Hand korrigiert
   claude: [150, 60, 190],    // Violett: von der KI-Prüfung gemeldet
-  rest: [120, 120, 120],
+  rest: [150, 95, 45],       // Braun: Pause, wird nicht gegen das Bild geprüft
   none: [28, 132, 120],
 };
 
@@ -57,11 +57,11 @@ export function drawOverlay(ctx, placed, opts = {}) {
       const staff = pm.staves[n.staff];
       if (!staff) continue;
       if (n.rest) {
-        if (!opts.labels) continue;
-        ctx.fillStyle = rgba(COLORS.rest, alpha * 0.8);
-        ctx.font = `${Math.round(s * 1.1)}px system-ui, sans-serif`;
-        ctx.textBaseline = 'middle';
-        ctx.fillText('𝄽', n.x - s * 0.3, (staff.top + staff.bottom) / 2);
+        if (!n.note?.hidden) drawRest(ctx, n, s, opts.edited?.has(n.id) ? COLORS.edited : COLORS.rest, alpha);
+        if (opts.selected === n.id) {
+          ctx.lineWidth = Math.max(2, s * 0.16); ctx.strokeStyle = rgba(COLORS.edited, 1);
+          roundRect(ctx, n.x - s * 1.2, n.y - s * 2, s * 2.4, s * 4, s * 0.4); ctx.stroke();
+        }
         continue;
       }
       const kind = opts.edited?.has(n.id) ? 'edited' : (n.check || 'none');
@@ -106,6 +106,46 @@ export function drawOverlay(ctx, placed, opts = {}) {
       }
     }
   }
+  ctx.restore();
+}
+
+/**
+ * Pause als farbiges Zeichen in einem hellen Feld. Das Feld macht sie auch dann sichtbar, wenn sie
+ * genau auf der gedruckten Pause liegt. Selbst gezeichnet, weil nicht jede Schrift Pausenzeichen hat.
+ */
+function drawRest(ctx, n, s, col, alpha) {
+  const type = n.note.measureRest || !n.note.type ? 'whole' : n.note.type;
+  const hooks = { eighth: 1, '16th': 2, '32nd': 3, '64th': 4, '128th': 5 }[type] || 0;
+  const block = type === 'whole' || type === 'half' || type === 'breve';
+  const { x, y } = n, dots = n.note.dots || 0;
+  const hw = block ? s * 0.95 : s * 0.75, hh = block ? s * 0.8 : s * (hooks > 2 ? 0.95 + hooks * 0.45 : 1.6);
+  ctx.save();
+  roundRect(ctx, x - hw, y - hh, hw * 2 + dots * s * 0.5, hh * 2, s * 0.3);
+  ctx.fillStyle = rgba(col, alpha * 0.22); ctx.fill();
+  ctx.lineWidth = Math.max(1, s * 0.09); ctx.strokeStyle = rgba(col, alpha * 0.9); ctx.stroke();
+  ctx.fillStyle = ctx.strokeStyle = rgba(col, alpha);
+  const dot = (cx, cy, r) => { ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill(); };
+  if (type === 'breve') ctx.fillRect(x - s * 0.3, y - s * 0.5, s * 0.6, s);
+  else if (type === 'whole') ctx.fillRect(x - s * 0.6, y, s * 1.2, s * 0.5);  // hängt an der Linie
+  else if (type === 'half') ctx.fillRect(x - s * 0.6, y - s * 0.5, s * 1.2, s * 0.5); // liegt auf der Linie
+  else if (hooks) {
+    const top = y - s * (hooks * 0.5), bottom = y + s * (hooks * 0.5 + 0.5);
+    const at = (py) => x + s * 0.45 - ((py - top) / (bottom - top)) * s * 0.6;
+    ctx.lineWidth = Math.max(1.5, s * 0.15);
+    line(ctx, at(top), top, at(bottom), bottom);
+    for (let i = 0; i < hooks; i++) {
+      const hy = top + i * s;
+      dot(at(hy) - s * 0.7, hy + s * 0.05, s * 0.2);
+      ctx.beginPath(); ctx.moveTo(at(hy) - s * 0.7, hy + s * 0.2); ctx.quadraticCurveTo(at(hy) - s * 0.25, hy + s * 0.4, at(hy), hy); ctx.stroke();
+    }
+  } else { // Viertel (und Unbekanntes)
+    ctx.lineWidth = Math.max(1.5, s * 0.24); ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(x - s * 0.25, y - s * 1.35); ctx.lineTo(x + s * 0.3, y - s * 0.65); ctx.lineTo(x - s * 0.25, y - s * 0.05); ctx.lineTo(x + s * 0.35, y + s * 0.65);
+    ctx.quadraticCurveTo(x - s * 0.55, y + s * 0.4, x + s * 0.05, y + s * 1.3);
+    ctx.stroke();
+  }
+  for (let i = 0; i < dots; i++) dot(x + s * (0.8 + i * 0.5), y - s * 0.25, s * 0.16);
   ctx.restore();
 }
 

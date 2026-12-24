@@ -338,7 +338,7 @@ export function createTabletShare({ root, cfgDir, port, serveStatic, readBody, a
   /** Nur diese Dinge darf ein Tablet auslösen. */
   function fromTablet(m) {
     if (m.t === 'listen') toHost({ t: 'listen', on: m.on === true });
-    else if (m.t === 'jump' && piece && m.piece === piece.id && Number.isInteger(m.perfIndex) && m.perfIndex >= 0) toHost({ t: 'jump', piece: piece.id, perfIndex: m.perfIndex });
+    else if (m.t === 'jump' && piece && m.piece === piece.id && Number.isInteger(m.perfIndex) && m.perfIndex >= 0) toHost({ t: 'jump', piece: piece.id, perfIndex: m.perfIndex, skip: m.skip === true });
     else if (m.t === 'follow' && piece && m.piece === piece.id) {
       const out = { t: 'follow', piece: piece.id };
       if (['hier', 'ueben', 'frei'].includes(m.mode)) out.mode = m.mode;

@@ -395,8 +395,22 @@ export function parseMusicXML(text, opts = {}) {
   }
   for (const m of measures) m.endingIsLast = !!m.ending && Math.max(...m.ending) === groupMax.get(m.endingGroup);
 
-  const order = unfoldMeasureOrder(measures, opts);
+  return {
+    title: title || '',
+    divisionsNote: 'beats are quarter notes',
+    measures,
+    events,
+    ...performanceFrom(measures, events, unfoldSteps(measures, opts)),
+    tempoBpm: tempoBpm || opts.defaultTempo || 100,
+  };
+}
 
+/**
+ * Performed order as onsets and measures.
+ * `performanceMeasures[k].perfIndex` is the first onset at or after the start of that performed measure.
+ * @param {Array<{measureIndex:number, after?:string}>} steps  from unfoldSteps
+ */
+export function performanceFrom(measures, events, steps) {
   const firstEventOfMeasure = new Array(measures.length + 1).fill(0);
   {
     let e = 0;
@@ -409,24 +423,16 @@ export function parseMusicXML(text, opts = {}) {
   const performance = [];
   const performanceMeasures = [];
   let perfBeat = 0;
-  for (const mi of order) {
-    performanceMeasures.push({ measureIndex: mi, perfBeat });
+  for (const step of steps) {
+    const mi = step.measureIndex;
+    performanceMeasures.push({ ...step, perfBeat, perfIndex: performance.length });
     for (let e = firstEventOfMeasure[mi]; e < firstEventOfMeasure[mi + 1]; e++) {
       performance.push({ eventId: events[e].id, perfBeat: perfBeat + events[e].beatInMeasure, measureIndex: mi });
     }
     perfBeat += measures[mi].beats;
   }
 
-  return {
-    title: title || '',
-    divisionsNote: 'beats are quarter notes',
-    measures,
-    events,
-    performance,
-    performanceMeasures,
-    totalPerfBeats: perfBeat,
-    tempoBpm: tempoBpm || opts.defaultTempo || 100,
-  };
+  return { performance, performanceMeasures, totalPerfBeats: perfBeat };
 }
 
 /**
@@ -434,9 +440,16 @@ export function parseMusicXML(text, opts = {}) {
  * Conventions: jump marks act at the end of their measure (segno/coda mark its beginning);
  * after a D.C./D.S. repeats are not taken again and only the last volta is played.
  * @param {Array} measures
+ * @param {{maxPerformedMeasures?:number, skipRepeats?:boolean}} [opts]  skipRepeats: ignore repeat signs and
+ *   play only the last volta; D.C./D.S. are still followed, they belong to the form of the piece
  * @returns {number[]}
  */
 export function unfoldMeasureOrder(measures, opts = {}) {
+  return unfoldSteps(measures, opts).map((s) => s.measureIndex);
+}
+
+/** Like unfoldMeasureOrder, but marks measures played after a jump: `after: 'dacapo' | 'dalsegno'`. */
+export function unfoldSteps(measures, opts = {}) {
   const M = measures.length;
   const order = [];
   const maxLen = opts.maxPerformedMeasures || Math.max(2000, M * 20);
@@ -445,7 +458,8 @@ export function unfoldMeasureOrder(measures, opts = {}) {
   let i = 0;
   let repStart = 0;
   let pass = 1;
-  let afterJump = false;
+  let afterJump = null; // 'dacapo' | 'dalsegno'
+  const once = !!opts.skipRepeats;
   let codaTaken = false;
   while (i < M && order.length < maxLen) {
     const m = measures[i];
@@ -453,13 +467,13 @@ export function unfoldMeasureOrder(measures, opts = {}) {
     const jump = m.jump || {};
     if (rep.forward && repStart !== i) { repStart = i; pass = 1; }
     if (m.ending) {
-      const play = afterJump ? m.endingIsLast : (m.ending.includes(pass) || (m.endingIsLast && pass > Math.max(...m.ending)));
+      const play = afterJump || once ? m.endingIsLast : (m.ending.includes(pass) || (m.endingIsLast && pass > Math.max(...m.ending)));
       if (!play) { i++; continue; }
     }
-    order.push(i);
+    order.push(afterJump ? { measureIndex: i, after: afterJump } : { measureIndex: i });
     if (afterJump && jump.fine) break;
     if (afterJump && jump.tocoda && codaIndex >= 0 && !codaTaken) { codaTaken = true; i = codaIndex; continue; }
-    if (rep.backward && !afterJump) {
+    if (rep.backward && !afterJump && !once) {
       let times = rep.times > 0 ? rep.times : 2;
       if (m.ending) times = Math.max(times, Math.max(...m.ending) + (m.endingIsLast ? 0 : 1));
       if (pass < times) { pass++; i = repStart; continue; }
@@ -469,8 +483,8 @@ export function unfoldMeasureOrder(measures, opts = {}) {
       pass = 1;
       repStart = i + 1;
     }
-    if (!afterJump && jump.dacapo) { afterJump = true; i = 0; repStart = 0; pass = 1; continue; }
-    if (!afterJump && jump.dalsegno) { afterJump = true; i = segnoIndex >= 0 ? segnoIndex : 0; repStart = i; pass = 1; continue; }
+    if (!afterJump && jump.dacapo) { afterJump = 'dacapo'; i = 0; repStart = 0; pass = 1; continue; }
+    if (!afterJump && jump.dalsegno) { afterJump = 'dalsegno'; i = segnoIndex >= 0 ? segnoIndex : 0; repStart = i; pass = 1; continue; }
     i++;
   }
   return order;

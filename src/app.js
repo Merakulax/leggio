@@ -15,6 +15,7 @@ import { validLayout, hitMeasure, pageMapFromLayout, layoutCoverage, describeLay
 import {
   BEAT_UNITS, quarterBpm, convertTempo, unitKey, parseUnitKey, unitGlyph, unitName, unitQuarters, defaultTempo, roundBpm,
 } from './score/tempo.js';
+import { applyPlayOrder, hasRepeats, passesOf, nearestPass } from './score/passes.js';
 import { normalizeTempo } from './annot/storage.js';
 import { createFollowPanel } from './view/followpanel.js';
 import { createHost } from './remote/host.js';
@@ -255,6 +256,7 @@ async function loadScore({ pdf, xml, xmlKeep = false, pageMapDefault = null, rem
       view.setLayout({ fit: settings.fit, spread: settings.spread, zoom: settings.fit === 'rows' ? settings.rowZoom || 1 : settings.pdfZoom || 1 });
       S.view = view; S.kind = 'pdf';
       body.dataset.view = 'pdf';
+      syncBars();
       await view.load(pdf.bytes);
       if (token !== S.pending) return;
       S.doc = remote ? normalizeDoc(remote, pdfFile) : loadAnnotationDoc(pdfFile.hash, pdfFile.name);
@@ -366,9 +368,11 @@ function destroyView() {
 function showEmpty() {
   stopListening();
   destroyView();
+  hidePassMenu();
   S.kind = 'empty'; S.score = null; S.doc = null; S.follower = null; S.turner = null;
   S.layout = null; S.layoutStatus = 'none'; S.layoutError = ''; S.layoutJob = null; S.tempo = null; S.lastClick = null;
   updateTempoUi();
+  updateRepeatsUi();
   body.dataset.view = 'empty';
   annots.setDoc(null);
   setTool('none');
@@ -734,12 +738,15 @@ $('#btnBpmUp').onclick = (e) => setTempoBpm(S.tempo.bpm + (e.shiftKey ? 5 : 1));
 function setupFollower() {
   S.follower = null; S.turner = null; S.turnerKey = '';
   S.ask = -1;
+  hidePassMenu();
+  if (S.score) applyPlayOrder(S.score, { skipRepeats: S.doc?.skipRepeats });
+  updateRepeatsUi();
   if (!S.score) { updateTitle(); updateStatus(); return; }
   const FollowerClass = followMod?.ScoreFollower || followMod?.default;
   if (!FollowerClass) { toast('Mitverfolgen nicht verfügbar (follower.js fehlt).', { error: true }); updateTitle(); return; }
   try {
     // Auf dem Tablet verfolgt der Laptop; „Hier bin ich“ geht dorthin
-    S.follower = TABLET ? { state: null, jumpTo: (pi) => tablet.jump(pi) } : new FollowerClass(S.score);
+    S.follower = TABLET ? { state: null, jumpTo: (pi) => tablet.jump(pi, S.score.skipRepeats) } : new FollowerClass(S.score);
     S.follower.onPosition?.((st) => { onFollowerState(st); host?.positionChanged(); });
   } catch (e) {
     console.error(e);
@@ -815,7 +822,7 @@ function answerJump(perfIndex, yes) {
   else { S.follower?.refuseSuggestion?.(); updateFollowUi(); host?.stateChanged(); }
 }
 
-const followPanel = createFollowPanel({
+const followPanel = createFollowPanel({ body: $('#followBody'), ask: $('#jumpAsk'), button: $('#btnFollow') }, {
   onMode: setFollowMode, onRange: setPracticeRange, onAnswer: answerJump, toast,
   label: (mi) => measureLabel(mi), find: (t) => findMeasureByNumber(t), visible: visibleMeasures,
   pageOf: (mi) => pageOfMeasure(mi), pageStarts: () => turnerPageMap().map((e) => e.firstMeasureIndex),
@@ -830,6 +837,34 @@ function updateFollowUi(force = false) {
     mode, range: S.range, ask: S.ask, measure: S.state?.measureIndex ?? 0, force,
     askMeasure: S.ask >= 0 ? S.score?.performance[S.ask]?.measureIndex ?? 0 : 0,
   });
+}
+
+/** „Ohne Wiederholungen“ steht im Dokument des Stücks; hier Ablauf, Follower und Simulator nachziehen. */
+function playOrderChanged() {
+  if (!S.score || !!S.score.skipRepeats === !!S.doc?.skipRepeats) return;
+  const st = S.state, beat = st ? beatInMeasure(st) || 0 : 0;
+  setupFollower();
+  if (st && S.follower) {
+    // Position halten: derselbe notierte Takt, im neuen Ablauf der nächstgelegene Durchgang
+    const pi = nearestPass(passesFor(st.measureIndex, beat), st.perfIndex)?.perfIndex ?? 0;
+    const pe = S.score.performance[pi];
+    if (!TABLET) { S.follower.jumpTo(pi); S.input?.sim?.jumpTo(pi); }
+    S.state = { ...st, ...(S.follower.state || {}), perfIndex: pi, eventId: pe.eventId, measureIndex: pe.measureIndex, perfBeat: pe.perfBeat };
+  }
+  updateStatus();
+  host?.stateChanged();
+}
+function toggleSkipRepeats() {
+  if (!S.score || !S.doc) return;
+  if (S.doc.skipRepeats) delete S.doc.skipRepeats; else S.doc.skipRepeats = true;
+  saveNow(); // sofort: das andere Gerät muss den Ablauf kennen, bevor die nächste Position kommt
+  playOrderChanged();
+  toast(S.doc.skipRepeats ? 'Wiederholungen werden ausgelassen, von Klammern gilt die letzte.' : 'Wiederholungen werden gespielt.');
+}
+function updateRepeatsUi() {
+  const b = $('#miSkipRepeats');
+  b.hidden = !hasRepeats(S.score);
+  b.setAttribute('aria-checked', String(!!S.score?.skipRepeats));
 }
 
 function rebuildTurner(force = false) {
@@ -979,11 +1014,13 @@ function showRemoteListening(on) {
   body.classList.toggle('listening', on);
   $('#btnListen .label').textContent = on ? 'Stopp' : 'Zuhören';
   if (on) armAutoHide(); else showChrome();
+  syncBars();
 }
 
 /** Zustand vom Laptop (nur Tablet): läuft durch dieselbe Blätter- und Markierungslogik wie dort. */
 function onRemoteState(m, jumped) {
   showRemoteListening(m.listening);
+  if (!!m.skip !== !!S.score?.skipRepeats) return; // anderer Ablauf: Stellen nicht vergleichbar, gleich kommt der passende
   S.heardNote = m.heard;
   S.followMode = m.mode; S.ask = m.ask ?? -1;
   if (String(m.range) !== String(S.range)) { S.range = m.range || null; S.turner?.setRange?.(S.range); }
@@ -1033,6 +1070,7 @@ async function startListening() {
     if (S.input?.kind !== 'audio') decayMeter();
   }, 50);
   armAutoHide();
+  syncBars();
   updateStatus();
   host?.stateChanged();
 }
@@ -1055,6 +1093,7 @@ function stopListening() {
   body.classList.remove('listening');
   $('#btnListen .label').textContent = 'Zuhören';
   showChrome();
+  syncBars();
   setMeter(0);
   updateStatus();
   host?.stateChanged();
@@ -1410,7 +1449,7 @@ function onPageChanged() {
 }
 
 function onViewRendered() {
-  S.view.setBarsInset(WRITING.has(body.dataset.annotMode));
+  syncBars();
   annots.render();
   rebuildTurner();
   updateStatus();
@@ -1427,8 +1466,8 @@ function updatePageIndicator() {
   const v = S.view.visiblePages();
   const n = S.view.pageCount;
   $('#pageInd').textContent = v.length > 1 ? `${v[0]}–${v[v.length - 1]} / ${n}` : `${v[0]} / ${n}`;
-  $('#btnPrev').disabled = !S.view.canPrev();
-  $('#btnNext').disabled = !S.view.canNext();
+  $('#btnPrev').disabled = $('#btnEditPrev').disabled = !S.view.canPrev();
+  $('#btnNext').disabled = $('#btnEditNext').disabled = !S.view.canNext();
   if (!S.listening) setText($('#miniText'), `Seite ${$('#pageInd').textContent}`);
 }
 
@@ -1441,43 +1480,62 @@ function renderPageMapTableHighlight() {
 // ---------------------------------------------------------------------------
 // "Hier bin ich"
 
-function perfIndexFor(measureIndex, beat = 0) {
+/** Durchgänge eines Takts; wird er nicht gespielt (übersprungene Klammer), die des nächsten gespielten. */
+function passesFor(measureIndex, beat = 0) {
   const sc = S.score;
-  if (!sc) return null;
-  const cands = [];
-  sc.performance.forEach((pe, i) => {
-    if (pe.measureIndex !== measureIndex) return;
-    const ev = eventById(pe.eventId);
-    cands.push({ i, b: ev ? ev.beatInMeasure : 0 });
-  });
-  if (!cands.length) {
-    // Takt ohne Anschlag (Pause): nächster Anschlag danach
-    const i = sc.performance.findIndex((pe) => pe.measureIndex > measureIndex);
-    return i >= 0 ? i : null;
-  }
-  // Wiederholungen: Durchgang wählen, der der aktuellen Position am nächsten liegt
-  const cur = S.state?.perfIndex ?? 0;
-  const groups = [];
-  for (const c of cands) {
-    const g = groups[groups.length - 1];
-    if (g && c.i === g[g.length - 1].i + 1) g.push(c); else groups.push([c]);
-  }
-  let best = groups[0];
-  for (const g of groups) if (Math.abs(g[0].i - cur) < Math.abs(best[0].i - cur)) best = g;
-  let pick = best[0];
-  for (const c of best) if (c.b <= beat + 0.05) pick = c;
-  return pick.i;
+  if (!sc) return [];
+  const here = passesOf(sc, measureIndex, beat);
+  if (here.length) return here;
+  const next = sc.performance.find((pe) => pe.measureIndex > measureIndex);
+  return next ? passesOf(sc, next.measureIndex, 0) : [];
 }
 
-function jumpToMeasure(measureIndex, beat = 0) {
+/** @param {{x:number, y:number}|null} at  Bildschirmstelle für die Frage nach dem Durchgang; ohne sie gilt der nächstgelegene */
+function jumpToMeasure(measureIndex, beat = 0, at = null) {
   if (!S.follower) { toast('Zum Mitverfolgen wird eine MusicXML-Partitur benötigt.', { error: true }); return; }
-  const pi = perfIndexFor(measureIndex, beat);
-  if (pi == null) return;
-  jumpToPerf(pi);
+  const passes = passesFor(measureIndex, beat);
+  if (!passes.length) return;
+  const near = nearestPass(passes, S.state?.perfIndex ?? 0);
+  if (passes.length > 1 && at) askPass(passes, near, at);
+  else jumpToPerf(near.perfIndex);
 }
 
-function jumpToPerf(pi) {
-  if (!S.follower || !S.score?.performance[pi]) return;
+/** Der Takt kommt mehrfach vor: Knöpfe direkt an der angetippten Stelle. */
+function askPass(passes, near, { x, y }) {
+  const m = $('#passMenu');
+  const mi = S.score.performance[passes[0].perfIndex].measureIndex;
+  $('#passTitle').textContent = `Takt ${measureLabel(mi)}`;
+  const row = $('#passRow');
+  row.textContent = '';
+  for (const p of passes) {
+    const b = document.createElement('button');
+    b.className = 'btn' + (p === near ? ' active' : '');
+    b.textContent = p.label;
+    b.onclick = () => { hidePassMenu(); jumpToPerf(p.perfIndex); };
+    row.appendChild(b);
+  }
+  m.hidden = false;
+  const r = m.getBoundingClientRect(), gap = 14, edge = 8;
+  const top = y - r.height - gap >= edge ? y - r.height - gap : y + gap; // über dem Finger, sonst darunter
+  m.style.left = `${Math.max(edge, Math.min(window.innerWidth - r.width - edge, x - r.width / 2))}px`;
+  m.style.top = `${Math.max(edge, Math.min(window.innerHeight - r.height - edge, top))}px`;
+  row.children[passes.indexOf(near)].focus({ preventScroll: true });
+}
+function hidePassMenu() {
+  const m = $('#passMenu');
+  if (m.hidden) return false;
+  m.hidden = true;
+  return true;
+}
+let passDismissed = false; // dieses Antippen hat nur die Frage geschlossen
+window.addEventListener('pointerdown', (e) => { passDismissed = !e.target.closest?.('#passMenu') && hidePassMenu(); }, true);
+$('#passMenu').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' || e.key === ' ') e.stopPropagation(); // gehören hier dem Knopf, nicht Zuhören/Blättern
+});
+
+/** @param {boolean} [skip]  Ablauf, für den `pi` gilt (vom Tablet); passt er nicht zum hiesigen, nichts tun */
+function jumpToPerf(pi, skip = !!S.score?.skipRepeats) {
+  if (!S.follower || !S.score?.performance[pi] || !!skip !== !!S.score.skipRepeats) return;
   const goal = S.score.performance[pi].measureIndex;
   if (!TABLET && S.range && (goal < S.range[0] || goal > S.range[1])) { // „Hier bin ich“ außerhalb: der Mensch hat recht
     setPracticeRange(null);
@@ -1485,6 +1543,7 @@ function jumpToPerf(pi) {
   }
   try {
     S.follower.jumpTo(pi);
+    S.input?.sim?.jumpTo(pi);
   } catch (e) { console.warn(e); }
   const pe = S.score.performance[pi];
   const st = S.follower.state ? { ...S.follower.state } : null;
@@ -1493,7 +1552,9 @@ function jumpToPerf(pi) {
   showPosition(pe.measureIndex);
   updateStatus();
   host?.jumped();
-  toast(`Position: Takt ${measureLabel(pe.measureIndex)}`, { ms: 1500 });
+  const passes = passesOf(S.score, pe.measureIndex);
+  const pass = passes.length > 1 ? passes.findLast((p) => p.perfIndex <= pi) : null;
+  toast(`Position: Takt ${measureLabel(pe.measureIndex)}${pass ? `, ${pass.label}` : ''}`, { ms: 1500 });
 }
 
 /** Ansicht nach einem Sprung zum Takt nachziehen. */
@@ -1505,9 +1566,10 @@ function showPosition(mi) {
 }
 
 function handlePositionClick(ev) {
+  const at = { x: ev.clientX, y: ev.clientY };
   if (S.kind === 'xml') {
     const hit = S.view.measureAt(ev.clientX, ev.clientY);
-    if (hit) jumpToMeasure(hit.measureIndex, hit.beat);
+    if (hit) jumpToMeasure(hit.measureIndex, hit.beat, at);
     return;
   }
   const pt = S.view.pagePointAt(ev.clientX, ev.clientY);
@@ -1536,25 +1598,28 @@ function handlePositionClick(ev) {
     else if (S.layoutStatus !== 'ready') toast('Takte im Notenbild nicht gefunden – die Position ist nur geschätzt. Fehlersuche mit Taste D.', { ms: 4000 });
   }
   S.lastClick = { page: pt.page, x: pt.x, y: pt.y, measureIndex: mi, beat, how };
-  jumpToMeasure(mi, beat);
+  jumpToMeasure(mi, beat, at);
 }
 
 // ---------------------------------------------------------------------------
 // Werkzeuge, Bedienung
 
-const WRITING = new Set(['finger', 'text', 'ink', 'erase']); // Werkzeuge, die etwas in die Noten setzen
-let toolBeforeErase = 'ink';
+const WRITING = new Set(['finger', 'text', 'ink', 'erase', 'select']); // Werkzeuge mit der Schreib-Leiste unten
+const HELPERS = new Set(['erase', 'select']); // gehören zum Werkzeug, von dem aus man sie einschaltet
+let toolBefore = 'ink';
 
 function setTool(tool) {
-  if (tool === 'erase' && body.dataset.annotMode !== 'erase') toolBeforeErase = WRITING.has(body.dataset.annotMode) ? body.dataset.annotMode : 'ink';
-  const shown = tool === 'erase' ? toolBeforeErase : tool;
+  const from = body.dataset.annotMode;
+  if (HELPERS.has(tool) && !HELPERS.has(from)) toolBefore = WRITING.has(from) ? from : 'ink';
+  const shown = HELPERS.has(tool) ? toolBefore : tool;
   $$('[data-tool]').forEach((b) => b.classList.toggle('active', b.dataset.tool === shown));
   $('#btnErase').classList.toggle('active', tool === 'erase');
+  $('#btnSelect').classList.toggle('active', tool === 'select');
   body.dataset.palette = WRITING.has(shown) ? shown : 'none';
   body.dataset.annotMode = tool;
   annots.setMode(tool === 'position' ? 'none' : tool);
-  S.view?.setBarsInset(WRITING.has(tool));
   showChrome();
+  syncBars();
 }
 
 // ---- Stift ----
@@ -1578,7 +1643,7 @@ $('#inkPalette').addEventListener('click', (e) => {
   else if (b.dataset.color) ink.color = b.dataset.color;
   else if (b.dataset.size) ink[ink.tool] = +b.dataset.size;
   else if (b.id === 'btnFingerDraws') settings.fingerDraws = !settings.fingerDraws;
-  if (body.dataset.annotMode === 'erase') setTool('ink');
+  if (HELPERS.has(body.dataset.annotMode)) setTool('ink');
   updateInkUi();
 });
 function updateUndoUi() {
@@ -1587,7 +1652,9 @@ function updateUndoUi() {
 }
 $('#btnUndo').onclick = () => annots.undo();
 $('#btnRedo').onclick = () => annots.redo();
-$('#btnErase').onclick = () => setTool(body.dataset.annotMode === 'erase' ? toolBeforeErase : 'erase');
+const toggleHelper = (tool) => setTool(body.dataset.annotMode === tool ? toolBefore : tool);
+$('#btnErase').onclick = () => toggleHelper('erase');
+$('#btnSelect').onclick = () => toggleHelper('select');
 
 function rememberZoom(z) {
   if (S.kind === 'xml') settings.xmlZoom = z; else if (S.view.continuous) settings.rowZoom = z; else settings.pdfZoom = z;
@@ -1620,7 +1687,9 @@ stage.addEventListener('click', (ev) => { if (ev.button === 0 && ev.pointerType 
 function tapStage(ev) {
   if (!S.view || closeOverlays()) return;
   const tool = body.dataset.annotMode;
+  if (passDismissed && tool !== 'position') return;
   if (tool === 'finger' || tool === 'text') { annots.handleScoreClick(ev); return; }
+  if (tool === 'select') { annots.select(null); return; } // daneben getippt
   if (tool === 'position') { handlePositionClick(ev); return; }
   if (tool !== 'none') return; // Stift und Radierer: siehe gestures.js
   const type = ev.pointerType || 'mouse';
@@ -1656,8 +1725,8 @@ $('#btnOpen').onclick = () => openDialog();
 $('#btnOpenEmpty').onclick = () => openDialog();
 $('#btnDemo').onclick = () => loadDemo(false);
 $('#btnDemoPdf').onclick = () => loadDemo(true);
-$('#btnPrev').onclick = () => manualTurn(-1);
-$('#btnNext').onclick = () => manualTurn(1);
+$('#btnPrev').onclick = $('#btnEditPrev').onclick = () => manualTurn(-1);
+$('#btnNext').onclick = $('#btnEditNext').onclick = () => manualTurn(1);
 $('#btnListen').onclick = () => toggleListening();
 
 let attachNext = false;
@@ -1716,9 +1785,11 @@ $('#btnZoomOut').onclick = () => zoomBy(1 / 1.15);
 $('#inpMeasure').addEventListener('keydown', (e) => {
   e.stopPropagation();
   if (e.key === 'Enter') {
+    e.preventDefault(); // sonst drückt dasselbe Enter gleich den Durchgangs-Knopf
+    const box = e.target.getBoundingClientRect();
     const mi = findMeasureByNumber(e.target.value.trim());
     e.target.blur();
-    if (mi == null) toast(`Takt „${e.target.value}“ nicht gefunden`, { error: true }); else jumpToMeasure(mi, 0);
+    if (mi == null) toast(`Takt „${e.target.value}“ nicht gefunden`, { error: true }); else jumpToMeasure(mi, 0, { x: box.left + box.width / 2, y: box.top });
   } else if (e.key === 'Escape') { e.target.blur(); updateStatus(); }
 });
 $('#inpMeasure').addEventListener('focus', (e) => e.target.select());
@@ -1744,6 +1815,7 @@ $('#menu').addEventListener('click', (e) => {
     export: exportAnnotations,
     import: () => { $('#importInput').value = ''; $('#importInput').click(); },
     clearAnnot: () => { if (S.doc && S.doc.items.length && confirm(`Alle ${S.doc.items.length} Annotationen dieser Noten löschen?`)) annots.clearAll(); },
+    skipRepeats: toggleSkipRepeats,
     settings: () => openPanel('#settings'),
     fullscreen: toggleFullscreen,
     help: () => openPanel('#help'),
@@ -1820,6 +1892,7 @@ $('#importInput').addEventListener('change', async (e) => {
     S.doc = doc;
     annots.setDoc(doc);
     saveNow();
+    playOrderChanged();
     rebuildTurner(true);
     renderPageMapTable();
     toast(`${doc.items.length} Annotationen importiert.`);
@@ -1913,6 +1986,7 @@ window.addEventListener('keydown', (e) => {
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   const k = e.key;
   const has = !!S.view;
+  if (!$('#passMenu').hidden && /^[1-9]$/.test(k)) { $('#passRow').children[k - 1]?.click(); return; }
   if (/^(ArrowRight|ArrowDown|PageDown| )$/.test(k)) {
     if (!has) return;
     e.preventDefault();
@@ -1927,7 +2001,7 @@ window.addEventListener('keydown', (e) => {
   }
   if (k === 'Home' && has) { e.preventDefault(); manualShow(1); return; }
   if (k === 'End' && has) { e.preventDefault(); manualShow(S.view.pageCount); return; }
-  if (k === 'Escape') { if (!closeOverlays()) setTool('none'); return; }
+  if (k === 'Escape') { if (!hidePassMenu() && !closeOverlays()) setTool('none'); return; }
   if (k === '?' || (k === 'F1')) { e.preventDefault(); $('#help').hidden ? openPanel('#help') : ($('#help').hidden = true); return; }
   if (k === 'Enter' && has) { e.preventDefault(); toggleListening(); return; }
   const lower = k.toLowerCase();
@@ -1939,7 +2013,8 @@ window.addEventListener('keydown', (e) => {
   if (lower === 'g') setTool(body.dataset.annotMode === 'finger' ? 'none' : 'finger');
   else if (lower === 'n') setTool(body.dataset.annotMode === 'text' ? 'none' : 'text');
   else if (lower === 's') setTool(body.dataset.annotMode === 'ink' ? 'none' : 'ink');
-  else if (lower === 'r') setTool(body.dataset.annotMode === 'erase' ? toolBeforeErase : 'erase');
+  else if (lower === 'r') toggleHelper('erase');
+  else if (lower === 'a') toggleHelper('select');
   else if (lower === 'h') setTool(body.dataset.annotMode === 'position' ? 'none' : 'position');
   else if (lower === 'd') setDebug(!S.debug);
   else if (k === '+' || k === '=') zoomBy(1.15);
@@ -1951,22 +2026,42 @@ window.addEventListener('keydown', (e) => {
 // Leisten automatisch ausblenden (beim Spielen)
 
 let hideTimer = 0;
-function showChrome() { body.classList.remove('chrome-hidden'); clearTimeout(hideTimer); if (S.listening) armAutoHide(); }
+function showChrome() {
+  clearTimeout(hideTimer);
+  if (body.classList.contains('chrome-hidden')) { body.classList.remove('chrome-hidden'); syncBars(); }
+  if (S.listening) armAutoHide();
+}
+/**
+ * Sichtbare Leisten bekommen eigenen Platz, statt Noten zu verdecken. Ausnahme: Beim Spielen kommen und gehen
+ * sie von selbst, da sollen die Noten stehen bleiben.
+ */
+function syncBars() {
+  const writing = WRITING.has(body.dataset.annotMode);
+  const room = !body.classList.contains('chrome-hidden') && (writing || !S.listening);
+  const h = (sel) => (room ? $(sel).offsetHeight : 0);
+  S.view?.setBarsInset(h('#topbar'), h(writing ? '#subbar' : '#statusbar'));
+}
+{ // Leisten brechen auf schmalen Bildschirmen um
+  const ro = new ResizeObserver(() => syncBars());
+  for (const sel of ['#topbar', '#subbar', '#statusbar']) ro.observe($(sel));
+}
 function hideChrome() {
   if (WRITING.has(body.dataset.annotMode)) return;
   closeOverlays();
   body.classList.add('chrome-hidden');
+  syncBars();
 }
 const canHover = matchMedia('(hover: hover)'); // auf Touch-Geräten bleibt :hover nach dem Antippen hängen
 function armAutoHide() {
   clearTimeout(hideTimer);
   hideTimer = setTimeout(() => {
     if (!S.listening) return;
-    if (!$('#menu').hidden || !$('#settings').hidden || !$('#pageMapPanel').hidden || !$('#help').hidden || !$('#inputPanel').hidden || !$('#followPanel').hidden || !$('#tabletPanel').hidden) { armAutoHide(); return; }
+    if (!$('#passMenu').hidden || !$('#menu').hidden || !$('#settings').hidden || !$('#pageMapPanel').hidden || !$('#help').hidden || !$('#inputPanel').hidden || !$('#followPanel').hidden || !$('#tabletPanel').hidden) { armAutoHide(); return; }
     if (WRITING.has(body.dataset.annotMode) || $('#viewOpts').classList.contains('open')) { armAutoHide(); return; }
     if ((canHover.matches && document.querySelector('.bar:hover')) || document.activeElement?.matches?.('.bar input, .bar select')) { armAutoHide(); return; }
     document.activeElement?.blur?.();
     body.classList.add('chrome-hidden');
+    syncBars();
   }, 2500);
 }
 function showChromeIfIdle() { /* Pedale sollen die Leisten nicht einblenden */ }
@@ -2039,6 +2134,7 @@ $('#btnLibDir').onclick = async () => {
 function onDocChanged({ items, fields }) {
   if (items) annots.render();
   if (fields.includes('tempo')) initTempo();
+  if (fields.includes('skipRepeats')) playOrderChanged();
   if (TABLET && fields.includes('layout')) resolveLayout(S.pending, null);
   if (TABLET && (fields.includes('pageMap') || fields.includes('pageMapAuto'))) { rebuildTurner(true); updateStatus(); }
   // Auf dem Laptop sofort speichern: das Tablet hält die Änderung schon für angekommen
@@ -2054,7 +2150,7 @@ function startHost() {
     getState: () => {
       const st = S.state;
       return {
-        listening: S.listening, heard: S.heardNote, layout: S.layoutStatus,
+        listening: S.listening, heard: S.heardNote, skip: !!S.score?.skipRepeats, layout: S.layoutStatus,
         mode: settings.followMode, range: S.range, ask: S.ask,
         st: st ? { perfIndex: st.perfIndex, eventId: st.eventId, measureIndex: st.measureIndex, perfBeat: st.perfBeat, confidence: st.confidence, tempoBpm: st.tempoBpm, lost: st.lost } : null,
       };
