@@ -96,10 +96,10 @@ export function applyCorrection(xmlText, extracted, mi, reading) {
 // ---------------------------------------------------------------------------------------------
 // Unterschiede
 
-const quarters = (n) => (n.grace ? 0 : QUARTERS[n.duration] * (2 - 1 / 2 ** n.dots) * (n.tuplet ? 2 ** Math.floor(Math.log2(n.tuplet)) / n.tuplet : 1));
+export const quarters = (n) => (n.grace ? 0 : QUARTERS[n.duration] * (2 - 1 / 2 ** n.dots) * (n.tuplet ? 2 ** Math.floor(Math.log2(n.tuplet)) / n.tuplet : 1));
 
 /** Einsatz jeder Note einer Stimme in Vierteln. */
-function onsets(voice) {
+export function onsets(voice) {
   let t = 0, main = 0;
   return voice.map((n) => {
     if (n.chord && !n.grace) return main;
@@ -242,4 +242,45 @@ export function assess({ before, after, newXml, mi, placedBefore, placedAfter, m
   }
   if (confidence === 'low') checks.push({ ok: false, text: 'Claude ist sich bei dieser Lesart unsicher' });
   return { ok: checks.every((c) => c.ok), checks };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Sicherheit eines Vorschlags
+
+/**
+ * Wie dringend sollte ein Mensch den Vorschlag ansehen?
+ *
+ *   sure     jede Änderung ist durch eine Messung am Bild oder die Taktlänge gestützt
+ *   look     nichts spricht dagegen, aber mindestens eine Änderung lässt sich lokal nicht nachprüfen
+ *   critical eine Prüfung widerspricht, oder Claude ist selbst unsicher
+ *
+ * Das ist keine gemessene Trefferquote. Claudes eigene Angabe kann nur herabstufen, nie heraufstufen.
+ *
+ * @param {{checks:Array<{ok:boolean,text:string}>, diff:ReturnType<typeof diffReadings>, before:object, confidence:string,
+ *   rhythmBefore?:string, placedBefore?:object, placedAfter?:object, ids?:Set<string>,
+ *   suspicionBefore?:{p:number,level:null|string,hints:Array<{code:string}>}, suspicionAfter?:{p:number,level:null|string,hints:Array<{code:string,text:string}>}}} o
+ * @returns {{level:'sure'|'look'|'critical', reasons:string[]}}
+ */
+export function trust({ checks, diff, before, confidence, rhythmBefore, placedAfter, ids = new Set(), suspicionBefore, suspicionAfter }) {
+  const critical = checks.filter((c) => !c.ok).map((c) => c.text);
+  const look = [];
+  if (!placedAfter?.box) critical.push('Der Takt liegt auf keinem Kasten der Seite, das Bild lässt sich nicht vergleichen');
+  if (!suspicionAfter) look.push('Der Fehlerverdacht ließ sich nicht berechnen');
+  else if (suspicionAfter.level === 'high') critical.push('Der Takt sieht auch nach der Korrektur falsch gelesen aus');
+  else if (suspicionAfter.level) look.push('Der Takt bleibt auch nach der Korrektur auffällig');
+  if (confidence === 'medium') look.push('Claude ist sich nicht ganz sicher');
+  for (const text of new Set((suspicionAfter?.hints || []).map((h) => h.text))) look.push(text);
+
+  const values = diff.filter((d) => ['value', 'moved', 'added', 'removed'].includes(d.kind) || (d.kind === 'pitch' && d.from.value !== d.to.value));
+  if (values.some((d) => !(d.to || d.from).grace) && !RHYTHM_BAD.has(rhythmBefore)) look.push('Notenwerte oder Notenzahl ändern sich, obwohl die Taktlänge schon vorher aufging');
+  if (diff.some((d) => d.kind === 'tie' || (d.kind === 'added' && d.to.tie !== 'none'))) look.push('Haltebögen lassen sich am Bild nicht nachprüfen');
+  if (diff.some((d) => d.kind === 'removed' && d.from.chord)) look.push('Ob ein entfallener Akkordton wirklich fehlt, lässt sich nicht nachprüfen');
+  if (diff.some((d) => (d.to || d.from).grace)) look.push('Vorschlagsnoten lassen sich am Bild kaum nachprüfen');
+  // Gleiche Stufe, anderes Vorzeichen: der Kopf sitzt gleich, die Kopfprüfung sagt dazu nichts
+  const signs = diff.filter((d) => d.kind === 'pitch' && d.from.pitch.replace(/[#b]/g, '') === d.to.pitch.replace(/[#b]/g, ''));
+  if (signs.length && !suspicionBefore?.hints?.some((h) => h.code === 'accidental')) look.push('Ein Vorzeichen ändert sich, am Bild war es vorher nicht aufgefallen');
+  if (placedAfter?.notes?.some((n) => ids.has(n.id) && !n.rest && n.check !== 'ok')) look.push('Ein geänderter Notenkopf ist im Bild nicht deutlich zu finden');
+  const total = before.staves.reduce((s, x) => s + x.voices.reduce((k, v) => k + v.length, 0), 0);
+  if (diff.length > Math.max(3, total / 2)) look.push('Mehr als die Hälfte des Takts ändert sich');
+  return { level: critical.length ? 'critical' : look.length ? 'look' : 'sure', reasons: [...new Set([...critical, ...look])] };
 }

@@ -58,6 +58,10 @@ export function drawOverlay(ctx, placed, opts = {}) {
       if (!staff) continue;
       if (n.rest) {
         if (!n.note?.hidden) drawRest(ctx, n, s, opts.edited?.has(n.id) ? COLORS.edited : COLORS.rest, alpha);
+        if (opts.selected === n.id) {
+          ctx.lineWidth = Math.max(2, s * 0.16); ctx.strokeStyle = rgba(COLORS.edited, 1);
+          roundRect(ctx, n.x - s * 1.2, n.y - s * 2, s * 2.4, s * 4, s * 0.4); ctx.stroke();
+        }
         continue;
       }
       const kind = opts.edited?.has(n.id) ? 'edited' : (n.check || 'none');

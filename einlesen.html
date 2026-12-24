@@ -177,6 +177,7 @@
           </div>
           <div class="grp" role="group" aria-label="Takt">
             <span class="grp-label">Takt</span>
+            <button class="btn" id="btnEditMeasure" title="Notenwerte, Pausen und Noten in diesem Takt ändern (E oder Doppelklick)">Bearbeiten <kbd>E</kbd></button>
             <button class="btn confirm" data-edit="ok" title="Takt als geprüft markieren (Enter)">Passt <kbd>↵</kbd></button>
           </div>
           <div class="grp" role="group" aria-label="Taktkasten">
@@ -194,7 +195,7 @@
           <span><i class="dot ok"></i>passt</span><span><i class="dot weak"></i>unsicher</span><span><i class="dot bad"></i>Fehler?</span><span><i class="dot claude"></i>KI</span><span><i class="dot edited"></i>korrigiert</span><span title="Pausen werden nicht gegen das Bild geprüft"><i class="dot rest"></i>Pause</span>
         </div>
         <div class="keys" aria-label="Tastenkürzel">
-          <span><kbd>N</kbd> nächste Stelle</span><span><kbd>↑</kbd><kbd>↓</kbd> Stufe</span><span><kbd>Entf</kbd> Note weg</span><span><kbd>↵</kbd> Takt passt</span><span><kbd>Esc</kbd> Auswahl aufheben</span><span><kbd>Bild ↓</kbd> weiterscrollen</span><span><kbd>Strg</kbd>+Rad Zoom</span>
+          <span><kbd>N</kbd> nächste Stelle</span><span><kbd>↑</kbd><kbd>↓</kbd> Stufe</span><span><kbd>Entf</kbd> Note weg</span><span><kbd>E</kbd> Takt bearbeiten</span><span><kbd>↵</kbd> Takt passt</span><span><kbd>Esc</kbd> Auswahl aufheben</span><span><kbd>Bild ↓</kbd> weiterscrollen</span><span><kbd>Strg</kbd>+Rad Zoom</span>
         </div>
       </div>
     </section>
@@ -209,6 +210,7 @@
           <button class="btn seg" data-filter="all">alle <span id="cntAll" class="cnt">0</span></button>
         </div>
       </div>
+      <button class="btn primary ov-open" id="btnOverview" hidden>Alle Vorschläge auf einen Blick</button>
       <ul class="issues" id="issueList"></ul>
       <p class="hint issues-empty" id="issuesEmpty">Noch nichts zu prüfen.</p>
     </aside>
@@ -228,6 +230,35 @@
         </label>
         <p class="hint" id="audiverisHint"></p>
         <div class="stack row"><button class="btn primary" id="btnSaveSettings">Speichern</button><button class="btn" id="btnClearKey" hidden>Gespeicherten Schlüssel entfernen</button></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Alle Korrekturvorschläge auf einen Blick -->
+  <div class="modal" id="dlgOverview" role="dialog" aria-modal="true" aria-label="Alle Korrekturvorschläge" hidden>
+    <div class="modal-card wide">
+      <div class="panel-head"><div><h2>Korrekturvorschläge</h2><span class="muted" id="ovCount"></span></div><button class="btn primary" id="ovSure" data-ov="sure" hidden></button><button class="btn icon" data-close aria-label="Schließen"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2"/></svg></button></div>
+      <p class="hint ov-legend"><b>Sicher:</b> jede Änderung ist durch das Bild oder die Taktlänge gestützt. <b>Kurz ansehen:</b> nichts spricht dagegen, aber mindestens eine Änderung lässt sich nicht nachprüfen. <b>Kritisch:</b> eine Prüfung widerspricht, oder Claude ist unsicher.</p>
+      <div class="panel-body" id="ovBody"></div>
+    </div>
+  </div>
+
+  <!-- Einen Takt von Hand bearbeiten -->
+  <div class="modal" id="dlgEdit" role="dialog" aria-modal="true" aria-labelledby="edTitle" hidden>
+    <div class="modal-card wide edit">
+      <div class="panel-head"><div><h2 id="edTitle">Takt bearbeiten</h2><span class="muted" id="edHint"></span></div><button class="btn icon" data-close aria-label="Schließen"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2"/></svg></button></div>
+      <div class="panel-body">
+        <div class="ed-stage" id="edStage"></div>
+        <div class="ed-tools" role="toolbar" aria-label="Note bearbeiten">
+          <strong id="edSel"></strong>
+          <div class="grp"><span class="grp-label">Wert</span><div class="joined"><button class="btn" data-value="whole" title="Ganze (Taste 7)">Ganze</button><button class="btn" data-value="half" title="Halbe (Taste 6)">Halbe</button><button class="btn" data-value="quarter" title="Viertel (Taste 5)">Viertel</button><button class="btn" data-value="eighth" title="Achtel (Taste 4)">Achtel</button><button class="btn" data-value="16th" title="16tel (Taste 3)">16tel</button><button class="btn" data-value="32nd" title="32tel (Taste 2)">32tel</button></div>
+            <button class="btn" data-ed="dot" title="Punktiert (.)">Punkt</button><button class="btn" data-ed="triplet" title="Teil einer Triole">Triole</button></div>
+          <div class="grp"><span class="grp-label">Ton</span><div class="joined"><button class="btn" data-ed="up" title="Eine Stufe höher (↑)" aria-label="Eine Stufe höher">↑</button><button class="btn" data-ed="down" title="Eine Stufe tiefer (↓)" aria-label="Eine Stufe tiefer">↓</button><button class="btn" data-ed="sharp" title="Halbton höher (Umschalt+↑)" aria-label="Halbton höher">♯</button><button class="btn" data-ed="flat" title="Halbton tiefer (Umschalt+↓)" aria-label="Halbton tiefer">♭</button></div>
+            <button class="btn" data-ed="rest" title="Note in Pause verwandeln und zurück (0)">Pause</button><button class="btn" data-ed="tie" title="Haltebogen zur nächsten Note (T)">Haltebogen</button></div>
+          <div class="grp"><button class="btn" data-ed="insert" title="Danach ins Bild klicken: neben eine Note fügt ein, über oder unter eine Note ergänzt einen Akkordton (N)">Ins Bild setzen</button><button class="btn" data-ed="before" title="Kopie davor einfügen">+ davor</button><button class="btn" data-ed="after" title="Kopie dahinter einfügen (+)">+ dahinter</button><button class="btn danger" data-ed="delete" title="Entfernen (Entf)">Entfernen</button></div>
+        </div>
+        <div class="ed-info"><ul class="pchecks" id="edLengths"></ul><ul class="pdiff" id="edLines"></ul></div>
+        <div class="ed-foot"><button class="btn quiet" data-ed="undo" title="Rückgängig (Strg+Z)">↶ Rückgängig</button><span class="muted">← → wählt die nächste Note</span><button class="btn" data-close>Abbrechen</button><button class="btn primary" id="edAccept">Übernehmen</button></div>
       </div>
     </div>
   </div>

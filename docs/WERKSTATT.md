@@ -202,6 +202,29 @@ Fällt eine Prüfung durch, heißt der Knopf „Trotzdem übernehmen“ und Ente
 Bestätigung wird gespeichert (Browser und `<name>.musicxml` im Noten-Ordner), Strg+Z nimmt sie samt
 Datei zurück. Das Protokoll (vorher, nachher, Modell, Warnungen) steht im Prüfbericht.
 
+**Übersicht.** Liegen mehrere Vorschläge vor, öffnet sich ein Fenster mit allen auf einmal, die dringenden
+zuerst. Jeder ist eingestuft (`trust` in `src/omr/correct.js`):
+
+| Stufe | Bedeutung |
+|---|---|
+| Sicher | Alle Prüfungen bestanden, Claude ist sich sicher, und jede Änderung ist gestützt: geänderte Köpfe liegen auf dem Druck, neue Notenwerte beheben eine falsche Taktlänge |
+| Kurz ansehen | Nichts spricht dagegen, aber etwas lässt sich lokal nicht nachprüfen: Haltebögen, Vorschlagsnoten, Vorzeichen ohne Auffälligkeit im Bild, entfallene Akkordtöne, Rhythmusänderung bei schon passender Taktlänge, große Umbauten |
+| Kritisch | Eine Prüfung widerspricht, Claude ist unsicher, oder der Takt wirkt auch danach falsch gelesen |
+
+Claudes Selbsteinschätzung kann nur herabstufen. Die Prozentzahl daneben ist der Fehlerverdacht des Takts
+vor und nach der Korrektur ([VERDACHT.md](VERDACHT.md)). Er ist an Lesefehlern von homr angepasst, übersieht
+einen großen Teil der Fehler und ist **keine Trefferquote der Vorschläge**. „Alle sicheren übernehmen“
+schreibt sie in einem Schritt, ein Strg+Z nimmt alle zurück. Stufe und Entscheidung (übernommen, abgelehnt,
+bearbeitet) stehen im Prüfbericht unter `corrections`; daraus lässt sich später eine echte Quote rechnen.
+
+**Takt bearbeiten** (E, Doppelklick auf den Takt oder „Bearbeiten“ am Vorschlag): Der Takt erscheint groß mit
+den gelesenen Noten darüber. Klick oder ←/→ wählt eine Note oder Pause. 2 bis 7 setzt den Notenwert
+(32tel bis Ganze), `.` punktiert, `0` macht eine Pause daraus und zurück, ↑/↓ und Umschalt+↑/↓ ändern den Ton,
+`T` setzt den Haltebogen, `+` fügt dahinter ein, Entf entfernt. Mit „Ins Bild setzen“ (`N`) fügt ein Klick
+neben einer Note eine neue ein, über oder unter ihr einen Akkordton. Ob die Taktlänge aufgeht, steht ständig
+darunter. Geschrieben wird erst mit „Übernehmen“ (Enter). Eine weitere Stimme lässt sich nicht anlegen.
+Logik: `src/omr/readingedit.js`, Fenster: `src/omr/editor.js`.
+
 Grenzen: Reine Tonhöhen-Änderungen lassen Bögen und Balken stehen; ändern sich Rhythmus oder
 Notenzahl, wird der Takt neu geschrieben und **verliert Bögen und Balken**. Schlüssel, Vorzeichnung,
 Taktart, Taktstriche und Akkordsymbole werden nur gemeldet, nicht vorgeschlagen.
