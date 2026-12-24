@@ -23,7 +23,7 @@ const api = async (path, opts = {}) => {
  * @param {() => object} app.getState             Position für das Tablet (ohne t/jump)
  * @param {(changed:{items:boolean, fields:string[]}) => void} app.onDocChanged
  * @param {(on:boolean) => void} app.onListen
- * @param {(perfIndex:number) => void} app.onJump
+ * @param {(perfIndex:number, skip:boolean) => void} app.onJump
  * @param {(msg:string, o?:object) => void} app.toast
  */
 export function createHost(app) {
@@ -67,7 +67,7 @@ export function createHost(app) {
     else if (m.t === 'paired') refresh();
     else if (m.t === 'replaced') { disconnect(); app.toast('Das Tablet wird jetzt von einem anderen Leggio-Fenster versorgt.', { ms: 5000 }); }
     else if (m.t === 'listen') app.onListen(m.on);
-    else if (m.t === 'jump') { if (m.piece === pieceId) app.onJump(m.perfIndex); }
+    else if (m.t === 'jump') { if (m.piece === pieceId) app.onJump(m.perfIndex, m.skip); }
     else if (m.t === 'doc' && m.piece === pieceId) {
       const p = app.getPiece();
       if (!p) return;

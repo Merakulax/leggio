@@ -15,6 +15,7 @@ import { validLayout, hitMeasure, pageMapFromLayout, layoutCoverage, describeLay
 import {
   BEAT_UNITS, quarterBpm, convertTempo, unitKey, parseUnitKey, unitGlyph, unitName, unitQuarters, defaultTempo, roundBpm,
 } from './score/tempo.js';
+import { applyPlayOrder, hasRepeats, passesOf, nearestPass } from './score/passes.js';
 import { normalizeTempo } from './annot/storage.js';
 import { createHost } from './remote/host.js';
 import { createTablet, isTablet } from './remote/tablet.js';
@@ -363,9 +364,11 @@ function destroyView() {
 function showEmpty() {
   stopListening();
   destroyView();
+  hidePassMenu();
   S.kind = 'empty'; S.score = null; S.doc = null; S.follower = null; S.turner = null;
   S.layout = null; S.layoutStatus = 'none'; S.layoutError = ''; S.layoutJob = null; S.tempo = null; S.lastClick = null;
   updateTempoUi();
+  updateRepeatsUi();
   body.dataset.view = 'empty';
   annots.setDoc(null);
   setTool('none');
@@ -729,12 +732,15 @@ $('#btnBpmUp').onclick = (e) => setTempoBpm(S.tempo.bpm + (e.shiftKey ? 5 : 1));
 
 function setupFollower() {
   S.follower = null; S.turner = null; S.turnerKey = '';
+  hidePassMenu();
+  if (S.score) applyPlayOrder(S.score, { skipRepeats: S.doc?.skipRepeats });
+  updateRepeatsUi();
   if (!S.score) { updateTitle(); updateStatus(); return; }
   const FollowerClass = followMod?.ScoreFollower || followMod?.default;
   if (!FollowerClass) { toast('Mitverfolgen nicht verfügbar (follower.js fehlt).', { error: true }); updateTitle(); return; }
   try {
     // Auf dem Tablet verfolgt der Laptop; „Hier bin ich“ geht dorthin
-    S.follower = TABLET ? { state: null, jumpTo: (pi) => tablet.jump(pi) } : new FollowerClass(S.score);
+    S.follower = TABLET ? { state: null, jumpTo: (pi) => tablet.jump(pi, S.score.skipRepeats) } : new FollowerClass(S.score);
     S.follower.onPosition?.((st) => { onFollowerState(st); host?.positionChanged(); });
   } catch (e) {
     console.error(e);
@@ -744,6 +750,34 @@ function setupFollower() {
   rebuildTurner(true);
   updateTitle();
   updateStatus();
+}
+
+/** „Ohne Wiederholungen“ steht im Dokument des Stücks; hier Ablauf, Follower und Simulator nachziehen. */
+function playOrderChanged() {
+  if (!S.score || !!S.score.skipRepeats === !!S.doc?.skipRepeats) return;
+  const st = S.state, beat = st ? beatInMeasure(st) || 0 : 0;
+  setupFollower();
+  if (st && S.follower) {
+    // Position halten: derselbe notierte Takt, im neuen Ablauf der nächstgelegene Durchgang
+    const pi = nearestPass(passesFor(st.measureIndex, beat), st.perfIndex)?.perfIndex ?? 0;
+    const pe = S.score.performance[pi];
+    if (!TABLET) { S.follower.jumpTo(pi); S.input?.sim?.jumpTo(pi); }
+    S.state = { ...st, ...(S.follower.state || {}), perfIndex: pi, eventId: pe.eventId, measureIndex: pe.measureIndex, perfBeat: pe.perfBeat };
+  }
+  updateStatus();
+  host?.stateChanged();
+}
+function toggleSkipRepeats() {
+  if (!S.score || !S.doc) return;
+  if (S.doc.skipRepeats) delete S.doc.skipRepeats; else S.doc.skipRepeats = true;
+  saveNow(); // sofort: das andere Gerät muss den Ablauf kennen, bevor die nächste Position kommt
+  playOrderChanged();
+  toast(S.doc.skipRepeats ? 'Wiederholungen werden ausgelassen, von Klammern gilt die letzte.' : 'Wiederholungen werden gespielt.');
+}
+function updateRepeatsUi() {
+  const b = $('#miSkipRepeats');
+  b.hidden = !hasRepeats(S.score);
+  b.setAttribute('aria-checked', String(!!S.score?.skipRepeats));
 }
 
 function rebuildTurner(force = false) {
@@ -896,6 +930,7 @@ function showRemoteListening(on) {
 /** Zustand vom Laptop (nur Tablet): läuft durch dieselbe Blätter- und Markierungslogik wie dort. */
 function onRemoteState(m, jumped) {
   showRemoteListening(m.listening);
+  if (!!m.skip !== !!S.score?.skipRepeats) return; // anderer Ablauf: Stellen nicht vergleichbar, gleich kommt der passende
   S.heardNote = m.heard;
   if (m.layout === 'failed' && S.layoutStatus === 'searching') { S.layoutStatus = 'failed'; updateLayoutUi(); }
   // Uhrzeit des Tablets eintragen: die Blättersperre rechnet mit der eigenen Uhr
@@ -1336,45 +1371,65 @@ function renderPageMapTableHighlight() {
 // ---------------------------------------------------------------------------
 // "Hier bin ich"
 
-function perfIndexFor(measureIndex, beat = 0) {
+/** Durchgänge eines Takts; wird er nicht gespielt (übersprungene Klammer), die des nächsten gespielten. */
+function passesFor(measureIndex, beat = 0) {
   const sc = S.score;
-  if (!sc) return null;
-  const cands = [];
-  sc.performance.forEach((pe, i) => {
-    if (pe.measureIndex !== measureIndex) return;
-    const ev = eventById(pe.eventId);
-    cands.push({ i, b: ev ? ev.beatInMeasure : 0 });
-  });
-  if (!cands.length) {
-    // Takt ohne Anschlag (Pause): nächster Anschlag danach
-    const i = sc.performance.findIndex((pe) => pe.measureIndex > measureIndex);
-    return i >= 0 ? i : null;
-  }
-  // Wiederholungen: Durchgang wählen, der der aktuellen Position am nächsten liegt
-  const cur = S.state?.perfIndex ?? 0;
-  const groups = [];
-  for (const c of cands) {
-    const g = groups[groups.length - 1];
-    if (g && c.i === g[g.length - 1].i + 1) g.push(c); else groups.push([c]);
-  }
-  let best = groups[0];
-  for (const g of groups) if (Math.abs(g[0].i - cur) < Math.abs(best[0].i - cur)) best = g;
-  let pick = best[0];
-  for (const c of best) if (c.b <= beat + 0.05) pick = c;
-  return pick.i;
+  if (!sc) return [];
+  const here = passesOf(sc, measureIndex, beat);
+  if (here.length) return here;
+  const next = sc.performance.find((pe) => pe.measureIndex > measureIndex);
+  return next ? passesOf(sc, next.measureIndex, 0) : [];
 }
 
-function jumpToMeasure(measureIndex, beat = 0) {
+/** @param {{x:number, y:number}|null} at  Bildschirmstelle für die Frage nach dem Durchgang; ohne sie gilt der nächstgelegene */
+function jumpToMeasure(measureIndex, beat = 0, at = null) {
   if (!S.follower) { toast('Zum Mitverfolgen wird eine MusicXML-Partitur benötigt.', { error: true }); return; }
-  const pi = perfIndexFor(measureIndex, beat);
-  if (pi == null) return;
-  jumpToPerf(pi);
+  const passes = passesFor(measureIndex, beat);
+  if (!passes.length) return;
+  const near = nearestPass(passes, S.state?.perfIndex ?? 0);
+  if (passes.length > 1 && at) askPass(passes, near, at);
+  else jumpToPerf(near.perfIndex);
 }
 
-function jumpToPerf(pi) {
-  if (!S.follower || !S.score?.performance[pi]) return;
+/** Der Takt kommt mehrfach vor: Knöpfe direkt an der angetippten Stelle. */
+function askPass(passes, near, { x, y }) {
+  const m = $('#passMenu');
+  const mi = S.score.performance[passes[0].perfIndex].measureIndex;
+  $('#passTitle').textContent = `Takt ${measureLabel(mi)}`;
+  const row = $('#passRow');
+  row.textContent = '';
+  for (const p of passes) {
+    const b = document.createElement('button');
+    b.className = 'btn' + (p === near ? ' active' : '');
+    b.textContent = p.label;
+    b.onclick = () => { hidePassMenu(); jumpToPerf(p.perfIndex); };
+    row.appendChild(b);
+  }
+  m.hidden = false;
+  const r = m.getBoundingClientRect(), gap = 14, edge = 8;
+  const top = y - r.height - gap >= edge ? y - r.height - gap : y + gap; // über dem Finger, sonst darunter
+  m.style.left = `${Math.max(edge, Math.min(window.innerWidth - r.width - edge, x - r.width / 2))}px`;
+  m.style.top = `${Math.max(edge, Math.min(window.innerHeight - r.height - edge, top))}px`;
+  row.children[passes.indexOf(near)].focus({ preventScroll: true });
+}
+function hidePassMenu() {
+  const m = $('#passMenu');
+  if (m.hidden) return false;
+  m.hidden = true;
+  return true;
+}
+let passDismissed = false; // dieses Antippen hat nur die Frage geschlossen
+window.addEventListener('pointerdown', (e) => { passDismissed = !e.target.closest?.('#passMenu') && hidePassMenu(); }, true);
+$('#passMenu').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' || e.key === ' ') e.stopPropagation(); // gehören hier dem Knopf, nicht Zuhören/Blättern
+});
+
+/** @param {boolean} [skip]  Ablauf, für den `pi` gilt (vom Tablet); passt er nicht zum hiesigen, nichts tun */
+function jumpToPerf(pi, skip = !!S.score?.skipRepeats) {
+  if (!S.follower || !S.score?.performance[pi] || !!skip !== !!S.score.skipRepeats) return;
   try {
     S.follower.jumpTo(pi);
+    S.input?.sim?.jumpTo(pi);
   } catch (e) { console.warn(e); }
   const pe = S.score.performance[pi];
   const st = S.follower.state ? { ...S.follower.state } : null;
@@ -1383,7 +1438,9 @@ function jumpToPerf(pi) {
   showPosition(pe.measureIndex);
   updateStatus();
   host?.jumped();
-  toast(`Position: Takt ${measureLabel(pe.measureIndex)}`, { ms: 1500 });
+  const passes = passesOf(S.score, pe.measureIndex);
+  const pass = passes.length > 1 ? passes.findLast((p) => p.perfIndex <= pi) : null;
+  toast(`Position: Takt ${measureLabel(pe.measureIndex)}${pass ? `, ${pass.label}` : ''}`, { ms: 1500 });
 }
 
 /** Ansicht nach einem Sprung zum Takt nachziehen. */
@@ -1395,9 +1452,10 @@ function showPosition(mi) {
 }
 
 function handlePositionClick(ev) {
+  const at = { x: ev.clientX, y: ev.clientY };
   if (S.kind === 'xml') {
     const hit = S.view.measureAt(ev.clientX, ev.clientY);
-    if (hit) jumpToMeasure(hit.measureIndex, hit.beat);
+    if (hit) jumpToMeasure(hit.measureIndex, hit.beat, at);
     return;
   }
   const pt = S.view.pagePointAt(ev.clientX, ev.clientY);
@@ -1426,7 +1484,7 @@ function handlePositionClick(ev) {
     else if (S.layoutStatus !== 'ready') toast('Takte im Notenbild nicht gefunden – die Position ist nur geschätzt. Fehlersuche mit Taste D.', { ms: 4000 });
   }
   S.lastClick = { page: pt.page, x: pt.x, y: pt.y, measureIndex: mi, beat, how };
-  jumpToMeasure(mi, beat);
+  jumpToMeasure(mi, beat, at);
 }
 
 // ---------------------------------------------------------------------------
@@ -1510,6 +1568,7 @@ stage.addEventListener('click', (ev) => { if (ev.button === 0 && ev.pointerType 
 function tapStage(ev) {
   if (!S.view || closeOverlays()) return;
   const tool = body.dataset.annotMode;
+  if (passDismissed && tool !== 'position') return;
   if (tool === 'finger' || tool === 'text') { annots.handleScoreClick(ev); return; }
   if (tool === 'position') { handlePositionClick(ev); return; }
   if (tool !== 'none') return; // Stift und Radierer: siehe gestures.js
@@ -1606,9 +1665,11 @@ $('#btnZoomOut').onclick = () => zoomBy(1 / 1.15);
 $('#inpMeasure').addEventListener('keydown', (e) => {
   e.stopPropagation();
   if (e.key === 'Enter') {
+    e.preventDefault(); // sonst drückt dasselbe Enter gleich den Durchgangs-Knopf
+    const box = e.target.getBoundingClientRect();
     const mi = findMeasureByNumber(e.target.value.trim());
     e.target.blur();
-    if (mi == null) toast(`Takt „${e.target.value}“ nicht gefunden`, { error: true }); else jumpToMeasure(mi, 0);
+    if (mi == null) toast(`Takt „${e.target.value}“ nicht gefunden`, { error: true }); else jumpToMeasure(mi, 0, { x: box.left + box.width / 2, y: box.top });
   } else if (e.key === 'Escape') { e.target.blur(); updateStatus(); }
 });
 $('#inpMeasure').addEventListener('focus', (e) => e.target.select());
@@ -1634,6 +1695,7 @@ $('#menu').addEventListener('click', (e) => {
     export: exportAnnotations,
     import: () => { $('#importInput').value = ''; $('#importInput').click(); },
     clearAnnot: () => { if (S.doc && S.doc.items.length && confirm(`Alle ${S.doc.items.length} Annotationen dieser Noten löschen?`)) annots.clearAll(); },
+    skipRepeats: toggleSkipRepeats,
     settings: () => openPanel('#settings'),
     fullscreen: toggleFullscreen,
     help: () => openPanel('#help'),
@@ -1708,6 +1770,7 @@ $('#importInput').addEventListener('change', async (e) => {
     S.doc = doc;
     annots.setDoc(doc);
     saveNow();
+    playOrderChanged();
     rebuildTurner(true);
     renderPageMapTable();
     toast(`${doc.items.length} Annotationen importiert.`);
@@ -1801,6 +1864,7 @@ window.addEventListener('keydown', (e) => {
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   const k = e.key;
   const has = !!S.view;
+  if (!$('#passMenu').hidden && /^[1-9]$/.test(k)) { $('#passRow').children[k - 1]?.click(); return; }
   if (/^(ArrowRight|ArrowDown|PageDown| )$/.test(k)) {
     if (!has) return;
     e.preventDefault();
@@ -1815,7 +1879,7 @@ window.addEventListener('keydown', (e) => {
   }
   if (k === 'Home' && has) { e.preventDefault(); manualShow(1); return; }
   if (k === 'End' && has) { e.preventDefault(); manualShow(S.view.pageCount); return; }
-  if (k === 'Escape') { if (!closeOverlays()) setTool('none'); return; }
+  if (k === 'Escape') { if (!hidePassMenu() && !closeOverlays()) setTool('none'); return; }
   if (k === '?' || (k === 'F1')) { e.preventDefault(); $('#help').hidden ? openPanel('#help') : ($('#help').hidden = true); return; }
   if (k === 'Enter' && has) { e.preventDefault(); toggleListening(); return; }
   const lower = k.toLowerCase();
@@ -1849,7 +1913,7 @@ function armAutoHide() {
   clearTimeout(hideTimer);
   hideTimer = setTimeout(() => {
     if (!S.listening) return;
-    if (!$('#menu').hidden || !$('#settings').hidden || !$('#pageMapPanel').hidden || !$('#help').hidden || !$('#inputPanel').hidden || !$('#tabletPanel').hidden) { armAutoHide(); return; }
+    if (!$('#passMenu').hidden || !$('#menu').hidden || !$('#settings').hidden || !$('#pageMapPanel').hidden || !$('#help').hidden || !$('#inputPanel').hidden || !$('#tabletPanel').hidden) { armAutoHide(); return; }
     if (WRITING.has(body.dataset.annotMode) || $('#viewOpts').classList.contains('open')) { armAutoHide(); return; }
     if ((canHover.matches && document.querySelector('.bar:hover')) || document.activeElement?.matches?.('.bar input, .bar select')) { armAutoHide(); return; }
     document.activeElement?.blur?.();
@@ -1926,6 +1990,7 @@ $('#btnLibDir').onclick = async () => {
 function onDocChanged({ items, fields }) {
   if (items) annots.render();
   if (fields.includes('tempo')) initTempo();
+  if (fields.includes('skipRepeats')) playOrderChanged();
   if (TABLET && fields.includes('layout')) resolveLayout(S.pending, null);
   if (TABLET && (fields.includes('pageMap') || fields.includes('pageMapAuto'))) { rebuildTurner(true); updateStatus(); }
   // Auf dem Laptop sofort speichern: das Tablet hält die Änderung schon für angekommen
@@ -1941,7 +2006,7 @@ function startHost() {
     getState: () => {
       const st = S.state;
       return {
-        listening: S.listening, heard: S.heardNote, layout: S.layoutStatus,
+        listening: S.listening, heard: S.heardNote, skip: !!S.score?.skipRepeats, layout: S.layoutStatus,
         st: st ? { perfIndex: st.perfIndex, eventId: st.eventId, measureIndex: st.measureIndex, perfBeat: st.perfBeat, confidence: st.confidence, tempoBpm: st.tempoBpm, lost: st.lost } : null,
       };
     },

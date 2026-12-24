@@ -242,6 +242,9 @@ test('Tablet-Server: Freigabe, Kopplung, Umfang, Nachrichten', { timeout: 20000 
   const send = (m, headers = C) => fetch(`${lan}/tablet/msg`, { method: 'POST', headers, body: JSON.stringify(m) });
   assert.equal((await send({ t: 'listen', on: true }, { Cookie: C.Cookie })).status, 403, 'ohne Kopf X-Leggio');
   await send({ t: 'config', apiKey: 'x' }); // unbekannt: verfällt
+  await send({ t: 'jump', piece: 'p1', perfIndex: 7, skip: true });
+  const j = await host.next('jump');
+  assert.deepEqual([j.perfIndex, j.skip], [7, true]);
   await send({ t: 'jump', piece: 'p1', perfIndex: -4 });
   await send({ t: 'listen', on: true });
   assert.equal((await host.next('listen')).on, true);

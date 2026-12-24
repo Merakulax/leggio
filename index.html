@@ -153,12 +153,19 @@
     <button role="menuitem" data-act="import">Annotationen importieren …</button>
     <button role="menuitem" data-act="clearAnnot">Alle Annotationen löschen</button>
     <hr>
+    <button role="menuitemcheckbox" aria-checked="false" id="miSkipRepeats" data-act="skipRepeats" hidden>Ohne Wiederholungen spielen<span class="check-mark">✓</span></button>
     <button role="menuitem" data-act="settings">Einstellungen …<span>E</span></button>
     <button role="menuitem" data-act="fullscreen">Vollbild<span>V</span></button>
     <button role="menuitem" data-act="help">Tastenkürzel<span>?</span></button>
     <button role="menuitem" data-act="debug">Fehlersuche: Taktrahmen und Infos<span>D</span></button>
     <hr>
     <button role="menuitem" data-act="close">Noten schließen</button>
+  </div>
+
+  <!-- „Hier bin ich“ auf einem Takt, der mehrfach vorkommt: welcher Durchgang? -->
+  <div id="passMenu" class="pass-menu" hidden role="dialog" aria-labelledby="passTitle">
+    <div class="pass-title" id="passTitle"></div>
+    <div class="pass-row" id="passRow"></div>
   </div>
 
   <!-- Statusleiste -->
@@ -280,7 +287,7 @@
         <div>Klick links / rechts</div><div>Zurück / weiter (Maus, im Modus „Ansehen“)</div>
         <div><kbd>Pos1</kbd> <kbd>Ende</kbd></div><div>Erste / letzte Seite</div>
         <div><kbd>Enter</kbd></div><div>Zuhören starten / stoppen</div>
-        <div><kbd>H</kbd></div><div>„Hier bin ich“: Takt anklicken, Verfolgung springt dorthin</div>
+        <div><kbd>H</kbd></div><div>„Hier bin ich“: Takt anklicken, Verfolgung und Simulator springen dorthin; in Wiederholungen den Durchgang wählen (auch mit <kbd>1</kbd>, <kbd>2</kbd> …)</div>
         <div><kbd>G</kbd></div><div>Fingersatz setzen, Ziffer mit <kbd>1</kbd>–<kbd>5</kbd></div>
         <div><kbd>N</kbd></div><div>Notiz setzen</div>
         <div><kbd>S</kbd> / <kbd>R</kbd></div><div>Stift / Radierer (ein Eingabestift schreibt jederzeit)</div>

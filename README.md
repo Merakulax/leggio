@@ -62,7 +62,7 @@ selbst umblättern. Die Zuordnung wird mit den Annotationen gespeichert.
 | → Bild↓ Leertaste | weiterblättern (auch Bluetooth-Pedal) |
 | ← Bild↑ | zurückblättern |
 | Enter | Zuhören starten/stoppen |
-| H | „Hier bin ich“: Takt anklicken, Verfolgung springt dorthin |
+| H | „Hier bin ich“: Takt anklicken, Verfolgung und Simulator springen dorthin; kommt der Takt mehrfach vor, den Durchgang wählen |
 | G, dann 1–5 | Fingersatz setzen |
 | N | Notiz setzen |
 | S / R | Stift / Radierer |
@@ -143,5 +143,6 @@ Dazu serverseitig `@anthropic-ai/sdk` (nur für die optionale KI-Prüfung; `star
 - Im PDF-Modus keine Takt-Markierung auf der Seite, nur ein Balken; Takt-Positionen im PDF sind unbekannt.
 - Notengleiche Passagen sind nicht unterscheidbar, bis die Musik abweicht.
 - Verzierungen, Triller, Vorschläge werden nicht ausgeschrieben (gelten als Zusatztöne).
+- „Ohne Wiederholungen spielen“ (Menü, gilt pro Stück) lässt Wiederholungszeichen aus und nimmt die letzte Klammer; D.C./D.S. wird weiter gespielt.
 - Verschachtelte Wiederholungen nicht unterstützt; D.C./D.S. nur an Taktgrenzen.
 - Sprache im Raum erzeugt falsche Töne.

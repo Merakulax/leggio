@@ -195,6 +195,12 @@ export class ScoreSimulator {
     }
   }
 
+  /** Laufende Wiedergabe an einer anderen Stelle fortsetzen. */
+  jumpTo(perfIndex) {
+    this.opts.startPerfIndex = perfIndex;
+    if (this.playing) this.start();
+  }
+
   stop() {
     if (this._timer) clearTimeout(this._timer);
     this._timer = null;
