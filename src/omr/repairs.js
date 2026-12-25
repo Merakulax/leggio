@@ -443,10 +443,12 @@ export function pitchOfHead(ctx, h) {
   // Vor kleinen Köpfen sind die Zeichen zu klein für das Netz; dort gelten Vorzeichnung und frühere Zeichen
   let alter = (!h.small || ctx.glyphs) && own.alter !== null && (own.p > CLEAR || own.alter === -2) ? own.alter : null;
   if (alter === null) {
+    // Frühere Zeichen gelten für den Ton, nicht für die Höhe im Bild: Nach einem Schlüsselwechsel liegt dort ein anderer
+    const tone = (pitch) => { const { step, octave } = parsePitch(pitch); return step + octave; }, mine = tone(E.pitchAtStep(h.k, clef, ctx.fifths, 0));
     let best = -Infinity;
     for (const { n, staff } of E.allNotes(ctx.reading)) {
       const p = ctx.pos.get(n.u);
-      if (staff !== h.staff + 1 || !p || E.isRest(n) || E.stepOf(n.pitch, n.clef) !== h.k || p.x > h.x - 0.5 * ctx.s || p.x < best) continue;
+      if (staff !== h.staff + 1 || !p || E.isRest(n) || tone(n.pitch) !== mine || p.x > h.x - 0.5 * ctx.s || p.x < best) continue;
       best = p.x; alter = parsePitch(n.pitch).alter;
     }
   }
@@ -579,7 +581,8 @@ export function accidentalRepairs(ctx) {
   // Bei Sekunden im Akkord liest das Netz dasselbe Zeichen für beide Köpfe; es gehört zum besser passenden
   const own = (x) => { const g = ctx.signs.get(x.n.u); if (ctx.glyphs) return g || null; return g && !inClef(ctx, x.staff - 1, x.x - 3.2 * ctx.s, x.x) && !notes.some((o) => o !== x && o.staff === x.staff && Math.abs(o.x - x.x) < 1.6 * ctx.s && Math.abs(o.k - x.k) <= 2 && (ctx.signs.get(o.n.u)?.alter ?? null) !== null && (ctx.signs.get(o.n.u).p > g.p || ctx.signs.get(o.n.u).alter !== g.alter)) ? g : null; };
   for (const x of notes) {
-    const key = `${x.staff}:${x.k}:${x.n.clef.sign}`, sign = own(x);
+    // Aus der PDF ist der Schlüssel sicher, dann gilt ein Zeichen für den Ton auch über einen Schlüsselwechsel hinweg
+    const key = ctx.glyphs ? `${x.staff}:${x.p.step}${x.p.octave}` : `${x.staff}:${x.k}:${x.n.clef.sign}`, sign = own(x);
     // Undeutlich, ob hier ein neues Zeichen steht: Das frühere gilt dann nicht sicher weiter
     if (state.has(key) && !(sign && (sign.alter === -2 || sign.p > (sign.alter === null ? 0.9 : CLEAR)))) { state.delete(key); continue; }
     // Überbundene Noten tragen kein Zeichen und erben den Ton davor
