@@ -14,6 +14,8 @@ const el = (name, text = '', children = [], attrs = {}) => ({ name, attrs, child
 const has = (n, name) => n.children.some((c) => c.name === name);
 const complete = (r) => !!r?.reading && !r.problems.length;
 const LENGTH_BAD = new Set(['over', 'short', 'voice', 'empty']);
+/** Eine Lesung, die den Takt nicht füllt, gilt nur, wo ein Teiltakt erklärt ist (Auftakt, Wiederholung, Schluss). Sonst fehlt ihr etwas. */
+const usable = (r, status) => complete(r) && !(r.end < r.total - 1e-6 && LENGTH_BAD.has(status));
 const restOnly = (d) => (d.from?.pitch ?? 'rest') === 'rest' && (d.to?.pitch ?? 'rest') === 'rest';
 
 /** Zu jedem Zeichen der Lesung die Note der Partitur; gleiche Zeile, Zählzeit und Tonstufe, Vorschläge der Reihe nach. */
@@ -45,8 +47,8 @@ function changesOf(before, read, lengthBad) {
  */
 export function comparePrintReadings(xmlText, extracted, reads, rhythm, cache = new Map()) {
   return extracted.measures.map((m, mi) => {
-    if (!complete(reads?.[mi])) return null;
-    const bad = LENGTH_BAD.has(rhythm?.measures[mi]?.status);
+    const status = rhythm?.measures[mi]?.status, bad = LENGTH_BAD.has(status);
+    if (!usable(reads?.[mi], status)) return null;
     const key = JSON.stringify([m.timeSig, m.notes, bad, reads[mi].reading]);
     if (cache.get(mi)?.key === key) return cache.get(mi).result;
     const before = currentReading(xmlText, extracted, mi), diff = changesOf(before, reads[mi], bad);
@@ -69,7 +71,7 @@ export function applyPrintReadings(xmlText, reads, measures, placed) {
   for (let round = 0; round < 2; round++) {
     const rhythm = checkRhythm(xml).measures;
     for (const mi of measures) {
-      if (!complete(reads[mi])) continue;
+      if (!usable(reads[mi], rhythm[mi]?.status)) continue;
       const before = currentReading(xml, extracted, mi), diff = changesOf(before, reads[mi], LENGTH_BAD.has(rhythm[mi]?.status));
       if (!diff.length) continue;
       const m = extracted.measures[mi];

@@ -229,6 +229,7 @@ export function checkRhythm(text) {
     if (Math.abs(a.filled + b.filled - a.capacity) < EPS) { pairedWith.set(i, i + 1); pairedWith.set(i + 1, i); }
   }
 
+  const hasRest = (m) => measures.some((o) => o !== m && shortOf(o) && o.capacity === m.capacity && Math.abs(o.filled + m.filled - m.capacity) < EPS);
   for (let i = 0; i < M; i++) {
     const m = measures[i];
     if (!measured(m).length) { m.status = 'free'; m.reason = tr('Taktart ohne festes Maß'); continue; }
@@ -269,9 +270,9 @@ export function checkRhythm(text) {
       else if (last) explained = tr('Schlusstakt (ergänzt den Auftakt oder endet früher)');
       else if (pairedWith.has(i)) explained = tr('geteilter Takt (zwei Teile ergeben einen Takt)');
       else if (m.implicit) explained = tr('als Teiltakt markiert (implicit)');
-      else if (m.boundary.leftRepeat || m.boundary.leftDouble || m.boundary.rightRepeat || m.boundary.rightDouble || m.boundary.ending
-        || (prev && (prev.boundary.rightRepeat || prev.boundary.rightDouble))
-        || (next && (next.boundary.leftRepeat || next.boundary.leftDouble || next.boundary.ending))) explained = tr('Teiltakt an Wiederholung, Volte oder Doppelstrich');
+      else if (m.boundary.leftRepeat || m.boundary.rightRepeat || m.boundary.ending || prev?.boundary.rightRepeat || next?.boundary.leftRepeat || next?.boundary.ending
+        // Ein Doppelstrich allein teilt keinen Takt: Es muss irgendwo den fehlenden Rest geben, sonst fehlt eine Note
+        || ((m.boundary.leftDouble || m.boundary.rightDouble || prev?.boundary.rightDouble || next?.boundary.leftDouble) && hasRest(m))) explained = tr('Teiltakt an Wiederholung, Volte oder Doppelstrich');
       const [tFill, tCap] = twoTexts(m.filled, m.capacity);
       if (explained) {
         m.status = i === 0 ? 'pickup' : last ? 'final' : pairedWith.has(i) ? 'split' : 'partial';
