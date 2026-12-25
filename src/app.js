@@ -22,6 +22,7 @@ import { normalizeTempo } from './annot/storage.js';
 import { createFollowPanel, MODE_TEXT } from './view/followpanel.js';
 import { createPult } from './ui/pult.js';
 import { createWhere } from './ui/wo.js';
+import { askStore, createShelf } from './ui/regal.js';
 import { createHost } from './remote/host.js';
 import { createTablet, isTablet } from './remote/tablet.js';
 import { keepAwake } from './remote/awake.js';
@@ -47,7 +48,7 @@ const [busMod, xmlMod, followMod, turnMod, simMod, audioMod, midiMod, writerMod,
   tryImport('./score/writer.js'),   // MIDI-Datei → MusicXML
   tryImport('./omr/store.js'),      // eingelesene Noten (IndexedDB)
   tryImport('./input/synth.js'),    // Klang für den Simulator
-  tryImport('./library.js'),        // Startseite: zuletzt geöffnet, Noten-Ordner
+  tryImport('./library.js'),        // Stücke im Regal und ihre Dateien
 ]);
 
 /** Minimaler Ersatz-Bus, falls src/core/bus.js fehlt (gleiche Schnittstelle). */
@@ -427,33 +428,53 @@ async function openPiece(p, act) {
 }
 const studioUrl = (p) => `einlesen.html?${p.path ? `lib=${encodeURIComponent(p.path)}` : `stueck=${p.stored}`}`;
 const annotCount = (hash) => loadAnnotationDoc(hash).items.length;
-/** Alles löschen, was Leggio zu einem Stück gespeichert hat. Dateien im Noten-Ordner bleiben, die gehören dem Menschen. */
-async function removePiece(p) {
-  const n = annotCount(p.hash);
-  const lost = [
-    p.stored && tr('die PDF im Browser (deine Datei auf der Festplatte bleibt)'),
-    p.saved && tr('die eingelesenen Noten mit allen Korrekturen'),
-    n && (n === 1 ? tr('1 Eintragung (Fingersatz, Notiz oder Zeichnung)') : tr`${n} Eintragungen (Fingersätze, Notizen, Zeichnungen)`),
-    tr('Tempo und Seitenanfänge'),
-  ].filter(Boolean);
-  const stays = p.path ? `\n\n${p.score ? tr`Im Noten-Ordner bleiben „${p.path}“ und „${p.score}“, das Stück steht also weiter im Regal, mit den Noten aus dieser MusicXML. Ganz weg ist es, wenn du beide Dateien dort löschst.` : tr`Im Noten-Ordner bleibt „${p.path}“, das Stück steht also weiter im Regal. Ganz weg ist es, wenn du die Datei dort löschst.`}` : '';
-  if (!confirm(tr`„${p.name}“ löschen? Verloren gehen:\n\n– ${lost.join('\n– ')}\n\nDas lässt sich nicht zurücknehmen.` + stays)) return;
-  try {
-    await omrStore?.deleteEntry(p.hash);
-    deleteAnnotationDoc(p.hash);
-    localStorage.removeItem(`leggio.ws.switches.${p.hash}`);
-    libMod.forgetRecent(p.hash);
-    toast(tr`„${p.name}“ gelöscht.`);
-  } catch (e) { toast(tr`„${p.name}“ ließ sich nicht löschen: ${said(e)}`, { error: true }); }
-  refreshLibrary();
+/** Alles vergessen, was der Browser zu einem Stück gespeichert hat (nach endgültigem Löschen). */
+async function forgetPiece(hash) {
+  await omrStore?.deleteEntry(hash);
+  deleteAnnotationDoc(hash);
+  localStorage.removeItem(`leggio.ws.switches.${hash}`);
+  libMod.forgetRecent(hash);
 }
+const shelf = TABLET || !libMod ? null : createShelf({
+  host: $('#library'), box: $('#shelfHead'), scroll: $('#empty'), nav: $('#shelfNav'), navHome: $('#shelfNavHome'), search: $('#shelfSearch'),
+  maps: $('#shelfMaps'), info: $('#shelfInfo'), bin: $('#btnBin'), binCount: $('#binCount'),
+}, { open: openPiece, read: (p) => { location.href = studioUrl(p); }, store: omrStore, written: annotCount, forget: forgetPiece, toast });
 function refreshLibrary() {
-  if (TABLET || !libMod || S.kind !== 'empty') return;
-  libMod.renderLibrary($('#library'), {
-    open: openPiece, read: (p) => { location.href = studioUrl(p); }, remove: removePiece,
-    removable: (p) => !!p.hash && !p.demo && (!!p.stored || p.saved || annotCount(p.hash) > 0),
-    listStored: omrStore?.listEntries, getStored: omrStore?.getEntry, drop: $('#dropCard'), info: $('#shelfInfo'),
-  }).catch((e) => console.warn(e));
+  if (S.kind === 'empty') shelf?.refresh().catch((e) => console.warn(e));
+}
+
+/**
+ * Von außen kommende Dateien (hineingezogen oder ausgewählt): in den Noten-Ordner legen, dann öffnen. Mehrere Stücke
+ * bleiben im Regal stehen. Ohne Noten-Ordner, oder für Noten zu einer offenen PDF, wie bisher nur öffnen.
+ */
+async function takeIn(fileList) {
+  const files = [...fileList];
+  if (!files.length || TABLET) return;
+  const lib = await libMod?.fetchLibrary();
+  let items;
+  try { items = await Promise.all(files.map(readFileItem)); } catch (e) { toast(tr`Datei konnte nicht gelesen werden: ${said(e)}`, { error: true }); return; }
+  const good = items.filter((i) => i.kind);
+  if (!lib || !good.length || (S.kind === 'pdf' && !good.some((i) => i.kind === 'pdf'))) { openFiles(files); return; }
+  if (good.length < items.length) toast(tr`Unbekanntes Format: ${items.filter((i) => !i.kind).map((u) => u.name).join(', ')}`, { error: true });
+  if (localStorage.getItem('leggio.ablage') !== '1') {
+    const answer = await askStore(lib.dir);
+    if (answer === 'folder') { pult.topic('app', 'folder'); return; }
+    if (answer === 'look') { openFiles(files); return; }
+    if (answer !== 'store') return;
+    localStorage.setItem('leggio.ablage', '1');
+  }
+  let pieces;
+  try { pieces = await libMod.storeFiles(good, lib.files, hashBytes); } catch (e) { toast(tr`Ins Regal legen ging nicht: ${said(e)}`, { error: true, ms: 6000 }); refreshLibrary(); return; }
+  if (pieces.some((p) => p.kept)) toast(tr('Im Noten-Ordner liegen schon Noten zu dieser PDF. Sie bleiben unverändert.'), { ms: 6000 });
+  if (pieces.length === 1) {
+    toast(pieces[0].known ? tr`„${pieces[0].name}“ steht schon im Regal.` : tr`„${pieces[0].name}“ steht jetzt im Regal.`);
+    await openPiece(pieces[0]);
+    return;
+  }
+  for (const p of [...pieces].reverse()) libMod.rememberRecent({ name: p.path.split('/').pop(), libPath: p.path, hash: p.hash, kind: /\.pdf$/i.test(p.path) ? 'pdf' : 'xml' });
+  if (S.kind !== 'empty') showEmpty(); else refreshLibrary();
+  shelf?.showAll();
+  toast(tr`${pieces.length} Stücke liegen im Regal.`);
 }
 
 /** Noten zu dieser PDF einlesen oder prüfen: auf der Seite „Noten einlesen“, mit dem, was hier schon da ist. */
@@ -1964,7 +1985,7 @@ $('#btnPrev').onclick = () => manualTurn(-1);
 $('#btnNext').onclick = () => manualTurn(1);
 $('#btnListen').onclick = () => toggleListening();
 $('#btnRead').onclick = $('#btnCheck').onclick = $('#btnImprove').onclick = () => openStudio();
-$('#btnReveal').onclick = () => libMod?.revealLibrary();
+$('#btnReveal').onclick = () => libMod?.revealLibrary().catch((e) => toast(said(e), { error: true }));
 $('#btnClose').onclick = () => showEmpty();
 $('#btnAttach').onclick = () => openDialog(true);
 $('#rest').onclick = () => showChrome();
@@ -1972,7 +1993,7 @@ $('#rest').onclick = () => showChrome();
 let attachNext = false;
 $('#btnTabletEmpty').onclick = $('#tabletChip').onclick = () => pult.topic('app', 'tablet');
 function openDialog(attach = false) { attachNext = attach; $('#fileInput').value = ''; $('#fileInput').click(); }
-$('#fileInput').addEventListener('change', (e) => { const a = attachNext; attachNext = false; openFiles(e.target.files, { attachXml: a }); });
+$('#fileInput').addEventListener('change', (e) => { const a = attachNext; attachNext = false; if (a) openFiles(e.target.files, { attachXml: true }); else takeIn(e.target.files); });
 
 // Mit der Maus geklickte Knöpfe nicht fokussiert lassen: sonst löst die Leertaste (Pedal) sie erneut aus
 document.addEventListener('click', (e) => {
@@ -2075,7 +2096,7 @@ const where = createWhere({ list: $('#whereList'), search: $('#whereSearch') }, 
     ({
       listen: toggleListening, here: () => setTool('position'), range: () => setTool('range'), tool: () => setTool(a),
       jump: () => pult.show('jump'), tempo: () => pult.show('tempo'), view: () => pult.show('view'), listenSetup: () => pult.openDrawer(true),
-      open: () => openDialog(), close: showEmpty, read: openStudio,
+      open: () => openDialog(), close: showEmpty, read: openStudio, search: () => { if (S.kind !== 'empty') showEmpty(); shelf?.focusSearch(); },
     })[what]();
   },
 });
@@ -2351,14 +2372,13 @@ window.addEventListener('pointermove', (e) => {
 
 let dragDepth = 0;
 const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes('Files');
-window.addEventListener('dragenter', (e) => { if (!hasFiles(e)) return; e.preventDefault(); dragDepth++; $('#dropOverlay').hidden = false; });
+window.addEventListener('dragenter', (e) => { if (!hasFiles(e)) return; e.preventDefault(); dragDepth++; $('#dropText').textContent = S.kind === 'empty' ? tr('Loslassen: kommt ins Regal') : tr('Loslassen zum Öffnen'); $('#dropOverlay').hidden = TABLET; });
 window.addEventListener('dragover', (e) => { if (!hasFiles(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; });
 window.addEventListener('dragleave', (e) => { if (!hasFiles(e)) return; dragDepth = Math.max(0, dragDepth - 1); if (!dragDepth) $('#dropOverlay').hidden = true; });
 window.addEventListener('drop', (e) => {
   if (!hasFiles(e)) return;
   e.preventDefault(); dragDepth = 0; $('#dropOverlay').hidden = true;
-  if (TABLET) return;
-  openFiles(e.dataTransfer.files);
+  takeIn(e.dataTransfer.files);
 });
 
 // ---------------------------------------------------------------------------

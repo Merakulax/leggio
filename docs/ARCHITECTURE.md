@@ -41,7 +41,9 @@ Follower kennt nur `NoteEvent`s und weiß über `source`/`confidence`, wie sehr 
 | `src/annot/*` | Fingersätze, Notizen, Stift-Striche, Rückgängig, Speicherung | UI |
 | `src/ui/pult.js` | das Pult: was die eine Leiste gerade zeigt, Schublade „Zuhören“, Seiten hinter Stücktitel und Zahnrad | UI |
 | `src/ui/wo.js` | „Wo ist was?“: Verzeichnis aller Funktionen mit Ort und Taste | UI |
-| `src/library.js` | Regal (Startseite): Stücke aus dem Noten-Ordner, Demos | UI |
+| `src/library.js` | Regal, Daten: Dateien aus dem Noten-Ordner und Stücke im Browser zu einer Liste, Ablegen, Papierkorb | UI |
+| `src/ui/regal.js` | Regal, Oberfläche (Startseite): Suche, Mappen, Liste, Menü am Stück, Rückfragen | UI |
+| `tools/library.mjs` | Noten-Ordner auf der Platte: auflisten, neue Dateien, verschieben, `.leggio/papierkorb/` | Server |
 | `src/i18n.js`, `src/i18n.en.js`, `tools/texte.mjs` | Sprache: Deutsch im Code, englisches Wörterbuch, Prüfung auf Lücken | alle |
 | `src/app.js`, `index.html`, `styles.css` | Verdrahtung, Oberfläche | UI |
 | `test/*.test.mjs` | `node --test` | alle |
@@ -49,6 +51,19 @@ Follower kennt nur `NoteEvent`s und weiß über `source`/`confidence`, wie sehr 
 Rechenmodule (`detector`, `musicxml`, `follower`, `pageturner`, `simulator`) dürfen **keine** DOM-APIs
 außer `DOMParser`-Ersatz nutzen: `musicxml.js` bekommt einen eigenen kleinen XML-Parser oder nimmt einen
 injizierten Parser, damit er in Node läuft.
+
+### Regal und Noten-Ordner
+
+Der Noten-Ordner ist der eine Ort für Stücke, eine Mappe ist ein Unterordner. Ein Stück ist eine PDF samt gleichnamiger
+Dateien daneben; Umbenennen, Verschieben und Löschen (`/api/library/move`, `/api/library/trash`) fassen sie zusammen an.
+Geht dabei etwas schief, liegt danach alles wieder am alten Platz, und nichts wird überschrieben („Titel (2).pdf“).
+
+Eintragungen und eingelesene Noten hängen am SHA-256 der PDF, nicht am Namen. Darum bleibt ein Stück auch dann eines,
+wenn die Datei im Explorer umbenannt wurde. Beim Umbenennen im Regal zieht `libPath` (auch in `origin`) mit.
+
+Gelöschtes liegt in `<Noten-Ordner>/.leggio/papierkorb/<id>/` mit `info.json`; nach 30 Tagen räumt das Regal es
+weg. Eintragungen gehen erst beim endgültigen Löschen, und nur, wenn dieselbe PDF nirgends mehr steht. Stücke, die
+nur im Browser liegen, merkt sich der Papierkorb in `leggio.trash`. Das Tablet kann keine Dateien ändern.
 
 ## Verträge
 
