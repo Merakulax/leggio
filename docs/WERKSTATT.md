@@ -265,6 +265,8 @@ liest sie beim Öffnen (`src/omr/pdfglyphs.js`) und gleicht jede Note damit ab (
   Zählzeiten neu gesetzt, Balken über beide Zeilen gehen verloren.
 - **Einzeln gemeldet** werden gedruckte Köpfe ohne Note, Noten ohne Kopf, Noten unter einer 8va, die noch in
   Druckhöhe eingetragen sind, und Töne, bei denen ein Haltebogen über den Taktstrich entscheidet.
+- **Wellenlinien** vor gebrochenen Akkorden (`src/omr/arpsigns.js`) kommen beim Schritt „Übernehmen“ dazu. Von 140 in
+  drei Sibelius-PDFs trug Audiveris 84 ein, danach stehen alle 140 an ihrem Akkord. Enthält die PDF keine bekannten Wellenzeichen, bleibt, was Audiveris erkannt hat.
 - **Tempowörter, Metronomangaben und Fermaten** (`src/omr/temposigns.js`) kommen beim Schritt „Übernehmen“ in die
   MusicXML, weil Audiveris Wörter wie „rit.“ oder „a tempo“ weglässt: als `<words>` im gedruckten Wortlaut vor der Note,
   an der sie stehen, spätere Metronomangaben mit `<sound tempo>`, eine gestrichelte Linie dahinter als `<dashes>`.
@@ -523,6 +525,7 @@ mit. Wer sie weitergeben will, fragt AICoevolution vorher nach einer Lizenz (z. 
 | `src/omr/pdfglyphs.js`, `src/omr/printcheck.js` | Notenzeichen aus der PDF lesen und mit der Partitur abgleichen |
 | `src/omr/printhead.js` | Taktart, Tonart und Schlüssel am Zeilenanfang aus der PDF |
 | `src/omr/temposigns.js` | Tempowörter, Metronomangaben und Fermaten aus der PDF in die MusicXML schreiben |
+| `src/omr/arpsigns.js` | Wellenlinien vor gebrochenen Akkorden aus der PDF in die MusicXML schreiben |
 | `src/omr/correct.js` | Korrekturvorschlag: anwenden, Unterschied in Worten, lokale Prüfungen |
 | `src/score/takt.js` | „Lesung“ eines Takts (JSON) prüfen und in die MusicXML schreiben |
 | `src/omr/transcription.js` | KI-Abschrift (JSON) → MusicXML |

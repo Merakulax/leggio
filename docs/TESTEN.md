@@ -40,6 +40,9 @@ läuft mit und blättert kurz vor Seitenende. Darauf achten:
 - **Tempo:** auf das Tempo im Pult tippen und ändern. Folgt die Markierung, blättert sie trotzdem rechtzeitig?
 - **Laut und leise:** ein Stück mit p, f und Gabeln abspielen. Ist der Unterschied zu groß, zu klein? Klingt Staccato zu kurz, das Pedal
   verwaschen? Abschalten: „Zuhören einstellen“ → „Laut und leise“.
+- **Gebrochene Akkorde:** Stück mit Wellenlinien neu bis „Übernehmen“ durchgehen und abspielen. Zu schnell, zu langsam, fehlt eine?
+- **Lebendig spielen:** dasselbe Stück mit und ohne abspielen („Zuhören einstellen“ → „Lebendig spielen“). Ist die Melodie zu deutlich, zu
+  schwach, an einer Stelle die falsche Stimme betont?
 - **Swing:** aufs Tempo tippen → „Swing ♪“, dazu „Leicht“, „Triole“ oder „Hart“, dann mit dem Simulator abspielen. Klingt es richtig?
   Steht „Swing“ in den Noten, ist es schon gewählt.
 - **Tempowechsel:** ein Stück mit „rit.“ oder Fermate mit dem Simulator abspielen. Klingt das Bremsen natürlich, zu stark, zu

@@ -63,7 +63,7 @@ test('Laut und leise ändert keinen Zeitpunkt; umschalten geht beim Spielen', ()
   assert.deepEqual(ons(), ons({ flat: true }));
   let now = 0;
   const sim = new ScoreSimulator(sc, null, { tempoBpm: 60, now: () => now });
-  try { sim.start(0); now = 10; sim._tick(); sim.setFlat(true); assert.equal(sim.opts.startPerfIndex, 1); assert.ok(sim.playing); } finally { sim.stop(); }
+  try { sim.start(0); now = 10; sim._tick(); sim.setStyle({ flat: true }); assert.equal(sim.opts.startPerfIndex, 1); assert.ok(sim.playing); } finally { sim.stop(); }
 });
 
 test('Wörter und seltene Zeichen', () => {

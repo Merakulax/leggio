@@ -25,6 +25,7 @@ Follower kennt nur `NoteEvent`s und weiß über `source`/`confidence`, wie sehr 
 | `src/input/detector.js` | `AudioNoteDetector`, rein rechnend, in Node testbar | Pipeline |
 | `src/input/simulator.js` | spielt ein Score-Modell als NoteEvents ab (Tempo, Fehler) | Pipeline |
 | `src/score/dynamics.js` | Laut und leise, Akzente, Staccato, Pedal für den Simulator | Following |
+| `src/score/expression.js` | Lebendig spielen: kleine Zugaben, wo nichts gedruckt ist | Following |
 | `src/score/swing.js` | Swing: Angaben lesen, Zeitachse für den Simulator | Following |
 | `src/score/tempomap.js` | Tempowechsel und Fermaten → Zeitachse für den Simulator | Following |
 | `src/score/passes.js` | Durchgänge eines Takts, Ablauf ohne Wiederholungen | Following |
@@ -117,6 +118,7 @@ laufen über den Laptop. Eingelesene Noten, die noch nicht neben der PDF liegen,
     { id, measureIndex, beatInMeasure, writtenBeat, pitches: [60, 64, 67],
       lens: [1, 1, 3],     // Länge je Ton in Vierteln, Haltebögen zusammengezählt; nur fürs Abspielen
       graces: [[61]],      // Vorschläge davor, je Eintrag ein Akkord; fehlt ohne Vorschlag
+      rolls: [{ pitches: [60, 64, 67], down: false }], // gebrochene Akkorde in Spielfolge; fehlt ohne Wellenlinie
       lines: ['0/1', …],   // je Ton Stimme/Notenzeile
       touch: [null, { accent, share }, …] } // je Ton Akzent und Staccato; fehlt ohne
   ],
@@ -155,6 +157,11 @@ im Stücktempo. Alles ist ein Verhältnis zum Stücktempo und hängt am notierte
 **Tonlängen und Vorschläge:** Der Simulator hält jeden Ton so lang wie notiert (`events[].lens`, Haltebögen zusammengezählt), auch wenn
 andere Stimmen weiterspielen. Vorschläge (`events[].graces`) klingen je 90 ms kurz vor dem Schlag. Der Follower wertet beides nicht aus.
 
+Gebrochene Akkorde (`events[].rolls`) beginnen vor dem Schlag, der letzte Ton trifft ihn, die Töne liegen 65 ms auseinander. Gemessen an
+1404 gebrochenen Akkorden aus 28 Stücken in (n)ASAP: Abstand im Mittel (Median) 68 ms, der letzte Ton liegt 15 ms neben dem Schlag, 88 % der
+Schritte gehen aufwärts. Reicht die Zeit seit dem letzten Anschlag nicht, rückt alles auf höchstens die Hälfte davon zusammen. Gleiche
+`number` in beiden Zeilen heißt eine Linie durch beide Hände; sonst bricht jede Zeile für sich. Der Follower wertet auch das nicht aus.
+
 Der Follower benutzt die Tempoerwartung bewusst nicht: Gemessen an 14 Trainingsstücken (rund 4185 simulierte Minuten je Spieler) brachte
 die Erwartung nichts Messbares; in einem härteren Test blätterte er für Spieler, die die Zeichen übergehen, ungenauer.
 
@@ -171,6 +178,23 @@ die Erwartung nichts Messbares; in einem härteren Test blätterte er für Spiel
 | zwei Notenzeilen | ein Zeichen gilt für beide, zwei an derselben Stelle je für ihre |
 
 Anschlagzeiten ändern sich nicht, der Follower merkt also nichts davon. `flat: true` schaltet alles ab.
+
+### Lebendig spielen (`src/score/expression.js`)
+
+`expressionOf(score)(ev, i)` ist eine kleine Zugabe zur Anschlagstärke aus `dynamics.js`, höchstens +10 und -4. Dazu streut der Simulator
+die Töne um wenige Millisekunden (`FINGER_MS`), aus einer eigenen Zufallsfolge, damit Spielfehler gleich bleiben.
+
+| Ton | Zugabe |
+|---|---|
+| Oberstimme | +6, dazu bis ±4, je nachdem wie hoch sie gegen ihre Umgebung liegt |
+| zweite Stimme unter einem gehaltenen Ton, innere Töne | 0, -2 |
+| tiefster Ton der übrigen Zeilen, andere Töne dort | -4, -2 |
+| nur eine Zeile; oben fast immer derselbe Ton und unten Bewegung | nichts, die Melodie ist nicht sicher |
+
+Gemessen an (n)ASAP (Klavieraufnahmen, Note für Note der Partitur zugeordnet; nicht im Repo, CC BY-NC-SA), 104 Stücke mit 179 Einspielungen,
+fast nur Klassik: Der oberste Ton ist im Mittel 11 Stufen lauter als die linke Hand und 8 lauter als die übrige rechte. In 83 % der Takte
+ist die obere Linie die lautere. Die Zahlen oben stammen aus der einen Hälfte der Stücke. An der anderen steigt der Zusammenhang mit der
+gespielten Lautstärke von 0,36 (nur gedruckte Zeichen) auf 0,47. Betonte Taktanfänge ließen sich nicht nachweisen und fehlen deshalb.
 
 ### Swing (`src/score/swing.js`)
 
