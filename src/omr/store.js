@@ -4,6 +4,8 @@
  * Seitenzuordnung von selbst.
  *
  * Eintrag: { hash, name, pdf: Blob?, xml: string, source, pageMap, review, updated }
+ * Aus einer großen PDF geholte Stücke (picker.js) haben dazu libPath (Pfad im Noten-Ordner) und
+ * origin: { hash, name, libPath?, first, last, from, to }: aus welcher PDF, welche Seiten, von welcher bis zu welcher Zeile.
  */
 
 const DB = 'leggio-omr';

@@ -22,6 +22,7 @@ test('Einlesen: Haken nur, wo wirklich nichts mehr zu tun ist', () => {
 test('Einlesen: Haupttaste ist der nächste sinnvolle Handgriff', () => {
   assert.equal(mainAction({ step: 1 }), 'openPdf');
   assert.equal(mainAction({ step: 1, pdf: true }), 'toRecognize');
+  assert.equal(mainAction({ step: 1, picking: true }), 'takePiece');
   assert.equal(mainAction({ step: 2, pdf: true }), 'recognize');
   assert.equal(mainAction({ step: 2, pdf: true, handwriting: true }), 'transcribe');
   assert.equal(mainAction({ step: 2, pdf: true, score: true, handwriting: true }), 'toCheck');
