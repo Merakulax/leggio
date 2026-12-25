@@ -563,13 +563,18 @@ export function headRepairs(ctx) {
   }
   // Außerhalb der Zeile ist eine Stufe Unterschied nicht sicher zu sehen
   for (const { n, h } of beside) { const pitch = pitchOfHead(ctx, h).pitch; out.push({ kind: 'move', staff: h.staff + 1, reading: E.mapNotes(ctx.reading, new Set([n.u]), () => ({ pitch })), rank: 58, sure: false, title: `${name(n.pitch)} auf ${name(pitch)} rücken`, why: `Der gedruckte Kopf sitzt vielleicht eine Stufe ${h.k < E.stepOf(n.pitch, n.clef) ? 'höher' : 'tiefer'}` }); }
-  const gone = lost.filter((x) => !x.moved && ctx.pos.get(x.n.u).check === 'nohead' && !BIG.has(x.n.duration));
-  for (const x of gone.slice(0, 3)) out.push({ kind: 'delete', staff: x.staff, reading: E.removeNotes(ctx.reading, new Set([x.n.u])), rank: 62, sure: false, title: `${name(x.n.pitch)} löschen`, why: `${where(ctx, x)}: Hier ist kein Kopf gedruckt` });
   // Akkordton ohne eigenen Kopf, obwohl seine Nachbarn im Akkord gefunden sind
-  for (const x of notes.filter((o) => !lost.includes(o) && !o.n.grace && !byNote.has(o.n.u) && !BIG.has(o.n.duration) && ctx.pos.get(o.n.u).check !== 'ok')) {
-    const mates = E.groups(ctx.reading.staves.find((s) => s.staff === x.staff).voices[x.voice]).find((g) => g.notes.includes(x.n)).notes.filter((n) => n !== x.n), k = E.stepOf(x.n.pitch, x.n.clef);
-    if (mates.length && mates.every((n) => byNote.has(n.u) && Math.abs(E.stepOf(n.pitch, n.clef) - k) > 1)) out.push({ kind: 'delete', staff: x.staff, reading: E.removeNotes(ctx.reading, new Set([x.n.u])), rank: 65, sure: false, title: `${name(x.n.pitch)} aus dem Akkord löschen`, why: 'Die anderen Köpfe des Akkords sind gedruckt, dieser nicht' });
+  const solo = new Set();
+  for (const x of notes.filter((o) => !o.n.grace && !o.moved && !byNote.has(o.n.u) && !BIG.has(o.n.duration))) {
+    const mates = E.groups(ctx.reading.staves.find((s) => s.staff === x.staff).voices[x.voice]).find((g) => g.notes.includes(x.n)).notes.filter((n) => n !== x.n), k = E.stepOf(x.n.pitch, x.n.clef), check = ctx.pos.get(x.n.u).check;
+    if (!mates.length || !mates.every((n) => byNote.has(n.u) && Math.abs(E.stepOf(n.pitch, n.clef) - k) > 1) || beside.some((o) => o.n === x.n)) continue;
+    solo.add(x);
+    out.push({ kind: 'delete', staff: x.staff, reading: E.removeNotes(ctx.reading, new Set([x.n.u])), rank: check === 'ok' ? 54 : 79, sure: check !== 'ok', vague: check === 'ok', title: `${name(x.n.pitch)} aus dem Akkord löschen`, why: 'Die anderen Köpfe des Akkords sind gedruckt, dieser nicht' });
   }
+  // Fehlen gleich mehrere, findet die Bildsuche hier schlecht (Scan); dann sagt keiner davon etwas
+  if (out.filter((o) => o.vague).length > 1) for (let i = out.length - 1; i >= 0; i--) if (out[i].vague) out.splice(i, 1);
+  const gone = lost.filter((x) => !x.moved && !solo.has(x) && ctx.pos.get(x.n.u).check === 'nohead' && !BIG.has(x.n.duration));
+  for (const x of gone.slice(0, 3)) out.push({ kind: 'delete', staff: x.staff, reading: E.removeNotes(ctx.reading, new Set([x.n.u])), rank: 62, sure: false, title: `${name(x.n.pitch)} löschen`, why: `${where(ctx, x)}: Hier ist kein Kopf gedruckt` });
   // Solange der Rhythmus nicht aufgeht, ist die Zählzeit des Kopfs unsicher
   const steady = !conflicts(ctx.reading, ctx) && ctx.voices.every((x) => x.sum <= ctx.want + EPS);
   for (const h of free.filter((o) => !used.has(o)).slice(0, 4)) {

@@ -49,7 +49,7 @@ export function readMarks({ pm, img, pg, starts }) {
   });
   out.hollow = out.hollow.filter((h) => !bare(h));
   for (const h of [...(pm.printed || []), ...out.far]) if (onBeamEnd(img, s, h.x, h.y) || bare(h)) out.beams.add(`${Math.round(h.x)}:${Math.round(h.y)}`);
-  out.small = smallHeads(img, staves, s, first ? from - 1.5 * s : box.x0, box.x1, [...(pm.printed || []), ...out.far].filter((h) => h.score >= 0.9 && !out.beams.has(`${Math.round(h.x)}:${Math.round(h.y)}`)));
+  out.small = smallHeads(img, staves, s, first ? from - 1.5 * s : box.x0, box.x1, [...pm.notes.filter((n) => !n.rest && !n.grace && n.check === 'ok').map((n) => ({ x: n.x, y: n.y, staff: n.staff, score: 1 })), ...(pm.printed || []), ...out.far].filter((h) => h.score >= 0.9 && !out.beams.has(`${Math.round(h.x)}:${Math.round(h.y)}`)));
   const mid = staves.map((st) => staffAt(st, (box.x0 + box.x1) / 2));
   for (const d of dashedLines(img, box.x0 - 2 * s, box.x1 + 2 * s, sys.top - 10 * s, sys.bottom + 8 * s, s)) {
     if (mid.some((m) => d.y > m.top - 0.6 * s && d.y < m.bottom + 0.6 * s)) continue;
