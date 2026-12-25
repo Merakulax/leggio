@@ -262,10 +262,11 @@ const badHeads = (pm) => (pm?.notes || []).filter((n) => n.check === 'offstep' |
  * Deterministische Prüfung eines Vorschlags. Sie verhindert nichts, sondern sagt vor dem Bestätigen,
  * worauf man schauen muss.
  * @param {{before:object, after:object, newXml:string, mi:number, placedBefore:object, placedAfter:object,
- *   match:'same'|'other'|'unsure', confidence:'high'|'medium'|'low'}} o  before/after = Lesungen
+ *   match:'same'|'other'|'unsure', confidence:'high'|'medium'|'low', print?:{wrong:number, extra:number, missing:number}}} o
+ *   before/after = Lesungen; print = Abgleich des neuen Takts mit den Notenzeichen der PDF, falls vorhanden
  * @returns {{ok:boolean, checks:Array<{ok:boolean, text:string}>}}
  */
-export function assess({ before, after, newXml, mi, placedBefore, placedAfter, match, confidence }) {
+export function assess({ before, after, newXml, mi, placedBefore, placedAfter, match, confidence, print = null }) {
   const checks = [];
   // 1. Gehört der Bildausschnitt zu diesem Takt? Falsche Taktkästen kommen auf Scans oft vor.
   const heads = (r) => r.staves.flatMap((s) => s.voices.flat().filter((n) => n.pitch !== 'rest').map((n) => `${s.staff}:${n.pitch}`));
@@ -281,8 +282,15 @@ export function assess({ before, after, newXml, mi, placedBefore, placedAfter, m
   const r = checkRhythm(newXml).measures[mi];
   const bad = RHYTHM_BAD.has(r.status);
   checks.push({ kind: 'length', ok: !bad, text: bad ? tr`Taktlänge geht nicht auf: ${r.reason}` : tr('Taktlänge geht auf') });
-  // 3. Pixelprüfung
-  if (placedAfter?.box) {
+  // 3. Notenzeichen der PDF, sonst Pixelprüfung
+  if (print) {
+    const bad = [
+      print.wrong && (print.wrong === 1 ? tr('1 Note steht in der PDF anders') : tr`${print.wrong} Noten stehen in der PDF anders`),
+      print.missing && (print.missing === 1 ? tr('1 gedruckte Note fehlt') : tr`${print.missing} gedruckte Noten fehlen`),
+      print.extra && (print.extra === 1 ? tr('1 Note ist nicht gedruckt') : tr`${print.extra} Noten sind nicht gedruckt`),
+    ].filter(Boolean);
+    checks.push(bad.length ? { ok: false, text: tr`Abgleich mit der PDF: ${bad.join(', ')}` } : { ok: true, text: tr('Alle Tonhöhen stimmen mit der PDF überein') });
+  } else if (placedAfter?.box) {
     const n0 = badHeads(placedBefore), n1 = badHeads(placedAfter);
     checks.push(n1 === 0 ? { ok: true, text: tr('Pixelprüfung ohne Widerspruch') }
       : { ok: false, text: n1 === 1 ? tr`1 Notenkopf passt nicht zum Bild (vorher ${n0})` : tr`${n1} Notenköpfe passen nicht zum Bild (vorher ${n0})` });
@@ -304,11 +312,11 @@ export function assess({ before, after, newXml, mi, placedBefore, placedAfter, m
  * Das ist keine gemessene Trefferquote. Claudes eigene Angabe kann nur herabstufen, nie heraufstufen.
  *
  * @param {{checks:Array<{ok:boolean,text:string}>, diff:ReturnType<typeof diffReadings>, before:object, confidence:string,
- *   rhythmBefore?:string, placedBefore?:object, placedAfter?:object, ids?:Set<string>,
+ *   printed?:boolean (alle Tonhöhen des neuen Takts stehen so in der PDF), rhythmBefore?:string, placedBefore?:object, placedAfter?:object, ids?:Set<string>,
  *   suspicionBefore?:{p:number,level:null|string,hints:Array<{code:string}>}, suspicionAfter?:{p:number,level:null|string,hints:Array<{code:string,text:string}>}}} o
  * @returns {{level:'sure'|'look'|'critical', reasons:string[]}}
  */
-export function trust({ checks, diff, before, confidence, filled = [], rhythmBefore, placedAfter, ids = new Set(), suspicionBefore, suspicionAfter }) {
+export function trust({ checks, diff, before, confidence, filled = [], rhythmBefore, placedAfter, ids = new Set(), suspicionBefore, suspicionAfter, printed = false }) {
   const critical = checks.filter((c) => !c.ok).map((c) => c.text);
   const look = [];
   if (!placedAfter?.box) critical.push(tr('Der Takt liegt auf keinem Kasten der Seite, das Bild lässt sich nicht vergleichen'));
@@ -317,17 +325,17 @@ export function trust({ checks, diff, before, confidence, filled = [], rhythmBef
   else if (suspicionAfter.level) look.push(tr('Der Takt bleibt auch nach der Korrektur auffällig'));
   if (filled.length) look.push(tr`Die letzte Pause in Zeile ${filled.join(tr(' und '))} hat Leggio ergänzt, damit die Gruppe über beide Zeilen aufgeht`);
   if (confidence === 'medium') look.push(tr('Claude ist sich nicht ganz sicher'));
-  for (const text of new Set((suspicionAfter?.hints || []).map((h) => h.text))) look.push(text);
+  for (const text of new Set((suspicionAfter?.hints || []).filter((h) => !printed || h.code === 'tie').map((h) => h.text))) look.push(text);
 
   const values = diff.filter((d) => ['value', 'moved', 'added', 'removed'].includes(d.kind) || (d.kind === 'pitch' && d.from.value !== d.to.value));
   if (values.some((d) => !(d.to || d.from).grace) && !RHYTHM_BAD.has(rhythmBefore)) look.push(tr('Notenwerte oder Notenzahl ändern sich, obwohl die Taktlänge schon vorher aufging'));
   if (diff.some((d) => d.kind === 'tie' || (d.kind === 'added' && d.to.tie !== 'none'))) look.push(tr('Haltebögen lassen sich am Bild nicht nachprüfen'));
-  if (diff.some((d) => d.kind === 'removed' && d.from.chord)) look.push(tr('Ob ein entfallener Akkordton wirklich fehlt, lässt sich nicht nachprüfen'));
-  if (diff.some((d) => (d.to || d.from).grace)) look.push(tr('Vorschlagsnoten lassen sich am Bild kaum nachprüfen'));
+  if (!printed && diff.some((d) => d.kind === 'removed' && d.from.chord)) look.push(tr('Ob ein entfallener Akkordton wirklich fehlt, lässt sich nicht nachprüfen'));
+  if (!printed && diff.some((d) => (d.to || d.from).grace)) look.push(tr('Vorschlagsnoten lassen sich am Bild kaum nachprüfen'));
   // Gleiche Stufe, anderes Vorzeichen: der Kopf sitzt gleich, die Kopfprüfung sagt dazu nichts
   const signs = diff.filter((d) => d.kind === 'pitch' && d.from.pitch.replace(/[#b]/g, '') === d.to.pitch.replace(/[#b]/g, ''));
-  if (signs.length && !suspicionBefore?.hints?.some((h) => h.code === 'accidental')) look.push(tr('Ein Vorzeichen ändert sich, am Bild war es vorher nicht aufgefallen'));
-  if (placedAfter?.notes?.some((n) => ids.has(n.id) && !n.rest && n.check !== 'ok')) look.push(tr('Ein geänderter Notenkopf ist im Bild nicht deutlich zu finden'));
+  if (!printed && signs.length && !suspicionBefore?.hints?.some((h) => h.code === 'accidental')) look.push(tr('Ein Vorzeichen ändert sich, am Bild war es vorher nicht aufgefallen'));
+  if (!printed && placedAfter?.notes?.some((n) => ids.has(n.id) && !n.rest && n.check !== 'ok')) look.push(tr('Ein geänderter Notenkopf ist im Bild nicht deutlich zu finden'));
   const total = before.staves.reduce((s, x) => s + x.voices.reduce((k, v) => k + v.length, 0), 0);
   if (diff.length > Math.max(3, total / 2)) look.push(tr('Mehr als die Hälfte des Takts ändert sich'));
   return { level: critical.length ? 'critical' : look.length ? 'look' : 'sure', reasons: [...new Set([...critical, ...look])] };

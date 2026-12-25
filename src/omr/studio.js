@@ -21,7 +21,9 @@ import { transcriptionToMusicXML } from './transcription.js';
 import { getEntry, putEntry } from './store.js';
 import { buildMeasureLayout } from '../score/layout.js';
 import { fetchLibraryFile, saveScoreBeside, rememberRecent } from '../library.js';
-import { openPdfDocument } from '../view/pdfjs.js';
+import { loadPdfjs, openPdfDocument } from '../view/pdfjs.js';
+import { readPageGlyphs } from './pdfglyphs.js';
+import { applyPrint, comparePrint } from './printcheck.js';
 import { pickPages, planBands, limitBands, effectiveSwitches } from './prescan.js';
 
 translatePage();
@@ -41,6 +43,7 @@ const S = {
   zoom: 1,
   xmlText: null, source: null, sourceName: '',
   extracted: null, assignment: null, placed: [],
+  print: null,          // comparePrint: Abgleich mit den Notenzeichen der PDF (null bei Scans)
   rhythm: null,         // checkRhythm: Taktlängen je Takt
   suspicion: [],        // assessMeasures: Fehlerverdacht je Takt
   skeleton: null,       // buildSkeleton: Taktgerüst (Takte, Taktart, Tonart, Wiederholungen, Systeme)
@@ -348,7 +351,7 @@ async function openPdf(file) {
   resetScore();
   S.busy = true; updateButtons();
   try {
-    const doc = await openPdfDocument(bytes);
+    const doc = await openPdfDocument(bytes, { fontExtraProperties: true }); // Schriftnamen für die Notenzeichen
     S.pdf = { name: file.name, hash: await hashBytes(bytes), bytes, doc };
     S.prescan = { state: 'idle', result: null, suggested: null, overrides: {}, error: '' }; // Schalter der vorigen PDF nicht stehen lassen
     renderSwitches();
@@ -370,7 +373,9 @@ async function openPdf(file) {
       const gray = { data: toGray(id.data, canvas.width, canvas.height), width: canvas.width, height: canvas.height };
       const analysis = analyzePage(gray);
       // Nur das Graubild behalten (1 Byte/Pixel); die Anzeige wird bei Bedarf daraus gezeichnet.
-      S.pages.push({ num: p, width: canvas.width, height: canvas.height, gray, analysis });
+      let glyphs = [];
+      try { glyphs = await readPageGlyphs(page, vp, (await loadPdfjs()).OPS); } catch (e) { console.warn('Notenzeichen aus der PDF:', e); }
+      S.pages.push({ num: p, width: canvas.width, height: canvas.height, gray, analysis, glyphs });
       canvas.width = canvas.height = 0;
       page.cleanup();
       meta.querySelector('i').style.width = `${(100 * p) / doc.numPages}%`;
@@ -410,7 +415,7 @@ async function openPdf(file) {
 
 function resetScore() {
   S.xmlText = null; S.extracted = null; S.assignment = null; S.placed = [];
-  S.rhythm = null; S.skeleton = null; S.skeletonConfirmed = null; S.skeletonError = ''; S.kiReviewed = new Set();
+  S.print = null; S.rhythm = null; S.skeleton = null; S.skeletonConfirmed = null; S.skeletonError = ''; S.kiReviewed = new Set();
   S.proposals = new Map(); S.fixNotes = new Map(); S.corrections = []; S.fixFailed = 0; evalCache.clear();
   S.issues = []; S.claudeIssues = []; S.issueState = new Map(); S.edited = new Set(); S.reviewed = new Set();
   S.boxEdits = { ignore: new Set(), merge: new Set() }; S.undo = []; S.selected = null; S.selIssue = null;
@@ -456,7 +461,7 @@ function warnIfMismatch(source) {
   const what = source === 'midi' ? tr('Diese MIDI') : tr('Diese Datei');
   if (M && boxes && Math.abs(M - boxes) > Math.max(3, 0.15 * boxes)) {
     toast(tr`${what} hat ${M} Takte, in der PDF wurden ${boxes} Taktkästen gefunden. Vermutlich eine andere Fassung (z. B. Wiederholungen ausgeschrieben). Besser „Noten erkennen (Audiveris)“ nutzen.`, { error: true, ms: 12000 });
-  } else if (M && flagged > 0.4 * M) {
+  } else if (M && !S.print && flagged > 0.4 * M) { // mit Notenzeichen aus der PDF ist die Zuordnung geprüft
     toast(tr`${what} passt in ${flagged} von ${M} Takten nicht zur PDF. Vermutlich eine andere Ausgabe – besser „Noten erkennen (Audiveris)“ nutzen.`, { error: true, ms: 12000 });
   }
 }
@@ -587,6 +592,7 @@ function recompute() {
   const images = S.pages.map((p) => p.gray);
   S.assignment = refineAssignment(S.extracted, S.adjPages, images, assignMeasures(S.adjPages, S.extracted));
   S.placed = layoutNotes(S.extracted, S.adjPages, images, S.assignment);
+  S.print = printOf(S.extracted, S.placed);
   try { S.rhythm = checkRhythm(S.xmlText); } catch (e) { S.rhythm = null; console.warn('Taktlängen-Prüfung:', e); }
   try { S.suspicion = assessMeasures(S.extracted, S.rhythm, S.adjPages, images, S.placed); } catch (e) { S.suspicion = []; console.warn('Fehlerverdacht:', e); }
   try { S.skeleton = buildSkeleton(parseMusicXML(S.xmlText), S.extracted, S.assignment, { rhythm: S.rhythm }); S.skeletonError = ''; } catch (e) { S.skeleton = null; S.skeletonError = said(e); console.warn('Taktgerüst:', e); }
@@ -600,6 +606,7 @@ function recompute() {
   $('#alignMeta').innerHTML = [
     tr`<b>${M}</b> Takte, <b>${notesAll}</b> Noten in der Partitur.`,
     `${tr`Pixelprüfung: <b>${notesAll ? Math.round((100 * notesOk) / notesAll) : 0} %</b> der Köpfe gefunden; ${counts.suspect || 0} Takte verdächtig, ${counts.weak || 0} unsicher`}${counts.missing ? `, <span class="bad">${tr`${counts.missing} ohne Platz auf der Seite`}</span>` : ''}.`,
+    printLine(),
     rhythmLine(),
     tr`Fehlerverdacht: <b>${S.suspicion.filter((m) => m.level).length}</b> von ${M} Takten, davon ${S.suspicion.filter((m) => m.level === 'high').length} dringend.`,
     ...S.assignment.log.map((l) => `<span class="warn">${esc(said(l))}</span>`),
@@ -609,6 +616,21 @@ function recompute() {
   renderSkeleton();
   draw();
   console.debug(`Abgleich in ${Math.round(performance.now() - t0)} ms`);
+}
+
+/** Abgleich mit den Notenzeichen der PDF; null bei Scans, unbekannter Notenschrift oder unpassender Partitur. */
+function printOf(extracted, placed) {
+  try {
+    const r = comparePrint(extracted, S.adjPages, placed, S.pages.map((p) => p.glyphs));
+    return r?.ok ? r : null;
+  } catch (e) { console.warn('Abgleich mit der PDF:', e); return null; }
+}
+
+function printLine() {
+  if (!S.print) return S.pages.some((p) => p.glyphs?.some((g) => g.type === 'head')) ? tr('Die PDF enthält Notenzeichen, sie passen aber nicht zur Partitur.') : tr('Diese PDF enthält keine lesbaren Notenzeichen (z. B. Scan); geprüft wird am Bild.');
+  const off = S.print.diffs.length;
+  const result = !off ? `<b>${tr('keine Tonhöhe weicht ab')}</b>` : `<span class="bad">${off === 1 ? tr('1 Note weicht ab') : tr`${off} Noten weichen ab`}</span>`;
+  return tr`Notenzeichen aus der PDF: <b>${S.print.matched}</b> von ${S.print.heads} Köpfen zugeordnet, ${result}.`;
 }
 
 function rhythmLine() {
@@ -709,7 +731,7 @@ function rebuildIssues() {
       if (pm.status === 'staves') {
         list.push(makeIssue({ key: `staves:${pm.measureIndex}`, source: 'abgleich', kind: tr('Systeme'), severity: 'medium', measureIndex: pm.measureIndex, number: pm.number, page: pm.page, title: tr`Takt ${pm.number}: Zahl der Notenzeilen passt nicht`, description: tr`Partitur hat ${S.extracted.staffCount} Notenzeilen, im Bild wurden ${pm.staves.length} gefunden. Höhen können daneben liegen.` }));
       }
-      for (const n of pm.notes) {
+      for (const n of S.print ? [] : pm.notes) { // mit Notenzeichen aus der PDF gilt deren Abgleich
         if (n.check !== 'offstep' && n.check !== 'nohead') continue;
         const sug = n.suggest ? pitchObj(n.suggest, fifthsOf(pm.measureIndex)) : null;
         const sugNote = sug ? { ...n.note, ...sug } : null;
@@ -728,6 +750,7 @@ function rebuildIssues() {
     const pm = S.placed[mi];
     if (!m.level || !pm?.page) return;
     m.hints.forEach((h, k) => {
+      if (S.print && h.code !== 'tie') return;
       const o = h.noteId ? pm.notes.find((n) => n.id === h.noteId) : null;
       const sug = o && h.printed !== null ? { step: o.note.step, octave: o.note.octave, alter: h.printed } : null;
       list.push(makeIssue({
@@ -739,6 +762,7 @@ function rebuildIssues() {
       }));
     });
   });
+  if (S.print) addPrintIssues(list);
   // Regelprüfung: Taktlängen (sieht, was die Pixelprüfung nicht sieht: Notenwerte, Punkte, Triolen)
   if (S.rhythm) {
     const pageOf = (mi) => S.placed.find((p) => p.measureIndex === mi)?.page ?? null;
@@ -749,7 +773,7 @@ function rebuildIssues() {
   // Verdächtig, aber keine Prüfung nennt eine Stelle: der Takt soll trotzdem in der Liste stehen
   const named = new Set(list.map((i) => i.measureIndex));
   S.suspicion.forEach((m, mi) => {
-    if (!m.level || named.has(mi)) return;
+    if (!m.level || named.has(mi) || S.print) return;
     const pm = S.placed[mi];
     list.push(makeIssue({
       key: `sus:${mi}`, source: 'pixel', kind: tr('Takt auffällig'), severity: m.level, measureIndex: mi, number: pm?.number ?? mi + 1, page: pm?.page ?? null,
@@ -758,7 +782,7 @@ function rebuildIssues() {
   });
   // KI-Meldungen zur selben Note wie eine Pixel-Meldung zusammenführen (zwei Quellen, ein Eintrag)
   for (const ci of S.claudeIssues) {
-    const twin = ci.noteId && list.find((i) => i.source === 'pixel' && i.noteId === ci.noteId);
+    const twin = ci.noteId && list.find((i) => (i.source === 'pixel' || i.source === 'pdf') && i.noteId === ci.noteId);
     if (twin) {
       twin.confirmed = true;
       twin.description = `${twin.description} ${tr`KI bestätigt: ${ci.description}`}`;
@@ -782,6 +806,88 @@ function rebuildIssues() {
   updateButtons();
 }
 
+/** Abweichungen von den Notenzeichen der PDF als Befunde. */
+function addPrintIssues(list) {
+  const P = S.print;
+  const add = (key, d, o) => list.push(makeIssue({ key: `pdf:${d.measureIndex}:${key}`, source: 'pdf', severity: 'high', measureIndex: d.measureIndex, number: S.extracted.measures[d.measureIndex].number, page: S.assignment.boxes[d.measureIndex]?.page ?? null, x: d.x, y: d.y, ...o }));
+  const title = (d, text = '') => tr`Takt ${S.extracted.measures[d.measureIndex].number}, Zeile ${d.staff + 1}` + text;
+  const noteOf = (id) => S.extracted.measures[+id.split(':')[0]].notes.find((n) => n.id === id);
+  const clefBad = new Map(); // Takt und Zeile → Noten im falschen Schlüssel
+  for (const d of P.diffs) {
+    if (d.clef) { const k = `${d.measureIndex}:${d.staff}`; if (!clefBad.has(k)) clefBad.set(k, []); clefBad.get(k).push(d); continue; }
+    const n = noteOf(d.noteId), sign = d.to.step === n.step && d.to.octave === n.octave;
+    add(`${d.noteId}:${n.step}${n.alter}${n.octave}`, d, {
+      kind: sign ? tr('Vorzeichen') : tr('Tonhöhe'), noteId: d.noteId, suggest: d.to, title: title(d, `: ${noteLabel(n)}`),
+      description: d.sure ? tr`In der PDF steht hier ${noteLabel({ ...n, ...d.to })}.` : tr`Ohne neues Vorzeichen wäre das ${noteLabel({ ...n, ...d.to })}. Falls ein Haltebogen vom vorigen Takt kommt, gilt dessen Vorzeichen weiter.`,
+      fix: tr`Vorschlag: ${noteLabel({ ...n, ...d.to })}`,
+    });
+  }
+  for (const [k, ds] of clefBad) add(`clef:${k}`, ds[0], { kind: tr('Schlüssel'), title: title(ds[0]), description: ds.length === 1 ? tr('Hier gilt laut PDF ein anderer Schlüssel. 1 Note ist deshalb falsch gelesen.') : tr`Hier gilt laut PDF ein anderer Schlüssel. ${ds.length} Noten sind deshalb falsch gelesen.` });
+  for (const d of P.octaves) {
+    const n = noteOf(d.noteId);
+    add(`8va:${d.noteId}`, d, { kind: tr('Oktave'), noteId: d.noteId, suggest: d.to, title: title(d, `: ${noteLabel(n)}`), description: tr('Steht unter einer 8va, ist aber so eingetragen, wie sie gedruckt ist. Klingen würde sie eine Oktave versetzt.'), fix: tr`Vorschlag: ${noteLabel({ ...n, ...d.to })}` });
+  }
+  for (const d of P.noHead) add(`extra:${d.noteId}`, d, { kind: tr('Kein Kopf'), noteId: d.noteId, title: title(d, `: ${noteLabel(noteOf(d.noteId))}`), description: tr('Für diese Note gibt es in der PDF keinen Kopf auf dieser Höhe (erfunden, falsche Oktave oder falsche Stelle).') });
+  for (const d of P.noNote) add(`head:${d.staff}:${Math.round(d.x)}:${Math.round(d.y)}`, d, { kind: tr('Note fehlt'), title: title(d), description: d.small ? tr('In der PDF steht hier ein kleiner Kopf (Vorschlag), der in der Partitur fehlt.') : tr('In der PDF steht hier ein Kopf, der in der Partitur fehlt.') });
+}
+
+/** Takt nach einer Änderung gegen die PDF halten: { wrong, extra, missing, confirmed } oder null. */
+function printOfMeasure(extracted, pm, mi) {
+  if (!S.print || !pm?.box) return null;
+  const p = printOf(extracted, S.placed.map((x) => (x.measureIndex === mi ? pm : x)));
+  if (!p) return null;
+  const n = (list) => list.filter((d) => d.measureIndex === mi).length;
+  return { wrong: n(p.diffs.filter((d) => d.sure || d.clef)), extra: n(p.noHead), missing: n(p.noNote), confirmed: p.confirmed };
+}
+
+const printKey = (d) => { const n = S.extracted.measures[d.measureIndex].notes.find((x) => x.id === d.noteId); return `pdf:${d.measureIndex}:${d.noteId}:${n.step}${n.alter}${n.octave}`; };
+/** Eindeutige Abweichungen, ohne das, was von Hand als richtig markiert ist. Schlüssel gelten für alle Noten dahinter und bleiben ganz. */
+const printFixes = () => (S.print ? S.print.diffs.filter((d) => d.sure && (d.clef || !(S.reviewed.has(d.measureIndex) || ['done', 'ignored'].includes(S.issueState.get(printKey(d)))))) : []);
+
+/** Alle eindeutigen Abweichungen in einem Schritt übernehmen (ein Strg+Z nimmt alle zurück). */
+function acceptPrint() {
+  const fixes = printFixes();
+  if (S.busy || !fixes.length) return;
+  const old = S.extracted, measures = [...new Set(fixes.map((d) => d.measureIndex))];
+  const open = [...S.proposals].filter(([mi, p]) => !p.applied && old.measures[mi] && measurePrint(mi) === p.print).map(([mi]) => mi);
+  pushUndo();
+  try {
+    const xml = applyPrint(S.xmlText, old, S.print, fixes), now = extractNotes(xml);
+    for (const mi of measures) {
+      const ds = fixes.filter((d) => d.measureIndex === mi);
+      S.corrections.push({
+        measureIndex: mi, measure: old.measures[mi].number, at: new Date().toISOString(), source: 'pdf', how: 'gesammelt',
+        changes: ds.map((d) => { const n = old.measures[mi].notes.find((x) => x.id === d.noteId); return tr`Zeile ${d.staff + 1}: ${noteLabel({ ...n, ...d.to })} statt ${noteLabel(n)}`; }),
+      });
+      S.fixNotes.delete(mi);
+    }
+    S.xmlText = xml; S.extracted = now;
+    for (const d of fixes) S.edited.add(d.noteId);
+  } catch (e) {
+    S.extracted = old; undo();
+    toast(tr`Nichts übernommen: ${said(e)}`, { error: true });
+    return;
+  }
+  // Offene Vorschläge von Claude sind ganze Lesungen des Takts und gelten weiter; sie haben Geld gekostet
+  evalCache.clear();
+  for (const mi of open) S.proposals.set(mi, { ...S.proposals.get(mi), print: measurePrint(mi) });
+  recompute();
+  for (const mi of open) {
+    const p = S.proposals.get(mi);
+    try { if (p && !evaluateProposal(mi, p).lines.length) { S.proposals.delete(mi); S.issueState.delete(`fix:${mi}`); } } catch { /* steht auf der Karte */ }
+  }
+  // Befunde aus Claudes Prüfung, die damit erledigt sind
+  const left = new Set((S.print?.diffs || []).map((d) => d.measureIndex));
+  for (const ci of S.claudeIssues) {
+    const mine = fixes.filter((d) => d.measureIndex === ci.measureIndex);
+    if (mine.length && !left.has(ci.measureIndex) && !S.issueState.has(ci.key) && (isClef(ci) ? mine.some((d) => d.clef) : ci.rawKind ? ci.rawKind === 'accidental' : ci.kind === 'Vorzeichen')) S.issueState.set(ci.key, 'done');
+  }
+  rebuildIssues(); updateInspector(); draw();
+  saveSoon();
+  toast(fixes.length === 1 ? tr('1 Note nach der PDF korrigiert. Strg+Z nimmt es zurück.') : tr`${fixes.length} Noten nach der PDF korrigiert. Ein Strg+Z nimmt alles zurück.`);
+}
+$('#btnPrintFix').onclick = acceptPrint;
+
 function renderIssues() {
   renderFixMeta();
   const ul = $('#issueList');
@@ -796,7 +902,7 @@ function renderIssues() {
   for (const it of shown) {
     if (it.page !== lastPage) { html.push(`<li class="issue-group">${it.page ? tr`Seite ${esc(it.page)}` : tr('Allgemein')}</li>`); lastPage = it.page; }
     const cls = esc(['issue', it.severity, `src-${it.source}`, `state-${it.state}`, S.selIssue === it.key ? 'sel' : ''].join(' '));
-    const srcLabel = it.confirmed ? tr('Pixel + KI') : { pixel: tr('Pixel'), claude: tr('KI'), abgleich: tr('Abgleich'), regel: tr('Regel') }[it.source] || it.source;
+    const srcLabel = it.confirmed ? tr('Pixel + KI') : { pixel: tr('Pixel'), pdf: 'PDF', claude: tr('KI'), abgleich: tr('Abgleich'), regel: tr('Regel') }[it.source] || it.source;
     if (it.proposal && it.state === 'open') { html.push(proposalCard(it, cls)); continue; }
     const canApply = it.suggest && it.noteId && it.state === 'open';
     const note = it.state === 'open' && fixNote(it.measureIndex);
@@ -1405,7 +1511,7 @@ const NOTE_KINDS_DE = new Set(['Tonhöhe', 'Vorzeichen', 'Oktave', 'Rhythmus', '
 const isClef = (it) => (it.rawKind ? it.rawKind === 'clef' : it.kind === 'Schlüssel');
 function canPropose(it) {
   if (it.proposal || it.measureIndex === null || it.measureIndex === undefined || !S.assignment?.boxes[it.measureIndex]) return false;
-  return it.source === 'pixel' || it.source === 'regel' || (it.source === 'claude' && (it.rawKind ? NOTE_KINDS.has(it.rawKind) : NOTE_KINDS_DE.has(it.kind)));
+  return it.source === 'pixel' || it.source === 'pdf' || it.source === 'regel' || (it.source === 'claude' && (it.rawKind ? NOTE_KINDS.has(it.rawKind) : NOTE_KINDS_DE.has(it.kind)));
 }
 
 /** Takte mit offenem Befund von Claude oder der Taktlängen-Prüfung, die noch keinen Vorschlag haben. */
@@ -1524,8 +1630,10 @@ function evaluateProposal(mi, p) {
   const { extracted, pm, suspicion } = placeMeasure(xml, mi);
   const placedBefore = S.placed.find((x) => x.measureIndex === mi);
   const ids = changedNoteIds(diff, extracted, mi);
-  const verdict = assess({ before, after: p.reading, newXml: xml, mi, placedBefore, placedAfter: pm, match: p.match, confidence: p.confidence });
+  const print = printOfMeasure(extracted, pm, mi);
+  const verdict = assess({ print, before, after: p.reading, newXml: xml, mi, placedBefore, placedAfter: pm, match: p.match, confidence: p.confidence });
   const safe = trust({
+    printed: !!print && !print.wrong && !print.extra && !print.missing,
     checks: verdict.checks, diff, before, filled: p.filled, confidence: p.confidence, rhythmBefore: S.rhythm?.measures[mi]?.status,
     placedAfter: pm, ids, suspicionBefore: S.suspicion[mi], suspicionAfter: suspicion,
   });
@@ -1541,6 +1649,9 @@ function evaluateProposal(mi, p) {
 /** Zeile unter „Korrekturen vorschlagen“: wie viele Vorschläge noch auf eine Entscheidung warten. */
 function renderFixMeta() {
   if (S.busy) return;
+  const fixes = printFixes();
+  $('#btnPrintFix').hidden = !fixes.length;
+  $('#btnPrintFix').textContent = fixes.length === 1 ? tr('1 Note nach der PDF korrigieren') : tr`${fixes.length} Noten nach der PDF korrigieren`;
   const open = S.issues.filter((i) => i.proposal && i.state === 'open').length;
   $('#btnOverview').hidden = !open;
   $('#btnOverview').textContent = tr`Alle ${open} Vorschläge auf einen Blick`;
@@ -1642,7 +1753,7 @@ function writeMeasure(mi, reading, { lines, ids, before }, log) {
   // Noten-IDs dieses Takts gelten nicht mehr; Pixel-, Verdachts- und Regelbefunde werden neu gerechnet
   const mine = (id) => String(id || '').startsWith(`${mi}:`);
   S.edited = new Set([...[...S.edited].filter((id) => !mine(id)), ...ids]);
-  for (const k of [...S.issueState.keys()]) if (/^(px|rh|acc|head|tie|clash|sus):/.test(k) && k.split(':')[1] === String(mi)) S.issueState.delete(k);
+  for (const k of [...S.issueState.keys()]) if (/^(px|rh|acc|head|tie|clash|sus|pdf):/.test(k) && k.split(':')[1] === String(mi)) S.issueState.delete(k);
   for (const ci of S.claudeIssues) if (ci.measureIndex === mi && mine(ci.noteId)) { ci.noteId = null; ci.suggest = null; }
   for (const i of absorbed) if (i.source === 'claude') S.issueState.set(i.key, 'done');
   // mit Pixel-Meldungen zusammengeführte KI-Befunde haben keinen eigenen Eintrag in der Liste
