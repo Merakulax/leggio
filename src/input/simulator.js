@@ -36,6 +36,8 @@ export function makeRng(seed = 1) {
 }
 
 const nowMs = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+/** Länge eines Vorschlags */
+const GRACE_MS = 90;
 const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
 
 /**
@@ -54,7 +56,8 @@ const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
  * @property {number} [endPerfIndex]    exklusiv
  * @property {'midi'|'audio'} [mode='midi']  'audio' = Audio-Erkennung imitieren
  * @property {'sim'|'audio'|'midi'} [source='sim']
- * @property {number} [legato=0.9]      Tondauer relativ zum Abstand zum nächsten Anschlag
+ * @property {number} [legato=0.9]      klingender Anteil der notierten Länge; bei langen Tönen fehlt höchstens so viel wie bei einem Viertel.
+ *                                      Ohne notierte Längen (events[].lens) zählt der Abstand zum nächsten Anschlag
  * @property {number} [velocity=80]
  * @property {number} [seed=1]
  * @property {number} [latencyMs=0]     nur Modus 'audio': zusätzliche Verzögerung
@@ -125,16 +128,42 @@ export class ScoreSimulator {
     const lastBeat = perf[end - 1].perfBeat;
     const lastGap = (60000 / baseBpm) * (warp ? Math.max(1, warp.barEnd(lastBeat) - warp.at(lastBeat)) : 1);
 
+    /** Zeit zu einem Schlag der Spielfolge, zwischen zwei Anschlägen gleichmäßig verteilt */
+    const timeAt = (beat, from) => {
+      let j = from;
+      while (j + 1 < end && perf[j + 1].perfBeat <= beat) j++;
+      const over = beat - perf[j].perfBeat;
+      if (j + 1 < end) return times[j - start] + ((times[j + 1 - start] - times[j - start]) * over) / (perf[j + 1].perfBeat - perf[j].perfBeat);
+      return times[j - start] + (warp ? Math.min(lastGap, (60000 / baseBpm) * (warp.at(beat) - warp.at(lastBeat))) : (60000 / baseBpm) * over);
+    };
+
     for (let i = start; i < end; i++) {
       const pe = perf[i];
       const ev = evById.get(pe.eventId);
       if (!ev || !ev.pitches || !ev.pitches.length) continue;
       const on = times[i - start];
       const nextT = i + 1 < end ? times[i + 1 - start] : on + lastGap;
-      const dur = Math.max(40, (nextT - on) * legato);
+      const nextDur = Math.max(40, (nextT - on) * legato);
+      /** Gehaltene Töne klingen unter den anderen Stimmen weiter */
+      const durOf = (p) => {
+        const len = ev.lens?.[ev.pitches.indexOf(p)];
+        if (!(len > 0)) return nextDur;
+        const full = timeAt(pe.perfBeat + len, i) - on;
+        return Math.max(40, full - (1 - legato) * Math.min(full, 60000 / baseBpm));
+      };
+      // Vorschläge kurz vor dem Schlag, höchstens über die halbe Zeit seit dem letzten Anschlag
+      const graces = audio ? [] : ev.graces || [], room = i > start ? (on - times[i - 1 - start]) / 2 : Infinity, step = Math.min(GRACE_MS, room / (graces.length || 1));
+      graces.forEach((chord, g) => {
+        const time = on - step * (graces.length - g);
+        for (const pitch of chord) {
+          out.push({ type: 'on', pitch, velocity: Math.round(vel0 * 0.85), time, source, confidence: 1, sim: 'grace' });
+          out.push({ type: 'off', pitch, velocity: 0, time: time + step, source, confidence: 1 });
+        }
+      });
       const sorted = [...ev.pitches].sort((a, b) => a - b);
       const spreadDir = rnd() < 0.8 ? 1 : -1;
       sorted.forEach((p0, j) => {
+        const dur = durOf(p0);
         if (o.dropRate && rnd() < o.dropRate) return;
         // Audio: Akkordtöne (nicht der oberste) gehen leichter verloren
         if (audio && sorted.length > 1 && j < sorted.length - 1 && rnd() < 0.2) return;
@@ -172,8 +201,16 @@ export class ScoreSimulator {
         const p = clamp(ref + (Math.round(rnd.normal() * 5) || 3), 21, 108);
         const time = on + rnd() * Math.min(150, nextT - on);
         out.push({ type: 'on', pitch: p, velocity: 50, time, source, confidence: audio ? 0.4 : 1, perfIndex: i, sim: 'extra' });
-        out.push({ type: 'off', pitch: p, velocity: 0, time: time + dur * 0.5, source, confidence: 1, perfIndex: i });
+        out.push({ type: 'off', pitch: p, velocity: 0, time: time + nextDur * 0.5, source, confidence: 1, perfIndex: i });
       }
+    }
+    // Eine Taste kann nur einmal unten sein: Wird ein klingender Ton neu angeschlagen, endet er dort
+    const down = new Map();
+    const strikes = out.flatMap((e, i) => (e.type === 'on' ? [{ on: e, off: out[i + 1] }] : [])).sort((a, b) => a.on.time - b.on.time);
+    for (const s of strikes) {
+      const last = down.get(s.on.pitch);
+      if (last && last.time > s.on.time) last.time = s.on.time;
+      down.set(s.on.pitch, s.off);
     }
     // Note-offs vor gleichzeitigem Neuanschlag desselben Tons
     out.sort((a, b) => a.time - b.time || (a.type === 'off' ? -1 : 1) - (b.type === 'off' ? -1 : 1));

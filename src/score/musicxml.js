@@ -169,6 +169,15 @@ function descend(node, name, out = []) {
 // ---------------------------------------------------------------------------------------------
 
 const STEP_SEMITONE = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+
+/** MIDI-Nummer einer <note>, null ohne brauchbare Tonhöhe. */
+function midiOf(el, transpose) {
+  const p = child(el, 'pitch');
+  const step = p && STEP_SEMITONE[textOf(p, 'step').toUpperCase()], octave = p ? numOf(p, 'octave') : NaN;
+  if (!p || step === undefined || !Number.isFinite(octave)) return null;
+  const midi = Math.round(12 * (octave + 1) + step + numOf(p, 'alter', 0) + transpose);
+  return midi < 0 || midi > 127 ? null : midi;
+}
 const BEAT_KEY = 5040; // beat quantisation for merging parts (divisible by 2..10, 12, 16, ...)
 const isYes = (v) => v !== undefined && v !== null && v !== '' && v !== 'no';
 
@@ -221,10 +230,10 @@ export function parseMusicXML(text, opts = {}) {
 
   const partMeasures = parts.map((p) => childrenOf(p, 'measure'));
   const measureCount = Math.max(...partMeasures.map((m) => m.length));
-  const partState = parts.map(() => ({ divisions: 1, transpose: 0 }));
+  const partState = parts.map(() => ({ divisions: 1, transpose: 0, held: new Map() })); // held: „Ton|Schlag“, an dem ein Haltebogen ankommt → angeschlagene Note
 
   const measures = [];
-  const events = [];
+  const events = [], sounding = [];
   let timeSig = [4, 4];
   let startBeat = 0;
   let tempoBpm = null;
@@ -240,7 +249,7 @@ export function parseMusicXML(text, opts = {}) {
       endingStart: null, endingStop: false,
       segno: false, coda: false, fine: false, tocoda: false, dacapo: false, dalsegno: false,
     };
-    const onsets = new Map(); // beatKey → { beat, pitches:Set }
+    const onsets = new Map(); // beatKey → { beat, pitches:Set, lens:Map, graces }
     let maxLen = 0;
     let number = String(mi + 1);
     let implicit = false;
@@ -256,6 +265,7 @@ export function parseMusicXML(text, opts = {}) {
       }
       let cursor = 0;      // in beats (quarter notes)
       let lastOnset = 0;
+      let graces = [], before = []; // Vorschläge: noch ohne Hauptnote, vor der aktuellen Note
       let partMax = 0;
 
       const handleSound = (s) => {
@@ -313,17 +323,20 @@ export function parseMusicXML(text, opts = {}) {
             break;
           }
           case 'note': {
-            if (child(el, 'grace')) break; // grace notes carry no time; ignored for following
+            if (child(el, 'grace')) { // ohne Zählzeit: zählt beim Mitlesen nicht, klingt aber beim Abspielen vor der nächsten Note
+              const midi = midiOf(el, st.transpose);
+              if (midi === null || child(el, 'rest') || child(el, 'cue')) break;
+              if (child(el, 'chord') && graces.length) graces.at(-1).push(midi); else graces.push([midi]);
+              break;
+            }
             const dur = Math.max(0, numOf(el, 'duration', 0)) / st.divisions;
             const isChord = !!child(el, 'chord');
             const onset = isChord ? lastOnset : cursor;
-            if (!isChord) { lastOnset = cursor; cursor += dur; }
+            if (!isChord) { lastOnset = cursor; cursor += dur; before = graces; graces = []; }
             if (childrenOf(el, 'notations').some((n) => child(n, 'fermata'))) mark(onset, { kind: 'hold', len: dur });
             if (cursor > partMax) partMax = cursor;
             if (isChord && onset + dur > partMax) partMax = onset + dur;
             if (child(el, 'rest') || child(el, 'cue')) break;
-            const p = child(el, 'pitch');
-            if (!p) break; // unpitched percussion etc.
             let tieStop = false;
             for (const t of el.children) {
               if (t.name === 'tie' && t.attrs.type === 'stop') tieStop = true;
@@ -333,19 +346,28 @@ export function parseMusicXML(text, opts = {}) {
                 }
               }
             }
-            if (tieStop) break; // tied continuation: no new onset
-            const step = STEP_SEMITONE[textOf(p, 'step').toUpperCase()];
-            const octave = numOf(p, 'octave');
-            if (step === undefined || !Number.isFinite(octave)) break;
-            const midi = Math.round(12 * (octave + 1) + step + numOf(p, 'alter', 0) + st.transpose);
-            if (midi < 0 || midi > 127) break;
+            const midi = midiOf(el, st.transpose);
+            if (midi === null) break; // unpitched percussion etc.
+            const at = startBeat + onset, tied = `${midi}|${Math.round(at * BEAT_KEY)}`, tieStart = childrenOf(el, 'tie').some((t) => t.attrs.type === 'start') || childrenOf(el, 'notations').some((n) => childrenOf(n, 'tied').some((t) => ['start', 'continue'].includes(t.attrs.type)));
+            const hold = (note) => { if (tieStart) st.held.set(`${midi}|${Math.round((at + dur) * BEAT_KEY)}`, note); };
+            const own = tieStop && !st.held.has(tied) ? before.findIndex((g) => g.includes(midi)) : -1;
+            if (own >= 0) before.splice(own, 1); // vom Vorschlag aus gehalten: ein Anschlag
+            else if (tieStop) { // tied continuation: no new onset, der erste Anschlag klingt länger
+              const note = st.held.get(tied);
+              if (note) { note.g.lens.set(midi, Math.max(note.g.lens.get(midi), at + dur - note.at)); hold(note); }
+              break;
+            }
             const key = Math.round(onset * BEAT_KEY);
             let g = onsets.get(key);
-            if (!g) { g = { beat: key / BEAT_KEY, pitches: new Set() }; onsets.set(key, g); }
+            if (!g) { g = { beat: key / BEAT_KEY, pitches: new Set(), lens: new Map(), graces: [] }; onsets.set(key, g); }
             g.pitches.add(midi);
+            g.lens.set(midi, Math.max(g.lens.get(midi) || 0, dur));
+            if (before.length) { g.graces.push(...before); before = []; }
+            hold({ g, at });
             break;
           }
           case 'backup':
+            graces = []; before = [];
             cursor = Math.max(0, cursor - numOf(el, 'duration', 0) / st.divisions);
             break;
           case 'forward':
@@ -417,13 +439,17 @@ export function parseMusicXML(text, opts = {}) {
     const keys = [...onsets.keys()].sort((a, b) => a - b);
     for (const k of keys) {
       const g = onsets.get(k);
-      events.push({
-        id: events.length, measureIndex: mi, beatInMeasure: g.beat, writtenBeat: startBeat + g.beat,
-        pitches: [...g.pitches].sort((a, b) => a - b),
-      });
+      const pitches = [...g.pitches].sort((a, b) => a - b), ev = {
+        id: events.length, measureIndex: mi, beatInMeasure: g.beat, writtenBeat: startBeat + g.beat, pitches,
+      };
+      if (g.graces.length) ev.graces = g.graces;
+      events.push(ev);
+      sounding.push([ev, g]);
     }
     startBeat += beats;
   }
+
+  for (const [ev, g] of sounding) ev.lens = ev.pitches.map((p) => g.lens.get(p)); // erst jetzt: Haltebögen reichen über Taktstriche
 
   // mark the last ending of each volta group (used after D.C./D.S.)
   const groupMax = new Map();

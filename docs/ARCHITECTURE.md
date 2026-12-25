@@ -77,7 +77,9 @@ injizierten Parser, damit er in Node läuft.
     { index, number: '12', startBeat, beats, timeSig: [3, 4] }
   ],
   events: [                 // Anschlagsgruppen (alle Töne, die gleichzeitig angeschlagen werden), geschrieben
-    { id, measureIndex, beatInMeasure, writtenBeat, pitches: [60, 64, 67] }
+    { id, measureIndex, beatInMeasure, writtenBeat, pitches: [60, 64, 67],
+      lens: [1, 1, 3],     // Länge je Ton in Vierteln, Haltebögen zusammengezählt; nur fürs Abspielen
+      graces: [[61]] }     // Vorschläge davor, je Eintrag ein Akkord; fehlt ohne Vorschlag
   ],
   performance: [            // gespielte Reihenfolge, Wiederholungen/Volta/D.C. aufgefaltet
     { eventId, perfBeat, measureIndex }
@@ -105,7 +107,10 @@ im Stücktempo. Alles ist ein Verhältnis zum Stücktempo und hängt am notierte
 | Fermate | halbe Notenlänge länger, mindestens 1, höchstens 2 Viertel; über mehrere Stimmen einmal |
 | Tempostufen direkt neben dem Wort | gelten statt des Richtwerts (Notenprogramme schreiben sie versteckt mit) |
 
-Der Follower benutzt das bewusst nicht: Gemessen an 14 Trainingsstücken (rund 4185 simulierte Minuten je Spieler) brachte
+**Tonlängen und Vorschläge:** Der Simulator hält jeden Ton so lang wie notiert (`events[].lens`, Haltebögen zusammengezählt), auch wenn
+andere Stimmen weiterspielen. Vorschläge (`events[].graces`) klingen je 90 ms kurz vor dem Schlag. Der Follower wertet beides nicht aus.
+
+Der Follower benutzt die Tempoerwartung bewusst nicht: Gemessen an 14 Trainingsstücken (rund 4185 simulierte Minuten je Spieler) brachte
 die Erwartung nichts Messbares; in einem härteren Test blätterte er für Spieler, die die Zeichen übergehen, ungenauer.
 
 ### ScoreFollower (`src/follow/follower.js`)
