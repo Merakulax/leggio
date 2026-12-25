@@ -17,7 +17,7 @@ Prototyp, entstanden in einer Nacht. Läuft komplett offline im Browser. Nur fü
 Ausführlicher Testplan (Installation, Klavier, MIDI, Noten einlesen): [docs/TESTEN.md](docs/TESTEN.md)
 
 Ohne Klavier ausprobieren: im Regal die Karte „Demo mit PDF“ öffnen → „Zuhören einstellen“ → Eingabe **Simulator** →
-**Zuhören** (Enter). Der Simulator spielt hörbar; Lautstärke und Ausgabegerät stehen gleich darunter.
+**Zuhören** (Enter). Der Simulator spielt hörbar; Klang (Konzertflügel, E-Piano, einfach), Lautstärke und Ausgabegerät stehen gleich darunter.
 
 **Das Pult:** Alle Tasten stehen in einer Leiste, am Laptop und quer gehaltenen Tablet links, hochkant unten. Darin wählst
 du, was du gerade tust: **Spielen**, **Üben**, **Eintragen** oder **Prüfen** (eingelesene Noten nachbessern). Die Mitte
@@ -156,7 +156,7 @@ node tools/make-samples.mjs   # Demo-Stücke neu erzeugen
 node tools/texte.mjs          # Texte ohne englische Übersetzung finden
 ```
 
-Laufzeit-Abhängigkeiten: `vendor/` (pdf.js, Apache-2.0, mit Bilddecodern aus PDFium, OpenJPEG und qcms, Lizenzen in `vendor/pdfjs/wasm/`; OpenSheetMusicDisplay, BSD-3-Clause; qrcode-generator, MIT; Schriften Instrument Sans, Old Standard TT und Noto Music, SIL OFL 1.1, Lizenzen in `vendor/fonts/`).
+Laufzeit-Abhängigkeiten: `vendor/` (pdf.js, Apache-2.0, mit Bilddecodern aus PDFium, OpenJPEG und qcms, Lizenzen in `vendor/pdfjs/wasm/`; OpenSheetMusicDisplay, BSD-3-Clause; qrcode-generator, MIT; Flügelaufnahmen Salamander Grand Piano V3 von Alexander Holm, CC BY 3.0, gekürzt, siehe `vendor/salamander/LICENSE.txt`; Schriften Instrument Sans, Old Standard TT und Noto Music, SIL OFL 1.1, Lizenzen in `vendor/fonts/`).
 Dazu serverseitig `@anthropic-ai/sdk` (nur für die optionale KI-Prüfung; `start.bat` installiert es). Demo-Stücke in `samples/` sind eigene Kompositionen.
 
 ## Bekannte Grenzen
@@ -166,7 +166,7 @@ Dazu serverseitig `@anthropic-ai/sdk` (nur für die optionale KI-Prüfung; `star
 - Notengleiche Passagen sind nicht unterscheidbar, bis die Musik abweicht.
 - Verzierungen, Triller, Vorschläge werden nicht ausgeschrieben (gelten als Zusatztöne).
 - Swing spielt nur der Simulator, nicht das Anhören einzelner Takte beim Korrigieren. Andere Rhythmusmuster (Bossa, Reggae …) gibt es nicht.
-- Tempowechsel spielt nur der Simulator. Wie stark ein „rit.“ bremst, ist ein Richtwert (`src/score/tempomap.js`). Lautstärke, Artikulation und Pedal spielt er nicht, Tempowörter ohne Zahl („Andante“) ändern nichts.
+- Tempowechsel spielt nur der Simulator. Wie stark ein „rit.“ bremst, ist ein Richtwert (`src/score/tempomap.js`). Laut und leise, Artikulation und Pedal spielt er nicht, Tempowörter ohne Zahl („Andante“) ändern nichts.
 - „Ohne Wiederholungen“ (hinter dem Stücktitel, gilt pro Stück) lässt Wiederholungszeichen aus und nimmt die letzte Klammer; D.C./D.S. wird weiter gespielt.
 - Verschachtelte Wiederholungen nicht unterstützt; D.C./D.S. nur an Taktgrenzen.
 - Sprache im Raum erzeugt falsche Töne.

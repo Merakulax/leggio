@@ -1,15 +1,16 @@
 /**
- * @file synth.js – kleiner Klavierklang für den Simulator (Web Audio, ohne Samples).
+ * @file synth.js – was man hört, wenn Leggio spielt (Web Audio): der Simulator und das Anhören einzelner Takte.
  *
- * Jeder Ton: drei Teiltöne mit leichter Verstimmung, schneller Anschlag, exponentielles Abklingen,
- * hohe Töne klingen kürzer. Reicht, um beim Simulieren zu hören, was gerade „gespielt“ wird.
+ * Drei Klänge: 'grand' ist ein aufgenommener Konzertflügel (vendor/salamander, alle drei Halbtöne ein Ton, dazwischen
+ * schneller oder langsamer abgespielt), 'epiano' ein E-Piano aus Frequenzmodulation, 'plain' drei schlichte Teiltöne.
+ * Flügel und E-Piano bekommen etwas Raum. Lässt sich der Flügel nicht laden, klingt 'plain'.
  * Ausgabegerät: `AudioContext.setSinkId` (Chrome/Edge ab 110); sonst das Standardgerät von Windows.
  */
 import { marked } from '../i18n.js';
 
 let ctx = null;
 let master = null;
-const voices = new Map(); // pitch → [{ gain, oscs }]
+const voices = new Map(); // pitch → [{ gain, stop }]
 
 function ensureContext() {
   if (!ctx) {
@@ -18,8 +19,7 @@ function ensureContext() {
     ctx = new AC({ latencyHint: 'interactive' });
     master = ctx.createGain();
     master.gain.value = 0.5;
-    const comp = ctx.createDynamicsCompressor();
-    master.connect(comp).connect(ctx.destination);
+    connectOut(ctx, master);
   }
   return ctx;
 }
@@ -27,7 +27,10 @@ function ensureContext() {
 /** Muss aus einer Nutzeraktion heraus aufgerufen werden (Autoplay-Regel der Browser). */
 export async function resumeSynth() {
   const c = ensureContext();
+  const ready = soundReady();
   if (c.state !== 'running') await c.resume();
+  // Kurz auf den Flügel warten; dauert es länger, klingt bis dahin der einfache Klang
+  await Promise.race([ready, new Promise((done) => { setTimeout(done, 3000); })]);
   return c;
 }
 
@@ -54,14 +57,130 @@ export async function setOutput(deviceId) {
   return true;
 }
 
-const freq = (p) => 440 * Math.pow(2, (p - 69) / 12);
+// ---------------------------------------------------------------------------------------------
+// Klänge
 
-export function noteOn(pitch, velocity = 80) {
-  const c = ensureContext();
-  if (c.state !== 'running') c.resume().catch(() => {});
-  const t = c.currentTime;
-  const f = freq(pitch);
-  const amp = 0.12 + 0.28 * Math.pow(Math.max(1, Math.min(127, velocity)) / 127, 1.5);
+export const SOUNDS = ['grand', 'epiano', 'plain'];
+let sound = 'grand';
+
+/** Klang wählen; gilt ab dem nächsten Ton. */
+export function setSound(name) {
+  sound = SOUNDS.includes(name) ? name : 'grand';
+  if (ctx) soundReady();
+}
+
+const freq = (p) => 440 * Math.pow(2, (p - 69) / 12);
+const loudness = (velocity) => Math.pow(Math.max(1, Math.min(127, velocity)) / 127, 1.5);
+
+const SAMPLED = Array.from({ length: 30 }, (_, i) => 21 + 3 * i); // A0 bis C8
+const GRAND_GAIN = 2.8; // so laut wie die anderen Klänge
+const UNDAMPED = 90; // ab hier hat ein Flügel keine Dämpfer mehr
+let grand = null;    // Tonnummer → { buffer, from }
+let loading = null;
+
+/** Der aufgenommene Ton, der `pitch` am nächsten liegt. */
+export const nearestSample = (pitch) => SAMPLED[Math.max(0, Math.min(SAMPLED.length - 1, Math.round((pitch - 21) / 3)))];
+
+/** Die Aufnahmen beginnen mit etwas Stille: bis kurz vor den Anschlag überspringen, sonst klingt alles zu spät. */
+export function attackAt(samples, rate) {
+  let peak = 0;
+  for (let i = 0; i < samples.length; i++) peak = Math.max(peak, Math.abs(samples[i]));
+  const i = samples.findIndex((v) => Math.abs(v) > 0.05 * peak);
+  return Math.max(0, i / rate - 0.003);
+}
+
+export async function loadGrand(c, get = (url) => fetch(url)) {
+  const all = await Promise.all(SAMPLED.map(async (p) => {
+    const r = await get(new URL(`../../vendor/salamander/${p}.ogg`, import.meta.url));
+    if (!r.ok) throw new Error(`${r.url} ${r.status}`);
+    const buffer = await c.decodeAudioData(await r.arrayBuffer());
+    return [p, { buffer, from: attackAt(buffer.getChannelData(0), buffer.sampleRate) }];
+  }));
+  return new Map(all);
+}
+
+function soundReady() {
+  if (sound !== 'grand' || grand) return Promise.resolve();
+  loading ||= loadGrand(ctx).then((g) => { grand = g; }, (e) => { console.warn('Flügelklang:', e); loading = null; });
+  return loading;
+}
+
+/** Ausgang mit etwas Raum für die Klänge, die ihn brauchen. */
+export function connectOut(c, input) {
+  const comp = c.createDynamicsCompressor();
+  comp.threshold.value = -14; comp.ratio.value = 4;
+  const room = c.createConvolver(), wet = c.createGain();
+  const n = Math.round(1.3 * c.sampleRate), impulse = c.createBuffer(2, n, c.sampleRate);
+  for (let ch = 0; ch < 2; ch++) {
+    const d = impulse.getChannelData(ch);
+    let low = 0; // gedämpfte Höhen, wie in einem Zimmer mit Teppich
+    for (let i = 0; i < n; i++) { low += 0.25 * (Math.random() * 2 - 1 - low); d[i] = low * Math.pow(1 - i / n, 4); }
+  }
+  room.buffer = impulse;
+  wet.gain.value = 0.16;
+  input.connect(comp);
+  input.room = c.createGain();
+  input.room.connect(input);
+  input.room.connect(room).connect(wet).connect(comp);
+  comp.connect(c.destination);
+}
+
+/**
+ * Einen Ton anschlagen.
+ * @returns {{gain:GainNode, stop:(t:number, all?:boolean)=>void, source:AudioScheduledSourceNode}}  stop lässt ihn ausklingen
+ */
+export function strike(c, out, name, pitch, velocity, t, samples = grand) {
+  if (name === 'grand' && samples) return grandNote(c, out, samples, pitch, velocity, t);
+  return name === 'epiano' ? epianoNote(c, out, pitch, velocity, t) : plainNote(c, out, pitch, velocity, t);
+}
+
+/** Loslassen: Hüllkurve anhalten, wo sie ist, und in `release` Sekunden ausklingen. */
+function released(gain, sources, release) {
+  return (t) => {
+    if (gain.gain.cancelAndHoldAtTime) gain.gain.cancelAndHoldAtTime(t); else gain.gain.cancelScheduledValues(t);
+    gain.gain.setTargetAtTime(0.0001, t, release);
+    for (const s of sources) { try { s.stop(t + 8 * release); } catch { /* schon gestoppt */ } }
+  };
+}
+
+function grandNote(c, out, samples, pitch, velocity, t) {
+  const near = nearestSample(pitch), { buffer, from } = samples.get(near);
+  const src = c.createBufferSource(), gain = c.createGain(), tone = c.createBiquadFilter();
+  src.buffer = buffer;
+  src.playbackRate.value = Math.pow(2, (pitch - near) / 12);
+  gain.gain.value = GRAND_GAIN * loudness(velocity);
+  // Leise angeschlagen klingt ein Flügel dunkler
+  tone.type = 'lowpass'; tone.Q.value = 0;
+  tone.frequency.value = Math.min(20000, 1500 * Math.pow(2, velocity / 24));
+  src.connect(tone).connect(gain).connect(out.room || out);
+  // Die Aufnahme ist gekürzt: Ende ausblenden
+  const end = t + (buffer.duration - from) / src.playbackRate.value;
+  gain.gain.setValueAtTime(gain.gain.value, Math.max(t, end - 1.5));
+  gain.gain.linearRampToValueAtTime(0, end);
+  src.start(t, from);
+  const release = released(gain, [src], 0.09);
+  return { gain, source: src, stop: (at, all) => { if (all || pitch < UNDAMPED) release(at); } };
+}
+
+function epianoNote(c, out, pitch, velocity, t) {
+  const f = freq(pitch), hard = loudness(velocity), gain = c.createGain();
+  const decay = Math.max(0.6, 3.6 - (pitch - 40) * 0.045);
+  gain.gain.setValueAtTime(0, t);
+  gain.gain.linearRampToValueAtTime(0.08 + 0.27 * hard, t + 0.004);
+  gain.gain.setTargetAtTime(0.0001, t + 0.004, decay / 2);
+  const osc = (hz) => { const o = c.createOscillator(); o.frequency.value = hz; o.start(t); o.stop(t + 4 * decay); return o; };
+  const level = (from, to, time) => { const g = c.createGain(); g.gain.setValueAtTime(from, t); g.gain.setTargetAtTime(to, t, time); return g; };
+  // Stab (Grundton, vom Anschlag angeraut) und kurzes Klingeln darüber
+  const body = osc(f), growl = osc(f * 1.001), bell = osc(Math.min(f * 14, 11000));
+  growl.connect(level(f * (0.6 + 2.4 * hard), f * 0.25, 0.35)).connect(body.frequency);
+  body.connect(gain);
+  bell.connect(level(0.05 + 0.12 * hard, 0, 0.06)).connect(gain);
+  gain.connect(out.room || out);
+  return { gain, source: body, stop: released(gain, [body, growl, bell], 0.07) };
+}
+
+function plainNote(c, out, pitch, velocity, t) {
+  const f = freq(pitch), amp = 0.12 + 0.28 * loudness(velocity);
   const decay = Math.max(0.5, 4.5 - (pitch - 40) * 0.06); // hohe Töne klingen kürzer
   const gain = c.createGain();
   gain.gain.setValueAtTime(0, t);
@@ -71,7 +190,7 @@ export function noteOn(pitch, velocity = 80) {
   const filter = c.createBiquadFilter();
   filter.type = 'lowpass';
   filter.frequency.value = Math.min(12000, f * 8 + 800);
-  gain.connect(filter).connect(master);
+  gain.connect(filter).connect(out);
   const oscs = [[1, 1, 'triangle'], [2, 0.35, 'sine'], [3, 0.12, 'sine']].map(([k, a, type], i) => {
     const o = c.createOscillator();
     o.type = type;
@@ -83,19 +202,31 @@ export function noteOn(pitch, velocity = 80) {
     o.stop(t + decay * 2 + 0.5);
     return o;
   });
+  return { gain, source: oscs[0], stop: released(gain, oscs, 0.08) };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Spielen
+
+export function noteOn(pitch, velocity = 80) {
+  const c = ensureContext();
+  if (c.state !== 'running') c.resume().catch(() => {});
+  const v = strike(c, master, sound, pitch, velocity, c.currentTime);
   const list = voices.get(pitch) || [];
-  const v = { gain, oscs };
   list.push(v);
   voices.set(pitch, list);
   // Von selbst ausgeklungene Stimme austragen und Knoten lösen
-  oscs[0].onended = () => {
+  v.source.onended = () => {
     const l = voices.get(pitch);
     const i = l ? l.indexOf(v) : -1;
     if (i >= 0) l.splice(i, 1);
     if (l && !l.length) voices.delete(pitch);
-    try { gain.disconnect(); } catch { /* schon getrennt */ }
+    ringing.delete(v);
+    try { v.gain.disconnect(); } catch { /* schon getrennt */ }
   };
 }
+
+const ringing = new Set(); // losgelassen, klingt aber ohne Dämpfer weiter
 
 export function noteOff(pitch) {
   if (!ctx) return;
@@ -103,13 +234,12 @@ export function noteOff(pitch) {
   const v = list?.shift();
   if (!v) return;
   if (!list.length) voices.delete(pitch);
-  const t = ctx.currentTime;
-  v.gain.gain.cancelScheduledValues(t);
-  v.gain.gain.setTargetAtTime(0.0001, t, 0.08);
-  for (const o of v.oscs) { try { o.stop(t + 0.6); } catch { /* schon gestoppt */ } }
-  v.oscs[0].onended = () => { try { v.gain.disconnect(); } catch { /* schon getrennt */ } };
+  ringing.add(v);
+  v.stop(ctx.currentTime);
 }
 
 export function allOff() {
   for (const p of [...voices.keys()]) while (voices.get(p)?.length) noteOff(p);
+  for (const v of ringing) v.stop(ctx.currentTime, true);
+  ringing.clear();
 }
