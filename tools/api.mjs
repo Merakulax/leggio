@@ -38,7 +38,7 @@ import { randomUUID } from 'node:crypto';
 import { findAudiveris as findAud, runAudiveris as runAud, collectOutput, checkAudiverisPath } from './audiveris.mjs';
 import { homrCommand, mergePages, runHomr } from './homr.mjs';
 import { configDir, loadConfig as readConfig, saveConfig } from './config.mjs';
-import { defaultLibraryDir, listLibrary, readLibraryFile, writeScoreBeside, revealLibrary, validLibraryDir, writeNewFile, libraryHashes, movePiece, trashPiece, listTrash, restorePiece, purgePiece, revealPiece } from './library.mjs';
+import { defaultLibraryDir, listLibrary, readLibraryFile, writeScoreBeside, revealLibrary, validLibraryDir, writeNewFile, libraryHashes, movePiece, trashPiece, listTrash, restorePiece, purgePiece, revealPiece, dropAnnotations, listAnnotations, readAnnotations, writeAnnotations } from './library.mjs';
 import { VALIDATE_SCHEMA, CORRECT_SCHEMA, CORRECT_SYSTEM, TRANSCRIBE_SCHEMA, validatePrompt, correctPrompt, transcribePrompt, inLanguage, STYLE_HINTS } from './prompts.mjs';
 import { marked, tr } from '../src/i18n.js';
 import { PRESCAN_SCHEMA, PRESCAN_SYSTEM, prescanPrompt, switchesFromFeatures, sanitizeSwitches, SWITCHES } from './prescan.mjs';
@@ -391,6 +391,23 @@ export function createApi(root, { cfgDir = configDir(), tablet = null, anthropic
         }
         if (!out) throw httpError(400, 'Das geht nicht: Die Datei fehlt, oder der Name ist ungültig.');
         return sendJson(res, 200, out);
+      }
+      if (p === '/api/library/annotations') {
+        const hash = url.searchParams.get('hash');
+        if (req.method === 'GET' && !hash) return sendJson(res, 200, await listAnnotations(libDir));
+        const cur = await readAnnotations(libDir, hash);
+        if (!cur) throw httpError(400, 'Ungültiger Hash');
+        if (req.method === 'GET') return sendJson(res, 200, cur);
+        if (req.method === 'DELETE') { await dropAnnotations(libDir, hash); return sendJson(res, 200, { ok: true }); }
+        if (req.method === 'PUT') {
+          const text = (await readBody(req)).toString('utf8');
+          let doc = null;
+          try { doc = JSON.parse(text); } catch { /* unten */ }
+          if (!Array.isArray(doc?.items)) throw httpError(400, 'Keine Eintragungen');
+          const sum = await writeAnnotations(libDir, hash, text, url.searchParams.get('was') || '');
+          if (!sum) throw httpError(409, 'Die Eintragungen im Noten-Ordner haben sich inzwischen geändert.');
+          return sendJson(res, 200, { sum });
+        }
       }
       if (req.method === 'POST' && p === '/api/library/reveal') {
         const { path } = await readJson(req);
