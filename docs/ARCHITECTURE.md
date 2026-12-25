@@ -28,7 +28,7 @@ Follower kennt nur `NoteEvent`s und weiß über `source`/`confidence`, wie sehr 
 | `src/score/musicxml.js` | MusicXML-Text → Score-Modell (inkl. Wiederholungen auffalten) | Following |
 | `src/score/midifile.js`, `src/score/writer.js` | MIDI-Datei → neutrale Noten → MusicXML | Import |
 | `src/omr/*` | Werkstatt: Notenlinien-/Taktstrich-Erkennung, Takt↔Seite, Overlay, Pixel-Abgleich, Edits, IndexedDB | Import |
-| `werkstatt.html`, `werkstatt.css` | Werkstatt-Oberfläche (Details: `docs/WERKSTATT.md`) | Import |
+| `einlesen.html`, `werkstatt.css` | Werkstatt-Oberfläche (Details: `docs/WERKSTATT.md`) | Import |
 | `tools/api.mjs`, `tools/audiveris.mjs`, `tools/prompts.mjs` | lokale API: Audiveris-Jobs, Claude-Prüfung/-Abschrift, Konfiguration | Import |
 | `src/follow/follower.js` | `ScoreFollower` | Following |
 | `src/turn/pageturner.js` | Blätterlogik (Seiten-Mapping, Vorlauf, Halten bei Unsicherheit) | Following |
@@ -171,7 +171,8 @@ Eine Leiste für Laptop und Tablet. `pult.js` entscheidet nur, was zu sehen ist,
 - **Gedrückt** heißt `aria-pressed="true"`, nicht `.active`.
 - **Neue Funktion?** Eine Zeile in `ORTE` (`src/ui/wo.js`), sonst ist sie nicht auffindbar. Seltenes gehört nicht
   ins Pult, sondern in `#more`: hinter den Stücktitel, was zum Stück gehört, hinter das Zahnrad, was für Leggio gilt.
-- Die Einlesen-Seite benutzt nichts davon; ihr Aussehen steht allein in `werkstatt.css`.
+- „Noten einlesen“ sieht gleich aus, ist aber eine eigene Seite: Aussehen in `werkstatt.css`, Schritte und Haupttaste in
+  `src/omr/steps.js` (siehe [WERKSTATT.md](WERKSTATT.md), „Die Oberfläche“).
 
 ### Sprache (`src/i18n.js`)
 

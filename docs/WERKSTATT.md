@@ -2,14 +2,35 @@
 
 > Seit Dezember 2026 heißt die Seite **„Noten einlesen“** (`einlesen.html`; `werkstatt.html` leitet weiter).
 > Code und Speicher behalten intern den alten Namen (`studio.js`, `werkstatt.css`, IndexedDB `leggio-omr`).
-> Ablauf in der Oberfläche: 1. PDF laden → 2. **Noten erkennen (Audiveris)** → 3. Abgleichen → 4. KI-Prüfung → 5. Übernehmen.
-> Eigene MusicXML/MIDI und die KI-Abschrift für Handschrift stehen unter „Andere Wege …“, weil sie nur in
-> Sonderfällen passen. Stammt die PDF aus dem Noten-Ordner, wird die MusicXML beim Übernehmen daneben gelegt.
+> Ablauf in der Oberfläche: 1. PDF → 2. Erkennen → 3. Prüfen → 4. Übernehmen, siehe „Die Oberfläche“.
+> Stammt die PDF aus dem Noten-Ordner, wird die MusicXML beim Übernehmen daneben gelegt.
 
 Leggio braucht für das automatische Blättern die Noten als Daten (MusicXML): Welche Töne kommen in
 welchem Takt, und welcher Takt steht auf welcher Seite? Die meisten Noten liegen aber nur als PDF vor.
 Die Seite „Noten einlesen“ (im Regal unter der PDF, bei offenem Stück unter „Prüfen“) macht daraus geprüfte
 Noten und bindet sie an genau diese PDF.
+
+## Die Oberfläche
+
+Sie sieht aus wie das Pult: links eine Leiste, darin eine gelbe Haupttaste, darunter die vier Schritte. **Zu sehen ist
+immer nur der Schritt, der dran ist**, das Wichtigste zuerst. Einzelheiten öffnen sich rechts und gehen mit Esc zu.
+
+| Schritt | Was man dort wissen und tun muss | Einen Klick weiter |
+|---|---|---|
+| 1 PDF | PDF öffnen oder hineinziehen | |
+| 2 Erkennen | Was für Noten sind das? Dann erkennen | Erkennung einstellen (Audiveris-Schalter, Vorabscan), Andere Wege (eigene MusicXML oder MIDI, KI-Abschrift für Handschrift), Protokoll |
+| 3 Prüfen | Wie viele Stellen sind offen, und die nächste davon | Claude prüfen lassen, So wurde verglichen (Pixel-Abgleich), Ansicht und Tasten |
+| 4 Übernehmen | Stimmt die Spielreihenfolge? Dann in Leggio öffnen | Taktgerüst mit allen Eckdaten, Als Datei sichern (MusicXML, Prüfbericht) |
+
+Die Haupttaste bietet den nächsten sinnvollen Handgriff an. Beim Prüfen ist das zuerst „… Takte nach der PDF
+korrigieren“ (kostenlos), dann die Übersicht der Vorschläge von Claude, dann eine offene Stelle nach der anderen und
+zuletzt „Weiter: Übernehmen“. Was sie wann anbietet, welcher Schritt offen steht und welcher einen Haken bekommt, regelt allein
+`src/omr/steps.js`. **Neue Funktion?** Sie gehört in den Schritt, in dem man sie braucht. Muss man sie dort nicht jedes
+Mal sehen, kommt sie rechts in eine Seite (`data-side` in `einlesen.html`).
+
+**Noch einmal erkennen.** Ist ein Stück schon eingelesen, öffnet sich der gespeicherte Stand. „Neu erkennen“ in Schritt 2
+liest die PDF von vorn, zum Beispiel mit anderen Schaltern. Stecken schon Korrekturen im Stück, fragt Leggio vorher. Der alte Stand
+bleibt, bis die neuen Noten da sind; bricht die Erkennung ab, ist nichts verloren.
 
 ## Kurz zu den Fragen vorab
 
@@ -82,7 +103,7 @@ Abstände am besten zu den Taktbreiten der Quelle (`<measure width>`) passen.
   Analysebreite, damit kleine Köpfe nicht weggerechnet werden, und meldet je Merkmal
   vorhanden/Konfidenz/Fundstelle (`/api/prescan`, `tools/prescan.mjs`). Eingeschaltet wird bei
   Konfidenz „mittel“ oder „hoch“; „unsicher“ steht nur als Hinweis da. Die Schalter stehen in
-  Schritt 2 unter „Erkennungs-Schalter“, mit Herkunft (Claude / Standard / von Hand) und Begründung,
+  Schritt 2 unter „Erkennung einstellen“, mit Herkunft (Claude / Standard / von Hand) und Begründung,
   und lassen sich ankreuzen; Handänderungen und Ergebnis werden je PDF im Browser gemerkt.
   Übergeben werden alle verwalteten Schalter ausdrücklich:
   `-constant org.audiveris.omr.sheet.ProcessingSwitches.smallHeads=true` (geprüft am
@@ -147,13 +168,13 @@ und zwei Rezitativ-Takte bei Schumann). Von künstlich eingebauten Rhythmusfehle
 93 % (Notenwert doppelt 98 %, halb 92 %, Punkt dazu 99 %, Punkt weg 89 %, Note fehlt 89 %). Fehler,
 die sich im Takt ausgleichen (zwei Notenwerte vertauscht), findet sie nicht.
 
-**Taktgerüst** (`src/score/skeleton.js`): Bevor es um einzelne Noten geht, zeigt Schritt 3 die
-Eckdaten: Zahl der Takte und Auftakt, Taktart- und Tonartwechsel, Wiederholungen, Volten,
+**Taktgerüst** (`src/score/skeleton.js`): Schritt 4 fragt vor dem Übernehmen, ob die Spielreihenfolge
+mit dem Druck übereinstimmt. Unter „Taktgerüst“ stehen dazu alle Eckdaten: Zahl der Takte und Auftakt, Taktart- und Tonartwechsel, Wiederholungen, Volten,
 D.C./D.S./Fine/Coda, die daraus folgende Spielreihenfolge und welche Takte auf welchem System
 liegen; Takte ohne Platz im PDF unterbrechen ein System sichtbar. Ohne PDF-Zuordnung kommen die
-Systeme aus den Umbrüchen der MusicXML. Ein Klick auf einen Eintrag springt an die Stelle. „Stimmt mit dem Druck überein“ hält die
+Systeme aus den Umbrüchen der MusicXML. Ein Klick auf einen Eintrag springt an die Stelle. „Ja, stimmt“ hält die
 Bestätigung fest. Ändert sich danach eine dieser Eckdaten (etwa weil ein Wiederholungszeichen
-korrigiert wurde), verfällt die Bestätigung und Schritt 3 öffnet sich wieder. Das ist wichtig fürs
+korrigiert wurde), verfällt die Bestätigung und Schritt 4 fragt wieder. Das ist wichtig fürs
 Blättern: Der Blattwender folgt der Spielreihenfolge, ein fehlendes `:‖` lässt ihn falsch springen.
 
 Beide Ideen stammen aus dem Prüfprozess der
@@ -187,7 +208,7 @@ Die Übersicht der Vorschläge lässt sich als eine Datei exportieren, alle oder
 (`src/omr/proposalexport.js`): Bilder, Prüfungen, Änderungen und die Lesungen als JSON samt MusicXML.
 
 ### 4. KI-Prüfung (Validator)
-Pro System gehen drei Dinge an Claude: der Original-Ausschnitt, derselbe Ausschnitt mit Overlay und
+In der Oberfläche: Schritt 3, „Claude prüfen lassen“. Pro System gehen drei Dinge an Claude: der Original-Ausschnitt, derselbe Ausschnitt mit Overlay und
 die erkannten Noten als kompakter Text (`T. 12 | Zeile 1: D5/4 [G4 B4 D5]/2 …`). Die Antwort ist
 strukturiertes JSON (Takt, Zeile, Art, Schwere, Lage im Bild, „erkannt“ vs. „im Bild“). Treffer zur
 selben Note wie die Pixelprüfung werden zu einem Eintrag zusammengeführt („Pixel + KI“); bei
@@ -211,13 +232,13 @@ Tonhöhenfehlern gibt es einen „Übernehmen“-Knopf.
 
 #### Korrekturvorschläge
 Für Takte mit offenem Befund (von Claude, Pixel- oder Taktlängen-Prüfung) liest Claude den Takt neu ab.
-Das passiert nach der KI-Prüfung von selbst (abschaltbar) oder über „Korrekturen vorschlagen“. Claude
+Das passiert nach der KI-Prüfung von selbst (abschaltbar) oder über „Nur Korrekturen vorschlagen“. Claude
 bekommt den Ausschnitt mit blauen Marken an den Taktgrenzen, die bisherigen Noten und den Befund,
 und liefert den ganzen Takt als „Lesung“ (Schema in `src/score/takt.js`).
 
 **An der MusicXML ändert sich nichts, bevor der Vorschlag bestätigt ist.** Die Karte in der Prüfliste zeigt:
 - die Änderungen in Worten („Zeile 1, Zählzeit 1: fis'' statt h'“),
-- drei Bilder desselben Ausschnitts: Original, jetzige Partitur, Partitur nach der Korrektur,
+- zwei Bilder desselben Ausschnitts, Original und Partitur nach der Korrektur; „Jetzt in der Partitur“ klappt das dritte auf.
   Pausen erscheinen als Zeichen in einem braunen Feld (geändert: blau). Sie werden nicht gegen das
   Bild geprüft, ihre Lage ist nur ungefähr,
 - lokale Prüfungen: Gehört der Ausschnitt laut Claude und laut Pixelvergleich zu diesem Takt? Geht die
@@ -385,7 +406,8 @@ mit. Wer sie weitergeben will, fragt AICoevolution vorher nach einer Lizenz (z. 
 
 | Pfad | Inhalt |
 |---|---|
-| `werkstatt.html`, `werkstatt.css`, `src/omr/studio.js` | Oberfläche und Ablauf |
+| `einlesen.html`, `werkstatt.css`, `src/omr/studio.js` | Oberfläche und Ablauf |
+| `src/omr/steps.js` | die vier Schritte: was offen steht, was fertig ist, was die Haupttaste tut |
 | `src/omr/staffdetect.js` | Notenlinien, Systeme, Taktstriche, Tonhöhe↔Höhe, Kopf-Nachweis |
 | `src/omr/notes.js` | MusicXML → Noten mit Lage, Beschriftungen, Textfassung für die KI |
 | `src/omr/geometry.js` | Takte ↔ Kästen, Noten platzieren, Pixelprüfung, Seitenzuordnung |
