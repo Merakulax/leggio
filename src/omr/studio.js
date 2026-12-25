@@ -1812,6 +1812,14 @@ const editor = createEditor({
       return true;
     } catch (e) { toast(e.message, { error: true }); return false; }
   },
+  /** Nächster Takt mit offenem Befund, am Ende wieder von vorn. */
+  onNext(mi) {
+    const open = S.issues.filter((i) => i.state === 'open' && i.severity !== 'low' && i.measureIndex !== mi && S.placed.some((p) => p.measureIndex === i.measureIndex && p.box)).sort((a, b) => a.measureIndex - b.measureIndex);
+    const it = open.find((i) => i.measureIndex > mi) || open[0];
+    if (!it) { toast('Kein weiterer auffälliger Takt.'); return; }
+    focusIssue(it);
+    editMeasure(it.measureIndex);
+  },
 });
 const refreshOverview = () => { if (!$('#dlgOverview').hidden) renderOverview(); };
 
