@@ -1,0 +1,149 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { looseSigns, signsOf, writeSigns, writeTempo } from '../src/omr/signs.js';
+import { parseMusicXML, unfoldMeasureOrder } from '../src/score/musicxml.js';
+import { extractNotes } from '../src/omr/notes.js';
+import { buildSkeleton, playRuns, compressRanges, runText } from '../src/score/skeleton.js';
+import { defaultTempo, metronomeFromXml, tempoFromText } from '../src/score/tempo.js';
+
+const note = (step) => `<note><pitch><step>${step}</step><octave>4</octave></pitch><duration>4</duration><type>whole</type></note>`;
+/** Stück mit n Takten in zwei Stimmen; extra: Takt-Index → Inhalt vor und nach der Note (nur erste Stimme). */
+function piece(n, extra = {}) {
+  const part = (id, own) => `<part id="${id}">${Array.from({ length: n }, (_, i) => {
+    const [before = '', after = ''] = (own && extra[i]) || [];
+    return `<measure number="${i + 1}">${i ? '' : '<print/><attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>'}${before}${note('CDEFGAB'[i % 7])}${after}</measure>`;
+  }).join('')}</part>`;
+  return `<score-partwise version="4.0"><part-list><score-part id="P1"><part-name/></score-part><score-part id="P2"><part-name/></score-part></part-list>${part('P1', true)}${part('P2', false)}</score-partwise>`;
+}
+const order = (xml) => compressRanges(unfoldMeasureOrder(parseMusicXML(xml).measures).map((i) => String(i + 1)));
+const change = (xml, f) => { const s = signsOf(parseMusicXML(xml)); f(s); return writeSigns(xml, s); };
+const runs = (xml) => playRuns(parseMusicXML(xml)).map(runText);
+
+test('Zeichen: Wiederholung setzen, versetzen und wieder wegnehmen', () => {
+  const plain = piece(25);
+  assert.equal(order(plain), '1–25');
+  const once = change(plain, (s) => { s[4].start = true; s[19].end = true; });
+  assert.equal(order(once), '1–20, 5–25');
+  // Taktstriche stehen in jeder Stimme, links hinter <print>, rechts am Ende
+  assert.equal((once.match(/<repeat direction="forward"/g) || []).length, 2);
+  assert.match(once, /<measure number="5">\s*<barline location="left"><bar-style>heavy-light<\/bar-style><repeat direction="forward"\/><\/barline>/);
+  const moved = change(once, (s) => { s[19].end = false; s[23].end = true; });
+  assert.equal(order(moved), '1–24, 5–25');
+  const thrice = change(once, (s) => { s[19].times = 3; });
+  assert.equal(order(thrice), '1–20, 5–20, 5–25');
+  const none = change(thrice, (s) => { s[4].start = false; s[19].end = false; });
+  assert.equal(order(none), '1–25');
+  assert.doesNotMatch(none, /<barline|heavy/);
+  // Noten bleiben, wie sie waren
+  assert.deepEqual(extractNotes(none).measures.map((m) => m.notes), extractNotes(plain).measures.map((m) => m.notes));
+});
+
+test('Zeichen: Klammern über mehrere Takte, auch mit mehreren Nummern', () => {
+  const xml = change(piece(12), (s) => {
+    s[1].start = true;
+    for (const i of [5, 6]) s[i].ending = [1, 2];
+    s[6].end = true;
+    s[7].ending = [3];
+  });
+  assert.equal(order(xml), '1–7, 2–7, 2–5, 8–12');
+  assert.equal((xml.match(/<ending number="1, 2" type="start"/g) || []).length, 2); // je Stimme eine, nicht je Takt
+  assert.deepEqual(signsOf(parseMusicXML(xml))[6], { start: false, end: true, times: 2, ending: [1, 2], segno: false, coda: false, tocoda: false, fine: false, dacapo: false, dalsegno: false });
+  // Klammer ohne Ende in der Datei (reicht dann bis zur nächsten): Ändern an anderer Stelle lässt die Reihenfolge stehen
+  const open = piece(10, { 3: ['<barline location="left"><ending number="1" type="start"/></barline>', '<barline location="right"><repeat direction="backward"/></barline>'], 4: ['<barline location="left"><ending number="2" type="start"/></barline>'] });
+  const before = order(open);
+  assert.equal(order(change(open, (s) => { s[9].fine = true; })), before);
+  assert.equal(order(change(open, (s) => { for (let i = 5; i < 10; i++) s[i].ending = null; })), '1–4, 1–3, 5–10');
+});
+
+test('Zeichen: Schlussstrich bleibt, wenn die Wiederholung am Ende wegfällt', () => {
+  const xml = piece(4, { 3: ['', '<barline location="right"><bar-style>light-heavy</bar-style><repeat direction="backward"/></barline>'] });
+  assert.equal(order(xml), '1–4, 1–4');
+  const out = change(xml, (s) => { s[3].end = false; });
+  assert.equal(order(out), '1–4');
+  assert.match(out, /<bar-style>light-heavy<\/bar-style>/);
+});
+
+test('Zeichen: Sprünge setzen und wegnehmen', () => {
+  const xml = change(piece(10), (s) => { s[3].fine = true; s[9].dacapo = true; });
+  assert.equal(order(xml), '1–10, 1–4');
+  assert.match(xml, /<words>D\.C\.<\/words>/);
+  assert.equal((xml.match(/dacapo=/g) || []).length, 1); // nur in der ersten Stimme
+  const segno = change(xml, (s) => { s[9].dacapo = false; s[9].dalsegno = true; s[2].segno = true; });
+  assert.equal(order(segno), '1–10, 3–4');
+  assert.doesNotMatch(segno, /D\.C\./);
+  const none = change(segno, (s) => { s[9].dalsegno = s[2].segno = s[3].fine = false; });
+  assert.equal(order(none), '1–10');
+  assert.doesNotMatch(none, /<direction|<sound|segno/);
+});
+
+test('Zeichen: Gedrucktes ohne Wirkung wird benutzt statt verdoppelt, Fremdes bleibt', () => {
+  const xml = piece(6, {
+    1: ['<direction placement="above"><direction-type><segno/></direction-type></direction>'],
+    5: ['', '<direction placement="above"><direction-type><words>D.S. al Fine</words></direction-type><direction-type><dynamics><f/></dynamics></direction-type><sound dalsegno="segno" dynamics="90"/></direction>'],
+  });
+  assert.equal(order(xml), '1–6, 1–6'); // ohne Segno von vorn
+  const out = change(xml, (s) => { s[1].segno = true; });
+  assert.equal(order(out), '1–6, 2–6');
+  assert.equal((out.match(/<segno\/>/g) || []).length, 1);
+  const gone = change(out, (s) => { s[5].dalsegno = false; });
+  assert.equal(order(gone), '1–6');
+  assert.match(gone, /<f\/>/);
+  assert.match(gone, /dynamics="90"/);
+  assert.doesNotMatch(gone, /D\.S\./);
+});
+
+test('Zeichen: meldet, was noch fehlt', () => {
+  const s = signsOf(parseMusicXML(piece(8)));
+  assert.deepEqual(looseSigns(s), []);
+  s[1].start = true;
+  assert.deepEqual(looseSigns(s), [{ kind: 'noEnd', measureIndex: 1 }]);
+  s[4].ending = [1]; s[5].ending = [2]; s[7].dalsegno = true; s[6].tocoda = true;
+  assert.deepEqual(looseSigns(s).map((x) => x.kind), ['noEnd', 'noEndingRepeat', 'noCoda', 'noSegno']);
+  s[4].end = true; s[0].segno = true; s[7].coda = true;
+  assert.deepEqual(looseSigns(s), []);
+});
+
+test('Spielreihenfolge in Worten', () => {
+  assert.deepEqual(runs(piece(43)), ['Takt 1 bis 43']);
+  assert.deepEqual(runs(change(piece(25), (s) => { s[4].start = true; s[19].end = true; })), ['Takt 1 bis 20', 'noch einmal Takt 5 bis zum Schluss']);
+  assert.deepEqual(runs(change(piece(10), (s) => { s[3].ending = [1]; s[3].end = true; s[4].ending = [2]; })), ['Takt 1 bis 4', 'noch einmal Takt 1 bis 3', 'weiter mit Takt 5 bis zum Schluss (2. Klammer)']);
+  assert.deepEqual(runs(change(piece(10), (s) => { s[3].fine = true; s[9].dacapo = true; })), ['Takt 1 bis 10', 'D.C., von vorn: Takt 1 bis 4']);
+  assert.deepEqual(runs(change(piece(12), (s) => { s[2].segno = true; s[5].tocoda = true; s[9].coda = true; s[8].dalsegno = true; })), ['Takt 1 bis 9', 'D.S., ab dem Segno: Takt 3 bis 6', 'Coda: Takt 10 bis zum Schluss']);
+  // Ein einzelner Takt, der letzte Takt allein
+  assert.deepEqual(runs(change(piece(5), (s) => { s[4].start = s[4].end = true; })), ['Takt 1 bis 5', 'noch einmal Takt 5']);
+});
+
+test('Taktgerüst: Zeichen setzen ändert die Signatur', () => {
+  const sig = (xml) => buildSkeleton(parseMusicXML(xml), extractNotes(xml)).signature;
+  const plain = piece(8), changed = change(plain, (s) => { s[7].end = true; });
+  assert.notEqual(sig(plain), sig(changed));
+  assert.equal(sig(plain), sig(change(changed, (s) => { s[7].end = false; })));
+});
+
+test('Tempo: neu setzen, ersetzen, Wort daneben behalten', () => {
+  const plain = piece(3);
+  assert.equal(metronomeFromXml(plain), null);
+  const one = writeTempo(plain, { bpm: 92, beatUnit: 'eighth', dots: 1 });
+  assert.deepEqual(metronomeFromXml(one), { bpm: 92, beatUnit: 'eighth', dots: 1 });
+  assert.equal(parseMusicXML(one).tempoBpm, 69);
+  const two = writeTempo(one, { bpm: 120, beatUnit: 'quarter', dots: 0 });
+  assert.deepEqual(defaultTempo(parseMusicXML(two), two), { bpm: 120, beatUnit: 'quarter', dots: 0 });
+  assert.equal((two.match(/<metronome/g) || []).length, 1);
+  assert.equal((two.match(/tempo=/g) || []).length, 1);
+  const word = writeTempo(piece(3, { 0: ['<direction placement="above"><direction-type><words>Moderato</words></direction-type><staff>1</staff></direction><sound tempo="100"/>'] }), { bpm: 88, beatUnit: 'quarter' });
+  assert.match(word, /Moderato/);
+  assert.equal(parseMusicXML(word).tempoBpm, 88);
+  assert.equal((word.match(/<direction /g) || []).length, 1);
+  assert.doesNotMatch(word, /<sound\/>/);
+});
+
+test('Tempo aus dem Text der PDF: Notenzeichen, Buchstaben der Sibelius-Schrift, sonst Zählzeit', () => {
+  assert.deepEqual(tempoFromText('Allegro ♩ = 120'), { bpm: 120, beatUnit: 'quarter', dots: 0 });
+  assert.deepEqual(tempoFromText('rubato. q=86'), { bpm: 86, beatUnit: 'quarter', dots: 0 });
+  assert.deepEqual(tempoFromText('\uECA5\uECB7 = ca. 60', [6, 8]), { bpm: 60, beatUnit: 'quarter', dots: 1 });
+  assert.deepEqual(tempoFromText('= 176', [2, 2]), { bpm: 176, beatUnit: 'half', dots: 0 });
+  // Buchstaben am Ende eines Worts sind kein Notenzeichen, unsinnige Zahlen kein Tempo
+  assert.deepEqual(tempoFromText('Tempo che=90', [3, 4]), { bpm: 90, beatUnit: 'quarter', dots: 0 });
+  assert.equal(tempoFromText('Opus = 12'), null);
+  assert.equal(tempoFromText('Moderato'), null);
+});

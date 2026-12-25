@@ -46,6 +46,42 @@ export function compressRanges(numbers) {
 }
 
 /**
+ * Spielreihenfolge als Abschnitte, die am Stück gespielt werden.
+ * @param {object} score  Ergebnis von parseMusicXML
+ * @returns {Array<{from:number, to:number, a:string, b:string, toEnd:boolean, how:'first'|'again'|'on'|'dacapo'|'dalsegno'|'coda', ending:number[]|null}>}
+ *   from/to: Takt-Indizes, a/b: ihre Nummern; how: wie es zu diesem Abschnitt kommt; ending: Klammer, mit der er beginnt
+ */
+export function playRuns(score) {
+  const ms = score.measures, out = [];
+  const num = (i) => String(ms[i]?.number ?? i + 1);
+  let prev = null;
+  for (const p of score.performanceMeasures) {
+    const i = p.measureIndex, last = out[out.length - 1];
+    const jumped = p.after && !prev?.after;
+    if (last && i === last.to + 1 && !jumped) last.to = i;
+    else {
+      const how = !last ? 'first' : jumped ? p.after : i <= last.to ? 'again' : p.after && !ms[i].ending ? 'coda' : 'on';
+      out.push({ from: i, to: i, how, ending: how === 'on' ? ms[i].ending : null });
+    }
+    prev = p;
+  }
+  return out.map((r) => ({ ...r, a: num(r.from), b: num(r.to), toEnd: r.to === ms.length - 1 }));
+}
+
+/** Ein Abschnitt in Worten: „noch einmal Takt 5 bis zum Schluss“. */
+export function runText(r) {
+  const bars = r.from === r.to ? tr`Takt ${r.a}` : r.toEnd && r.how !== 'first' ? tr`Takt ${r.a} bis zum Schluss` : tr`Takt ${r.a} bis ${r.b}`;
+  switch (r.how) {
+    case 'again': return tr`noch einmal ${bars}`;
+    case 'dacapo': return tr`D.C., von vorn: ${bars}`;
+    case 'dalsegno': return tr`D.S., ab dem Segno: ${bars}`;
+    case 'coda': return tr`Coda: ${bars}`;
+    case 'on': return r.ending ? tr`weiter mit ${bars} (${r.ending.join('./')}. Klammer)` : tr`weiter mit ${bars}`;
+    default: return bars;
+  }
+}
+
+/**
  * @param {object} score       Ergebnis von parseMusicXML
  * @param {object} [extracted] Ergebnis von extractNotes (für Tonarten und Systemumbrüche)
  * @param {object} [assignment] Ergebnis von assignMeasures (Takt → Seite/System im PDF)
@@ -78,13 +114,13 @@ export function buildSkeleton(score, extracted = null, assignment = null, opts =
   const marks = [];
   ms.forEach((m, i) => {
     const n = num(i);
-    if (m.repeat?.forward) marks.push({ measureIndex: i, number: n, kind: 'repeat-start', text: tr`‖: ab Takt ${n}` });
+    if (m.repeat?.forward) marks.push({ measureIndex: i, number: n, kind: 'repeat-start', text: tr`Wiederholung ab Takt ${n}` });
     if (m.ending && (i === 0 || ms[i - 1].endingGroup !== m.endingGroup || String(ms[i - 1].ending) !== String(m.ending))) {
       let j = i;
       while (j + 1 < ms.length && !ms[j].endingEnd && ms[j + 1].ending && ms[j + 1].endingGroup === m.endingGroup && String(ms[j + 1].ending) === String(m.ending)) j++;
-      marks.push({ measureIndex: i, number: n, kind: 'ending', detail: `${m.ending.join(',')}:${j - i + 1}`, text: j > i ? tr`${m.ending.join('./')}. Volte: Takte ${n}–${num(j)}` : tr`${m.ending.join('./')}. Volte: Takt ${n}` });
+      marks.push({ measureIndex: i, number: n, kind: 'ending', detail: `${m.ending.join(',')}:${j - i + 1}`, last: j, text: j > i ? tr`${m.ending.join('./')}. Klammer: Takt ${n} bis ${num(j)}` : tr`${m.ending.join('./')}. Klammer: Takt ${n}` });
     }
-    if (m.repeat?.backward) marks.push({ measureIndex: i, number: n, kind: 'repeat-end', detail: String(m.repeat.times || 2), text: tr`:‖ am Ende von Takt ${n}` + (m.repeat.times > 2 ? ` (${m.repeat.times}×)` : '') });
+    if (m.repeat?.backward) marks.push({ measureIndex: i, number: n, kind: 'repeat-end', detail: String(m.repeat.times || 2), text: tr`Wiederholung endet mit Takt ${n}` + (m.repeat.times > 2 ? ` (${m.repeat.times}×)` : '') });
     const j = m.jump || {};
     if (j.segno) marks.push({ measureIndex: i, number: n, kind: 'segno', text: tr`Segno in Takt ${n}` });
     if (j.coda) marks.push({ measureIndex: i, number: n, kind: 'coda', text: tr`Coda ab Takt ${n}` });
@@ -96,7 +132,7 @@ export function buildSkeleton(score, extracted = null, assignment = null, opts =
 
   const perf = Array.isArray(score.performanceMeasures) ? score.performanceMeasures.map((p) => p.measureIndex) : ms.map((_, i) => i);
   const orderNumbers = perf.map(num);
-  const order = { performed: orderNumbers.length, text: compressRanges(orderNumbers) };
+  const order = { performed: orderNumbers.length, text: compressRanges(orderNumbers), runs: Array.isArray(score.performanceMeasures) ? playRuns(score) : [] };
 
   // Systeme im PDF (falls zugeordnet), sonst Umbrüche der MusicXML. Takte ohne Platz im PDF
   // unterbrechen ein System sichtbar und stehen zusätzlich in `gaps`.

@@ -88,6 +88,23 @@ export function metronomeFromXml(xmlText) {
   return { bpm: per, beatUnit: unit, dots: dots ? 1 : 0 };
 }
 
+// Notenzeichen vor dem Gleichheitszeichen: Unicode, SMuFL (MuseScore, Dorico) und die Buchstaben der Sibelius-Textschriften
+const UNIT_SIGNS = [['whole', 'w𝅝\uECA2'], ['half', 'h\uECA3\uECA4'], ['quarter', 'q♩\uECA5\uECA6'], ['eighth', 'e♪\uECA7\uECA8'], ['16th', 'x\uECA9\uECAA']];
+
+/**
+ * Metronomangabe aus dem Text der PDF („♩ = 120“, „q=86“). Ohne lesbares Notenzeichen gilt die Zählzeit der Taktart.
+ * Die erste Angabe zählt, auch wenn sie erst nach ein paar freien Takten kommt.
+ * @param {string} text  Text der ersten Notenseite
+ * @param {[number, number]} [timeSig]
+ */
+export function tempoFromText(text, timeSig) {
+  const m = /(?:(?<![\p{L}\d])([whqex𝅝♩♪\uECA2-\uECAA])\s?([.·\uECB7])?)?\s*=\s*(?:ca?\.?\s*)?(\d{2,3})(?![\d/:])/u.exec(String(text || ''));
+  const bpm = m ? Number(m[3]) : 0;
+  if (bpm < 20 || bpm > 400) return null;
+  const beatUnit = m[1] && UNIT_SIGNS.find(([, signs]) => [...signs].includes(m[1]))?.[0];
+  return beatUnit ? { bpm, beatUnit, dots: m[2] ? 1 : 0 } : { bpm, ...naturalUnit(timeSig) };
+}
+
 /**
  * Vorschlag fürs Stücktempo: Metronomangabe der Partitur, sonst Partiturtempo in der zur Taktart
  * passenden Zählzeit.
