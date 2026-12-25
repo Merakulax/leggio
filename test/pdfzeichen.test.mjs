@@ -23,6 +23,16 @@ test('Zeichenbefehle: Lage aus Transformation, Textmatrix und Vorschub', () => {
   assert.deepEqual(g.map((x) => [x.type, x.x, x.y, x.w, x.size]), [['accidental', 22, 70, 10, 20], ['head', 36, 70, 10, 20], ['head', 0, 100, 5, 10]]);
 });
 
+test('Bögen: einfach gezogen, als Sichel und als Sichel mit Schlusslinie (Finale)', () => {
+  const OPS = { constructPath: 1, fill: 2 };
+  const up = [0, 10, 10], c1 = [2, 15, 0, 35, 0, 40, 10], back = [2, 35, 2, 15, 2, 10, 10];
+  const shapes = { einfach: [...up, ...c1], Sichel: [...up, ...c1, ...back, 4], Finale: [...up, ...c1, 1, 40, 11, ...back.slice(0, 5), 11, 11, 1, 10, 10] };
+  for (const [name, data] of Object.entries(shapes)) {
+    const g = glyphsFromOperators({ fnArray: [OPS.constructPath], argsArray: [[OPS.fill, [data], null]] }, OPS, [1, 0, 0, 1, 0, 0], () => '');
+    assert.deepEqual(g.map((x) => [x.type, x.x, x.y, x.x1, x.y1]), [['curve', 10, 10, 40, 10]], name);
+  }
+});
+
 // Eine Zeile, zwei Takte, Bassschlüssel. Gedruckt: im ersten Takt Doppel-Be und Wechsel in den Violinschlüssel.
 const F = { sign: 'F', line: 4, octaveChange: 0 }, G = { sign: 'G', line: 2, octaveChange: 0 };
 const n = (step, octave, alter = 0) => `<note><pitch><step>${step}</step>${alter ? `<alter>${alter}</alter>` : ''}<octave>${octave}</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type></note>`;

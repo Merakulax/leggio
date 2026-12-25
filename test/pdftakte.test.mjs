@@ -196,3 +196,19 @@ test('Takt-Editor: eine zählende kleine Note gilt nicht als Note ohne Kopf', ()
   assert.equal(check(203), 'ok');
   assert.equal(check(230), 'nohead');
 });
+
+test('Ohne lesbare Bögen in der PDF bleiben auch die Haltebögen der Partitur; mit Bögen zählt der Druck', () => {
+  const tied = score(q('C') + q('D') + q('E') + n('F', 5, 2, 'quarter').replace('</note>', '<notations><tied type="start"/></notations></note>'))
+    .replace('</part>', `<measure number="2" width="500">${n('F', 5, 2, 'quarter').replace('</note>', '<notations><tied type="stop"/></notations></note>') + q('G') + q('A') + q('B')}</measure></part>`);
+  const ex = extractNotes(tied), all = (...c) => readPrint(ex, twoPages, twoPlaced, twoBars(...c)).map((r) => readingToText(r.reading)).join(' ');
+  assert.match(all(), /F5\/4~.*~F5\/4/s);
+  assert.match(all({ ...curve(-10, 100, -2, 200), up: false }), /F5\/4~.*~F5\/4/s, 'eine Akkoladenklammer ist kein Bogen');
+  assert.doesNotMatch(all(curve(200, 303 - 15, 400, 300 - 25)), /~/);
+});
+
+test('Ein zum Strich zusammengefallener Bogen macht die Bindebögen des Takts nicht unsicher', () => {
+  const slur = curve(200, 303 - 15, 400, 300 - 25), half = curve(410, 94, 480, 94);
+  const slurs = (...c) => readPrint(extractNotes(TWO), twoPages, twoPlaced, twoBars(half, slur, ...c)).map((r) => r.slurs?.length ?? null);
+  assert.deepEqual(slurs(), [0, 1]);
+  assert.deepEqual(slurs(curve(250, 85, 252, 85)), [0, 1]);
+});

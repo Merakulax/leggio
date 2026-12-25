@@ -318,7 +318,7 @@ export function readPrint(extracted, pages, placed, glyphs) {
   const out = extracted.measures.map(() => null);
   if (all.length < 4 || !glyphs.some((g) => g?.some((m) => m.type === 'line'))) return out;
   const headSize = median(all.map((g) => g.size));
-  const sorted = pages.map((p, i) => bySystem(p, onceDrawn(glyphs[i] || [])));
+  const sorted = pages.map((p, i) => bySystem(p, onceDrawn(glyphs[i] || [], p.systems[0]?.spacing || 0)));
   const headWidth = headWidthOf(sorted, pages);
   const clefs = pages.map((p, i) => p.systems.map((sys, k) => clefsOf(p, sys, sorted[i][k])));
   const notes = []; // alle gelesenen Noten in Reihenfolge, für Haltebögen
@@ -368,7 +368,14 @@ export function readPrint(extracted, pages, placed, glyphs) {
     for (const e of c.main) for (const h of e.heads) { h.chord = e; h.mi = pm.measureIndex; notes.push(h); }
   }
 
+  // Ganz ohne lesbare Bögen (manche Programme zeichnen sie als unbekannte Form) bleiben die Haltebögen der Partitur
+  const drawn = sorted.some((systems) => systems.some((marks) => marks.some((g) => g.type === 'curve' && Math.abs(g.y1 - g.y) < g.x1 - g.x)));
   const slurs = slursFrom(drafts, sorted, ties(drafts, sorted));
+  const tieOf = (h, t, mi) => {
+    const o = drawn ? null : extracted.measures[mi].notes.find((x) => !x.rest && !x.grace && x.staff === h.staff && x.step === h.step && x.octave === h.octave && eq(x.onset, t));
+    const [out, into] = drawn ? [h.tieOut, h.tieIn] : [o?.tieStart, o?.tieStop || o?.tieFrom];
+    return into && out ? 'both' : into ? 'stop' : out ? 'start' : 'none';
+  };
 
   for (const [mi, d] of drafts) {
     const { pm, c, t, sol, full, events, total, problems } = d;
@@ -383,7 +390,7 @@ export function readPrint(extracted, pages, placed, glyphs) {
         const before = c.grace.filter((g) => g.heads[0].staff === k && g.x < e.x && !events.some((o) => !o.rest && o !== e && o.x > g.x && o.x < e.x && o.heads.some((h) => h.staff === k))).sort((a, b) => a.x - b.x);
         const upper = events.filter((o) => !o.rest && eq(o.t, e.t) && o.heads.some((h) => h.staff === k))[0] === e;
         const pre = upper ? before.flatMap((g) => g.heads.map((h, i) => ({ pitch: name(h), duration: g.duration, dots: 0, chord: i > 0, grace: true, tuplet: 0, tie: 'none' }))) : [];
-        list.push({ t: e.t, q: e.q, up: e.up, src: e, notes: [...pre, ...hs.map((h, i) => ({ pitch: name(h), ...base, chord: i > 0, tie: h.tieIn && h.tieOut ? 'both' : h.tieIn ? 'stop' : h.tieOut ? 'start' : 'none' }))] });
+        list.push({ t: e.t, q: e.q, up: e.up, src: e, notes: [...pre, ...hs.map((h, i) => ({ pitch: name(h), ...base, chord: i > 0, tie: tieOf(h, e.t, mi) }))] });
       }
       if (full.some((r) => r.staff === k) || (!list.length && full.length)) return { staff: k + 1, voices: [[{ pitch: 'rest', duration: 'whole', dots: 0, chord: false, grace: false, tuplet: 0, tie: 'none' }]] };
       return { staff: k + 1, voices: list.length ? voicesOf(list, t.tuplets, sol.end) : [] };
@@ -401,11 +408,15 @@ export function readPrint(extracted, pages, placed, glyphs) {
 
 const name = (h) => `${h.step}${ACC[h.alter]}${h.octave}`;
 
-/** Manche Programme zeichnen jeden Bogen zweimal übereinander; er zählt nur einmal. */
-function onceDrawn(marks) {
+/**
+ * Manche Programme zeichnen jeden Bogen zweimal übereinander; er zählt nur einmal. Ein zum Strich
+ * zusammengefallener Bogen (Finale, vom Vorschlag zur Hauptnote) sagt nichts und zählt gar nicht.
+ */
+function onceDrawn(marks, spacing) {
   const seen = new Set();
   return marks.filter((g) => {
     if (g.type !== 'curve') return true;
+    if (Math.hypot(g.x1 - g.x, g.y1 - g.y) < 0.4 * spacing) return false;
     const key = [g.x, g.y, g.x1, g.y1].map((v) => v.toFixed(1)).join('|');
     return !seen.has(key) && seen.add(key);
   });
