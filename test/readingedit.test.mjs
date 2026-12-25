@@ -160,3 +160,21 @@ test('Die passenden übernehmen heißt: nur, was in der Liste stand', () => {
   assert.deepEqual(applied, ['A', 'C']);
   assert.equal(end, 'C');
 });
+
+test('Pausen ausblenden und wieder zeigen; Noten bleiben unberührt', () => {
+  const r = E.tag(reading(n('rest'), n('C5', 'half', { dots: 1 }))), all = new Set(E.allNotes(r).map((x) => x.n.u));
+  const off = E.setHidden(r, all, true), [rest, tone] = off.staves[0].voices[0];
+  assert.equal(rest.hidden, true);
+  assert.equal('hidden' in tone, false);
+  assert.equal(E.setHidden(off, all, false).staves[0].voices[0][0].hidden, false);
+});
+
+test('Nur eine Pause ausgeblendet: Das wird geschrieben und wieder gelesen', () => {
+  // Erste Note zur Pause machen, dann nur diese ausblenden und wieder zeigen
+  const lay = (xml, fn) => { const x = extractNotes(xml), r = E.tag(currentReading(xml, x, 0)); return applyCorrection(xml, x, 0, fn(r, new Set([r.staves[0].voices[0][0].u]))).xml; };
+  const seen = (xml) => currentReading(xml, extractNotes(xml), 0).staves[0].voices[0][0];
+  const rest = lay(demo, (r, s) => E.removeNotes(r, s, true)), off = lay(rest, (r, s) => E.setHidden(r, s, true)), on = lay(off, (r, s) => E.setHidden(r, s, false));
+  assert.deepEqual([seen(rest).pitch, !!seen(rest).hidden, !!seen(off).hidden, !!seen(on).hidden], ['rest', false, true, false]);
+  // Eine Lesung ohne Angabe (Claude) deckt Füllpausen nicht auf
+  assert.equal(lay(off, (r) => { delete r.staves[0].voices[0][0].hidden; return r; }), off);
+});

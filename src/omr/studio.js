@@ -2012,7 +2012,7 @@ const editor = createEditor({
       const before = currentReading(S.xmlText, S.extracted, mi), diff = diffReadings(before, reading), m = S.extracted.measures[mi];
       const { xml, extracted } = layReading(mi, reading), p = S.proposals.get(mi), lines = describeDiff(diff, { timeSig: m.timeSig, staffCount: S.extracted.staffCount });
       pushUndo();
-      writeMeasure(mi, reading, { before, lines: lines.length ? lines : [tr('Schlüssel oder 8va geändert')], ids: changedNoteIds(diff, extracted, mi) },
+      writeMeasure(mi, reading, { before, lines: lines.length ? lines : [tr('Schlüssel, 8va oder Sichtbarkeit einer Pause geändert')], ids: changedNoteIds(diff, extracted, mi) },
         { source: 'hand', how: fromProposal ? 'Vorschlag bearbeitet' : 'von Hand', ...(fromProposal ? { model: p?.model, effort: p?.effort } : {}) });
       S.xmlText = xml;
       S.issueState.set(`sus:${mi}`, 'done'); // eben selbst mit dem Druck verglichen; handfeste Befunde bleiben offen

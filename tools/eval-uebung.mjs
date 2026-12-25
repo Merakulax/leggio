@@ -14,7 +14,7 @@ import { uebe, miss, fasse, PROFILE } from './uebung.mjs';
 const here = dirname(fileURLToPath(import.meta.url));
 
 /** Stücke des Korpus, eines je Werk, mit mehr als `minTakte` Takten. */
-function stuecke(korpus, split, minTakte = 40) {
+export function stuecke(korpus, split, minTakte = 40) {
   if (!korpus) return ['demo-minuet', 'demo-rondo'].map((n) => join(here, '..', 'samples', `${n}.musicxml`));
   const d = join(korpus, split, 'stuecke');
   const werke = new Set();
@@ -42,8 +42,8 @@ async function rechne({ follower, opts, antwort, aufgaben }) {
   return out;
 }
 
-if (!isMainThread) parentPort.postMessage(await rechne(workerData));
-else if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (!isMainThread && workerData.follower) parentPort.postMessage(await rechne(workerData));
+else if (isMainThread && process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const arg = (n, d) => { const i = process.argv.indexOf(`--${n}`); return i < 0 ? d : process.argv[i + 1]; };
   const korpus = arg('korpus', '');
   const split = arg('split', 'train');

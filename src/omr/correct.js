@@ -72,6 +72,12 @@ function pitchEdits(before, after, extracted, mi) {
   return edits;
 }
 
+/** Wurde eine Pause ausdrücklich gezeigt oder ausgeblendet (`hidden` true/false)? Fehlt die Angabe, etwa bei Claude, zählt das nicht. */
+const veilChanged = (before, reading) => reading.staves.some((s) => s.voices.some((v, i) => v.some((n, k) => {
+  const was = before.staves.find((o) => o.staff === s.staff)?.voices[i]?.[k];
+  return n.pitch === 'rest' && typeof n.hidden === 'boolean' && was?.pitch === 'rest' && n.hidden !== !!was.hidden;
+})));
+
 /**
  * Lesung in die Partitur schreiben.
  * @returns {{xml:string, mode:'pitch'|'measure'}}
@@ -82,13 +88,13 @@ export function applyCorrection(xmlText, extracted, mi, reading) {
   const extra = after.staves.find((s) => s.staff > extracted.staffCount && s.voices.some((v) => v.length));
   if (extra) throw new Error(`Der Vorschlag hat Noten in Zeile ${extra.staff}, die Partitur hat nur ${extracted.staffCount}.`);
   const before = currentReading(xmlText, extracted, mi);
-  const edits = pitchEdits(before, after, extracted, mi);
+  const veiled = veilChanged(before, reading), edits = veiled ? null : pitchEdits(before, after, extracted, mi);
   if (edits) return { xml: edits.length ? applyEdits(xmlText, edits) : xmlText, mode: 'pitch' };
   let xml = xmlText;
   extracted.parts.forEach((part, pi) => {
     const next = partReading(after, part);
     if (!next.staves.some((s) => s.voices.some((v) => v.length))) return; // Part kommt im Vorschlag nicht vor: stehen lassen
-    if (!diffReadings(partReading(before, part), next).length) return;
+    if (!veiled && !diffReadings(partReading(before, part), next).length) return;
     xml = applyReading(xml, mi, next, { partIndex: pi, missingStaves: 'keep' });
   });
   return { xml, mode: 'measure' };
