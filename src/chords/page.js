@@ -4,12 +4,14 @@
 import { lang, said, tr, translatePage } from '../i18n.js';
 import { chordNotes, voicing } from '../score/chords.js';
 import * as synth from '../input/synth.js';
+import { loadSettings } from '../annot/storage.js';
 import { keepAwake } from '../remote/awake.js';
 import { applyLabels, bestOf, buildSong, countChords, readSong } from './sheet.js';
 import { BAR, firstWords, inKey, keepBeats, nextLength, setBeats, steps, tappedLength } from './song.js';
 import { clipTexts, deleteSong, loadSongs, saveSong, takePaste } from './store.js';
 
 translatePage();
+synth.setSound(loadSettings().sound); // wie im Notenpult gewählt
 
 const $ = (id) => document.getElementById(id);
 const NS = 'http://www.w3.org/2000/svg';
@@ -23,7 +25,8 @@ let seq = [];          // steps(song)
 let at = 0;            // Stelle in seq
 let mode = '';         // '' | 'run' | 'tap'
 let since = 0;         // seit wann der jetzige Akkord dran ist
-let sound = false, sounding = [];
+let starts = 0;         // zählt Starts, damit ein alter nicht weiterläuft
+let sound = localStorage.getItem('leggio.songs.quiet') !== '1', sounding = []; // Begleitung ist an, bis man sie abschaltet
 let claude = false, asking = false;
 let chordEls = new Map(), lineEls = new Map();
 
@@ -107,6 +110,7 @@ function openSong(entry) {
   body.dataset.view = 'song';
   keep(); draw();
   $('blatt').scrollTop = 0;
+  if (sound) synth.prepareSynth().catch(() => { /* meldet sich beim Abspielen */ });
 }
 /** Neu bauen, wenn sich geändert hat, welche Zeile was ist. */
 function rebuild() {
@@ -173,7 +177,7 @@ function chordButton(line, chord) {
   const b = button('c', view.name(chord.name), () => {
     at = Math.max(0, seq.findIndex((s, i) => s.chord === chord && (mode ? i >= at : true)));
     if (seq[at]?.chord !== chord) at = seq.findIndex((s) => s.chord === chord);
-    since = performance.now(); strike(); mark();
+    since = performance.now(); mark(); wake().then(strike);
   });
   if (chord.beats && chord.beats !== BAR) b.append(el('small', null, String(chord.beats)));
   chordEls.set(chord, b);
@@ -301,24 +305,36 @@ function drawKeys(chord) {
 
 // ---- Spielen ----
 
-function hush() { sounding.forEach((p) => synth.noteOff(p)); sounding = []; }
+let ringTimer = 0;
+function hush() { clearTimeout(ringTimer); sounding.forEach((p) => synth.noteOff(p)); sounding = []; }
 function strike() {
   hush();
   if (!sound || !seq[at]) return;
   const chord = view.chord(seq[at].chord.name);
   sounding = chord ? voicing(chord) : [];
   sounding.forEach((p, i) => synth.noteOn(p, i ? 58 : 72));
+  if (!mode) ringTimer = setTimeout(hush, 1800); // nur angetippt: ausklingen lassen
+}
+/** Ton bereit machen; geht nur nach einem Klick oder Tastendruck. Ohne Ton läuft das Lied trotzdem. */
+async function wake() {
+  if (!sound) return;
+  // Gibt es kein Ausgabegerät, antwortet der Browser nie: dann nach kurzer Zeit ohne Ton los
+  try { await Promise.race([synth.resumeSynth(), new Promise((done) => { setTimeout(done, 1200); })]); } catch (e) { sound = false; side(); toast(said(e), true); }
 }
 function stop() {
   if (mode) keepAwake(false, 'akkorde');
-  mode = ''; hush();
+  mode = ''; synth.allOff(); sounding = [];
 }
-function start(how) {
+async function start(how) {
   mode = how;
   if (how === 'tap' || at >= seq.length - 1) at = 0;
-  since = performance.now();
   keepAwake(true, 'akkorde');
-  strike(); side(); mark();
+  side(); mark();
+  const mine = ++starts;
+  await wake();
+  if (mode !== how || mine !== starts) return; // inzwischen angehalten
+  since = performance.now();
+  strike();
   if (how === 'run') requestAnimationFrame(tick);
 }
 function halt() { stop(); if (E) { side(); mark(false); } }
@@ -347,8 +363,10 @@ $('btnRun').onclick = () => (mode ? halt() : start('run'));
 $('btnTap').onclick = () => { if (mode === 'tap') tapNext(); else { stop(); start('tap'); } $('btnTap').blur(); };
 $('btnSound').onclick = async () => {
   sound = !sound; side();
+  localStorage.setItem('leggio.songs.quiet', sound ? '0' : '1');
   if (!sound) { hush(); return; }
-  try { await synth.resumeSynth(); strike(); } catch (e) { sound = false; side(); toast(said(e), true); }
+  await wake();
+  if (mode) strike();
 };
 const shift = (by) => { E.semitones = ((E.semitones + by + 17) % 12) - 5; keep(); draw(); strike(); };
 $('btnDown').onclick = () => shift(-1);
