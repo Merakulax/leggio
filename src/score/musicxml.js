@@ -8,6 +8,7 @@
  */
 
 import { quartersPerMinute } from './tempo.js';
+import { readSwingWord, swingOf } from './swing.js';
 import { readTempoWord } from './tempomap.js';
 
 // ---------------------------------------------------------------------------------------------
@@ -206,6 +207,24 @@ function timewiseToPartwise(root) {
   return [...parts.values()];
 }
 
+/** <sound><swing>: straight, or how long the first note of a pair is compared to the second. */
+function readSwing(sound) {
+  const s = child(sound, 'swing');
+  if (!s) return null;
+  return child(s, 'straight') ? { style: 'straight' } : swingOf(numOf(s, 'first', 0), numOf(s, 'second', 0), textOf(s, 'swing-type'));
+}
+
+/** <metronome> written with notes: two eighths = quarter and eighth under a triplet, or dotted eighth and 16th. */
+function swingFromNotes(metronome) {
+  const notes = metronome ? childrenOf(metronome, 'metronome-note') : [];
+  if (notes.length !== 4) return null;
+  const [a, b, c, d] = notes.map((n) => ({ type: textOf(n, 'metronome-type'), dots: childrenOf(n, 'metronome-dot').length, triplet: !!child(n, 'metronome-tuplet') }));
+  const longer = { eighth: 'quarter', '16th': 'eighth' }[a.type], shorter = { eighth: '16th', '16th': '32nd' }[a.type];
+  if (!longer || b.type !== a.type || a.triplet || a.dots || b.dots) return null;
+  if (c.triplet && c.type === longer && d.type === a.type) return swingOf(2, 1, a.type);
+  return !c.triplet && c.type === a.type && c.dots === 1 && d.type === shorter ? swingOf(3, 1, a.type) : null;
+}
+
 /**
  * Parse MusicXML text into the Score model (see docs/ARCHITECTURE.md).
  * Extra fields beyond the contract: `performanceMeasures` ([{ measureIndex, perfBeat }] for every
@@ -238,6 +257,7 @@ export function parseMusicXML(text, opts = {}) {
   let startBeat = 0;
   let tempoBpm = null;
   const tempoMarks = [];       // tempo changes and fermatas where they are written, see tempomap.js
+  const swingMarks = [];       // „Swing“, „Straight“, <swing>, see swing.js
   const dashes = new Map();    // open dashed lines after a tempo word: number → its mark
   let openEnding = null;       // ending numbers currently open (spans measures)
   let endingGroup = -1;
@@ -290,7 +310,10 @@ export function parseMusicXML(text, opts = {}) {
         const said = [el, ...childrenOf(el, 'sound')].map((s) => Number(s.attrs.tempo)).find((t) => t > 0);
         const bpm = said || (metronome && quartersPerMinute(textOf(metronome, 'beat-unit'), childrenOf(metronome, 'beat-unit-dot').length, textOf(metronome, 'per-minute')));
         if (bpm) mark(beat, { kind: 'bpm', bpm });
-        const read = readTempoWord(types.flatMap((t) => childrenOf(t, 'words')).map((w) => w.text).join(' '));
+        const text = types.flatMap((t) => childrenOf(t, 'words')).map((w) => w.text).join(' ');
+        const swing = [el, ...childrenOf(el, 'sound')].map(readSwing).find(Boolean) || types.map((t) => swingFromNotes(child(t, 'metronome'))).find(Boolean) || readSwingWord(text);
+        if (swing) swingMarks.push({ measureIndex: mi, beat: Math.max(0, beat), ...swing });
+        const read = readTempoWord(text);
         const wordMark = read && mark(beat, read);
         for (const d of types.flatMap((t) => childrenOf(t, 'dashes'))) {
           const key = `${pi}/${d.attrs.number || 1}`;
@@ -467,6 +490,7 @@ export function parseMusicXML(text, opts = {}) {
     events,
     ...performanceFrom(measures, events, unfoldSteps(measures, opts)),
     tempoMarks,
+    swingMarks,
     tempoBpm: tempoBpm || opts.defaultTempo || 100,
   };
 }

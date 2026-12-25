@@ -15,6 +15,7 @@ import { validLayout, hitMeasure, pageMapFromLayout, layoutCoverage, describeLay
 import {
   BEAT_UNITS, quarterBpm, convertTempo, unitKey, unitGlyph, unitName, unitQuarters, defaultTempo, roundBpm,
 } from './score/tempo.js';
+import { SWING_RATIO, canSwingEighths, printedSwing, swingInUse } from './score/swing.js';
 import { tempoWarp } from './score/tempomap.js';
 import { applyPlayOrder, hasRepeats, passesOf, nearestPass } from './score/passes.js';
 import { normalizeTempo } from './annot/storage.js';
@@ -776,7 +777,7 @@ function applyTempo(save = true) {
   S.score.tempoBpm = q; // Follower, Simulator und Blätterer rechnen in Vierteln pro Minute
   // auch während des Hörens: eine bewusste Tempoänderung soll der Follower sofort erwarten
   if (S.follower) S.follower.tempo = q;
-  S.input?.sim?.setTempo?.(q, !!S.doc?.steadyTempo);
+  S.input?.sim?.setTempo?.(q, !!S.doc?.steadyTempo, S.doc?.swing ?? null);
   if (save && S.doc) { S.doc.tempo = { ...S.tempo }; scheduleSave(); }
   updateTempoUi();
 }
@@ -789,7 +790,31 @@ function toggleSteadyTempo() {
   applyTempo(false);
 }
 
+/** Spielweise des Stücks wählen; die gedruckte wird nicht eigens gespeichert, damit ein Wechsel mitten im Stück erhalten bleibt. */
+function setSwing(style, ratio = S.doc?.swing?.ratio) {
+  if (!S.score || !S.doc) return;
+  const own = { ...(style !== (printedSwing(S.score)?.style || 'straight') && { style }), ...(ratio && { ratio }) };
+  if (Object.keys(own).length) S.doc.swing = own; else delete S.doc.swing;
+  saveNow();
+  applyTempo(false);
+}
+
+/** Stärke zu einer der drei Tasten */
+const ratioOf = (key) => Number(key.dataset.ratio) || SWING_RATIO.usual;
+
+function updateSwingUi() {
+  $('#tempoSwing').hidden = !S.score;
+  if (!S.score) return;
+  const { style, ratio } = swingInUse(S.score, S.doc?.swing), printed = printedSwing(S.score);
+  for (const b of document.querySelectorAll('[data-swing]')) press(b, b.dataset.swing === style);
+  $('[data-swing="eighth"]').disabled = !canSwingEighths(S.score);
+  $('#swingRow').hidden = style === 'straight';
+  for (const b of document.querySelectorAll('[data-ratio]')) press(b, Math.abs(ratioOf(b) - ratio) < 0.01);
+  $('#swingHint').textContent = printed && printed.style !== 'straight' ? tr('In den Noten steht Swing. Der Simulator spielt ihn.') : tr('Gilt, wenn der Simulator spielt.');
+}
+
 function updateTempoUi() {
+  updateSwingUi();
   $('#tempoChanges').hidden = !(S.score && tempoWarp(S.score));
   $('#chkTempoChanges').checked = !S.doc?.steadyTempo;
   if (!S.tempo) return;
@@ -816,6 +841,7 @@ function updateTempoUi() {
   if (document.activeElement !== inp) inp.value = text;
   const orig = S.scoreTempoBpm ? Math.round(S.scoreTempoBpm / unitQuarters(beatUnit, dots)) : null;
   $('#tempoHint').textContent = tr`${unitName(beatUnit, dots)} pro Minute${orig ? tr`, in den Noten steht ${orig}` : ''}. Ungefähr dieses Tempo erwartet Leggio beim Zuhören.`;
+  inp.title = $('#tempoHint').textContent; // auf niedrigen Bildschirmen fehlt der Platz für den Hinweis
 }
 
 /** Geschätztes Tempo in der gewählten Bezugsnote. */
@@ -1305,6 +1331,7 @@ async function createInput(kind) {
       tempoBpm: S.tempo ? quarterBpm(S.tempo) : (S.score.tempoBpm || 100),
       wrongNoteRate: err, dropRate: err / 2, extraNoteRate: err / 2,
       steady: !!S.doc?.steadyTempo,
+      swing: S.doc?.swing,
       tempoDrift: 0.01,
       seed: (Date.now() & 0xffff) + 1,
       onEnd: () => {
@@ -2085,6 +2112,8 @@ onLang(() => {
   refreshLibrary();
 });
 
+for (const b of document.querySelectorAll('[data-swing]')) b.onclick = () => setSwing(b.dataset.swing);
+for (const b of document.querySelectorAll('[data-ratio]')) b.onclick = () => setSwing(swingInUse(S.score, S.doc?.swing).style, ratioOf(b));
 $('#chkTempoChanges').onchange = (e) => { e.target.blur(); toggleSteadyTempo(); };
 $('#chkSkipRepeats').onchange = (e) => { e.target.blur(); toggleSkipRepeats(); };
 $('#chkDebug').onchange = (e) => { e.target.blur(); setDebug(e.target.checked); };
@@ -2371,7 +2400,7 @@ $('#btnLibDir').onclick = async () => {
 /** Fremde Änderungen am Dokument (Annotationen, Tempo, Layout, Seitenzuordnung) anzeigen. */
 function onDocChanged({ items, fields }) {
   if (items) annots.render();
-  if (fields.includes('tempo') || fields.includes('steadyTempo')) initTempo();
+  if (['tempo', 'steadyTempo', 'swing'].some((f) => fields.includes(f))) initTempo();
   if (fields.includes('skipRepeats')) playOrderChanged();
   if (TABLET && fields.includes('layout')) resolveLayout(S.pending, null);
   if (TABLET && (fields.includes('pageMap') || fields.includes('pageMapAuto'))) { rebuildTurner(true); updateStatus(); }

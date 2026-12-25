@@ -68,9 +68,9 @@ function classifyPath(data, m, dashed) {
   const kinds = ops.filter((o) => o !== 4).join('');
   const ends = (a, b) => { const [p, q] = a[0] <= b[0] ? [a, b] : [b, a]; return { x: p[0], y: p[1], x1: q[0], y1: q[1] }; };
   if (kinds === '01') return { type: 'line', ...ends(pts[0], pts[1]), dashed };
-  if (kinds === '02' || kinds === '022' || kinds === '0212') {
-    // Haltebögen und Bindebögen: einfach gezogen oder als gefüllte Sichel
-    const e = ends(pts[0], kinds === '02' ? pts[3] : pts[3]), top = Math.min(...pts.map((p) => p[1])), bottom = Math.max(...pts.map((p) => p[1]));
+  if (/^02(1?21?)?$/.test(kinds)) {
+    // Haltebögen und Bindebögen: einfach gezogen oder als gefüllte Sichel; Finale zieht die Sichel mit einer Linie zu
+    const e = ends(pts[0], pts[3]), top = Math.min(...pts.map((p) => p[1])), bottom = Math.max(...pts.map((p) => p[1]));
     return { type: 'curve', ...e, up: Math.min(e.y, e.y1) - top > bottom - Math.max(e.y, e.y1) };
   }
   if (kinds === '0111' || kinds === '01111') {

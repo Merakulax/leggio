@@ -24,6 +24,7 @@ Follower kennt nur `NoteEvent`s und weiß über `source`/`confidence`, wie sehr 
 | `src/input/audio.js` | Mikrofon → AudioNoteDetector → NoteEvents | Pipeline |
 | `src/input/detector.js` | `AudioNoteDetector`, rein rechnend, in Node testbar | Pipeline |
 | `src/input/simulator.js` | spielt ein Score-Modell als NoteEvents ab (Tempo, Fehler) | Pipeline |
+| `src/score/swing.js` | Swing: Angaben lesen, Zeitachse für den Simulator | Following |
 | `src/score/tempomap.js` | Tempowechsel und Fermaten → Zeitachse für den Simulator | Following |
 | `src/score/passes.js` | Durchgänge eines Takts, Ablauf ohne Wiederholungen | Following |
 | `src/score/musicxml.js` | MusicXML-Text → Score-Modell (inkl. Wiederholungen auffalten) | Following |
@@ -87,6 +88,9 @@ injizierten Parser, damit er in Node läuft.
   tempoMarks: [             // Tempowechsel und Fermaten am notierten Ort, siehe tempomap.js
     { measureIndex, beat, kind: 'bpm' | 'ramp' | 'step' | 'reset' | 'first' | 'hold' | 'section', … }
   ],
+  swingMarks: [             // „Swing“, „Straight“, <swing> am notierten Ort, siehe swing.js
+    { measureIndex, beat, style: 'straight' | 'eighth' | '16th', ratio? }
+  ],
   tempoBpm: 100             // aus <sound tempo> oder Standard
 }
 ```
@@ -112,6 +116,18 @@ andere Stimmen weiterspielen. Vorschläge (`events[].graces`) klingen je 90 ms k
 
 Der Follower benutzt die Tempoerwartung bewusst nicht: Gemessen an 14 Trainingsstücken (rund 4185 simulierte Minuten je Spieler) brachte
 die Erwartung nichts Messbares; in einem härteren Test blätterte er für Spieler, die die Zeichen übergehen, ungenauer.
+
+### Swing (`src/score/swing.js`)
+
+`swingWarp(score, doc.swing)` gibt `null` (alles gerade) oder `{ at }`: der Schlag, auf dem eine Stelle der Spielfolge klingt. Danach
+rechnet `tempoWarp`. `ratio` ist der Anteil der ersten Note am Paar (0,6 leicht, 2/3 triolisch, 0,75 hart).
+
+- Angaben: `<sound><swing>`, Wörter („Swing“, „Shuffle“, „Straight 8ths“) und als `<metronome>` gezeichnete Noten. Sie gelten ab ihrer Stelle.
+- `doc.swing = { style?, ratio? }` ist die eigene Wahl für das Stück. Ohne `style` gelten die Noten, auch mit Wechseln mitten im Stück.
+- Sechzehntel im Achtelpaar dehnen sich mit. Geschriebene Triolen bleiben stehen, ein Achtel dagegen fällt höchstens auf ihren dritten
+  Ton. Bei Sextolen, Quintolen und Zweiunddreißigsteln bleibt das Paar gerade. Im 6/8-Takt swingen nur Sechzehntel.
+- Der Follower weiß nichts vom Swing. Gemessen an 38 Trainingsstücken mit simulierten Spielfehlern bei ♩ = 210: höchstens einen Anschlag
+  daneben in 99,82 % (gerade), 99,77 % (triolisch) und 99,71 % (hart), mit simuliertem Mikrofon 99,30, 99,18 und 99,04 %.
 
 ### ScoreFollower (`src/follow/follower.js`)
 

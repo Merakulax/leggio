@@ -1,5 +1,5 @@
 /**
- * Leggio – Tempowörter („rit.“, „a tempo“, „rubato“), Metronomangaben mitten im Stück und Fermaten aus der PDF.
+ * Leggio – Tempowörter („rit.“, „a tempo“, „rubato“), Swing, Metronomangaben mitten im Stück und Fermaten aus der PDF.
  *
  * Audiveris lässt solche Wörter weg und hält N-tolen-Klammern mitunter für Fermaten. In einer PDF aus einem
  * Notensatzprogramm stehen sie als Text und Zeichen mit Lage; hier kommen sie an die richtige Zählzeit der MusicXML.
@@ -9,6 +9,7 @@
 
 import { parseXML } from '../score/musicxml.js';
 import { quarterBpm, tempoFromText } from '../score/tempo.js';
+import { readSwingWord } from '../score/swing.js';
 import { serializeXML } from './edit.js';
 
 const el = (name, attrs = {}, children = [], text = '') => ({ name, attrs, children, text: String(text) });
@@ -24,6 +25,10 @@ const TEMPO_WORD = new RegExp(`^${PHRASE}(?: ${PHRASE})*$`, 'iu');
 
 /** Ist dieser Text, für sich gelesen, eine Tempoangabe? „ritmico“ und „decresc.“ sind keine. */
 export function isTempoWord(text) { const t = plain(text); return t.length > 0 && t.length < 45 && TEMPO_WORD.test(t); }
+
+const isMarkWord = (text) => isTempoWord(text) || !!readSwingWord(text);
+/** „♫ = ♩♪“ mit Triolenklammer, wie Finale es in seiner Textschrift schreibt. */
+const SWING_NOTES = /ŒÂ\s*=\s*Œ\s*Ç‰/u;
 
 const UNIT = /^[whqex𝅝♩♪\uECA2-\uECAA]\s?[.·\uECB7]?$/u;
 
@@ -41,17 +46,21 @@ const joined = (parts) => parts.reduce((s, t, i) => s + (i && t.x0 - parts[i - 1
 
 /** Tempoangaben einer Wendung: „Moderato ♩ = 104“ enthält zwei. */
 function marksOf(phrase, timeSig) {
-  const { parts } = phrase, out = [];
+  const out = [], drawn = phrase.parts.filter((t) => SWING_NOTES.test(t.text));
+  const parts = phrase.parts.map((t) => (drawn.includes(t) ? { ...t, text: t.text.replace(SWING_NOTES, '').trimEnd() } : t)).filter((t) => t.text.trim());
+  if (drawn.length && !parts.some((t) => readSwingWord(t.text))) out.push({ kind: 'words', text: 'Swing', x0: drawn[0].x0, x1: drawn[0].x1 });
   const eq = parts.findIndex((t) => /=\s*(?:ca?\.?\s*)?\d*/.test(t.text));
   if (eq >= 0) {
     const from = !/^\s*\(?\s*=/.test(parts[eq].text) ? eq : eq && UNIT.test(parts[eq - 1].text.trim()) ? eq - 1 : eq > 1 && UNIT.test((parts[eq - 2].text + parts[eq - 1].text).trim()) ? eq - 2 : eq;
     const tempo = tempoFromText(parts.slice(from).map((t) => t.text).join(''), timeSig);
     if (tempo) out.push({ kind: 'metronome', tempo, x0: parts[from].x0, x1: phrase.x1 });
-    if (from > 0 && isTempoWord(joined(parts.slice(0, from)))) out.push({ kind: 'words', text: joined(parts.slice(0, from)), x0: phrase.x0, x1: parts[from - 1].x1 });
+    const behind = /=\s*(?:ca?\.?\s*)?\d+(?:[.,]\d+)?(.*)$/u.exec(joined(parts.slice(from)))?.[1].trim();
+    if (behind && readSwingWord(behind)) out.push({ kind: 'words', text: behind, x0: parts[from].x0, x1: phrase.x1 });
+    if (from > 0 && isMarkWord(joined(parts.slice(0, from)))) out.push({ kind: 'words', text: joined(parts.slice(0, from)), x0: phrase.x0, x1: parts[from - 1].x1 });
     return out;
   }
-  if (isTempoWord(joined(parts))) return [{ kind: 'words', text: joined(parts), x0: phrase.x0, x1: phrase.x1 }];
-  return parts.filter((t) => isTempoWord(t.text)).map((t) => ({ kind: 'words', text: t.text.trim(), x0: t.x0, x1: t.x1 }));
+  if (parts.length && isMarkWord(joined(parts))) return [...out, { kind: 'words', text: joined(parts), x0: parts[0].x0, x1: parts.at(-1).x1 }];
+  return [...out, ...parts.filter((t) => isMarkWord(t.text)).map((t) => ({ kind: 'words', text: t.text.trim(), x0: t.x0, x1: t.x1 }))];
 }
 
 /**
@@ -120,6 +129,15 @@ export function readTempoSigns(extracted, pages, placed) {
   return { marks, fermatas, sure };
 }
 
+/** Die Spielweise auch für andere Programme (MusicXML 4). */
+function swingSound(text) {
+  const s = readSwingWord(text);
+  if (!s) return [];
+  if (s.style === 'straight') return [el('sound', {}, [el('swing', {}, [el('straight')])])];
+  const [first, second] = s.ratio === 0.6 ? [3, 2] : s.ratio === 0.75 ? [3, 1] : [2, 1];
+  return [el('sound', {}, [el('swing', {}, [el('first', {}, [], first), el('second', {}, [], second), el('swing-type', {}, [], s.style)])])];
+}
+
 const directionTypes = (d) => kids(d, 'direction-type');
 /** <notations> einer Note, vor lyric, play und listen. */
 function notationsOf(note) {
@@ -160,7 +178,7 @@ export function writeTempoSigns(xmlText, { marks, fermatas, sure }) {
     }
     if (there.some((t) => kids(t, 'words').some((w) => plain(w.text) === plain(k.text)))) continue;
     insert(at, el('direction', { placement: 'above' }, [
-      el('direction-type', {}, [el('words', {}, [], k.text)]), ...(k.until ? [el('direction-type', {}, [el('dashes', { type: 'start', number: '1' })])] : []), ...staffOf(at.note),
+      el('direction-type', {}, [el('words', {}, [], k.text)]), ...(k.until ? [el('direction-type', {}, [el('dashes', { type: 'start', number: '1' })])] : []), ...staffOf(at.note), ...swingSound(k.text),
     ]));
     if (k.until) {
       const end = k.until.noteId ? spot(k.until.noteId) : { measure: parts[Number(k.noteId.split(':')[1])][k.until.measureIndex], note: null };
