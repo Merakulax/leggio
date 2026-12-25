@@ -220,6 +220,8 @@ Bild-Beleg), danach jeder Takt auf seine Länge geprüft, und erst dann werden N
 PDFs aus Notensatzprogrammen enthalten Köpfe, Vorzeichen und Schlüssel als Zeichen mit genauer Lage. Leggio
 liest sie beim Öffnen (`src/omr/pdfglyphs.js`) und gleicht jede Note damit ab (`src/omr/printcheck.js`), ohne KI:
 
+- **Taktart, Tonart und Schlüssel am Zeilenanfang** kommen zuerst (`src/omr/printhead.js`). Liest Audiveris sie falsch,
+  passt sonst kaum eine Note zum Druck, der Abgleich fällt aus, und jeder Takt ginge an Claude.
 - **Vorzeichen und Schlüssel** ergeben die gedruckte Tonhöhe, auch bei übersehenen Schlüsselwechseln. Ein
   Vorzeichen gilt für den Ton bis zum Taktende, nicht für die Höhe in der Zeile: Hinter einem Schlüsselwechsel liegt dort ein anderer Ton.
 - **Ganze Takte** liest `src/omr/printread.js` aus Hälsen, Balken, Fähnchen, Punkten, Pausen, N-tolen-Ziffern,
@@ -239,12 +241,14 @@ liest sie beim Öffnen (`src/omr/pdfglyphs.js`) und gleicht jede Note damit ab (
   an der sie stehen, spätere Metronomangaben mit `<sound tempo>`, eine gestrichelte Linie dahinter als `<dashes>`.
   Fermaten, die nicht gedruckt sind (oft eine verlesene N-tolen-Klammer), fallen weg. Wie stark ein „rit.“ bremst, steht nicht darin.
 - **Claude** wird nur noch nach Takten gefragt, die sich nicht vollständig aus der PDF lesen lassen. Offene Vorschläge
-  zu Takten, in denen Partitur und PDF übereinstimmen, fallen weg.
+  zu Takten, in denen Partitur und PDF übereinstimmen, fallen weg. Sehen mindestens 60 % der Takte falsch aus, warnt Leggio vor dem Lauf.
+- **Der Vorabscan** läuft hier nicht von selbst. Seine Vorschläge für kleine Köpfe und Balken gelten nicht: Audiveris hält damit
+  Taktart-Ziffern für Vorschlagsnoten und verliert Schlüssel und Takte. Von Hand lassen sie sich weiter einschalten.
 
 Ist dieser Abgleich möglich, ersetzt er die Pixelprüfung der Köpfe und Vorzeichen in der Prüfliste. Gelesen
 werden Schriften mit SMuFL-Belegung (Bravura, Leland …) und mit der alten Sonata-Belegung (Opus, Maestro,
 Petrucci). Bei Scans, in Pfade umgewandelten Noten oder anderen Schriften bleibt es bei der Pixelprüfung.
-Gemessen bisher an drei Sibelius-PDFs (Opus): alle 43, alle 25 und alle 53 Takte vollständig gelesen, je rund 0,1 s.
+Gemessen bisher an vier Sibelius-PDFs (Opus): alle 43, 25, 53 und 34 Takte vollständig gelesen, je rund 0,1 s.
 
 Die Übersicht der Vorschläge lässt sich als eine Datei exportieren, alle oder nur die kritischen
 (`src/omr/proposalexport.js`): Bilder, Prüfungen, Änderungen und die Lesungen als JSON samt MusicXML.
@@ -477,6 +481,7 @@ mit. Wer sie weitergeben will, fragt AICoevolution vorher nach einer Lizenz (z. 
 | `src/omr/overlay.js` | Geisterköpfe zeichnen, Klicktreffer |
 | `src/omr/edit.js` | Korrekturen in die MusicXML schreiben |
 | `src/omr/pdfglyphs.js`, `src/omr/printcheck.js` | Notenzeichen aus der PDF lesen und mit der Partitur abgleichen |
+| `src/omr/printhead.js` | Taktart, Tonart und Schlüssel am Zeilenanfang aus der PDF |
 | `src/omr/temposigns.js` | Tempowörter, Metronomangaben und Fermaten aus der PDF in die MusicXML schreiben |
 | `src/omr/correct.js` | Korrekturvorschlag: anwenden, Unterschied in Worten, lokale Prüfungen |
 | `src/score/takt.js` | „Lesung“ eines Takts (JSON) prüfen und in die MusicXML schreiben |

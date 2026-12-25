@@ -33,6 +33,7 @@ import { loadPdfjs, openPdfDocument } from '../view/pdfjs.js';
 import { fontNameOf, isMusicFont, readPageGlyphs } from './pdfglyphs.js';
 import { readTempoSigns, writeTempoSigns } from './temposigns.js';
 import { applyPrint, comparePrint, systemGlyphs } from './printcheck.js';
+import { readHeads, writeHeads } from './printhead.js';
 import { readPrint } from './printread.js';
 import { applyPrintReadings, comparePrintReadings } from './printapply.js';
 import { pickPages, planBands, limitBands, effectiveSwitches } from './prescan.js';
@@ -61,6 +62,7 @@ const S = {
   extracted: null, assignment: null, placed: [],
   print: null,          // comparePrint: Abgleich mit den Notenzeichen der PDF (null bei Scans)
   reads: [],            // readPrint: vollständige Lesung je Takt aus der PDF, ohne KI
+  heads: null,          // readHeads: Taktart, Tonart, Schlüssel, die in der PDF anders stehen
   readDiff: [],         // comparePrintReadings: je Takt { same, lines } oder null (nicht lesbar)
   rhythm: null,         // checkRhythm: Taktlängen je Takt
   suspicion: [],        // assessMeasures: Fehlerverdacht je Takt
@@ -171,7 +173,7 @@ function learned(key) {
 }
 
 /** Takte, die sich ohne KI nach der PDF korrigieren lassen. */
-const printBars = () => (S.extracted ? new Set([...printFixes().map((d) => d.measureIndex), ...readFixes()]).size : 0);
+const printBars = () => (S.extracted ? new Set([...(S.heads?.measures || []), ...printFixes().map((d) => d.measureIndex), ...readFixes()]).size : 0);
 
 /** Was „Noten erkennen“ tut oder warum es gerade nicht geht. */
 const omrTitle = () => (S.status?.audiveris.found ? tr('PDF mit Audiveris in MusicXML umwandeln') : S.status ? tr('Audiveris nicht gefunden (siehe Einstellungen)') : tr('Der Leggio-Server antwortet nicht.'));
@@ -439,8 +441,21 @@ function loadPrescan() {
   return false;
 }
 
+/** Stehen die Noten als Zeichen in der PDF? Dann liest Leggio sie selbst, und der Vorabscan ist überflüssig. */
+const hasPrintedNotes = () => S.pages.some((p) => p.glyphs?.some((g) => g.type === 'head'));
+
+/**
+ * Vorschläge des Vorabscans. Kleine Köpfe und Balken gelten nicht, wenn die PDF die Noten hergibt: Audiveris hält damit
+ * auch Taktart-Ziffern für Vorschlagsnoten und verliert Schlüssel und Takte.
+ */
+function suggestedSwitches() {
+  if (!S.prescan.suggested || !hasPrintedNotes()) return S.prescan.suggested;
+  const { smallHeads, smallBeams, ...rest } = S.prescan.suggested;
+  return rest;
+}
+
 function currentSwitches() {
-  const eff = effectiveSwitches(S.status?.switches, S.prescan.suggested, S.prescan.overrides);
+  const eff = effectiveSwitches(S.status?.switches, suggestedSwitches(), S.prescan.overrides);
   return Object.fromEntries(Object.entries(eff).map(([k, v]) => [k, v.value]));
 }
 
@@ -449,12 +464,13 @@ function renderSwitches() {
   const catalog = S.status?.switches;
   const list = $('#swList');
   if (!catalog) { list.innerHTML = `<li class="hint">${tr('Schalterliste kommt vom Leggio-Server (start.bat).')}</li>`; $('#swSum').textContent = ''; return; }
-  const eff = effectiveSwitches(catalog, S.prescan.suggested, S.prescan.overrides);
+  const suggested = suggestedSwitches();
+  const eff = effectiveSwitches(catalog, suggested, S.prescan.overrides);
   const reasons = S.prescan.result?.reasons || {};
   const item = ([k, c]) => {
     const e = eff[k];
     const tag = e.source === 'hand' ? tr('von Hand') : e.source === 'claude' ? 'Claude' : (c.audiveris ? tr('Standard an') : tr('Standard aus'));
-    const why = e.source === 'hand' ? (!S.prescan.suggested ? '' : S.prescan.suggested[k] ? tr('Claude-Vorschlag: an') : tr('Claude-Vorschlag: aus')) : said(reasons[k]);
+    const why = e.source === 'hand' ? (!suggested || !Object.hasOwn(suggested, k) ? '' : suggested[k] ? tr('Claude-Vorschlag: an') : tr('Claude-Vorschlag: aus')) : suggested && !Object.hasOwn(suggested, k) ? '' : said(reasons[k]);
     return `<li data-source="${e.source}"><label><input type="checkbox" data-sw="${esc(k)}"${e.value ? ' checked' : ''}> ${esc(said(c.label))} <span class="tag">${esc(tag)}</span></label>${why ? `<span class="why">${esc(why)}</span>` : ''}</li>`;
   };
   // Für Klaviernoten Wichtiges oben; Tabulatur, Schlagzeug usw. nur, wenn abweichend, sonst unter „Weitere“
@@ -477,14 +493,15 @@ function renderSwitches() {
     const found = Object.entries(p.result.features || {}).filter(([, f]) => f.present).length;
     const result = !found ? tr('nichts Besonderes gefunden') : found === 1 ? tr('1 Merkmal gefunden') : tr`${found} Merkmale gefunden`;
     st.textContent = `${tr`Geprüft mit ${p.result.model || '?'} (${p.result.images} Ausschnitte, ${p.result.cost != null ? euro(p.result.cost) : '?'}): ${result}.`} ${p.result.notes || ''}`.trim();
-  } else st.textContent = S.status?.claude?.sdk ? tr('Noch nicht geprüft.') : tr('Ohne Claude-Zugang gelten die Audiveris-Standardwerte (von Hand änderbar).');
+  } else if (hasPrintedNotes()) st.textContent = tr('Nicht nötig: Die Noten stehen lesbar in der PDF.');
+  else st.textContent = S.status?.claude?.sdk ? tr('Noch nicht geprüft.') : tr('Ohne Claude-Zugang gelten die Audiveris-Standardwerte (von Hand änderbar).');
 }
 
 $('#swList').addEventListener('change', (e) => {
   const k = e.target.dataset?.sw;
   if (!k) return;
   const ov = { ...S.prescan.overrides };
-  const fromScan = effectiveSwitches(S.status?.switches, S.prescan.suggested, {})[k].value;
+  const fromScan = effectiveSwitches(S.status?.switches, suggestedSwitches(), {})[k].value;
   if (e.target.checked === fromScan) delete ov[k]; else ov[k] = e.target.checked;
   S.prescan.overrides = ov;
   savePrescan();
@@ -586,8 +603,8 @@ async function openPdf(file) {
     meta.innerHTML = tr`<b>${S.pages.length}</b> Seiten, <b>${sys}</b> Systeme, <b>${meas}</b> Taktkästen gefunden.` + (sys === 0 ? `<br><span class="bad">${tr('Keine Notenlinien gefunden – ist das ein Notenblatt? Sehr schiefe Scans erst begradigen.')}</span>` : '');
     goStep(2);
     showPage(1);
-    // Erkennungs-Schalter: gespeicherten Stand nehmen, sonst (falls gewünscht) Claude vorab schauen lassen
-    if (!loadPrescan() && $('#chkAutoPrescan').checked && sys > 0) runPrescan({ auto: true });
+    // Erkennungs-Schalter: gespeicherten Stand nehmen, sonst beim Scan (falls gewünscht) Claude vorab schauen lassen
+    if (!loadPrescan() && $('#chkAutoPrescan').checked && sys > 0 && !hasPrintedNotes()) runPrescan({ auto: true });
     renderSwitches();
     // Gibt es schon einen geprüften Stand zu genau dieser PDF?
     const saved = await getEntry(S.pdf.hash);
@@ -627,7 +644,7 @@ async function textsOf(page, vp) {
 
 function resetScore() {
   S.xmlText = null; S.extracted = null; S.assignment = null; S.placed = [];
-  S.print = null; S.reads = []; S.readDiff = []; S.rhythm = null; S.skeleton = null; S.skeletonConfirmed = null; S.skeletonError = ''; S.score = null; S.kiReviewed = new Set();
+  S.print = null; S.heads = null; S.reads = []; S.readDiff = []; S.rhythm = null; S.skeleton = null; S.skeletonConfirmed = null; S.skeletonError = ''; S.score = null; S.kiReviewed = new Set();
   S.proposals = new Map(); S.fixNotes = new Map(); S.corrections = []; S.fixFailed = 0; evalCache.clear();
   S.issues = []; S.claudeIssues = []; S.issueState = new Map(); S.edited = new Set(); S.reviewed = new Set();
   S.boxEdits = { ignore: new Set(), merge: new Set() }; S.undo = []; S.selected = null; S.selIssue = null;
@@ -762,6 +779,12 @@ async function transcribe() {
 }
 
 function confirmCost(text) { return window.confirm(text); }
+
+/** Hinweis vor einem Lauf, wenn fast alles falsch aussieht: Dann ist meist die Erkennung misslungen, nicht der einzelne Takt. */
+function costWarning() {
+  const all = S.extracted.measures.length, bad = S.extracted.measures.filter((_, mi) => lengthBad(S.rhythm?.measures[mi]) || S.suspicion[mi]?.level === 'high').length;
+  return all >= 8 && bad >= 0.6 * all ? `${tr`Achtung: ${bad} von ${all} Takten sehen falsch aus. Wahrscheinlich ist die Erkennung misslungen, zum Beispiel an Taktart oder Schlüssel. Das wird teuer und hilft wenig; besser zuerst neu erkennen.`}\n\n` : '';
+}
 /** Neue Noten ersetzen den ganzen Stand. Steckt schon Arbeit darin, vorher fragen. */
 function mayReplace() {
   const own = [...S.edited].some((id) => lastChange(+id.split(':')[0])?.how !== 'von selbst'); // was Leggio selbst berichtigt hat, kommt beim Erkennen wieder
@@ -841,6 +864,7 @@ function recompute() {
   S.assignment = refineAssignment(S.extracted, S.adjPages, images, assignMeasures(S.adjPages, S.extracted));
   S.placed = layoutNotes(S.extracted, S.adjPages, images, S.assignment);
   S.print = printOf(S.extracted, S.placed);
+  S.heads = headsOf();
   try { S.rhythm = checkRhythm(S.xmlText); } catch (e) { S.rhythm = null; console.warn('Taktlängen-Prüfung:', e); }
   readFromPrint();
   try { S.suspicion = assessMeasures(S.extracted, S.rhythm, S.adjPages, images, S.placed); } catch (e) { S.suspicion = []; console.warn('Fehlerverdacht:', e); }
@@ -878,6 +902,11 @@ function printOf(extracted, placed) {
     const r = comparePrint(extracted, S.adjPages, placed, S.pages.map((p) => p.glyphs));
     return r?.ok ? r : null;
   } catch (e) { console.warn('Abgleich mit der PDF:', e); return null; }
+}
+
+/** Taktart, Tonart und Schlüssel, die in der PDF anders stehen; null, wenn alles stimmt oder nichts lesbar ist. */
+function headsOf() {
+  try { return readHeads(S.extracted, S.adjPages, S.placed, S.pages.map((p) => p.glyphs)); } catch (e) { console.warn('Taktart und Schlüssel aus der PDF:', e); return null; }
 }
 
 const readCache = new Map();
@@ -1356,15 +1385,38 @@ function correctByItself() {
   return count;
 }
 
+/** Taktart, Tonart und Schlüssel nach der PDF setzen; Noten bleiben, wie sie sind. Liefert die betroffenen Takte. */
+function applyHeads(how, auto) {
+  const h = S.heads;
+  if (!h) return [];
+  let xml, now;
+  try { xml = writeHeads(S.xmlText, S.extracted, h); now = extractNotes(xml); } catch (e) { console.warn('Taktart und Schlüssel eintragen:', e); return []; }
+  const open = [...S.proposals].filter(([mi, p]) => !p.applied && S.extracted.measures[mi] && measurePrint(mi) === p.print).map(([mi]) => mi);
+  pushUndo();
+  if (auto) S.undo.at(-1).auto = true;
+  const lines = new Map(), add = (mi, line) => lines.set(mi, [...(lines.get(mi) || []), line]);
+  for (const t of h.times || []) add(t.measureIndex, tr`Taktart ${`${t.beats}/${t.type}`} nach der PDF`);
+  for (const k of h.keys) add(k.measureIndex, tr('Vorzeichnung nach der PDF'));
+  for (const c of h.clefs) add(0, tr`Schlüssel in Zeile ${c.staff + 1} nach der PDF`);
+  for (const [mi, changes] of lines) if (!byHand(mi)) S.corrections.push({ measureIndex: mi, measure: S.extracted.measures[mi].number, at: new Date().toISOString(), source: 'pdf', how, changes });
+  S.xmlText = xml; S.extracted = now;
+  evalCache.clear();
+  for (const mi of open) S.proposals.set(mi, { ...S.proposals.get(mi), print: measurePrint(mi) }); // sie haben Geld gekostet
+  recompute();
+  return h.measures;
+}
+
 /** Eindeutige Abweichungen von der PDF eintragen, als ein Schritt zum Zurücknehmen. Liefert die Zahl der Takte. */
 function applyPrintFixes({ auto = false } = {}) {
-  const fixes = printFixes(), reads = readFixes();
-  if (!(fixes.length || reads.length)) return 0;
   const how = auto ? 'von selbst' : 'gesammelt';
+  // Erst Taktart, Tonart und Schlüssel: Sind sie falsch, passt kaum eine Note zum Druck
+  const heads = applyHeads(how, auto);
+  const fixes = printFixes(), reads = readFixes();
+  if (!(fixes.length || reads.length)) return heads.length;
   const old = S.extracted, whole = new Set(reads), measures = [...new Set(fixes.map((d) => d.measureIndex))].filter((mi) => !whole.has(mi));
   let count = 0;
   const open = [...S.proposals].filter(([mi, p]) => !p.applied && !S.readDiff[mi] && old.measures[mi] && measurePrint(mi) === p.print).map(([mi]) => mi);
-  pushUndo();
+  if (!heads.length) pushUndo(); // sonst gehört beides zu einem Schritt
   if (auto) S.undo.at(-1).auto = true;
   try {
     let xml = fixes.length ? applyPrint(S.xmlText, old, S.print, fixes) : S.xmlText;
@@ -1372,7 +1424,7 @@ function applyPrintFixes({ auto = false } = {}) {
     const written = reads.length ? applyPrintReadings(xml, S.reads, free, S.placed) : { xml, changed: new Map() };
     xml = written.xml;
     const now = extractNotes(xml);
-    count = new Set([...measures, ...reads, ...written.changed.keys()]).size;
+    count = new Set([...heads, ...measures, ...reads, ...written.changed.keys()]).size;
     for (const mi of new Set([...reads, ...written.changed.keys()])) {
       // gegenüber dem Stand vor dem Knopf; was erst durch die Nachbarn auffiel, steht nur in written
       const { lines, diff, before } = S.readDiff[mi].same ? written.changed.get(mi) : S.readDiff[mi];
@@ -2012,7 +2064,7 @@ async function runCheck(pageNums) {
   if (!jobs.length) { toast(onlySuspect ? tr('Hier ist nichts mehr offen, was Claude prüfen müsste.') : tr('Nichts zu prüfen.')); return; }
   const model = $('#selModel').value;
   const est = jobs.length * estimate(model, 2600, 1800);
-  if (jobs.length > 3 && !confirmCost(tr`${jobs.length} Systeme mit ${model} prüfen: geschätzt ${euro(est)}. Fortfahren?`)) return;
+  if (jobs.length > 3 && !confirmCost(costWarning() + tr`${jobs.length} Systeme mit ${model} prüfen: geschätzt ${euro(est)}. Fortfahren?`)) return;
   S.side = ''; // zurück zur Prüfliste, dort kommen die Befunde an
   S.busy = true; updateButtons();
   const total = jobs.length;
@@ -2257,7 +2309,7 @@ async function runProposals(list) {
   if (S.busy || !S.extracted || !list.length) return;
   const model = $('#selFixModel').value, effort = $('#selEffort').value;
   const est = list.length * estimate(model, 5000, 2000);
-  if (list.length > 3 && !confirmCost(tr`Korrekturen für ${list.length} Takte mit ${model} vorschlagen: geschätzt ${euro(est)}. Geändert wird erst, wenn du einen Vorschlag bestätigst. Fortfahren?`)) return;
+  if (list.length > 3 && !confirmCost(costWarning() + tr`Korrekturen für ${list.length} Takte mit ${model} vorschlagen: geschätzt ${euro(est)}. Geändert wird erst, wenn du einen Vorschlag bestätigst. Fortfahren?`)) return;
   S.side = '';
   S.busy = true; updateButtons();
   const total = list.length, queue = list.slice();

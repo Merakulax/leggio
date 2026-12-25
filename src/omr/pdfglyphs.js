@@ -12,6 +12,7 @@ const SMUFL = new Map([
   [0xe050, 'G'], [0xe052, 'G-8'], [0xe053, 'G+8'], [0xe07a, 'G'],
   [0xe4e3, 'rest:whole'], [0xe4f4, 'rest:whole'], [0xe4e4, 'rest:half'], [0xe4f5, 'rest:half'], [0xe4e5, 'rest:quarter'], [0xe4e6, 'rest:eighth'], [0xe4e7, 'rest:16th'], [0xe4e8, 'rest:32nd'], [0xe4e9, 'rest:64th'],
   [0xe240, 'flag:1'], [0xe241, 'flag:1'], [0xe242, 'flag:2'], [0xe243, 'flag:2'], [0xe244, 'flag:3'], [0xe245, 'flag:3'], [0xe1e7, 'dot'],
+  ...Array.from({ length: 10 }, (_, d) => [0xe080 + d, `time:${d}`]), [0xe08a, 'time:common'], [0xe08b, 'time:cut'],
   [0xe510, 'ottava:1'], [0xe511, 'ottava:1'], [0xe512, 'ottava:1'], [0xe4c0, 'fermata:1'], [0xe4c1, 'fermata:-1'], [0xe4c4, 'fermata:1'], [0xe4c5, 'fermata:-1'], [0xe4c6, 'fermata:1'], [0xe4c7, 'fermata:-1'], [0xe51c, 'ottava:-1'], [0xe514, 'ottava:2'], [0xe515, 'ottava:2'],
   [0xe062, 'F'], [0xe064, 'F-8'], [0xe065, 'F+8'], [0xe07c, 'F'], [0xe05c, 'C'], [0xe07b, 'C'],
 ]);
@@ -22,6 +23,7 @@ const SONATA = new Map([
   [0x2211, 'rest:whole'], [0xb7, 'rest:whole'], [0xd3, 'rest:half'], [0xee, 'rest:half'], [0x152, 'rest:quarter'], [0xce, 'rest:quarter'], [0x2030, 'rest:eighth'], [0xe4, 'rest:eighth'],
   [0x2248, 'rest:16th'], [0xc5, 'rest:16th'], [0xae, 'rest:32nd'], [0xa8, 'rest:32nd'],
   [0x6a, 'flag:1'], [0x4a, 'flag:1'], [0x72, 'flag:2'], [0x52, 'flag:2'], [0x2e, 'dot'], [0x55, 'fermata:1'], [0x75, 'fermata:-1'],
+  ...Array.from({ length: 10 }, (_, d) => [0x30 + d, `time:${d}`]), [0x63, 'time:common'], [0x43, 'time:cut'],
   [0x26, 'G'], [0x56, 'G-8'], [0x3f, 'F'], [0x42, 'C'],
 ]);
 const SONATA_FONT = /^(opus|maestro|petrucci|sonata|engraver)(std)?([-,].*)?$/i;
@@ -34,7 +36,7 @@ const LINE = { G: 2, F: 4, C: 3 };
 export const isMusicFont = (fontName) => /^opusspecial/i.test(bare(fontName)) || SONATA_FONT.test(bare(fontName));
 const bare = (fontName) => String(fontName || '').replace(/^[A-Z]{6}\+/, '');
 
-/** Zeichen einordnen: { type:'head'|'accidental'|'clef'|'rest'|'flag'|'dot'|'digit'|'ottava'|'fermata', … } oder null. */
+/** Zeichen einordnen: { type:'head'|'accidental'|'clef'|'rest'|'flag'|'dot'|'digit'|'ottava'|'fermata'|'time', … } oder null. */
 export function classifyGlyph(fontName, code) {
   const name = bare(fontName);
   let k = SMUFL.get(code);
@@ -46,6 +48,7 @@ export function classifyGlyph(fontName, code) {
   if (!k) return null;
   if (k === 'dot') return { type: 'dot' };
   const [group, value] = k.split(':');
+  if (group === 'time') return /\d/.test(value) ? { type: 'time', value: Number(value) } : { type: 'time', symbol: value };
   if (value) return group === 'rest' ? { type: 'rest', duration: value } : { type: group, value: Number(value) };
   if (k === 'head' || k === 'half' || k === 'whole') return { type: 'head', shape: k };
   if (k in ALTER) return { type: 'accidental', alter: ALTER[k] };
