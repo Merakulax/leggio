@@ -227,10 +227,80 @@ function restFixes(reading, y, ctx) {
   return out;
 }
 
+/**
+ * Fehlt allen Stimmen gleich viel, ist die Zeit an einer einzigen Stelle verloren gegangen: Was danach kommt, ist überall
+ * zu früh. Wie viel fehlt? 0, wenn die Stimmen verschieden lang sind oder es nur eine gibt.
+ */
+export function sharedGap(ctx) {
+  const own = ctx.voices.filter((x) => !x.lone), d = own.length > 1 ? ctx.want - own[0].sum : 0;
+  return d > EPS && own.every((x) => near(ctx.want - x.sum, d)) ? d : 0;
+}
+/**
+ * Alle anderen Stimmen ab der Zeit `from` um `d` nach hinten rücken. Die Lücke kommt dorthin, wo die Einsätze danach am
+ * besten zum Bild passen, bei Gleichstand an eine Pause, dann so früh wie möglich.
+ */
+function shiftOthers(ctx, reading, skip, from, d) {
+  let r = reading;
+  for (const x of ctx.voices) {
+    if (x === skip || x.lone) continue;
+    const gs = E.groups(x.v), spots = [];
+    let t = 0;
+    for (let i = 0; i <= gs.length; i++) {
+      // Vorschlagsnoten bleiben bei ihrer Hauptnote: die Lücke kommt vor sie, nicht dazwischen
+      if (t > from - EPS && !gs[i - 1]?.grace) spots.push(i);
+      if (gs[i] && !gs[i].grace) t += quarters(gs[i].notes[0]);
+    }
+    const tries = spots.map((i) => {
+      const free = (g) => g && E.isRest(g.notes[0]) && g.notes[0].hidden && !g.notes[0].tuplet;
+      let a = i, b = i;
+      while (free(gs[a - 1])) a--;
+      while (free(gs[b])) b++;
+      // Füllpausen daneben stehen nicht im Druck; mit der Lücke werden sie eine einzige
+      const long = d + gs.slice(a, b).reduce((q, g) => q + quarters(g.notes[0]), 0);
+      const fill = E.fillVoice({ staves: [{ staff: 1, voices: [[]] }] }, 1, 0, long).staves[0].voices[0].map((n) => ({ ...n, clef: x.v[0].clef, hidden: true }));
+      const v = [...gs.slice(0, a).flatMap((g) => g.notes), ...fill, ...gs.slice(b).flatMap((g) => g.notes)], next = E.tag(replaceVoice(r, x.staff, x.voice, v));
+      const rest = [gs[i - 1], gs[i]].some((g) => g && E.isRest(g.notes[0]));
+      return { next, bad: conflicts(next, ctx), rest };
+    });
+    tries.sort((a, b) => a.bad - b.bad || b.rest - a.rest);
+    if (tries.length) r = tries[0].next;
+  }
+  return r;
+}
+
+/**
+ * Kleine Köpfe sind nicht immer Vorschlagsnoten: Manche Ausgaben drucken Noten für die andere Hand klein, mitten in der
+ * Balkengruppe. Als Vorschlag gelesen haben sie keine Zeit, und dem Takt fehlt genau ihr Wert. Zu erkennen am Platz:
+ * Eine Vorschlagsnote klebt an ihrer Hauptnote, eine gezählte Note steht so weit weg wie die übrigen.
+ */
+export function smallNoteRepairs(ctx) {
+  const out = [], now = conflicts(ctx.reading, ctx), shared = sharedGap(ctx);
+  for (const x of ctx.voices) {
+    const d = ctx.want - x.sum;
+    if (x.lone || d < EPS) continue;
+    const evs = events(x.v), at = (e) => e?.notes.map((n) => ctx.pos.get(n.u)).find((p) => p && p.check !== 'nohead')?.x;
+    for (let i = 0; i < evs.length; i++) {
+      if (!evs[i].grace || evs[i - 1]?.grace) continue;
+      let j = i;
+      while (evs[j]?.grace) j++;
+      const run = evs.slice(i, j), prev = evs[i - 1], next = evs[j], hit = VALUES.find((v) => near(v.q * run.length, d));
+      if (!prev || !next || prev.rest || next.rest || !hit || ![prev, next].some((e) => near(e.q, hit.q))) continue;
+      const xs = [prev, ...run, next].map(at), gaps = xs.slice(1).map((q, k) => (q - xs[k]) / ctx.s);
+      if (!gaps.every((g) => g > 1.6) || Math.min(...gaps) < 0.55 * Math.max(...gaps)) continue;
+      const ids = uids(run), own = E.setValues(E.setGrace(ctx.reading, ids, false), ids, { duration: hit.duration, dots: hit.dots, tuplet: 0 });
+      const reading = shared ? shiftOthers(ctx, own, x, evs[i].on, d) : own, c = conflicts(reading, ctx);
+      if (c > now) continue;
+      const full = shared || (fullBeside(ctx, x.staff) && !ctx.voices.some((y) => y.sum > ctx.want + EPS)), many = run.length > 1;
+      out.push({ kind: 'small', staff: x.staff, notes: [...ids], reading, conflicts: c, rank: 90 - c * 3, sure: !!full && c === 0, title: tr`${list(run.flatMap((e) => e.notes.map((n) => name(n.pitch))))} auf Zählzeit ${ctx.beat(evs[i].on)}: ${valueName(hit)} statt Vorschlagsnote`, why: `${many ? tr('Die kleinen Köpfe stehen so weit auseinander wie die Noten daneben, also zählen sie mit.') : tr('Der kleine Kopf steht so weit weg wie die Noten daneben, also zählt er mit.')} ${shared ? tr('Alles danach rückt in allen Stimmen nach hinten, und der Takt geht auf') : tr`Dann geht ${where(ctx, x)} auf`}` });
+    }
+  }
+  return out;
+}
+
 const VALUES = Object.entries(BASE).flatMap(([duration, q]) => [{ duration, dots: 0, q }, ...(q > 0.0625 ? [{ duration, dots: 1, q: q * 1.5 }] : [])]);
 /** Ein Notenwert (oder ein paar gleiche nacheinander) falsch gelesen: welcher neue Wert füllt den Takt? */
 export function valueRepairs(ctx) {
-  const out = [], now = conflicts(ctx.reading, ctx);
+  const out = [], now = conflicts(ctx.reading, ctx), shared = sharedGap(ctx);
   // Notenwert, durch den alles dahinter verrutscht: Mit dem richtigen stehen die Noten wieder unter ihren Nachbarn
   if (now > 1) for (const x of ctx.voices) {
     for (const e of events(x.v)) {
@@ -255,20 +325,21 @@ export function valueRepairs(ctx) {
     // Eine kurze Nebenstimme ist erlaubt und kein Fehler
     if (diff > 0 && !main) continue;
     const cands = [];
-    const add = (r, o) => { const c = conflicts(r, ctx); if (c <= now) cands.push({ kind: 'value', reading: r, conflicts: c, ...o, rank: o.rank - c * 3 }); };
+    // Fehlt allen Stimmen gleich viel, gilt jeder Vorschlag gleich für alle: Eine allein zu füllen, hilft dem Takt nicht
+    const add = (own, o, from = 0) => { const r = shared ? shiftOthers(ctx, own, x, from, shared) : own, c = conflicts(r, ctx); if (c <= now) cands.push({ kind: 'value', reading: r, conflicts: c, ...o, rank: o.rank - c * 3 }); };
     evs.forEach((e, i) => {
       if (e.grace) return;
       const n = e.notes[0], t = n.tuplet;
       if (e.rest && near(e.q, -diff)) add(E.tag(replaceVoice(ctx.reading, x.staff, x.voice, x.v.filter((y) => y !== n))), { rank: 74, title: tr`Pause auf Zählzeit ${ctx.beat(e.on)} löschen`, why: tr`${where(ctx, x, true)} ist um diese ${valueName(n)} zu lang` });
       if (!t || e.rest) {
         const hit = VALUES.find((v) => near(v.q, e.q + diff));
-        if (hit) add(E.setValues(ctx.reading, uids([e]), { duration: hit.duration, dots: hit.dots, tuplet: 0 }), { rank: e.rest ? 70 : 64, title: valueTitle(ctx, e, hit), why: tr`statt ${valueName(n)}, dann geht ${where(ctx, x)} auf` });
+        if (hit) add(E.setValues(ctx.reading, uids([e]), { duration: hit.duration, dots: hit.dots, tuplet: 0 }), { rank: e.rest ? 70 : 64, title: valueTitle(ctx, e, hit), why: shared ? tr`statt ${valueName(n)}, dann gehen alle Stimmen auf` : tr`statt ${valueName(n)}, dann geht ${where(ctx, x)} auf` }, e.on + e.q);
       }
       for (let m = 2; m <= 4 && !t; m++) {
         const run = evs.slice(i, i + m);
         if (run.length < m || run.some((r) => r.grace || r.rest || r.notes[0].tuplet || !near(r.q, e.q)) || n.dots) break;
         const hit = VALUES.find((v) => near(v.q * m, e.q * m + diff) && !v.dots && (near(v.q, e.q * 2) || near(v.q, e.q / 2)));
-        if (hit) add(E.setValues(ctx.reading, uids(run), { duration: hit.duration }), { rank: 60 - m, many: true, title: tupletTitle(count(m, n.duration), ctx.beat(e.on), word(hit.duration)), why: tr`dann geht ${where(ctx, x)} auf` });
+        if (hit) add(E.setValues(ctx.reading, uids(run), { duration: hit.duration }), { rank: 60 - m, many: true, title: tupletTitle(count(m, n.duration), ctx.beat(e.on), word(hit.duration)), why: shared ? tr('dann gehen alle Stimmen auf') : tr`dann geht ${where(ctx, x)} auf` }, e.on + m * e.q);
       }
     });
     if (diff > 0) {
@@ -279,7 +350,7 @@ export function valueRepairs(ctx) {
         for (const e of evs) { if (!done && !e.grace && near(t, at)) { v.push(...fill); done = true; } v.push(...e.notes); t += e.q; }
         if (!done) v.push(...fill);
         const end = near(at, x.sum), printed = end && restPrinted(ctx, x, evs);
-        add(E.tag(replaceVoice(ctx.reading, x.staff, x.voice, v)), { rank: printed ? 97 : end ? 58 : 56, printed, title: end ? tr`Am Ende mit Pause auffüllen (${amount(diff)})` : tr`Pause (${amount(diff)}) auf Zählzeit ${ctx.beat(at)} einfügen`, why: printed ? tr`${where(ctx, x, true)} ist ${amount(diff)} zu kurz, hinter der letzten Note steht im Bild noch eine Pause` : tr`${where(ctx, x, true)} ist ${amount(diff)} zu kurz` });
+        add(E.tag(replaceVoice(ctx.reading, x.staff, x.voice, v)), { rank: printed ? 97 : end ? 58 : 56, printed, title: end && shared ? tr`Alle Stimmen am Ende mit Pause auffüllen (${amount(diff)})` : end ? tr`Am Ende mit Pause auffüllen (${amount(diff)})` : tr`Pause (${amount(diff)}) auf Zählzeit ${ctx.beat(at)} einfügen`, why: printed ? tr`${where(ctx, x, true)} ist ${amount(diff)} zu kurz, hinter der letzten Note steht im Bild noch eine Pause` : shared ? tr`Alle Stimmen sind ${amount(diff)} zu kurz` : tr`${where(ctx, x, true)} ist ${amount(diff)} zu kurz` }, at);
       }
     }
     cands.sort((a, b) => a.conflicts - b.conflicts || b.rank - a.rank);
@@ -781,7 +852,9 @@ export function settle(repair, facts) {
 /** Alle Vorschläge, der am besten belegte zuerst. Vorschläge, die zum selben Ergebnis führen, nur einmal. */
 export function findRepairs(input) {
   const ctx = makeContext(input), all = [];
-  for (const f of [clefRepairs, accidentalRepairs, ottavaRepairs, joinRepairs, tupletRepairs, rebuildRepairs, octaveRepairs, voiceRepairs, secondVoiceRepairs, headRepairs, graceRepairs, valueRepairs, tieRepairs]) all.push(...f(ctx));
+  for (const f of [clefRepairs, accidentalRepairs, ottavaRepairs, joinRepairs, tupletRepairs, rebuildRepairs, octaveRepairs, voiceRepairs, secondVoiceRepairs, headRepairs, graceRepairs, smallNoteRepairs, valueRepairs, tieRepairs]) all.push(...f(ctx));
+  // Ist die Stelle gefunden, an der die Zeit fehlt, führen andere Notenwerte und Füllpausen nur in die Irre
+  if (all.some((r) => r.kind === 'small' && r.sure)) for (let i = all.length - 1; i >= 0; i--) if (all[i].kind === 'value') all.splice(i, 1);
   // Liegt eine ganze Zeile daneben, sind fehlende und überzählige Einzelköpfe nur Folgen davon
   const big = new Set(all.filter((r) => r.sure && ['ottava', 'octave', 'clef', 'rebuild', 'join'].includes(r.kind)).map((r) => r.staff));
   for (let i = all.length - 1; i >= 0; i--) if (['add', 'delete', 'move'].includes(all[i].kind) && big.has(all[i].staff)) all.splice(i, 1);

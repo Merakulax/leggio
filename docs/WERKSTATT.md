@@ -290,6 +290,11 @@ Stellen aus. Rechts stehen berechnete **Reparaturvorschläge**, ganz ohne KI:
 - „passt“ heißt, dass Druck und Rechnung den Vorschlag stützen. „Die … passenden übernehmen“ setzt sie gesammelt.
 - „unsicher“ ist nur eine Idee und **oft falsch**. Zeigen mit der Maus gibt eine Vorschau, Klick übernimmt.
 
+Sind alle Stimmen gleich viel zu kurz, fehlt die Zeit an einer einzigen Stelle. Dann gilt jeder Vorschlag für alle
+Stimmen zugleich, und unter dem Bild steht „Dem Takt fehlt …“. Ein klein gedruckter Kopf mitten in einer Gruppe (etwa
+„l.h.“) zählt mit, wenn er so weit weg steht wie die Noten daneben. Wurde er als Vorschlagsnote gelesen, gibt der
+Vorschlag ihm seinen Wert und rückt alles danach nach hinten (`smallNoteRepairs`).
+
 Von Hand geht es so:
 
 | Eingabe | Wirkung |
@@ -305,7 +310,8 @@ Von Hand geht es so:
 | Strg+Z, Strg+Y | zurück, wieder vor |
 | Enter, Umschalt+Enter | übernehmen, übernehmen und weiter zum nächsten Takt |
 
-N-tolen, Vorzeichen, Schlüssel, 8va und 8vb, Vorschlagsnoten und Stimmen haben Knöpfe. 8va gilt für die
+N-tolen, Vorzeichen, Schlüssel, 8va und 8vb, Vorschlagsnoten und Stimmen haben Knöpfe. „Vorschlagsnote“ nimmt der Auswahl ihre
+eigene Zeit, noch ein Klick gibt sie zurück; „Stimme“ legt sie in eine andere Stimme derselben Zeile. 8va gilt für die
 ausgewählten Noten: Die Köpfe bleiben, die Töne klingen eine Oktave höher; noch ein Klick nimmt die Linie weg. Geschrieben wird erst beim Übernehmen.
 
 **Bögen.** Das Overlay, die Vergleichsbilder und der Takt-Editor zeichnen Haltebögen (dick) und Bindebögen (dünner).
