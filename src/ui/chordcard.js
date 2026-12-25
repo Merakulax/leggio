@@ -6,7 +6,7 @@
  *   const card = createChordCard({ onStep, onGo, onClose });
  *   card.show({ chord, german, notes, also, before, after, where, extra }, () => ({ name: DOMRect, notes: DOMRect }));
  */
-import { chordNotes, gripOf, noteName, turnsOf } from '../score/chords.js';
+import { chordNotes, gripOf, noteName, strangeBass, turnsOf } from '../score/chords.js';
 import { rolesOf } from '../score/harmony.js';
 import { nameNode } from '../view/chordband.js';
 import { noteOff, noteOn, resumeSynth } from '../input/synth.js';
@@ -58,14 +58,17 @@ export function keyboard(keys, nameOf) {
 }
 
 let ringing = [];
-/** Einen Griff anschlagen, von unten nach oben leicht versetzt. */
+/** Einen Griff vorspielen: erst Ton für Ton von unten nach oben, dabei liegen lassen, dann alle zusammen. */
 async function play(midis) {
   await resumeSynth();
   for (const r of ringing) { clearTimeout(r.t); noteOff(r.midi); }
   ringing = [];
+  const gap = Math.min(230, 1400 / midis.length), all = midis.length * gap + 250;
   midis.forEach((midi, i) => {
-    ringing.push({ midi, t: setTimeout(() => { noteOn(midi, 72); }, i * 30) });
-    ringing.push({ midi, t: setTimeout(() => noteOff(midi), 1900) });
+    const at = (ms, fn) => ringing.push({ midi, t: setTimeout(fn, ms) });
+    at(i * gap, () => noteOn(midi, 72));
+    at(all, () => { noteOff(midi); noteOn(midi, 72); });
+    at(all + 1800, () => noteOff(midi));
   });
 }
 
@@ -80,14 +83,14 @@ export function createChordCard({ onStep, onGo, onClose, onError = () => {} }) {
   const root = el('section', 'grip-card');
   root.hidden = true;
   document.body.append(root);
-  let data = null, anchor = null, turn = 'here'; // 'here' = wie in den Noten, sonst Zahl der Umkehrung
+  let data = null, anchor = null, turn = 'here', left = false; // turn: 'here' = wie in den Noten, sonst Zahl der Umkehrung; left: Bass in der linken Hand dazu
 
   function draw() {
     const { chord, german, notes, also = [], before, after, where, extra } = data;
     const tones = chordNotes(chord), turns = turnsOf(chord);
     if (!notes?.length && turn === 'here') turn = 0;
     if (turn !== 'here' && turn >= turns) turn = 0;
-    const keys = turn === 'here' ? rolesOf(chord, notes) : gripOf(chord, turn);
+    const keys = turn === 'here' ? rolesOf(chord, notes) : gripOf(chord, turn, left);
     const nameOf = (midi) => { const t = tones.find((n) => n.pc === midi % 12); return noteName(t && Math.abs(t.alter) < 2 ? t : FLAT[midi % 12], german); };
     root.setAttribute('aria-label', tr('Griff'));
 
@@ -112,6 +115,11 @@ export function createChordCard({ onStep, onGo, onClose, onError = () => {} }) {
     for (let i = 1; i < turns; i++) tab(i, tr`${i}. Umk.`);
 
     root.replaceChildren(head, tabs, keyboard(keys, nameOf), list);
+    if (turn !== 'here') {
+      const bass = noteName(chord.bass || chord.root, german), odd = strangeBass(chord);
+      if (!odd) { const b = button('grip-left', tr`Linke Hand spielt ${bass} dazu`, () => { left = !left; draw(); place(); }); b.setAttribute('aria-pressed', String(left)); root.append(b); }
+      if ((left || odd) && turn) root.append(el('p', 'say', tr`Unten klingt ${bass}, umgekehrt ist nur die rechte Hand.`));
+    }
     if (where || also.length > 1) {
       const p = el('div', 'grip-also');
       if (also.length > 1) {

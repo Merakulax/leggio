@@ -25,7 +25,7 @@ export const paidCents = (usage) => ((usage?.input_tokens || 0) * PRICE.in + (us
 /**
  * @param {object} app
  * @param {() => object} app.state     S aus app.js: view, kind, xmlText, doc, layoutStatus
- * @param {object} app.settings        chords (an/aus), chordPlace, chordLook, chordGerman
+ * @param {object} app.settings        chords (an/aus), chordPlace, chordLook, chordGerman, chordTint
  * @param {() => void} app.persist     Einstellungen sichern
  * @param {() => void} app.saveDoc     Stück sichern (auch zum Tablet)
  * @param {(mi:number) => string} app.labelFor
@@ -76,7 +76,7 @@ export function createChords(app) {
     // Stehen die Namen im eigenen Notensatz schon da, treten die antippbaren an ihre Stelle, statt sie zu verdoppeln
     S.view?.replaceChords?.(list.length > 0 && !!p.printed);
     if (!list.length || !S.view.chordLines) band.clear();
-    else band.show(S.view, { list, measures: p.x.measures, place: settings[placeKey()], look: settings.chordLook, german: settings.chordGerman, labelFor: app.labelFor });
+    else band.show(S.view, { list, measures: p.x.measures, place: settings[placeKey()], look: settings.chordLook, german: settings.chordGerman, tint: settings.chordTint, labelFor: app.labelFor });
     // Dieselbe Stelle bleibt offen, auch wenn der Akkord jetzt anders heißt
     selected = old ? list.findLastIndex((f) => f.from.measureIndex < old.from.measureIndex || (f.from.measureIndex === old.from.measureIndex && f.from.beat <= old.from.beat + 1e-6)) : -1;
     if (selected < 0) card.hide(); else { band.select(selected); openCard(); }
@@ -158,6 +158,7 @@ export function createChords(app) {
     for (const b of document.querySelectorAll('[data-chord-place]')) press(b, b.dataset.chordPlace === settings[placeKey()]);
     for (const b of document.querySelectorAll('[data-chord-look]')) press(b, b.dataset.chordLook === settings.chordLook);
     for (const b of document.querySelectorAll('[data-chord-german]')) press(b, (b.dataset.chordGerman === '1') === settings.chordGerman);
+    for (const b of document.querySelectorAll('[data-chord-tint]')) press(b, (b.dataset.chordTint === '1') === settings.chordTint);
     $('#chordFrom').hidden = !free || !saved || app.tablet;
     press($('#btnChordsAuto'), !!saved?.off); press($('#btnChordsClaude'), !!saved && !saved.off);
     const askable = free && !app.tablet && (!saved || (!saved.off && stale > 0));
@@ -176,6 +177,7 @@ export function createChords(app) {
   for (const b of document.querySelectorAll('[data-chord-place]')) b.onclick = () => set({ [placeKey()]: b.dataset.chordPlace });
   for (const b of document.querySelectorAll('[data-chord-look]')) b.onclick = () => set({ chordLook: b.dataset.chordLook });
   for (const b of document.querySelectorAll('[data-chord-german]')) b.onclick = () => set({ chordGerman: b.dataset.chordGerman === '1' });
+  for (const b of document.querySelectorAll('[data-chord-tint]')) b.onclick = () => set({ chordTint: b.dataset.chordTint === '1' });
   const use = (off) => { const c = answer(); if (!c || !!c.off === off) return; if (off) c.off = true; else delete c.off; app.saveDoc(); refresh(); };
   $('#btnChordsAuto').onclick = () => use(true);
   $('#btnChordsClaude').onclick = () => use(false);

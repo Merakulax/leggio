@@ -60,6 +60,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   chordPlace: 'under',     // 'over' | 'between' | 'under': wo sie stehen
   chordPlacePrinted: 'over', // dasselbe, wo der eigene Notensatz die Namen schon über den Noten trägt
   chordLook: 'band',       // 'name' | 'band' | 'tick'
+  chordTint: false,        // je Grundton eine Farbe
   chordGerman: false,      // H und B statt B und B♭
   fingerDraws: false,      // trotzdem auch mit dem Finger schreiben
 });

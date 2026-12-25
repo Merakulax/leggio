@@ -31,7 +31,7 @@
 
   /* Blatt: hell, sepia oder dunkel */
   --paper: #ffffff;
-  --annot: #1f49bd;
+  --annot: #1f49bd; --tint: 0.53;
   --ink-red: #c8281e; --ink-blue: #1f49bd; --ink-green: #14804a; --ink-black: #14110d;
   --hl: rgba(242, 181, 75, 0.17);
   --hl-border: #c9851c;
@@ -48,7 +48,7 @@
 }
 body[data-theme="sepia"] { --paper: #f5ecd8; --score-blend: multiply; --veil: rgba(245, 236, 216, 0.66); }
 body[data-theme="dark"] {
-  --paper: #1b1a18; --annot: #a9beff;
+  --paper: #1b1a18; --annot: #a9beff; --tint: 0.8;
   --ink-red: #ff8a75; --ink-blue: #a9beff; --ink-green: #7fd6a4; --ink-black: #e9e4d8;
   --hl: rgba(242, 181, 75, 0.16); --hl-border: #f2b54b;
   --veil: rgba(27, 26, 24, 0.66);
@@ -352,7 +352,7 @@ body.listening .meter { display: block; }
   .deck[data-for="chords"] { overflow-x: auto; scrollbar-width: none; }
   .deck[data-for="chords"] > * { flex: none; }
   .deck[data-for="chords"] .g3 { width: 190px; }
-  .deck[data-for="chords"] .g2 { width: 110px; }
+  .deck[data-for="chords"] .g2 { width: 136px; }
   #chordFrom { width: 170px !important; }
   #chordsSay { width: 190px; font-size: 13px; line-height: 1.25; }
   .p-pages { grid-area: pages; margin: 0 0 0 6px; grid-template-columns: 48px auto 48px; justify-content: end; }
@@ -484,6 +484,10 @@ body.no-highlight .hl-layer { display: none; }
 body:not([data-annot-mode="none"]) .chord { pointer-events: none; }
 @media (hover: hover) { .chord:hover { background: color-mix(in srgb, var(--annot) 14%, var(--paper)); } }
 .chord:focus-visible { outline: 2px solid var(--hl-border); outline-offset: 2px; }
+.chord.slim { font-stretch: 78%; letter-spacing: -0.02em; }
+.tint :is(.chord, .chord-band) { --annot: oklch(var(--tint) 0.15 var(--hue)); }
+.tint :is(.chord, .chord-band).minor { --annot: oklch(calc(var(--tint) - 0.09) 0.11 var(--hue)); }
+.tint .chord-band { background: color-mix(in srgb, var(--annot) 62%, var(--paper)); }
 .chord.unsure { text-decoration: underline dotted 1.5px; text-underline-offset: 3px; opacity: 0.72; }
 .chord.goes-on { opacity: 0.55; font-weight: 500; }
 .chord.tight::after { inset: -4px auto -4px -2px; width: 12px; }

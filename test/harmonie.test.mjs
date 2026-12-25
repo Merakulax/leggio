@@ -8,9 +8,9 @@ import { mkdtemp, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { extractNotes } from '../src/omr/notes.js';
-import { chordName, gripOf, readChord, turnsOf } from '../src/score/chords.js';
+import { chordName, chordTones, gripOf, readChord, turnsOf } from '../src/score/chords.js';
 import { chordAt, findChords, mergeAnswer, notesIn, notesText, printedChords, readAnswer, rolesOf } from '../src/score/harmony.js';
-import { beatPlaces, placeNames } from '../src/view/chordband.js';
+import { beatPlaces, fitting, hueOf, laneFor } from '../src/view/chordband.js';
 import { guessCents, paidCents } from '../src/ui/chords.js';
 import { normalizeDoc } from '../src/annot/storage.js';
 import { createApi } from '../tools/api.mjs';
@@ -81,30 +81,44 @@ test('Claudes Antwort: Unbrauchbares fällt weg, geänderte Takte werden wieder 
   assert.deepEqual(mergeAnswer([], x, auto).list.map((f) => f.chord), auto.map((f) => f.chord));
 });
 
-test('Griff: Bass links, Umkehrungen rechts, Rolle je Ton', () => {
-  const grip = (name, turn) => gripOf(readChord(name), turn).map((n) => n.midi);
-  assert.deepEqual([0, 1, 2].map((t) => grip('C', t)), [[48, 60, 64, 67], [48, 64, 67, 72], [48, 55, 60, 64]]);
+test('Griff: Bei einer Umkehrung liegt ihr Ton ganz unten, der Bass links nur auf Wunsch', () => {
+  const grip = (name, turn, bass) => gripOf(readChord(name), turn, bass).map((n) => n.midi);
+  assert.deepEqual([0, 1, 2].map((t) => grip('C', t)), [[60, 64, 67], [64, 67, 72], [55, 60, 64]]);
+  assert.deepEqual([0, 1, 2].map((t) => grip('C', t, true)), [[48, 60, 64, 67], [48, 64, 67, 72], [48, 55, 60, 64]]);
   assert.equal(turnsOf(readChord('Cm7')), 4);
-  assert.equal(grip('C/E')[0], 40);
+  assert.deepEqual([grip('C/E', 0, true)[0], grip('C/E')[0]], [40, 60]);
+  assert.deepEqual(grip('C/D', 1), [50, 64, 67, 72]); // fremder Bass ist immer dabei
   assert.deepEqual(gripOf(readChord('N.C.')), []);
-  for (const root of 'CDEFGAB') for (const kind of ['', 'm7b5', '9', '13', 'sus4']) for (let t = 0; t < 5; t++) {
-    const [bass, ...right] = grip(root + kind, t);
-    assert.ok(bass < right[0] && right.every((n, i) => !i || n > right[i - 1]) && right.at(-1) <= 96, `${root}${kind} ${t}: ${bass} ${right}`);
+  for (const root of 'CDEFGAB') for (const kind of ['', 'm7b5', '6', '9', '13', 'sus4']) {
+    const chord = readChord(root + kind), tones = chordTones(chord);
+    tones.forEach((pc, t) => {
+      const keys = grip(root + kind, t), both = grip(root + kind, t, true);
+      assert.equal(keys[0] % 12, pc, `${root}${kind}, Umkehrung ${t}`);
+      assert.ok(keys.at(-1) - keys[0] < 12 && both[0] < both[1] && both[0] % 12 === tones[0]);
+      assert.deepEqual([both.slice(1), keys.every((n, i) => !i || n > keys[i - 1])], [keys, true]);
+    });
   }
   assert.deepEqual(rolesOf(readChord('C'), [48, 62, 64]).map((n) => n.role), ['root', null, 'third']);
 });
 
-test('Plätze: gemeinsame Höhe, Noten ausweichen, kein Platz bleibt leer', () => {
+test('Plätze: alle Namen einer Zeile auf einer Höhe, möglichst frei von Noten', () => {
   const line = { sp: 6, top: 100, bottom: 200, gap: [124, 176], room: [0, 260], hit: () => false };
-  const names = [{ x: 0, w: 30, x1: 90 }, { x: 100, w: 30, x1: 190 }];
-  assert.deepEqual(placeNames(line, names, 12, 'under'), [206, 206]);
-  assert.deepEqual(placeNames(line, names, 12, 'over'), [82, 82]);
-  assert.deepEqual(placeNames(line, names, 12, 'between'), [144, 144]);
-  // Tiefe Note unter dem ersten Namen: Nur er rückt, wenn der Rest dadurch nicht besser steht
-  const [a, b] = placeNames({ ...line, hit: (x0, y0, x1, y1) => x0 < 40 && y0 < 215 && y1 > 200 }, [names[0], ...[1, 2, 3, 4, 5].map((i) => ({ x: i * 100, w: 30, x1: i * 100 + 90 }))], 12, 'under');
-  assert.ok(a >= 215 && b >= 206 && b <= a);
-  // Drei enge Namen, Platz für eine Reihe: Der mittlere bekommt nur einen Strich
-  assert.deepEqual(placeNames({ ...line, room: [0, 222] }, [{ x: 0, w: 30, x1: 10 }, { x: 10, w: 30, x1: 40 }, { x: 40, w: 30, x1: 80 }], 12, 'under').map((y) => y === null), [false, true, false]);
+  const names = [0, 1, 2, 3].map((i) => ({ x: i * 100, w: 30, x1: i * 100 + 90 }));
+  assert.deepEqual(['under', 'over', 'between'].map((p) => laneFor(line, names, 12, p)), [206, 82, 144]);
+  // Eine tiefe Note unter dem ersten Namen: Die ganze Zeile rückt darunter
+  const y = laneFor({ ...line, hit: (x0, y0, x1, y1) => x0 < 40 && y0 < 215 && y1 > 200 }, names, 12, 'under');
+  assert.ok(y >= 215 && y < 220, String(y));
+  // Alles voll: so nah wie möglich an der Zeile
+  assert.equal(laneFor({ ...line, hit: () => true }, names, 12, 'under'), 206);
+  // Kurzer Akkord mit langem Namen: Er wird zum Strich, wenn der nächste selbst Platz hat, sonst weicht der nächste
+  assert.deepEqual(fitting([{ x: 0, w: 30, x1: 10 }, { x: 10, w: 28, x1: 40 }, { x: 40, w: 30, x1: 80 }], 2), [false, true, true]);
+  assert.deepEqual(fitting([{ x: 0, w: 30, x1: 10 }, { x: 10, w: 28, x1: 20 }, { x: 40, w: 30, x1: 80 }], 2), [true, false, true]);
+});
+
+test('Farben: gleicher Grundton gleich, auch bei anderer Schreibweise; zwölf verschiedene', () => {
+  const hue = (name) => hueOf(readChord(name));
+  assert.equal(hue('C#m7'), hue('Db'));
+  assert.equal(new Set(['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B'].map(hue)).size, 12);
 });
 
 test('Schläge im Takt: nach den Notenplätzen, sonst gleichmäßig', () => {

@@ -13,7 +13,7 @@ import { analyzePage, toGray } from './staffdetect.js';
 import { extractNotes, measureToText, noteLabel, noteSign } from './notes.js';
 import { assignMeasures, layoutNotes, refineAssignment } from './geometry.js';
 import { assessMeasures } from './suspicion.js';
-import { drawOverlay, drawSigns, hitTest } from './overlay.js';
+import { drawChords, drawOverlay, drawSigns, hitTest } from './overlay.js';
 import { applyEdits, shiftStep } from './edit.js';
 import { createEditor } from './editor.js';
 import { idsOf, tag } from './readingedit.js';
@@ -35,6 +35,8 @@ import { loadPdfjs, openPdfDocument } from '../view/pdfjs.js';
 import { pageTexts, readPageGlyphs } from './pdfglyphs.js';
 import { createPicker } from './picker.js';
 import { describePage, suggestStarts } from './pieces.js';
+import { barsFromPrint } from './printbars.js';
+import { chordMarks, chordsIn, countChords, describeChords, readChordSigns, writeChords } from './chordsigns.js';
 import { readTempoSigns, writeTempoSigns } from './temposigns.js';
 import { readArpeggios, writeArpeggios } from './arpsigns.js';
 import { applyPrint, comparePrint, systemGlyphs } from './printcheck.js';
@@ -67,6 +69,7 @@ const S = {
   xmlText: null, source: null, sourceName: '',
   extracted: null, assignment: null, placed: [],
   print: null,          // comparePrint: Abgleich mit den Notenzeichen der PDF (null bei Scans)
+  chords: [],           // readChordSigns: gedruckte Akkordsymbole mit Lage
   reads: [],            // readPrint: vollständige Lesung je Takt aus der PDF, ohne KI
   heads: null,          // readHeads: Taktart, Tonart, Schlüssel, die in der PDF anders stehen
   readDiff: [],         // comparePrintReadings: je Takt { same, lines } oder null (nicht lesbar)
@@ -637,6 +640,8 @@ async function openPdf(file, { whole = false, libPath, fromBand = false } = {}) 
       // Nur das Graubild behalten (1 Byte/Pixel); die Anzeige wird bei Bedarf daraus gezeichnet.
       let glyphs = [];
       try { glyphs = await readPageGlyphs(page, vp, (await loadPdfjs()).OPS); } catch (e) { console.warn('Notenzeichen aus der PDF:', e); }
+      // Von Hand gerichtete Kästen zählen die Takte so, wie sie damals gefunden wurden
+      if (!saved?.review?.boxEdits?.ignore?.length && !saved?.review?.boxEdits?.merge?.length) barsFromPrint(analysis, glyphs);
       S.pages.push({ num: p, width: canvas.width, height: canvas.height, gray, analysis, glyphs, texts });
       canvas.width = canvas.height = 0;
       page.cleanup();
@@ -944,6 +949,8 @@ function setXml(text, source, name = '', { keepReview = false } = {}) {
   $('#srcMeta').innerHTML = sourceLine();
   recompute();
   goStep(3);
+  const had = countChords(extractNotes(text)), chords = countChords(S.extracted);
+  if (chords && !had) toast(chords === 1 ? tr('1 Akkord aus der PDF übernommen.') : tr`${chords} Akkorde aus der PDF übernommen.`, { ms: 6000 });
   const corrected = correctByItself();
   updateButtons();
   if (fresh && !corrected) saveSoon({ beside: false }); // die Datei im Noten-Ordner ändert erst eine Korrektur oder das Übernehmen
@@ -981,6 +988,7 @@ function recompute() {
   S.placed = layoutNotes(S.extracted, S.adjPages, images, S.assignment);
   S.print = printOf(S.extracted, S.placed);
   S.heads = headsOf();
+  takeChords();
   try { S.rhythm = checkRhythm(S.xmlText); } catch (e) { S.rhythm = null; console.warn('Taktlängen-Prüfung:', e); }
   readFromPrint();
   try { S.suspicion = assessMeasures(S.extracted, S.rhythm, S.adjPages, images, S.placed); } catch (e) { S.suspicion = []; console.warn('Fehlerverdacht:', e); }
@@ -998,6 +1006,7 @@ function recompute() {
     `${tr`Pixelprüfung: <b>${notesAll ? Math.round((100 * notesOk) / notesAll) : 0} %</b> der Köpfe gefunden; ${counts.suspect || 0} Takte verdächtig, ${counts.weak || 0} unsicher`}${counts.missing ? `, <span class="bad">${tr`${counts.missing} ohne Platz auf der Seite`}</span>` : ''}.`,
     printLine(),
     rhythmLine(),
+    ...(countChords(S.extracted) ? [tr`Akkordsymbole: <b>${countChords(S.extracted)}</b> in der Partitur, ${S.chords.length} in der PDF gelesen.`] : []),
     tr`Fehlerverdacht: <b>${S.suspicion.filter((m) => m.level).length}</b> von ${M} Takten, davon ${S.suspicion.filter((m) => m.level === 'high').length} dringend.`,
     ...S.assignment.log.map((l) => `<span class="warn">${esc(said(l))}</span>`),
     tr`Seitenzuordnung: ${esc(S.assignment.pageMap.map((p) => tr`S.${p.page} ab T.${S.extracted.measures[p.firstMeasureIndex]?.number ?? p.firstMeasureIndex + 1}`).join(', '))}`,
@@ -1038,7 +1047,7 @@ function readFromPrint() {
 
 const readKey = (mi) => `pdf:${mi}:read`;
 /** Zuletzt von Hand geändert? Einzelne Noten standen in älteren Ständen nur in S.edited. */
-const lastChange = (mi) => S.corrections.findLast((c) => c.measureIndex === mi && c.how !== 'abgelehnt');
+const lastChange = (mi) => S.corrections.findLast((c) => c.measureIndex === mi && c.how !== 'abgelehnt' && c.only !== 'chords');
 const byHand = (mi) => {
   const last = lastChange(mi);
   return last ? last.source === 'hand' : [...S.edited].some((id) => +id.split(':')[0] === mi);
@@ -1289,9 +1298,31 @@ function takePrintedTempo() {
   try { S.xmlText = writeTempo(S.xmlText, t); saveSoon({ beside: false }); } catch (e) { console.warn('Tempo:', e); }
 }
 
+/** Hat Leggio diese Noten selbst gelesen? */
+const ownReading = () => READ.includes(S.source) || /<software>[^<]*(audiveris|homr)/i.test(S.xmlText);
+
+/**
+ * Gedruckte Akkordsymbole eintragen. Läuft bei jedem Abgleich mit, denn mit den Taktkästen ändert sich auch, wohin sie gehören.
+ * Takte, deren Akkorde von Hand gesetzt sind, bleiben.
+ */
+function takeChords() {
+  S.chords = [];
+  try {
+    const { chords, sure } = readChordSigns(S.extracted, S.pages, S.placed);
+    S.chords = chords;
+    if (!sure.size || !ownReading()) return;
+    const own = new Set(S.corrections.filter((c) => c.chords).map((c) => c.measureIndex));
+    const bars = new Map([...sure].filter((mi) => !own.has(mi)).map((mi) => [mi, chords.filter((c) => c.measureIndex === mi)]));
+    const { xml, changed } = writeChords(S.xmlText, bars, S.extracted);
+    if (!changed.length) return;
+    S.xmlText = xml; S.extracted = extractNotes(xml);
+    saveSoon({ beside: false });
+  } catch (e) { console.warn('Akkorde aus der PDF:', e); }
+}
+
 /** Tempowörter, spätere Metronomangaben, Fermaten und Arpeggios aus der PDF ergänzen. MusicXML, die Leggio nicht selbst gelesen hat, ändert Leggio nicht ungefragt. */
 function takeTempoSigns() {
-  if (!S.xmlText || S.busy || !(READ.includes(S.source) || /<software>[^<]*(audiveris|homr)/i.test(S.xmlText))) return;
+  if (!S.xmlText || S.busy || !ownReading()) return;
   try {
     const tempo = writeTempoSigns(S.xmlText, readTempoSigns(S.extracted, S.pages, S.placed)), { xml, changed } = writeArpeggios(tempo.xml, readArpeggios(S.extracted, S.pages, S.placed));
     if (tempo.changed + changed) { S.xmlText = xml; saveSoon({ beside: false }); }
@@ -1823,6 +1854,7 @@ function draw() {
     edited: S.edited,
     lengths: new Map((S.rhythm?.measures || []).filter((m) => !S.reviewed.has(m.index)).map((m) => [m.index, lengthMark(m)]).filter(([, t]) => t)),
   });
+  if ($('#chkBoxes').checked) drawChords(ctx, chordMarks(S.extracted, S.placed.filter((p) => p.page === S.page), S.chords), +$('#rngOpacity').value / 100);
   // Von der KI gemeldete Stellen markieren
   for (const it of S.issues) {
     if (it.source !== 'claude' || it.page !== S.page || it.state !== 'open' || it.x === undefined) continue;
@@ -2752,9 +2784,11 @@ function rejectProposal(it) {
 // ---------------------------------------------------------------------------------------------
 // Takt von Hand bearbeiten (editor.js)
 
-/** Lesung in die Partitur schreiben, samt Schlüssel und 8va der Noten (clefmarks.js) und Bindebögen (bows.js), und nur diesen Takt auf die Seite legen. */
+/** Lesung in die Partitur schreiben, samt Schlüssel und 8va der Noten (clefmarks.js), Bindebögen (bows.js) und Akkorden (chordsigns.js), und nur diesen Takt auf die Seite legen. */
 function layReading(mi, reading) {
-  const xml = writeSlurs(writeClefs(applyCorrection(S.xmlText, S.extracted, mi, reading).xml, mi, reading), mi, reading), extracted = extractNotes(xml);
+  let xml = writeSlurs(writeClefs(applyCorrection(S.xmlText, S.extracted, mi, reading).xml, mi, reading), mi, reading);
+  if (reading.chords) ({ xml } = writeChords(xml, new Map([[mi, reading.chords]])));
+  const extracted = extractNotes(xml);
   const boxes = S.assignment.boxes.map((b, i) => (i === mi ? b : null));
   return { xml, extracted, measure: extracted.measures[mi], pm: layoutNotes(extracted, S.adjPages, S.pages.map((p) => p.gray), { ...S.assignment, boxes })[mi] };
 }
@@ -2782,6 +2816,7 @@ const editor = createEditor({
     }); });
     const { pm, measure } = layReading(mi, reading);
     reading.slurs = slursOf(reading, measure);
+    reading.chords = chordsIn(now);
     // Erster Ton jeder Zeile im nächsten Takt: Dorthin geht ein Bogen über den Taktstrich
     const after = S.extracted.measures[mi + 1]?.notes || [], next = Array.from({ length: S.extracted.staffCount }, (_, k) => after.filter((n) => n.staff === k && !n.rest && !n.chord && !n.grace).sort((a, b) => a.onset - b.onset)[0]?.id || null);
     const pg = S.pages[pm.page - 1], adj = S.adjPages[pm.page - 1], sys = adj.systems[pm.system], s = sys.spacing;
@@ -2807,10 +2842,10 @@ const editor = createEditor({
       const before = currentReading(S.xmlText, S.extracted, mi), diff = diffReadings(before, reading), m = S.extracted.measures[mi];
       const { xml, extracted } = layReading(mi, reading), p = S.proposals.get(mi), where = { timeSig: m.timeSig, staffCount: S.extracted.staffCount }, old = tag(structuredClone(before));
       old.slurs = slursOf(old, m);
-      const lines = [...describeDiff(diff, where), ...describeSlurs(old, reading, where)];
+      const notes = [...describeDiff(diff, where), ...describeSlurs(old, reading, where)], chords = describeChords(chordsIn(m), reading.chords || chordsIn(m)), lines = [...notes, ...chords];
       pushUndo();
       writeMeasure(mi, reading, { before, lines: lines.length ? lines : [tr('Schlüssel, 8va oder Sichtbarkeit einer Pause geändert')], ids: changedNoteIds(diff, extracted, mi) },
-        { source: 'hand', how: fromProposal ? 'Vorschlag bearbeitet' : 'von Hand', ...(fromProposal ? { model: p?.model, effort: p?.effort } : {}) });
+        { source: 'hand', how: fromProposal ? 'Vorschlag bearbeitet' : 'von Hand', ...(chords.length ? { chords: true } : {}), ...(chords.length && !notes.length ? { only: 'chords' } : {}), ...(fromProposal ? { model: p?.model, effort: p?.effort } : {}) });
       S.xmlText = xml;
       S.issueState.set(`sus:${mi}`, 'done'); // eben selbst mit dem Druck verglichen; handfeste Befunde bleiben offen
       if (p && !p.applied) { S.proposals.set(mi, { ...p, applied: true }); S.issueState.set(`fix:${mi}`, 'done'); }

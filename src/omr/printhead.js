@@ -17,12 +17,25 @@ const agreed = (list) => (list.length && list.every((v) => v !== null && JSON.st
 
 /** Taktart einer Zeile aus Ziffern oder C-Zeichen zwischen zwei x-Werten: [Zähler, Nenner], bei C mit symbol. */
 function timeIn(marks, st, from, to) {
+  return bigTime(marks, st, from, to) || lineTime(marks, st, from, to);
+}
+const fraction = (beats, type) => (beats > 0 && beats <= 32 && [1, 2, 4, 8, 16, 32].includes(type) ? { beats, type } : null);
+
+/** Übergroße Taktart, wie in Leadsheets: Die Ziffern ragen aus der Zeile, die obere steht in der oberen Hälfte, die untere tief. */
+function bigTime(marks, st, from, to) {
+  const s = st.spacing, mine = marks.filter((g) => g.type === 'time' && g.value !== undefined && g.size > 4.6 * s && g.x >= from && g.x < to && g.y > st.top - 2 * s && g.y < st.bottom + 2.5 * s).sort((a, b) => a.x - b.x);
+  const near = mine.filter((g) => g.x - mine[0].x < 6 * s), high = Math.min(...near.map((g) => g.y)), low = Math.max(...near.map((g) => g.y));
+  if (!(low - high > 2.5 * s && low - high < 5.5 * s) || Math.abs((low + high) / 2 - (st.top + st.bottom) / 2) > 1.5 * s) return null;
+  const row = (y) => near.filter((g) => Math.abs(g.y - y) < 0.4 * s).map((g) => g.value).join('');
+  return fraction(Number(row(high)), Number(row(low)));
+}
+
+function lineTime(marks, st, from, to) {
   const s = st.spacing, mine = marks.filter((g) => g.type === 'time' && g.x >= from && g.x < to && g.y > st.top - 0.5 * s && g.y < st.bottom + 0.5 * s).sort((a, b) => a.x - b.x);
   if (!mine.length) return null;
   if (mine[0].symbol) return { beats: mine[0].symbol === 'cut' ? 2 : 4, type: mine[0].symbol === 'cut' ? 2 : 4, symbol: mine[0].symbol };
   const near = mine.filter((g) => g.x - mine[0].x < 4 * s), row = (k) => near.filter((g) => Math.abs(g.y - (st.top + k * s)) < 0.6 * s).map((g) => g.value).join('');
-  const beats = Number(row(1)), type = Number(row(3));
-  return beats > 0 && beats <= 32 && [1, 2, 4, 8, 16, 32].includes(type) ? { beats, type } : null;
+  return fraction(Number(row(1)), Number(row(3)));
 }
 
 /** Vorzeichnung einer Zeile hinter ihrem Schlüssel: nur Zeichen in der Reihenfolge des Quintenzirkels zählen. */
