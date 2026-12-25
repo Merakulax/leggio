@@ -35,6 +35,7 @@ export function createHost(app) {
   let link = null, status = null, tablets = 0;
   let pieceId = null, published = false, jump = 0;
   let publishing = 0, stateTimer = 0, lastSent = 0;
+  let seen = null; // was das Tablet zuletzt gezeigt hat; es meldet das nach einer Unterbrechung hier nicht von selbst neu
 
   // ---- Verbindung ---------------------------------------------------------
 
@@ -44,7 +45,7 @@ export function createHost(app) {
       get streamUrl() { return `/api/tablet/stream?host=${id}${published && pieceId ? `&piece=${pieceId}` : ''}`; },
       sendUrl: `/api/tablet/msg?host=${id}`,
       onMessage,
-      onDown: () => { tablets = 0; renderChip(); },
+      onDown: () => { if (tablets) app.onTabletView(null, false); tablets = 0; renderChip(); },
     });
     link.open();
   }
@@ -64,6 +65,7 @@ export function createHost(app) {
       if (published && pieceId && m.piece?.id === pieceId) {
         const p = app.getPiece();
         if (p) { app.onDocChanged(sync.resync(p.doc, m.piece.doc)); for (const patch of sync.outbox) sendPatch(patch); }
+        if (tablets && seen) app.onTabletView(seen, false);
         sendState();
       } else publish();
     } else if (m.t === 'tablets') { setTablets(m.n); sendState(); }
@@ -72,7 +74,7 @@ export function createHost(app) {
     else if (m.t === 'listen') app.onListen(m.on);
     else if (m.t === 'jump') { if (m.piece === pieceId) app.onJump(m.perfIndex, m.skip); }
     else if (m.t === 'follow') { if (m.piece === pieceId) app.onFollow(m); }
-    else if (m.t === 'view') { if (m.piece === pieceId) app.onTabletView(m.range, m.byHand); }
+    else if (m.t === 'view') { if (m.piece === pieceId) app.onTabletView(seen = m.range, m.byHand); }
     else if (m.t === 'doc' && m.piece === pieceId) {
       const p = app.getPiece();
       if (!p) return;
@@ -85,6 +87,7 @@ export function createHost(app) {
     if (n > tablets) app.toast('Tablet verbunden.', { ms: 2500 });
     if (tablets && !n) app.onTabletView(null, false);
     tablets = n || 0;
+    if (!tablets) seen = null;
     keepAwake(tablets > 0); // sonst geht der Laptop mitten im Stück schlafen
     renderChip(); renderPanel();
   }
@@ -104,7 +107,7 @@ export function createHost(app) {
       if (p.kind === 'pdf') await put('pdf', await p.pdf());
       if (p.xmlText) await put('xml', new TextEncoder().encode(p.xmlText));
       if (run !== publishing || !link) return; // inzwischen anderes Stück
-      pieceId = newId;
+      pieceId = newId; seen = null;
       sync.reset(p.doc);
       published = link.send({ t: 'piece', piece: { id: newId, kind: p.kind, title: p.title, files: p.files, doc: p.doc }, state: stateMsg() });
     } catch (e) {

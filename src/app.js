@@ -247,7 +247,7 @@ async function loadScore({ pdf, xml, xmlKeep = false, pageMapDefault = null, rem
     destroyView();
     S.score = score; S.xmlText = xmlText;
     S.files = { pdf: pdfFile, xml: xmlFile };
-    S.state = null; S.heardNote = false; S.lastClick = null; S.range = null;
+    S.state = null; S.heardNote = false; S.lastClick = null; S.range = null; tabletView = null;
 
     let savedEntry = null;
     if (pdf) {
@@ -318,7 +318,7 @@ async function attachScoreToPdf(xml) {
     const text = await xmlTextFrom(xml);
     const score = parseScore(text, xml.name);
     if (!score) return;
-    S.score = score; S.xmlText = text;
+    S.score = score; S.xmlText = text; S.range = null; tabletView = null;
     S.files.xml = { name: xml.name, hash: await hashBytes(xml.bytes) };
     if (S.doc?.pageMapAuto || !validPageMap(S.doc.pageMap, S.view.pageCount)) {
       S.doc.pageMap = evenPageMap(S.view.pageCount);
@@ -371,6 +371,8 @@ function showEmpty() {
   hidePassMenu();
   S.kind = 'empty'; S.score = null; S.doc = null; S.follower = null; S.turner = null;
   S.layout = null; S.layoutStatus = 'none'; S.layoutError = ''; S.layoutJob = null; S.tempo = null; S.lastClick = null;
+  S.state = null; S.range = null; S.ask = -1; tabletView = null;
+  updateFollowUi(true);
   updateTempoUi();
   updateRepeatsUi();
   body.dataset.view = 'empty';
@@ -473,7 +475,6 @@ function pageMapChanged() {
   for (let i = 1; i < pm.length; i++) if (pm[i].firstMeasureIndex < pm[i - 1].firstMeasureIndex) pm[i].firstMeasureIndex = pm[i - 1].firstMeasureIndex;
   scheduleSave();
   rebuildTurner(true);
-  reportView(false);
   renderPageMapTable();
 }
 
@@ -754,16 +755,22 @@ function setupFollower() {
     toast(`Mitverfolgen konnte nicht gestartet werden: ${e.message}`, { error: true });
   }
   S.follower?.setMode?.(settings.followMode);
+  if (S.range && !S.score.performance.some(inRange)) { // etwa eine 1. Klammer, die jetzt ausgelassen wird
+    S.range = null;
+    if (!TABLET) toast('Übebereich aufgehoben: Er kommt in diesem Ablauf nicht vor.', { ms: 3500 });
+  }
   if (S.range) S.follower?.setRange?.(...S.range);
-  rebuildTurner(true);
   viewKey = '';
-  reportView(false);
+  rebuildTurner(true);
   updateTitle();
   updateStatus();
   updateFollowUi(true);
 }
 
 // ---- Mithören einstellen: Stufe, Übebereich, Nachfrage (Oberfläche: src/view/followpanel.js) ----
+
+/** Liegt diese Stelle des Ablaufs im Übebereich (oder gibt es keinen)? */
+const inRange = (p) => !S.range || (p.measureIndex >= S.range[0] && p.measureIndex <= S.range[1]);
 
 /** Sichtbare notierte Takte [von, bis]; null, wenn sie sich nicht angeben lassen (Zeilen-Ansicht). */
 function visibleMeasures() {
@@ -811,7 +818,7 @@ function setPracticeRange(range) {
   S.turner?.setRange?.(range);
   const pi = S.follower.state?.perfIndex;
   if (range && pi !== before) jumpToPerf(pi); // stand außerhalb: zum Anfang des Bereichs
-  if (S.input?.sim?.playing) { S.input.sim.stop(); playSim(S.input.sim, S.follower.state?.perfIndex ?? 0); }
+  playSim(S.follower.state?.perfIndex ?? 0);
   updateFollowUi();
   host?.stateChanged();
 }
@@ -831,7 +838,8 @@ const followPanel = createFollowPanel({ body: $('#followBody'), ask: $('#jumpAsk
 const pageOfMeasure = (mi) => (S.kind === 'xml' ? S.view.pageOfMeasure(mi) : pdfPageOfMeasure(mi));
 
 function updateFollowUi(force = false) {
-  if (!TABLET) S.ask = S.listening ? S.follower?.suggestion ?? -1 : -1;
+  if (!S.listening) S.ask = -1;
+  else if (!TABLET) S.ask = S.follower?.suggestion ?? -1;
   const mode = TABLET ? S.followMode || 'ueben' : settings.followMode;
   followPanel.update({
     mode, range: S.range, ask: S.ask, measure: S.state?.measureIndex ?? 0, force,
@@ -848,7 +856,7 @@ function playOrderChanged() {
     // Position halten: derselbe notierte Takt, im neuen Ablauf der nächstgelegene Durchgang
     const pi = nearestPass(passesFor(st.measureIndex, beat), st.perfIndex)?.perfIndex ?? 0;
     const pe = S.score.performance[pi];
-    if (!TABLET) { S.follower.jumpTo(pi); S.input?.sim?.jumpTo(pi); }
+    if (!TABLET) { S.follower.jumpTo(pi); playSim(pi); }
     S.state = { ...st, ...(S.follower.state || {}), perfIndex: pi, eventId: pe.eventId, measureIndex: pe.measureIndex, perfBeat: pe.perfBeat };
   }
   updateStatus();
@@ -868,6 +876,7 @@ function updateRepeatsUi() {
 }
 
 function rebuildTurner(force = false) {
+  reportView(false); // andere Seitenzahl, Ansicht oder Zuordnung: auch andere Takte zu sehen
   if (!S.score || !S.view) { S.turner = null; return; }
   const pm = turnerPageMap();
   const spread = S.view.spreadCount || (S.view.isDouble ? 2 : 1);
@@ -1104,10 +1113,13 @@ function toggleListening() {
   if (S.listening) stopListening(); else startListening();
 }
 
-/** Simulator ab `from` spielen lassen, im Übebereich nur bis zu dessen Ende. */
-function playSim(sim, from) {
-  const inside = (p) => !S.range || (p.measureIndex >= S.range[0] && p.measureIndex <= S.range[1]);
-  const end = S.score.performance.findIndex((p, i) => i > from && !inside(p));
+/** Laufenden Simulator ab `from` spielen lassen, im Übebereich nur bis zu dessen Ende. */
+let simTimer = 0; // Pause am Ende, bevor die Stelle von vorn beginnt oder das Zuhören endet
+function playSim(from, sim = S.input?.sim) {
+  if (!sim) return;
+  clearTimeout(simTimer);
+  const end = S.score.performance.findIndex((p, i) => i > from && !inRange(p));
+  sim.stop();
   sim.opts.startPerfIndex = from;
   sim.opts.endPerfIndex = end < 0 ? undefined : end;
   sim.start();
@@ -1140,14 +1152,15 @@ async function createInput(kind) {
       wrongNoteRate: err, dropRate: err / 2, extraNoteRate: err / 2,
       tempoDrift: 0.01,
       seed: (Date.now() & 0xffff) + 1,
-      onEnd: () => setTimeout(() => {
-        if (S.input?.sim !== sim || sim.playing) return;
-        if (S.range) playSim(sim, S.score.performance.findIndex((p) => p.measureIndex >= S.range[0])); // Stelle noch einmal
-        else { stopListening(); toast('Simulator: Ende des Stücks'); }
-      }, S.range ? 700 : 1500),
+      onEnd: () => {
+        simTimer = setTimeout(() => {
+          if (S.range) playSim(S.score.performance.findIndex(inRange)); // Stelle noch einmal
+          else { stopListening(); toast('Simulator: Ende des Stücks'); }
+        }, S.range ? 700 : 1500);
+      },
     });
-    playSim(sim, startPerfIndex);
-    return { kind, sim, stop: () => { sim.stop(); unsubSound?.(); synthMod?.allOff(); } };
+    playSim(startPerfIndex, sim);
+    return { kind, sim, stop: () => { clearTimeout(simTimer); sim.stop(); unsubSound?.(); synthMod?.allOff(); } };
   }
   if (kind === 'audio') {
     stopMicTest();
@@ -1457,7 +1470,6 @@ function onViewRendered() {
 
 function onXmlLayout() {
   rebuildTurner();
-  reportView(false);
   updatePageIndicator();
 }
 
@@ -1543,7 +1555,7 @@ function jumpToPerf(pi, skip = !!S.score?.skipRepeats) {
   }
   try {
     S.follower.jumpTo(pi);
-    S.input?.sim?.jumpTo(pi);
+    playSim(pi);
   } catch (e) { console.warn(e); }
   const pe = S.score.performance[pi];
   const st = S.follower.state ? { ...S.follower.state } : null;
@@ -2151,7 +2163,8 @@ function startHost() {
       const st = S.state;
       return {
         listening: S.listening, heard: S.heardNote, skip: !!S.score?.skipRepeats, layout: S.layoutStatus,
-        mode: settings.followMode, range: S.range, ask: S.ask,
+        mode: settings.followMode, range: S.range,
+        ask: S.listening ? S.follower?.suggestion ?? -1 : -1, // S.ask zieht erst mit dem nächsten Bild nach
         st: st ? { perfIndex: st.perfIndex, eventId: st.eventId, measureIndex: st.measureIndex, perfBeat: st.perfBeat, confidence: st.confidence, tempoBpm: st.tempoBpm, lost: st.lost } : null,
       };
     },
