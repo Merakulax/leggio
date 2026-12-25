@@ -41,7 +41,7 @@ Follower kennt nur `NoteEvent`s und weiß über `source`/`confidence`, wie sehr 
 | `src/turn/pageturner.js` | Blätterlogik (Seiten-Mapping, Vorlauf, Halten bei Unsicherheit) | Following |
 | `src/view/*` | PDF-Ansicht (pdf.js), MusicXML-Ansicht (OSMD), Layout | UI |
 | `src/remote/*`, `tools/tablet.mjs` | Tablet im Heimnetz: Abgleich, Verbindung, eigener Server (Details: `docs/TABLET.md`) | Tablet |
-| `src/annot/*` | Fingersätze, Notizen, Stift-Striche, Rückgängig, Speicherung | UI |
+| `src/annot/*` | Fingersätze, Notizen, Stift-Striche, Rückgängig, Speicherung, Sicherung im Noten-Ordner | UI |
 | `src/ui/pult.js` | das Pult: was die eine Leiste gerade zeigt, Schublade „Zuhören“, Seiten hinter Stücktitel und Zahnrad | UI |
 | `src/ui/wo.js` | „Wo ist was?“: Verzeichnis aller Funktionen mit Ort und Taste | UI |
 | `src/library.js` | Regal, Daten: Dateien aus dem Noten-Ordner und Stücke im Browser zu einer Liste, Ablegen, Papierkorb | UI |
@@ -67,6 +67,22 @@ wenn die Datei im Explorer umbenannt wurde. Beim Umbenennen im Regal zieht `libP
 Gelöschtes liegt in `<Noten-Ordner>/.leggio/papierkorb/<id>/` mit `info.json`; nach 30 Tagen räumt das Regal es
 weg. Eintragungen gehen erst beim endgültigen Löschen, und nur, wenn dieselbe PDF nirgends mehr steht. Stücke, die
 nur im Browser liegen, merkt sich der Papierkorb in `leggio.trash`. Das Tablet kann keine Dateien ändern.
+
+### Eintragungen sichern (`src/annot/backup.js`)
+
+Gearbeitet wird auf dem Stand im Browser. Eine Kopie je Stück liegt unter
+`<Noten-Ordner>/.leggio/eintragungen/<SHA-256 der Noten>.json`, Zugriff über `/api/library/annotations`. `leggio.gesichert`
+hält je Stück fest, bei welchem Stand beide zuletzt gleich waren:
+
+| Seitdem geändert | Was passiert |
+|---|---|
+| nur der Browser | in den Ordner schreiben, 1,5 s nach dem Speichern oder beim nächsten Start |
+| nur der Ordner (anderer Browser, anderer Rechner) | beim Öffnen übernehmen |
+| beide oder unbekannt | zusammenlegen: Einträge beider Seiten bleiben, bei Widerspruch gilt der Browser |
+
+Der Server schreibt nur, wenn im Ordner noch der erwartete Stand liegt (sonst 409, dann noch einmal von vorn). Beim
+endgültigen Löschen eines Stücks verschwindet auch die Kopie. Das Tablet sichert nicht selbst, seine Änderungen
+laufen über den Laptop. Eingelesene Noten, die noch nicht neben der PDF liegen, sind nicht dabei.
 
 ## Verträge
 
