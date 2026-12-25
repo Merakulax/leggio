@@ -14,6 +14,7 @@ import { assessMeasures } from './suspicion.js';
 import { drawOverlay, hitTest } from './overlay.js';
 import { applyEdits, shiftStep } from './edit.js';
 import { createEditor } from './editor.js';
+import { proposalsHtml } from './proposalexport.js';
 import { rhythmStrip } from './rhythmstrip.js';
 import { applyCorrection, assess, changedNoteIds, completeTuplets, currentReading, describeDiff, diffReadings, fingerprint, trust } from './correct.js';
 import { readingToText, validateReading } from '../score/takt.js';
@@ -1835,6 +1836,8 @@ function renderOverview() {
   $('#ovSure').hidden = !sure;
   $('#ovSure').disabled = S.busy;
   $('#ovSure').textContent = sure === 1 ? tr('Den sicheren übernehmen') : tr`Alle ${sure} sicheren übernehmen`;
+  $('#ovExport').hidden = !all.length;
+  $('#ovExportCritical').hidden = !of('critical').length || of('critical').length === all.length;
   $('#ovBody').innerHTML = all.length ? `<div class="ov-grid">${['critical', 'look', 'sure'].flatMap(of).map(ovCard).join('')}</div>` : `<p class="ov-empty">${tr('Alle Vorschläge sind entschieden.')}</p>`;
 }
 function ovCard({ it, v, error }) {
@@ -1855,6 +1858,7 @@ $('#dlgOverview').addEventListener('click', (e) => {
   const act = e.target.closest('[data-ov]')?.dataset.ov;
   if (!act) return;
   if (act === 'sure') { acceptSure(); renderOverview(); return; }
+  if (act === 'export' || act === 'exportCritical') { exportProposals(act === 'exportCritical'); return; }
   const mi = Number(e.target.closest('[data-mi]').dataset.mi), it = openProposals().find((i) => i.measureIndex === mi);
   if (!it) return;
   if (act === 'show') { $('#dlgOverview').hidden = true; focusIssue(it); return; }
@@ -1864,6 +1868,23 @@ $('#dlgOverview').addEventListener('click', (e) => {
   renderOverview();
 });
 $('#btnOverview').onclick = openOverview;
+
+/** Offene Vorschläge mit Bildern, Prüfungen und Noten in eine HTML-Datei schreiben, zum Weitergeben und Gegenprüfen. */
+function exportProposals(onlyCritical) {
+  const items = proposalViews().map(({ it, v, error }) => {
+    const p = it.proposal;
+    return {
+      measure: it.number, page: it.page, level: v ? v.trust.level : 'critical', reasons: v?.trust.reasons || [], changes: v?.lines || [], checks: v?.checks || [], error,
+      note: p.note || '', model: p.model, effort: p.effort, at: p.at ? new Date(p.at).toISOString() : null, match: p.match, confidence: p.confidence, suspicion: v?.suspicion || [],
+      before: readingToText(currentReading(S.xmlText, S.extracted, it.measureIndex)), after: readingToText(p.reading), reading: p.reading, images: v?.images || null, strips: v?.strips || null,
+    };
+  }).filter((i) => !onlyCritical || i.level === 'critical');
+  if (!items.length) return;
+  // Der Längenstreifen soll in der Datei aussehen wie hier
+  const css = [...document.styleSheets].flatMap((s) => { try { return [...s.cssRules]; } catch { return []; } }).filter((r) => /^:root$|\.rstrip|\.rs-/.test(r.selectorText || '')).map((r) => r.cssText).join('\n');
+  const html = proposalsHtml({ pdf: S.pdf.name, created: new Date().toISOString(), xml: S.xmlText, stripCss: css, levelName: Object.fromEntries(Object.entries(TRUST_NAME).map(([k, t]) => [k, tr(t)])), items });
+  download(new Blob([html], { type: 'text/html' }), `${stem(S.pdf.name)}.${onlyCritical ? 'kritische-vorschlaege' : 'vorschlaege'}.html`);
+}
 
 /** Ablehnen wird mit der Einstufung protokolliert: So lässt sich später messen, wie gut sie trifft. */
 function rejectProposal(it) {

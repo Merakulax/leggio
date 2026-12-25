@@ -563,3 +563,4 @@ body[data-stage="empty"] .ws-foot { display: none; }
 .rs-bar > .gap.bad { border-color: var(--bad); background: color-mix(in srgb, var(--bad) 14%, transparent); }
 .rs-bar > b { position: absolute; top: 0; height: 9px; font-size: 9.5px; line-height: 9px; text-align: center; color: var(--ws-muted); border-top: 1px solid var(--ws-muted); box-sizing: border-box; margin: 0 1px; }
 #inspStrip { flex: 1 1 100%; max-width: 760px; order: 1; }
+#dlgOverview .panel-head > div { margin-right: auto; }
