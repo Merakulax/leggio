@@ -13,7 +13,7 @@
  * Läuft ohne DOM (Node und Browser).
  */
 
-import { applyReading, readingFromMeasure, validateReading } from '../score/takt.js';
+import { applyReading, readingFromMeasure, restsForQuarters, validateReading } from '../score/takt.js';
 import { checkRhythm } from '../score/rhythmcheck.js';
 import { applyEdits } from './edit.js';
 import { noteLabel } from './notes.js';
@@ -197,6 +197,42 @@ export function changedNoteIds(diff, extracted, mi) {
 }
 
 // ---------------------------------------------------------------------------------------------
+// N-tolen über beide Zeilen
+
+/**
+ * Wechselt eine Quintole (oder andere N-tole) zwischen den Zeilen, braucht jede Zeile Pausen für die Töne
+ * der anderen. Gedruckt sind sie nicht, und die letzte fehlt in Lesungen leicht. Ergänzt wird nur, wenn es
+ * eindeutig ist: Die Stimme endet mitten in einer N-tole, deren Rest genau bis zum Taktende reicht, und in
+ * einer anderen, vollen Stimme stehen in dieser Zeit Töne derselben N-tole.
+ * @returns {{reading:object, filled:number[]}} filled = Zeilen, in denen eine Pause ergänzt wurde
+ */
+export function completeTuplets(reading, timeSig) {
+  const want = (timeSig[0] * 4) / timeSig[1], near = (a, b) => Math.abs(a - b) < 1e-6;
+  const out = structuredClone(reading), filled = [];
+  const all = out.staves.flatMap((s) => s.voices.map((v) => ({ staff: s.staff, v, on: onsets(v), sum: v.reduce((q, n) => q + (n.chord ? 0 : quarters(n)), 0) })));
+  for (const x of all) {
+    if (x.sum >= want - 1e-6) continue;
+    let group = null;
+    for (const n of x.v) {
+      if (n.grace || n.chord) continue;
+      if (!n.tuplet) { group = null; continue; }
+      if (!group || group.tuplet !== n.tuplet || group.done) group = { tuplet: n.tuplet, unit: Infinity, acc: 0, done: false };
+      group.unit = Math.min(group.unit, QUARTERS[n.duration]);
+      group.acc += quarters(n);
+      group.full = group.unit * 2 ** Math.floor(Math.log2(n.tuplet));
+      group.done = group.acc >= group.full - 1e-6;
+    }
+    if (!group || group.done || !near(x.sum + group.full - group.acc, want)) continue;
+    const across = all.some((y) => y.staff !== x.staff && near(y.sum, want)
+      && y.v.some((n, k) => n.pitch !== 'rest' && !n.grace && n.tuplet === group.tuplet && y.on[k] >= x.sum - 1e-6));
+    if (!across) continue;
+    x.v.push(...restsForQuarters(want - x.sum));
+    filled.push(x.staff);
+  }
+  return { reading: filled.length ? out : reading, filled };
+}
+
+// ---------------------------------------------------------------------------------------------
 // Prüfung vor der Bestätigung
 
 /** Zustand eines Takts samt Kasten; ändert er sich, gilt ein alter Vorschlag nicht mehr. */
@@ -233,7 +269,7 @@ export function assess({ before, after, newXml, mi, placedBefore, placedAfter, m
   // 2. Taktlänge
   const r = checkRhythm(newXml).measures[mi];
   const bad = RHYTHM_BAD.has(r.status);
-  checks.push({ ok: !bad, text: bad ? `Taktlänge geht nicht auf: ${r.reason}` : 'Taktlänge geht auf' });
+  checks.push({ kind: 'length', ok: !bad, text: bad ? `Taktlänge geht nicht auf: ${r.reason}` : 'Taktlänge geht auf' });
   // 3. Pixelprüfung
   if (placedAfter?.box) {
     const n0 = badHeads(placedBefore), n1 = badHeads(placedAfter);
@@ -241,7 +277,7 @@ export function assess({ before, after, newXml, mi, placedBefore, placedAfter, m
       : { ok: false, text: `${n1} ${n1 === 1 ? 'Notenkopf passt' : 'Notenköpfe passen'} nicht zum Bild (vorher ${n0})` });
   }
   if (confidence === 'low') checks.push({ ok: false, text: 'Claude ist sich bei dieser Lesart unsicher' });
-  return { ok: checks.every((c) => c.ok), checks };
+  return { ok: checks.every((c) => c.ok), checks, rhythm: r.status };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -261,13 +297,14 @@ export function assess({ before, after, newXml, mi, placedBefore, placedAfter, m
  *   suspicionBefore?:{p:number,level:null|string,hints:Array<{code:string}>}, suspicionAfter?:{p:number,level:null|string,hints:Array<{code:string,text:string}>}}} o
  * @returns {{level:'sure'|'look'|'critical', reasons:string[]}}
  */
-export function trust({ checks, diff, before, confidence, rhythmBefore, placedAfter, ids = new Set(), suspicionBefore, suspicionAfter }) {
+export function trust({ checks, diff, before, confidence, filled = [], rhythmBefore, placedAfter, ids = new Set(), suspicionBefore, suspicionAfter }) {
   const critical = checks.filter((c) => !c.ok).map((c) => c.text);
   const look = [];
   if (!placedAfter?.box) critical.push('Der Takt liegt auf keinem Kasten der Seite, das Bild lässt sich nicht vergleichen');
   if (!suspicionAfter) look.push('Der Fehlerverdacht ließ sich nicht berechnen');
   else if (suspicionAfter.level === 'high') critical.push('Der Takt sieht auch nach der Korrektur falsch gelesen aus');
   else if (suspicionAfter.level) look.push('Der Takt bleibt auch nach der Korrektur auffällig');
+  if (filled.length) look.push(`Die letzte Pause in Zeile ${filled.join(' und ')} hat Leggio ergänzt, damit die Gruppe über beide Zeilen aufgeht`);
   if (confidence === 'medium') look.push('Claude ist sich nicht ganz sicher');
   for (const text of new Set((suspicionAfter?.hints || []).map((h) => h.text))) look.push(text);
 

@@ -2,7 +2,7 @@
 
 import { hashBytes } from '../annot/storage.js';
 import { extractMxl, parseMusicXML } from '../score/musicxml.js';
-import { checkRhythm } from '../score/rhythmcheck.js';
+import { checkRhythm, lengthMark } from '../score/rhythmcheck.js';
 import { buildSkeleton } from '../score/skeleton.js';
 import { isMidi } from '../score/midifile.js';
 import { midiToMusicXML } from '../score/writer.js';
@@ -13,7 +13,8 @@ import { assessMeasures } from './suspicion.js';
 import { drawOverlay, hitTest } from './overlay.js';
 import { applyEdits, shiftStep } from './edit.js';
 import { createEditor } from './editor.js';
-import { applyCorrection, assess, changedNoteIds, currentReading, describeDiff, diffReadings, fingerprint, trust } from './correct.js';
+import { rhythmStrip } from './rhythmstrip.js';
+import { applyCorrection, assess, changedNoteIds, completeTuplets, currentReading, describeDiff, diffReadings, fingerprint, trust } from './correct.js';
 import { readingToText, validateReading } from '../score/takt.js';
 import { transcriptionToMusicXML } from './transcription.js';
 import { getEntry, putEntry } from './store.js';
@@ -971,6 +972,7 @@ function draw() {
     focusMeasure: S.selected?.measureIndex ?? null,
     flagged,
     edited: S.edited,
+    lengths: new Map((S.rhythm?.measures || []).filter((m) => !S.reviewed.has(m.index)).map((m) => [m.index, lengthMark(m)]).filter(([, t]) => t)),
   });
   // Von der KI gemeldete Stellen markieren
   for (const it of S.issues) {
@@ -1047,6 +1049,20 @@ function selectedNote() {
   return pm?.notes.find((n) => n.id === S.selected.noteId) || null;
 }
 
+/** Geht die Taktlänge nicht auf? Auftakte und andere erklärbare Teiltakte zählen nicht. */
+const lengthBad = (r) => !!lengthMark(r);
+
+let stripFor = { xml: null, mi: null, html: '' };
+/** Längenstreifen eines Takts der jetzigen Partitur; das Lesen kostet bei langen Stücken etwas Zeit. */
+function measureStrip(mi) {
+  if (stripFor.xml !== S.xmlText || stripFor.mi !== mi) {
+    let html = '';
+    try { html = rhythmStrip(currentReading(S.xmlText, S.extracted, mi), S.extracted.measures[mi].timeSig, { bad: lengthBad(S.rhythm?.measures[mi]) }); } catch (e) { console.warn('Längenstreifen:', e); }
+    stripFor = { xml: S.xmlText, mi, html };
+  }
+  return stripFor.html;
+}
+
 function updateInspector() {
   const insp = $('#inspector');
   if (!S.selected || !S.extracted) { insp.hidden = true; return; }
@@ -1057,6 +1073,7 @@ function updateInspector() {
   $('#inspTitle').textContent = n ? `${noteLabel(n.note)} (${n.note.step}${n.note.alter > 0 ? '♯'.repeat(n.note.alter) : '♭'.repeat(-n.note.alter || 0)}${n.note.octave})` : `Takt ${m?.number}`;
   const checkTxt = { ok: 'Kopf gefunden', weak: 'unsicher', offstep: 'eine Stufe daneben?', nohead: 'kein Kopf gefunden' }[n?.check] || '';
   $('#inspInfo').textContent = n ? `Takt ${m.number}, Zeile ${n.staff + 1}, ${n.note.type || ''}${checkTxt ? ' · ' + checkTxt : ''}` : `${measureToText(m)}${S.reviewed.has(S.selected.measureIndex) ? ' · geprüft' : ''}`;
+  $('#inspStrip').innerHTML = m ? measureStrip(S.selected.measureIndex) : '';
   for (const b of $$('[data-edit]')) b.disabled = b.dataset.edit !== 'ok' && !n;
   for (const b of $$('[data-box]')) b.disabled = !pm?.box;
   $('#btnEditMeasure').disabled = !pm?.box;
@@ -1460,7 +1477,8 @@ async function requestProposal(mi, model, effort) {
   const say = (text) => S.fixNotes.set(mi, { text, print });
   let after;
   try { after = validateReading(d.reading); } catch (e) { say(`Claudes Vorschlag war nicht verwendbar: ${e.message}`); return; }
-  const base = { reading: after, match: d.measure_match, confidence: d.confidence, note: d.note, model: r.model || model, effort, print, at: Date.now() };
+  const done = completeTuplets(after, m.timeSig);
+  const base = { reading: done.reading, filled: done.filled, match: d.measure_match, confidence: d.confidence, note: d.note, model: r.model || model, effort, print, at: Date.now() };
   let v;
   try { v = evaluateProposal(mi, base); } catch (e) { say(`Claudes Vorschlag passt nicht zur Partitur: ${e.message}`); return; }
   if (!v.lines.length) {
@@ -1477,6 +1495,8 @@ const evalCache = new Map(); // Takt-Index → { p, v }; gilt, solange der Takt 
 function evaluateProposal(mi, p) {
   const hit = evalCache.get(mi);
   if (hit?.p === p.at) return hit.v;
+  // Vorschläge aus einem gespeicherten Stand kennen die Ergänzung noch nicht
+  if (!p.filled) { const done = completeTuplets(p.reading, S.extracted.measures[mi].timeSig); p.reading = done.reading; p.filled = done.filled; }
   const before = currentReading(S.xmlText, S.extracted, mi);
   const diff = diffReadings(before, p.reading);
   const m = S.extracted.measures[mi];
@@ -1487,11 +1507,12 @@ function evaluateProposal(mi, p) {
   const ids = changedNoteIds(diff, extracted, mi);
   const verdict = assess({ before, after: p.reading, newXml: xml, mi, placedBefore, placedAfter: pm, match: p.match, confidence: p.confidence });
   const safe = trust({
-    checks: verdict.checks, diff, before, confidence: p.confidence, rhythmBefore: S.rhythm?.measures[mi]?.status,
+    checks: verdict.checks, diff, before, filled: p.filled, confidence: p.confidence, rhythmBefore: S.rhythm?.measures[mi]?.status,
     placedAfter: pm, ids, suspicionBefore: S.suspicion[mi], suspicionAfter: suspicion,
   });
   const v = {
-    lines, ids, before, ...verdict, trust: safe, suspicion: [S.suspicion[mi]?.p, suspicion?.p],
+    lines, ids, before, ...verdict, trust: safe,
+    strips: { now: rhythmStrip(before, m.timeSig, { bad: lengthBad(S.rhythm?.measures[mi]) }), then: rhythmStrip(p.reading, m.timeSig, { bad: verdict.checks.some((c) => c.kind === 'length' && !c.ok) }) }, suspicion: [S.suspicion[mi]?.p, suspicion?.p],
     images: pm?.box ? { orig: cropMeasure(pm, { width: 900 }).dataUrl, now: cropMeasure(pm, { width: 900, overlay: placedBefore }).dataUrl, then: cropMeasure(pm, { width: 900, overlay: pm, edited: ids }).dataUrl } : null,
   };
   evalCache.set(mi, { p: p.at, v });
@@ -1578,7 +1599,7 @@ function proposalCard(it, cls) {
   try { v = evaluateProposal(it.measureIndex, it.proposal); } catch (e) {
     return `<li class="${cls} proposal" data-key="${esc(it.key)}"><div class="ihead"><b>${esc(it.title)}</b></div><p class="idesc">Lässt sich nicht einsetzen: ${esc(e.message)}</p><div class="iact"><button class="btn" data-act="ignore">Verwerfen</button></div></li>`;
   }
-  const figs = v.images ? [['orig', 'Original'], ['now', 'Jetzt in der Partitur'], ['then', 'Nach der Korrektur']].map(([k, t]) => `<figure><figcaption>${t}</figcaption><img src="${v.images[k]}" alt="${t}, Takt ${esc(it.number)}"></figure>`).join('') : '';
+  const figs = v.images ? [['orig', 'Original'], ['now', 'Jetzt in der Partitur'], ['then', 'Nach der Korrektur']].map(([k, t]) => `<figure><figcaption>${t}</figcaption><img src="${v.images[k]}" alt="${t}, Takt ${esc(it.number)}">${v.strips[k] || ''}</figure>`).join('') : '';
   const dis = S.busy ? ' disabled' : '';
   return `<li class="${cls} proposal${v.ok ? '' : ' warn'}" data-key="${esc(it.key)}">
       <div class="ihead"><b>${esc(it.title)}</b><span class="src">KI · Korrektur</span></div>

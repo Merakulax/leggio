@@ -60,6 +60,7 @@ export function korrekturPrompt(o) {
     '- Each voice starts at the beginning of the measure; durations of each voice should add up to the measure length unless the print really leaves a voice incomplete (use rests the way they are printed).',
     '- Grace notes (small noteheads) get grace=true and come right before the note they belong to; chord notes after their main note with chord=true.',
     '- Triplets and other tuplets: tuplet = number of notes in the group (3 for a triplet), also when the "3" is not printed but the rhythm is obviously triplets.',
+    '- Beamed groups that cross between the staves: write each note in the staff it is printed in and fill the time of the other notes with rests of the same tuplet, also after the last group, so that every voice still fills the measure.',
     '- Ties: tie="start" on the first note, "stop" on the continuation (also across the barline: a note tied from the previous measure gets "stop").',
     '- Keep staff numbers: staff 1 = upper staff, staff 2 = lower staff.',
     'If the current transcription is already exactly right, set unchanged=true and repeat it in "reading". If you cannot read something with confidence, give your best reading and set confidence accordingly.',

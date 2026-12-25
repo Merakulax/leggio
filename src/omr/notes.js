@@ -119,7 +119,7 @@ export function extractNotes(text) {
           const dx = parseFloat(el.attrs['default-x']);
           const n = {
             id: `${mi}:${pi}:${seq++}`, staff: info.firstStaff + staffNo - 1, voice: txt(el, 'voice') || '1', rest,
-            onset, dur, type: txt(el, 'type'), dots: kids(el, 'dot').length, chord, grace, tieStop,
+            onset, dur, type: txt(el, 'type'), dots: kids(el, 'dot').length, tuplet: tupletOf(el), chord, grace, tieStop,
             defaultX: Number.isFinite(dx) ? dx : null,
             clef: withShift(st.clefs[staffNo - 1], st.shift[staffNo - 1]), fifths: st.fifths,
           };
@@ -174,6 +174,12 @@ export function extractNotes(text) {
     });
   }
   return { staffCount, parts: partInfo, measures };
+}
+
+/** Zahl der N-tole (3, 5 …), 0 ohne. */
+function tupletOf(el) {
+  const tm = child(el, 'time-modification'), a = num(tm, 'actual-notes', 0);
+  return tm && a > 0 && a !== num(tm, 'normal-notes', 0) ? a : 0;
 }
 
 const NAMES_DE = { C: 'c', D: 'd', E: 'e', F: 'f', G: 'g', A: 'a', B: 'h' };
@@ -249,7 +255,7 @@ export function measureToText(m, staffNames) {
     const tokens = groups.map((g) => {
       if (g.grace) return `Vorschlag(${g.notes.map((n) => `${noteSci(n)}/${TYPE_SHORT[n.type] || '?'}`).join(' ')})`;
       const n = g.notes[0];
-      const dur = (TYPE_SHORT[n.type] || (n.measureRest ? 'Takt' : '?')) + '.'.repeat(n.dots || 0);
+      const dur = (TYPE_SHORT[n.type] || (n.measureRest ? 'Takt' : '?')) + '.'.repeat(n.dots || 0) + (n.tuplet ? `(${n.tuplet})` : '');
       const head = g.notes.length > 1 ? `[${g.notes.map(noteSci).join(' ')}]` : noteSci(n);
       return `${head}/${dur}${n.tieStop ? '(gebunden)' : ''}`;
     });
