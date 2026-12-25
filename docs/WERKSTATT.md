@@ -18,7 +18,7 @@ immer nur der Schritt, der dran ist**, das Wichtigste zuerst. Einzelheiten öffn
 | Schritt | Was man dort wissen und tun muss | Einen Klick weiter |
 |---|---|---|
 | 1 PDF | PDF öffnen oder hineinziehen | |
-| 2 Erkennen | Was für Noten sind das? Dann erkennen | Erkennung einstellen (Audiveris-Schalter, Vorabscan), Andere Wege (eigene MusicXML oder MIDI, KI-Abschrift für Handschrift), Protokoll |
+| 2 Erkennen | Was für Noten sind das? Dann erkennen | Erkennung einstellen (Leser, Audiveris-Schalter, Vorabscan), Andere Wege (eigene MusicXML oder MIDI, KI-Abschrift für Handschrift), Protokoll |
 | 3 Prüfen | Wie viele Stellen sind offen, und die nächste davon | Claude prüfen lassen, So wurde verglichen (Pixel-Abgleich), Ansicht und Tasten |
 | 4 Übernehmen | Stimmen Spielreihenfolge und Tempo? Dann in Leggio öffnen | Nein, ändern (Wiederholungen und Sprünge), Taktgerüst mit allen Eckdaten, Als Datei sichern (MusicXML, Prüfbericht) |
 
@@ -109,6 +109,16 @@ Abstände am besten zu den Taktbreiten der Quelle (`<measure width>`) passen.
   in den üblichen Installationsordnern oder über den Pfad in den Einstellungen.
   Für viele PDFs auf einmal: `node tools/omr-batch.mjs <ordner> [--jazz]` (legt `.musicxml` neben
   jede PDF; danach PDF + MusicXML zusammen in die Werkstatt ziehen und prüfen).
+- **homr** (Open Source, Python, neuronales Netz) liest **Scans**, wenn es installiert ist (`tools/homr.mjs`, Einrichtung in
+  [TESTEN.md](TESTEN.md)). Als Scan gilt eine PDF ohne lesbare Notenzeichen. Exportierte PDFs liest weiter Audiveris,
+  und Leggio berichtigt danach nach der PDF. Wer liest, lässt sich je Stück unter „Erkennung einstellen“ umstellen.
+  Der Browser schickt die Seitenbilder, die Leggio selbst auswertet (`/api/homr`); homr liest sie nacheinander,
+  `mergePages` verbindet die Seiten. Findet homr auf einer Seite keine Noten, auf der Leggio Notenlinien sieht,
+  bricht die Erkennung mit der Seitenzahl ab, statt Takte wegzulassen. Der Vorabscan entfällt, homr hat keine Schalter.
+  Gemessen an der ersten Seite von 48 Trainingsstücken: Bei Scans stimmen mit homr 83 % der Takte, mit Audiveris 18 %
+  ab Werk und 29 % mit angepassten Einstellungen. Ein Teil dieser Stücke stammt aus den Liedern, mit denen homr
+  trainiert wurde, bei neuen Noten kann der Abstand also kleiner sein. homr liest keine Oktavierungslinien (8va) und keine
+  Metronomangaben.
 - **Erkennungs-Schalter (Vorabscan):** Audiveris sucht manche Zeichen nur, wenn ein „Processing
   switch“ an ist; ab Werk aus sind u. a. *Small heads* und *Small beams* (Vorschlags- und
   Stichnoten), *Fingerings*, *Tremolos*, *Cross heads*, *Chord names*. Darum fehlten z. B.
@@ -395,7 +405,7 @@ von selbst verbunden. Zusätzlich: MusicXML herunterladen, Prüfbericht als JSON
 | Stil | OMR | KI-Prüfung | Empfehlung |
 |---|---|---|---|
 | Sauberer Druck (Verlag, Notensatzprogramm) | Audiveris, Standard-Font Bravura | Standard-Prompt | Audiveris → Pixelprüfung → KI nur bei Auffälligkeiten |
-| Scan oder Kopie (IMSLP) | Audiveris | Prompt ignoriert Scan-Artefakte | wie oben; sehr schiefe Scans vorher begradigen |
+| Scan oder Kopie (IMSLP) | homr, sonst Audiveris | Prompt ignoriert Scan-Artefakte | wie oben; sehr schiefe Scans vorher begradigen |
 | Handschrift, Real Book (Lead Sheet) | Audiveris mit Font *FinaleJazz* (geringe Erwartung) | Prompt kennt Akkordsymbole, Slashes, Volten | **KI-Abschrift** → Overlay → KI-Prüfung |
 
 Zum Real Book: Audiveris unterstützt seit 5.3 die Notenfonts Finale Jazz und Jazz Perc; echte
@@ -466,7 +476,7 @@ mit. Wer sie weitergeben will, fragt AICoevolution vorher nach einer Lizenz (z. 
 
 1. **Mehr aus Vektor-PDFs lesen**: N-tolen-Ziffern, Pausen, Fähnchen und Balken stehen ebenfalls in der
    PDF. Damit ließen sich auch Notenwerte prüfen (Köpfe, Vorzeichen und Schlüssel: siehe „Notenzeichen aus der PDF“).
-2. **Weitere OMR-Backends** neben Audiveris, z. B. *homr* (Python, Transformer, gut bei Fotos);
+2. **Weitere OMR-Backends** neben Audiveris und homr;
    das Backend-Interface (`/api/omr`) ist dafür schon getrennt.
 3. **Lernende Zuordnung**: dynamische Programmierung statt „Kasten für Kasten“, damit eine
    Abweichung nicht alle folgenden Takte verschiebt.
@@ -496,7 +506,7 @@ mit. Wer sie weitergeben will, fragt AICoevolution vorher nach einer Lizenz (z. 
 | `src/omr/transcription.js` | KI-Abschrift (JSON) → MusicXML |
 | `src/omr/store.js` | Ablage im Browser (IndexedDB) |
 | `src/score/midifile.js`, `src/score/writer.js` | MIDI lesen, MusicXML schreiben (inkl. Akkordsymbole) |
-| `tools/api.mjs`, `tools/prompts.mjs`, `tools/audiveris.mjs` | lokale API, Prompts/Schemata, Audiveris-Aufruf |
+| `tools/api.mjs`, `tools/prompts.mjs`, `tools/audiveris.mjs`, `tools/homr.mjs` | lokale API, Prompts/Schemata, Aufruf von Audiveris und homr |
 | `tools/omr-batch.mjs` | viele PDFs auf einmal erkennen |
 | `tools/prescan.mjs`, `src/omr/prescan.js`, `tools/eval-prescan.mjs` | Vorabscan: Merkmale → Audiveris-Schalter, Seitenstreifen, Messstand |
 | `src/score/rhythmcheck.js` | Taktlängen-Prüfung |

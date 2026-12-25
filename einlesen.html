@@ -195,6 +195,10 @@
     <section class="side" data-side="switches">
       <header><h2>Erkennung einstellen</h2><button class="btn icon" data-shut aria-label="Schließen"><svg class="i" aria-hidden="true"><use href="#i-close"/></svg></button></header>
       <div class="side-body">
+        <label class="field" id="readerField" hidden>Wer liest die Noten?
+          <select class="sel" id="selReader"><option value="">automatisch: Scans homr, sonst Audiveris</option><option value="homr">homr</option><option value="audiveris">Audiveris</option></select>
+        </label>
+        <p class="say" id="homrSwitches" hidden>homr liest ohne Häkchen. Die Liste unten gilt nur für Audiveris.</p>
         <p class="say" data-once="switches">Audiveris sucht manches nur, wenn es eingeschaltet ist, ab Werk zum Beispiel keine Vorschlagsnoten und keinen Fingersatz. Setz ein Häkchen bei allem, was in deinen Noten vorkommt.</p>
         <ul class="sw-list" id="swList"></ul>
         <button class="btn" id="btnSwReset" hidden title="Alle Änderungen von Hand verwerfen">Handänderungen zurücksetzen</button>
@@ -315,7 +319,7 @@
     <div class="modal-card">
       <div class="panel-head"><h2>Einstellungen: Noten einlesen</h2><button class="btn icon" data-close aria-label="Schließen"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2"/></svg></button></div>
       <div class="panel-body">
-        <p class="pills"><span class="pill" id="pillAudiveris" title="Audiveris (Notenerkennung)">Audiveris …</span><span class="pill" id="pillClaude" title="Claude (KI-Prüfung)">Claude …</span></p>
+        <p class="pills"><span class="pill" id="pillAudiveris" title="Audiveris (Notenerkennung)">Audiveris …</span><span class="pill" id="pillHomr" title="homr (Notenerkennung für Scans)">homr …</span><span class="pill" id="pillClaude" title="Claude (KI-Prüfung)">Claude …</span></p>
         <label class="field">Claude-API-Schlüssel
           <input type="password" id="inpKey" placeholder="sk-ant-… (leer lassen, wenn ANTHROPIC_API_KEY oder „ant auth login“ genutzt wird)" autocomplete="off">
         </label>
@@ -324,6 +328,7 @@
           <input type="text" id="inpAudiveris" placeholder="z. B. C:\Program Files\Audiveris\Audiveris.exe (leer = automatisch suchen)">
         </label>
         <p class="hint" id="audiverisHint"></p>
+        <p class="hint" id="homrHint" hidden>homr liest Scans deutlich besser als Audiveris. Es ist kostenlos und läuft auf diesem Rechner. Wie du es einrichtest, steht in <code>docs/TESTEN.md</code>.</p>
         <label class="check"><input type="checkbox" id="chkTeach"> Erklärungen immer zeigen, nicht nur beim ersten Mal</label>
         <div class="stack row"><button class="btn primary" id="btnSaveSettings">Speichern</button><button class="btn" id="btnClearKey" hidden>Gespeicherten Schlüssel entfernen</button></div>
       </div>
