@@ -1,0 +1,70 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { classifyGlyph, glyphsFromOperators } from '../src/omr/pdfglyphs.js';
+import { applyPrint, comparePrint } from '../src/omr/printcheck.js';
+import { extractNotes } from '../src/omr/notes.js';
+import { pitchToY } from '../src/omr/staffdetect.js';
+
+test('Notenzeichen: Sonata-Belegung nur in Notenschriften, SMuFL überall', () => {
+  assert.deepEqual(classifyGlyph('ABCDEF+OpusStd', 0x222b), { type: 'accidental', alter: -2 });
+  assert.equal(classifyGlyph('Maestro', 0xf0cf).shape, 'head');
+  assert.equal(classifyGlyph('TimesNewRoman', 0x62), null);
+  assert.equal(classifyGlyph('OpusTextStd', 0x62), null);
+  assert.deepEqual(classifyGlyph('Leland', 0xe052), { type: 'clef', sign: 'G', line: 2, octaveChange: -1 });
+});
+
+test('Zeichenbefehle: Lage aus Transformation, Textmatrix und Vorschub', () => {
+  const OPS = Object.fromEntries(['save', 'restore', 'transform', 'beginText', 'setFont', 'setTextMatrix', 'moveText', 'showText'].map((k, i) => [k, i + 1]));
+  const ch = (unicode) => ({ unicode, width: 500 });
+  const ops = [['save'], ['transform', 2, 0, 0, 2, 10, 20], ['beginText'], ['setFont', 'g_1', 10], ['setTextMatrix', [1, 0, 0, 1, 5, 5]], ['moveText', 1, 0],
+    ['showText', [ch('b'), -200, ch('\u0153')]], ['restore'], ['beginText'], ['setFont', 'g_1', 10], ['showText', [ch('\u0153')]]];
+  const list = { fnArray: ops.map((o) => OPS[o[0]]), argsArray: ops.map((o) => o.slice(1)) };
+  const g = glyphsFromOperators(list, OPS, [1, 0, 0, -1, 0, 100], () => 'OpusStd');
+  assert.deepEqual(g.map((x) => [x.type, x.x, x.y, x.w, x.size]), [['accidental', 22, 70, 10, 20], ['head', 36, 70, 10, 20], ['head', 0, 100, 5, 10]]);
+});
+
+// Eine Zeile, zwei Takte, Bassschlüssel. Gedruckt: im ersten Takt Doppel-Be und Wechsel in den Violinschlüssel.
+const F = { sign: 'F', line: 4, octaveChange: 0 }, G = { sign: 'G', line: 2, octaveChange: 0 };
+const n = (step, octave, alter = 0) => `<note><pitch><step>${step}</step>${alter ? `<alter>${alter}</alter>` : ''}<octave>${octave}</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type></note>`;
+const XML = `<score-partwise><part-list><score-part id="P1"><part-name/></score-part></part-list><part id="P1"><measure number="1"><attributes><divisions>1</divisions><key><fifths>-2</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>F</sign><line>4</line></clef></attributes>${n('B', 2, -1)}${n('D', 3)}${n('B', 2, -1)}${n('C', 3)}</measure><measure number="2">${n('D', 3)}${n('F', 3)}${n('C', 3)}${n('E', 3, -1)}</measure></part></score-partwise>`;
+const staff = { top: 100, bottom: 140, spacing: 10 };
+const pages = [{ staves: [staff], systems: [{ x0: 0, x1: 900, top: 100, bottom: 140, spacing: 10, staffIdx: [0] }] }];
+const X = [[200, 260, 320, 400], [560, 620, 700, 760]], BOX = [[0, 480], [480, 900]];
+const place = (xml) => {
+  const ex = extractNotes(xml);
+  return [ex, ex.measures.map((m, mi) => ({
+    measureIndex: mi, page: 1, system: 0, box: { x0: BOX[mi][0], x1: BOX[mi][1], top: 100, bottom: 140 }, status: 'ok', staves: [staff],
+    notes: m.notes.map((o, i) => ({ id: o.id, staff: 0, x: X[mi][i], y: pitchToY(staff, o.step, o.octave, o.clef), rest: false, note: o })),
+  }))];
+};
+const head = (x, y) => ({ type: 'head', shape: 'head', x: x - 6, y, w: 12, size: 40 });
+const [ex0, pl0] = place(XML);
+const heads = pl0.flatMap((m) => m.notes.map((o) => head(o.x, o.y)));
+const clef = (x, c) => ({ type: 'clef', x, y: 140 - (c.line - 1) * 10, w: 20, size: 40, ...c });
+const GLYPHS = [[...heads, clef(5, F), { type: 'accidental', alter: -2, x: 180, y: pl0[0].notes[0].y, w: 8, size: 40 }, clef(360, G)]];
+const pitches = (xml) => extractNotes(xml).measures.map((m) => m.notes.map((o) => `${o.step}${o.alter}/${o.octave}${o.clef.sign}`));
+
+test('Abgleich findet Doppel-Be und übersehenen Schlüssel und trägt beides ein', () => {
+  const p = comparePrint(ex0, pages, pl0, GLYPHS);
+  assert.ok(p.ok);
+  assert.equal(p.matched, 8);
+  assert.equal(p.diffs.filter((d) => d.clef).length, 5);
+  const xml = applyPrint(XML, ex0, p);
+  // das Doppel-Be gilt im Takt weiter; ab dem Violinschlüssel gleiche Lage, anderer Ton
+  assert.deepEqual(pitches(xml), [['B-2/2F', 'D0/3F', 'B-2/2F', 'A0/4G'], ['B-1/4G', 'D0/5G', 'A0/4G', 'C0/5G']]);
+  const [ex, pl] = place(xml);
+  assert.deepEqual(comparePrint(ex, pages, pl, GLYPHS).diffs, []);
+});
+
+test('Fehlende und erfundene Noten werden gemeldet, Scans und fremde Partituren nicht verglichen', () => {
+  const p = comparePrint(ex0, pages, pl0, [[...GLYPHS[0].filter((g) => g !== heads[5]), head(820, 105)]]);
+  assert.deepEqual(p.noHead.map((d) => d.noteId), ['1:0:1']);
+  assert.deepEqual(p.noNote.map((d) => [d.measureIndex, d.x]), [[1, 820]]);
+  assert.equal(comparePrint(ex0, pages, pl0, [[]]), null);
+  assert.equal(comparePrint(ex0, pages, pl0, [heads.map((h) => ({ ...h, y: h.y + 25 }))]).ok, false);
+});
+
+test('Schlüsselwechsel mitten im Takt gilt nicht für frühere Noten der zweiten Stimme', () => {
+  const two = `<score-partwise><part-list><score-part id="P1"><part-name/></score-part></part-list><part id="P1"><measure number="1"><attributes><divisions>1</divisions><clef><sign>F</sign><line>4</line></clef></attributes>${n('C', 3)}<attributes><clef><sign>G</sign><line>2</line></clef></attributes>${n('C', 5)}<backup><duration>2</duration></backup>${n('E', 3)}${n('E', 5)}</measure></part></score-partwise>`;
+  assert.deepEqual(extractNotes(two).measures[0].notes.map((o) => o.clef.sign), ['F', 'G', 'F', 'G']);
+});
