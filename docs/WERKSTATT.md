@@ -267,6 +267,12 @@ liest sie beim Öffnen (`src/omr/pdfglyphs.js`) und gleicht jede Note damit ab (
   Druckhöhe eingetragen sind, und Töne, bei denen ein Haltebogen über den Taktstrich entscheidet.
 - **Wellenlinien** vor gebrochenen Akkorden (`src/omr/arpsigns.js`) kommen beim Schritt „Übernehmen“ dazu. Von 140 in
   drei Sibelius-PDFs trug Audiveris 84 ein, danach stehen alle 140 an ihrem Akkord. Enthält die PDF keine bekannten Wellenzeichen, bleibt, was Audiveris erkannt hat.
+- **Akkordsymbole** (`src/omr/chordsigns.js`) kommen gleich nach dem Einlesen dazu, denn weder Audiveris noch homr liefert sie:
+  je Name ein `<harmony>` auf der Zählzeit, über der er steht, notfalls ohne Note darunter. Takte mit von Hand geänderten
+  Akkorden bleiben. Gelesen werden die Akkordschriften von Sibelius und gewöhnlicher Text, wenn fast nur Akkorde darin stehen.
+  Gemessen an zwei Leadsheet-Seiten (Sibelius, Reprise): alle 80 Akkorde; drei Klavierstücke ohne Akkorde: keiner erfunden.
+- **Notenlinien und Taktstriche** (`src/omr/printbars.js`) richten sich nach den Linien der PDF, wenn sie dort als Linien
+  stehen. In handschriftlichem Notensatz hält das Bild sonst Hälse und Vorzeichen für Taktstriche.
 - **Tempowörter, Metronomangaben und Fermaten** (`src/omr/temposigns.js`) kommen beim Schritt „Übernehmen“ in die
   MusicXML, weil Audiveris Wörter wie „rit.“ oder „a tempo“ weglässt: als `<words>` im gedruckten Wortlaut vor der Note,
   an der sie stehen, spätere Metronomangaben mit `<sound tempo>`, eine gestrichelte Linie dahinter als `<dashes>`.
@@ -278,7 +284,7 @@ liest sie beim Öffnen (`src/omr/pdfglyphs.js`) und gleicht jede Note damit ab (
   Taktart-Ziffern für Vorschlagsnoten und verliert Schlüssel und Takte. Von Hand lassen sie sich weiter einschalten.
 
 Ist dieser Abgleich möglich, ersetzt er die Pixelprüfung der Köpfe und Vorzeichen in der Prüfliste. Gelesen
-werden Schriften mit SMuFL-Belegung (Bravura, Leland …) und mit der alten Sonata-Belegung (Opus, Maestro,
+werden Schriften mit SMuFL-Belegung (Bravura, Leland …) und mit der alten Sonata-Belegung (Opus, Reprise, Maestro,
 Petrucci). Bei Scans, in Pfade umgewandelten Noten oder anderen Schriften bleibt es bei der Pixelprüfung.
 Gemessen bisher an vier Sibelius-PDFs (Opus): alle 43, 25, 53 und 34 Takte vollständig gelesen, je rund 0,1 s.
 Dazu eine Finale-PDF (Maestro, über PDFCreator gedruckt): alle 57 Takte. Enthält eine PDF gar keine lesbaren Bögen,
@@ -413,8 +419,11 @@ Zeile unter dem Bild `editcheck.js`, Schlüssel in der MusicXML `clefmarks.js`. 
 Grenzen: Eine fehlende zweite Stimme und fehlende Vorschlagsnoten werden oft nicht vorgeschlagen, Pausen und Bögen
 nicht geprüft. Ändern sich Rhythmus oder Notenzahl, wird der Takt neu geschrieben. Bindebögen
 bleiben dann an ihren Noten, Balken werden nach Zählzeiten neu gesetzt; Balken über beide Zeilen gehen verloren.
-Ein Bindebogen über mehrere Takte lässt sich zeigen und entfernen, neu setzen nur bis in den nächsten Takt. Vorzeichnung, Taktart, Taktstriche und Akkordsymbole lassen
+Ein Bindebogen über mehrere Takte lässt sich zeigen und entfernen, neu setzen nur bis in den nächsten Takt. Vorzeichnung, Taktart, Taktstriche lassen
 sich hier nicht ändern.
+
+**Akkorde von Hand:** Über den Stimmen steht im Editor die Reihe „Akkorde“. Freie Stelle antippen setzt einen Namen (`Am7`,
+`F#m7b5`, `Bb/D`, `N.C.`), ein Name lässt sich antippen und ändern, leer lassen entfernt ihn. Enter übernimmt, Esc bricht ab.
 
 ### 5. Korrigieren und übernehmen
 Geisterkopf anklicken → ↑/↓ eine Stufe, Umschalt+↑/↓ Halbton, Entf löschen, Enter „Takt passt“,
@@ -431,6 +440,9 @@ von selbst verbunden. Zusätzlich: MusicXML herunterladen, Prüfbericht als JSON
 | Sauberer Druck (Verlag, Notensatzprogramm) | Audiveris, Standard-Font Bravura | Standard-Prompt | Audiveris → Pixelprüfung → KI nur bei Auffälligkeiten |
 | Scan oder Kopie (IMSLP) | homr, sonst Audiveris | Prompt ignoriert Scan-Artefakte | wie oben; sehr schiefe Scans vorher begradigen |
 | Handschrift, Real Book (Lead Sheet) | Audiveris mit Font *FinaleJazz* (geringe Erwartung) | Prompt kennt Akkordsymbole, Slashes, Volten | **KI-Abschrift** → Overlay → KI-Prüfung |
+
+Ein Leadsheet als PDF aus einem Notensatzprogramm ist keine Handschrift, auch wenn es so aussieht: Noten und Akkorde stehen
+als Zeichen in der Datei und werden daraus gelesen (siehe oben). Das Folgende gilt für Scans.
 
 Zum Real Book: Audiveris unterstützt seit 5.3 die Notenfonts Finale Jazz und Jazz Perc; echte
 Handschrift kann es aber kaum. Die Forschung ist hier noch jung (ISMIR 2025, „Optical Music
@@ -526,6 +538,8 @@ mit. Wer sie weitergeben will, fragt AICoevolution vorher nach einer Lizenz (z. 
 | `src/omr/printhead.js` | Taktart, Tonart und Schlüssel am Zeilenanfang aus der PDF |
 | `src/omr/temposigns.js` | Tempowörter, Metronomangaben und Fermaten aus der PDF in die MusicXML schreiben |
 | `src/omr/arpsigns.js` | Wellenlinien vor gebrochenen Akkorden aus der PDF in die MusicXML schreiben |
+| `src/omr/chordsigns.js` | Akkordsymbole aus der PDF in die MusicXML schreiben, Akkorde eines Takts ändern |
+| `src/omr/printbars.js` | Notenlinien, Zeilenende und Taktstriche nach den Linien der PDF richten |
 | `src/omr/correct.js` | Korrekturvorschlag: anwenden, Unterschied in Worten, lokale Prüfungen |
 | `src/score/takt.js` | „Lesung“ eines Takts (JSON) prüfen und in die MusicXML schreiben |
 | `src/omr/transcription.js` | KI-Abschrift (JSON) → MusicXML |

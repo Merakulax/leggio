@@ -156,6 +156,23 @@ export function drawOverlay(ctx, placed, opts = {}) {
   ctx.restore();
 }
 
+/** Gelesene Akkorde: Das gedruckte Symbol ist unterlegt, darüber steht klein, was Leggio verstanden hat. */
+export function drawChords(ctx, marks, opacity = 0.75) {
+  ctx.save();
+  ctx.textBaseline = 'bottom';
+  for (const { name, x0, x1, y, s } of marks) {
+    const text = name.replace(/#/g, '♯').replace(/(?<=[A-G])b|b(?=\d)/g, '♭'), col = x1 === null ? COLORS.edited : COLORS.ok;
+    ctx.font = `600 ${Math.round(s * 1.1)}px system-ui, sans-serif`;
+    if (x1 !== null) { roundRect(ctx, x0 - 0.3 * s, y - 0.95 * s, x1 - x0 + 0.6 * s, 1.9 * s, s * 0.35); ctx.fillStyle = rgba(col, 0.22 * opacity); ctx.fill(); }
+    const w = ctx.measureText(text).width, base = x1 === null ? y : y - 1.05 * s;
+    ctx.fillStyle = `rgba(255,255,255,${Math.min(0.9, opacity + 0.1)})`;
+    ctx.fillRect(x0 - 2, base - 1.2 * s, w + 4, 1.25 * s);
+    ctx.fillStyle = rgba(col, Math.min(1, opacity + 0.2));
+    ctx.fillText(text, x0, base);
+  }
+  ctx.restore();
+}
+
 /**
  * Halte- und Bindebögen eines Takts, mit hellem Rand, damit man sie neben dem gedruckten Bogen sieht. Über den
  * Taktstrich geht ein Bogen bis zur Note im Nachbartakt, am Zeilenende läuft er aus. Rot gestrichelt: ein Bogen

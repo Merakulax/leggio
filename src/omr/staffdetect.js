@@ -493,7 +493,7 @@ function chooseBarlines(sys, p) {
  * Schlüssel und Vorzeichen vor einem Wiederholungsbeginn, manchmal ein kurzer Auftakt. Ob er zählt,
  * entscheidet assignMeasures anhand der Taktzahl.
  */
-function measuresFromBarlines(sys, p) {
+export function measuresFromBarlines(sys, p = DETECT) {
   const s = sys.spacing;
   const heavy = (b) => b.double || b.width >= 0.3 * s;
   const bars = sys.barlines.filter((b) => b.x > sys.x0 + s);
