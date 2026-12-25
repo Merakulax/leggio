@@ -203,7 +203,8 @@ liest sie beim Öffnen (`src/omr/pdfglyphs.js`) und gleicht jede Note damit ab (
   (`correctByItself` in `studio.js`, `src/omr/printapply.js`). Ein Strg+Z nimmt alles zurück; danach und bei
   selbst geladener MusicXML bleibt es beim Knopf „N Takte nach der PDF korrigieren“. Beides schreibt
   auch Lage neuer Noten und Umfang der 8va. Ausgenommen sind von Hand geänderte Takte, solche mit „Takt passt“ und
-  Einträge mit „Kein Fehler“. Ein Takt mit geändertem Rhythmus verliert Legatobögen und Balken.
+  Einträge mit „Kein Fehler“. Bindebögen kommen aus der PDF; bei geändertem Rhythmus werden Balken nach
+  Zählzeiten neu gesetzt, Balken über beide Zeilen gehen verloren.
 - **Einzeln gemeldet** werden gedruckte Köpfe ohne Note, Noten ohne Kopf, Noten unter einer 8va, die noch in
   Druckhöhe eingetragen sind, und Töne, bei denen ein Haltebogen über den Taktstrich entscheidet.
 - **Claude** wird nur noch nach Takten gefragt, die sich nicht vollständig aus der PDF lesen lassen. Offene Vorschläge
