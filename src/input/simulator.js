@@ -16,6 +16,7 @@
  * Keine DOM-Abhängigkeiten (außer optional AudioContext in playThroughSpeakers).
  */
 
+import { normalizeSwing, swingWarp } from '../score/swing.js';
 import { tempoWarp } from '../score/tempomap.js';
 
 /** Deterministischer Zufall (mulberry32). */
@@ -43,6 +44,7 @@ const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
 /**
  * @typedef {Object} SimOptions
  * @property {number} [tempoBpm]        Standard: score.tempoBpm || 100
+ * @property {{style?:string, ratio?:number}} [swing]  Spielweise statt der gedruckten, siehe score/swing.js
  * @property {boolean} [steady=false]   Tempowechsel und Fermaten der Partitur auslassen
  * @property {number} [tempoDrift=0]    relative Zufallsdrift des Tempos pro Schlag (z.B. 0.02)
  * @property {number} [rubato=0]        Amplitude einer langsamen Tempowelle (z.B. 0.15 = ±15 %)
@@ -113,28 +115,31 @@ export class ScoreSimulator {
     let drift = 1;
     const beat0 = perf[start].perfBeat;
     const warp = o.steady ? null : tempoWarp(sc);
+    const swing = swingWarp(sc, o.swing);
+    const heard = swing ? (beat) => swing.at(beat) : (beat) => beat;
     for (let i = start; i < end; i++) {
       times.push(t);
       if (i + 1 < end) {
-        const db = Math.max(0, perf[i + 1].perfBeat - perf[i].perfBeat);
+        const from = heard(perf[i].perfBeat), to = Math.max(from, heard(perf[i + 1].perfBeat));
+        const db = to - from;
         if (o.tempoDrift) drift = clamp(drift * Math.exp(rnd.normal() * o.tempoDrift * Math.sqrt(db || 0.25)), 0.6, 1.6);
         const phase = ((perf[i].perfBeat - beat0) / (o.rubatoPeriodBeats || 8)) * 2 * Math.PI;
         const rub = 1 + (o.rubato || 0) * Math.sin(phase);
         const bpm = baseBpm * drift * rub;
-        t += ((warp ? warp.at(perf[i + 1].perfBeat) - warp.at(perf[i].perfBeat) : db) * 60000) / bpm;
+        t += ((warp ? warp.at(to) - warp.at(from) : db) * 60000) / bpm;
       }
     }
     // Der letzte Anschlag klingt einen Schlag, mit Tempowechseln und Fermaten bis zum Taktende
     const lastBeat = perf[end - 1].perfBeat;
-    const lastGap = (60000 / baseBpm) * (warp ? Math.max(1, warp.barEnd(lastBeat) - warp.at(lastBeat)) : 1);
+    const lastGap = (60000 / baseBpm) * (warp ? Math.max(1, warp.barEnd(lastBeat) - warp.at(heard(lastBeat))) : 1);
 
     /** Zeit zu einem Schlag der Spielfolge, zwischen zwei Anschlägen gleichmäßig verteilt */
     const timeAt = (beat, from) => {
       let j = from;
       while (j + 1 < end && perf[j + 1].perfBeat <= beat) j++;
-      const over = beat - perf[j].perfBeat;
-      if (j + 1 < end) return times[j - start] + ((times[j + 1 - start] - times[j - start]) * over) / (perf[j + 1].perfBeat - perf[j].perfBeat);
-      return times[j - start] + (warp ? Math.min(lastGap, (60000 / baseBpm) * (warp.at(beat) - warp.at(lastBeat))) : (60000 / baseBpm) * over);
+      const at = heard(perf[j].perfBeat), over = Math.max(0, heard(beat) - at), gap = j + 1 < end ? heard(perf[j + 1].perfBeat) - at : 0;
+      if (j + 1 < end) return times[j - start] + (gap > 0 ? ((times[j + 1 - start] - times[j - start]) * over) / gap : 0);
+      return times[j - start] + (warp ? Math.min(lastGap, (60000 / baseBpm) * (warp.at(heard(beat)) - warp.at(at))) : (60000 / baseBpm) * over);
     };
 
     for (let i = start; i < end; i++) {
@@ -228,11 +233,12 @@ export class ScoreSimulator {
     return this;
   }
 
-  /** Tempo ändern; laufende Wiedergabe setzt am nächsten Anschlag fort. */
-  setTempo(bpm, steady = this.opts.steady) {
+  /** Tempo oder Spielweise ändern; laufende Wiedergabe setzt am nächsten Anschlag fort. */
+  setTempo(bpm, steady = this.opts.steady, swing = this.opts.swing) {
     const old = this.opts.tempoBpm || this.score.tempoBpm || 100;
-    if (bpm === old && !!steady === !!this.opts.steady) return;
-    Object.assign(this.opts, { tempoBpm: bpm, steady });
+    const same = JSON.stringify(normalizeSwing(swing)) === JSON.stringify(normalizeSwing(this.opts.swing));
+    if (bpm === old && !!steady === !!this.opts.steady && same) return;
+    Object.assign(this.opts, { tempoBpm: bpm, steady, swing: swing && { ...swing } });
     if (!this.playing) return;
     // Was schon klingt, wird nicht noch einmal angeschlagen
     const last = this._queue.findLast((e, i) => i < this._qi && e.type === 'on')?.perfIndex ?? -1;
