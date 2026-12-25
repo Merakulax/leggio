@@ -26,29 +26,29 @@
     </div>
     <div class="p-body">
       <p class="say paste-only">Der Text bleibt in diesem Browser. Nur wenn du „Mit Claude aufräumen“ drückst, geht er an Claude.</p>
-      <div class="song-only playing">
-        <p class="big" id="chordNow"></p>
-        <p class="say" id="chordNext"></p>
-        <svg class="keys" id="chordKeys" viewBox="0 0 210 74" aria-hidden="true"></svg>
-        <p class="say" id="noChord" hidden>N.C. heißt „kein Akkord“: Hier pausiert die Begleitung.</p>
-        <div class="set"><span id="lenLabel">Dauer</span>
-          <div class="step" role="group" aria-labelledby="lenLabel"><button class="key icon" id="btnShorter" aria-label="Akkord kürzer"><svg class="i" aria-hidden="true"><use href="#i-minus"/></svg></button><output id="valLen"></output><button class="key icon" id="btnLonger" aria-label="Akkord länger"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg></button></div></div>
-      </div>
+      <div class="song-only views" role="group" aria-label="Darstellung"><button class="key mid" id="btnNotes">Klaviernoten</button><button class="key mid" aria-pressed="true">Liedblatt</button></div>
       <div class="song-only sets">
         <div class="set"><span id="keyLabel">Tonart</span>
           <div class="step" role="group" aria-labelledby="keyLabel"><button class="key icon" id="btnDown" aria-label="Halbton tiefer"><svg class="i" aria-hidden="true"><use href="#i-minus"/></svg></button><output id="valKey"></output><button class="key icon" id="btnUp" aria-label="Halbton höher"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg></button></div></div>
         <button class="key two" id="btnCapo" hidden><span id="capoDo"></span><small id="capoSay"></small></button>
         <div class="set"><span id="tempoLabel">Tempo</span>
           <div class="step" role="group" aria-labelledby="tempoLabel"><button class="key icon" id="btnSlower" aria-label="Langsamer"><svg class="i" aria-hidden="true"><use href="#i-minus"/></svg></button><output id="valTempo"><span class="g" aria-hidden="true">♩</span><b id="valBpm"></b></output><button class="key icon" id="btnFaster" aria-label="Schneller"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg></button></div></div>
+      </div>
+      <details class="song-only more">
+        <summary>Mehr</summary>
+        <div class="sets">
+        <div class="set"><span id="lenLabel">Dauer</span>
+          <div class="step" role="group" aria-labelledby="lenLabel"><button class="key icon" id="btnShorter" aria-label="Akkord kürzer"><svg class="i" aria-hidden="true"><use href="#i-minus"/></svg></button><output id="valLen"></output><button class="key icon" id="btnLonger" aria-label="Akkord länger"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg></button></div></div>
+        <button class="key two" id="btnTap"><span id="tapDo">Mitklopfen</span><small id="tapSay"></small></button>
         <button class="key" id="btnSound" aria-pressed="false">Begleitung hören</button>
         <button class="key" id="btnSpelling" aria-pressed="false" title="Deutsche Schreibweise: H und B statt B und B♭">H statt B</button>
-        <button class="key two" id="btnTap"><span id="tapDo">Mitklopfen</span><small id="tapSay"></small></button>
-      </div>
+        <button class="key" id="btnOther">Anderes Lied</button>
+        </div>
+      </details>
     </div>
     <div class="p-main">
       <button class="key lit main mid paste-only" id="btnTake" disabled>Übernehmen</button>
       <button class="key lit main mid song-only" id="btnRun"><svg class="i" aria-hidden="true"><use id="runIcon" href="#i-play"/></svg><span id="runText">Loslaufen</span></button>
-      <button class="key song-only" id="btnOther">Anderes Lied</button>
     </div>
   </nav>
 

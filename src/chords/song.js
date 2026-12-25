@@ -17,6 +17,21 @@ export function steps(song) {
   return out;
 }
 
+/** Halbtöne verschieben und dabei zwischen fünf tiefer und sechs höher bleiben */
+export const turnKey = (semitones, by) => ((semitones + by + 17) % 12) - 5;
+
+/**
+ * Das gelesene Lied, so wie es gespeichert wird.
+ * @param {object} best   Ergebnis von bestOf (sheet.js)
+ * @param {object} [old]  das Lied, dessen Text geändert wurde: Titel, Längen und Einstellungen bleiben
+ */
+export function newEntry({ text, song, lines, kinds, doubts }, old) {
+  return {
+    ...(old?.pattern && { pattern: old.pattern }), id: old?.id || crypto.randomUUID(), title: old?.title || song.title || firstWords(song), raw: text, lines, kinds, doubts, given: {}, picks: {},
+    song: old ? keepBeats(old.song, song) : song, semitones: old?.semitones || 0, german: old?.german ?? song.german, bpm: old?.bpm || song.bpm || 90, ...(old?.bpmSet && { bpmSet: true }),
+  };
+}
+
 const same = (a, b) => a.text.trim() === b.text.trim() && a.chords.map((c) => c.name).join(' ') === b.chords.map((c) => c.name).join(' ');
 /** Länge setzen, und zwar in jeder Zeile, die genauso lautet: Der Refrain muss nur einmal stimmen. */
 export function setBeats(song, line, chord, beats) {

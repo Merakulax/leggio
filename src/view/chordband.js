@@ -11,7 +11,7 @@
  * @property {number} sp  Abstand zweier Notenlinien
  * @property {number} top @property {number} bottom  äußere Notenlinien @property {number[]|null} gap  zwischen den Händen
  * @property {number[]} room  so weit darf ein Name nach oben und unten @property {number} left @property {number} right
- * @property {{mi:number, x0:number, x1:number, at?:(beat:number)=>number}[]} bars
+ * @property {{mi:number, x0:number, x1:number, from?:number, at?:(beat:number)=>number}[]} bars  from = Ende eines Kopfes im Takt
  * @property {(x0:number, y0:number, x1:number, y1:number)=>boolean} hit
  */
 import { chordName, pitchClass } from '../score/chords.js';
@@ -141,9 +141,9 @@ export class ChordBand {
     const m = this.measures[bar.mi];
     if (!this.places.has(bar.mi)) this.places.set(bar.mi, beatPlaces(m));
     const { of, first } = this.places.get(bar.mi);
-    if (bar !== line.bars[0]) return bar.x0 + of(beat) * (bar.x1 - bar.x0);
+    if (bar !== line.bars[0] && bar.from === undefined) return bar.x0 + of(beat) * (bar.x1 - bar.x0);
     // Am Zeilenanfang stehen Schlüssel und Vorzeichen im Takt, mal mitgezählt, mal nicht: ab ihrem Ende rechnen
-    const from = Math.max(line.left, bar.x0) + line.sp * 1.4;
+    const from = Math.max(bar === line.bars[0] ? line.left : bar.x0, bar.from ?? bar.x0) + line.sp * 1.4;
     return from + ((of(beat) - first) / (1 - first)) * (bar.x1 - from);
   }
 

@@ -6,13 +6,13 @@
  * aus. Was die Tasten bewirken, steht in app.js.
  *
  *   data-activity  play | practice | write   was du gerade tust (kommt von app.js)
- *   data-deck      home | listen | write | jump | tempo | view | chords | here | range | more   Mitte des Pults
+ *   data-deck      home | listen | write | jump | tempo | view | chords | song | here | range | more   Mitte des Pults
  *   data-main      listen | done | back | read | ''                                    die Haupttaste
  */
 
 import { tr } from '../i18n.js';
 
-const DECKS = { jump: 'btnMeasure', tempo: 'btnTempo', view: 'btnView', chords: 'btnHarmony', here: 'btnHere', range: 'btnRange' }; // Deck → Taste, die es öffnet
+const DECKS = { jump: 'btnMeasure', tempo: 'btnTempo', view: 'btnView', chords: 'btnHarmony', song: 'btnSong', here: 'btnHere', range: 'btnRange' }; // Deck → Taste, die es öffnet
 
 /**
  * @param {object} app
@@ -99,6 +99,7 @@ export function createPult(app) {
   $('#btnTempo').onclick = () => toggle('tempo');
   $('#btnView').onclick = () => toggle('view');
   $('#btnHarmony').onclick = () => toggle('chords');
+  $('#btnSong').onclick = () => toggle('song');
   $('#btnListenSetup').onclick = () => openDrawer(!drawer);
   $('#btnTitle').onclick = () => (more === 'piece' ? closeMore() : openMore('piece'));
   $('#btnApp').onclick = () => (more && more !== 'piece' ? closeMore() : openMore('app'));

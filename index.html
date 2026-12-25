@@ -92,6 +92,8 @@
 
     <!-- Spielen und Üben -->
     <div class="deck" data-for="listen">
+      <div class="g2 song-only host-side" role="group" aria-label="Darstellung"><button class="key mid" aria-pressed="true">Klaviernoten</button><button class="key mid" id="btnSongText" title="Der Text mit den Akkorden, jeder Griff einmal oben">Liedblatt</button></div>
+      <div class="g2 song-only host-side"><button class="key mid" id="btnHearSong" aria-pressed="false"><span id="hearText">Vorspielen</span></button><button class="key two" id="btnSong" title="Tonart und Begleitung" aria-pressed="false"><span>Tonart</span><small id="songText"></small></button></div>
       <p class="say no-score">Nur das Bild der Noten. Eingelesen kann Leggio mithören und umblättern.</p>
       <button class="key two score-only play-only" id="btnAutoTurn" title="Automatisch umblättern"><span>Umblättern</span><small id="autoText">von selbst</small></button>
       <div class="practice-only score-only stack">
@@ -229,6 +231,16 @@
         <button class="key two" id="btnChordsAsk"><span>Genau bestimmen</span><small id="chordsAskText"></small></button>
       </div>
       <p class="say" id="chordsSay" role="status"></p>
+    </div>
+
+    <!-- Eingefügtes Lied: Tonart und wie die rechte Hand die Griffe spielt -->
+    <div class="deck" data-for="song">
+      <button class="key quiet back" data-back><svg class="i s" aria-hidden="true"><use href="#i-back"/></svg>Lied</button>
+      <p class="say">Tonart</p>
+      <div class="step"><button class="key mid" id="btnKeyDown" aria-label="Halbton tiefer"><svg class="i" aria-hidden="true"><use href="#i-minus"/></svg></button><span class="cell" id="songKey"></span><button class="key mid" id="btnKeyUp" aria-label="Halbton höher"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg></button></div>
+      <p class="say">Rechte Hand</p>
+      <div class="stack" role="group" aria-label="Rechte Hand"><button class="key" data-pattern="held">Griff liegt</button><button class="key" data-pattern="beats">In Vierteln</button><button class="key" data-pattern="broken">Gebrochen</button></div>
+      <p class="say">Ohne Angabe dauert jeder Akkord einen Takt. Ändern geht im Liedblatt unter „Mehr“.</p>
     </div>
 
     <!-- Hier bin ich -->
