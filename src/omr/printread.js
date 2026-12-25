@@ -421,8 +421,10 @@ function ties(drafts, sorted) {
     const next = drafts.get(mi + 1), same = next && next.pm.page === pm.page && next.pm.system === pm.system;
     const left = headsOf(mi), pool = same ? [...left, ...headsOf(mi + 1)] : left;
     const flat = marks.filter((k) => k.type === 'curve' && !seen.has(k) && Math.abs(k.y1 - k.y) < 0.6 * s).sort((a, b) => a.x - b.x || a.y - b.y);
-    const from = (k) => (o) => Math.abs(k.y - o.h.y) < 1.4 * s && k.x > o.h.x - 0.6 * s && k.x < o.h.right + 1.6 * s;
-    const to = (k) => (o) => Math.abs(k.y1 - o.h.y) < 1.4 * s && k.x1 < o.h.x + 0.6 * s && k.x1 > o.h.left - 1.6 * s;
+    // Stehen im Akkord Köpfe versetzt (Sekunden), beginnen und enden alle seine Bögen neben dem äußersten Kopf
+    const right = (o) => Math.max(...o.c.heads.map((h) => (h.staff === o.h.staff ? h.right : -Infinity))), leftEdge = (o) => Math.min(...o.c.heads.map((h) => (h.staff === o.h.staff ? h.left : Infinity)));
+    const from = (k) => (o) => Math.abs(k.y - o.h.y) < 1.4 * s && k.x > o.h.x - 0.6 * s && k.x < right(o) + 1.6 * s;
+    const to = (k) => (o) => Math.abs(k.y1 - o.h.y) < 1.4 * s && k.x1 < o.h.x + 0.6 * s && k.x1 > leftEdge(o) - 1.6 * s;
     /** Mögliche Notenpaare für einen Bogen mit ihren Kosten. */
     const options = (k) => {
       const list = [], b = pool.filter(to(k));
@@ -431,7 +433,7 @@ function ties(drafts, sorted) {
         const gap = q.h.mi === mi ? q.c.t - (p.c.t + p.c.q) : q.c.t + (drafts.get(mi).sol.end - (p.c.t + p.c.q));
         if (Math.abs(gap) > EPS || q.c.t + (q.h.mi - mi) * 1000 <= p.c.t) continue;
         const side = k.up ? p.h.y - k.y : k.y - p.h.y; // Bogen oben: Enden über dem Kopf
-        list.push({ k, p, q, cost: Math.abs(side - 0.5 * s) + 0.3 * (Math.abs(k.x - p.h.right) + Math.abs(k.x1 - q.h.left)) });
+        list.push({ k, p, q, cost: Math.abs(side - 0.5 * s) + 0.3 * (Math.abs(k.x - right(p)) + Math.abs(k.x1 - leftEdge(q))) });
       }
       return list.sort((x, y) => x.p.h.y - y.p.h.y);
     };
@@ -455,8 +457,9 @@ function ties(drafts, sorted) {
       const a = left.filter(from(k)), b = pool.filter(to(k));
       // Bogen bis zum Zeilenende oder vom Zeilenanfang
       const end = !same && k.x1 > pm.box.x1 - 2.5 * s && a.length;
-      const begin = k.x < pm.box.x0 + 40 * s && b.length && !a.length && !drafts.get(mi - 1)?.pm.box === false && (drafts.get(mi - 1)?.pm.system !== pm.system || drafts.get(mi - 1)?.pm.page !== pm.page);
-      if (end) { openEnds.push({ mi, dir: 'out', heads: a.map((o) => o.h), k, s }); seen.add(k); } else if (begin) { openEnds.push({ mi, dir: 'in', heads: b.map((o) => o.h), k, s }); seen.add(k); }
+      const here = b.filter((o) => o.h.mi === mi); // Bögen des nächsten Takts kommen erst dort dran
+      const begin = k.x < pm.box.x0 + 40 * s && here.length && !a.length && !drafts.get(mi - 1)?.pm.box === false && (drafts.get(mi - 1)?.pm.system !== pm.system || drafts.get(mi - 1)?.pm.page !== pm.page);
+      if (end) { openEnds.push({ mi, dir: 'out', heads: a.map((o) => o.h), k, s }); seen.add(k); } else if (begin) { openEnds.push({ mi, dir: 'in', heads: here.map((o) => o.h), k, s }); seen.add(k); }
     }
   }
   const outs = openEnds.filter((o) => o.dir === 'out'), ins = openEnds.filter((o) => o.dir === 'in');

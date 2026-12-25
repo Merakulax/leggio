@@ -157,6 +157,28 @@ test('Haltebogen über den Zeilenwechsel, auch wenn nur die Hälfte am Zeilenend
   assert.ok(comparePrintReadings(xml, extractNotes(xml), reads, checkRhythm(xml)).every((r) => r.same));
 });
 
+// Zwei Takte in einem System, x ab 0 und ab 500
+const oneLine = [{ staves: [row(100)], systems: [{ x0: 0, x1: 1000, top: 100, bottom: 140, spacing: S, staffIdx: [0] }] }];
+const inLine = [0, 1].map((i) => ({ measureIndex: i, page: 1, system: 0, box: { x0: 500 * i, x1: 500 * (i + 1), top: 100, bottom: 140 }, status: 'ok', staves: [row(100)], notes: [] }));
+const lines5 = [0, 10, 20, 30, 40].map((d) => line(0, 100 + d, 1000, 100 + d)), treble = { type: 'clef', sign: 'G', line: 2, octaveChange: 0, x: 5, y: 130, w: 20, size: 40 };
+
+test('Haltebogen im zweiten Takt einer neuen Zeile geht nicht an deren ersten Takt verloren', () => {
+  const three = TWO.replace('</part>', `<measure number="3" width="800">${q('C') + q('C') + q('E') + q('F')}</measure></part>`);
+  const pages3 = [{ staves: twoPages[0].staves, systems: [twoPages[0].systems[0], { ...twoPages[0].systems[1], x1: 1000 }] }];
+  const placed3 = [twoPlaced[0], ...[[0, 200], [200, 1000]].map(([x0, x1], i) => ({ ...twoPlaced[1], measureIndex: i + 1, box: { x0, x1, top: 300, bottom: 340 } }))];
+  const third = [15, 15, 5, 0].flatMap((d, i) => [head(300 + 100 * i, 300 + d), down(300 + 100 * i, 300 + d)]);
+  const reads = readPrint(extractNotes(three), pages3, placed3, [[...bar(100, [15, 10, 5, 0]), ...bar(300, []), ...[0, 10, 20, 30, 40].map((d) => line(500, 300 + d, 1000, 300 + d)), head(100, 300, 'whole'), ...third, curve(310, 309, 390, 309)]]);
+  assert.match(readingToText(reads[2].reading), /C5\/4~ ~C5\/4 E5\/4 F5\/4/);
+});
+
+test('Haltebögen am Akkord mit versetztem Kopf gelten auch für die übrigen Töne', () => {
+  // F4 C5 D5: D5 steht rechts vom Hals, alle drei Bögen beginnen erst hinter ihm
+  const chord = (x) => [{ type: 'line', x: x + 6, y: 135, x1: x + 6, y1: 75, w: 0, h: 60 }, head(x, 135), head(x, 115), head(x + 12, 110)];
+  const glyphs2 = [[...lines5, treble, ...chord(100), ...chord(200), head(300, 105), down(300, 105), head(400, 100), down(400, 100), curve(125, 108, 191, 108), curve(125, 119, 191, 119, false), curve(125, 139, 191, 139, false)]];
+  const reads = readPrint(extractNotes(TWO), oneLine, [inLine[0]], glyphs2);
+  assert.match(readingToText(reads[0].reading), /\[F4~ C5~ D5~\]\/4 \[~F4 ~C5 ~D5\]\/4/);
+});
+
 test('Ohne lesbare Bögen in der PDF bleiben die Bindebögen der Partitur', () => {
   const reads = readPrint(extractNotes(TWO), twoPages, twoPlaced, twoBars());
   assert.deepEqual(bowsIn(applyPrintReadings(TWO, reads, [0, 1], twoPlaced).xml), ['0:0:0(0:0:1']);
