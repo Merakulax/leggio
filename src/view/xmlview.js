@@ -8,6 +8,7 @@
 
 import { Pager } from './pager.js';
 import { tr } from '../i18n.js';
+import { readChord } from '../score/chords.js';
 
 const OSMD_URL = new URL('../../vendor/osmd/opensheetmusicdisplay.min.js', import.meta.url).href;
 const UNIT = 10;     // OSMD: 1 Einheit = 10 px bei Zoom 1
@@ -103,6 +104,7 @@ export class XmlView {
       // Lied aus Text und Akkorden: unter einem Ton stehen ganze Satzteile, die ragten sonst in den nächsten Takt
       rules.LyricOverlapAllowedIntoNextMeasure = 0;
       rules.MaximumLyricsElongationFactor = 6;
+      rules.ChordSymbolYOffset = 0.9; // Luft für die antippbaren Akkordnamen zwischen „Strophe 1“ und den Noten
     }
     await this.osmd.load(source, title);
     this.render();
@@ -490,6 +492,14 @@ export class XmlView {
     });
   }
 
+  /** Gedruckte Akkordnamen ausblenden, solange die antippbaren (chordband.js) sie ersetzen. Unlesbares und N.C. bleiben stehen. */
+  replaceChords(on) {
+    for (const sheet of this.sheets) {
+      for (const n of sheet.svg.querySelectorAll('.osmd-chord-symbol')) n.classList.toggle('replaced', on && !!readChord(n.textContent)?.root);
+      sheet.boxes = null; // wo jetzt Platz ist
+    }
+  }
+
   /** Zeilen für die Akkordnamen, wie in pdfview.js. @returns {import('./chordband.js').Line[]} */
   chordLines() {
     return this.pages.flatMap((p, i) => {
@@ -511,7 +521,7 @@ export class XmlView {
   /** Rahmen um alles Gezeichnete einer Seite, einmal je Satz gemessen. */
   _boxes(sheet) {
     const k = this._k;
-    sheet.boxes ||= [...sheet.svg.querySelectorAll('path, rect, text')].map((n) => { const b = n.getBBox(); return { x: b.x * k, y: b.y * k, w: b.width * k, h: b.height * k }; }).filter((b) => b.w + b.h > 0);
+    sheet.boxes ||= [...sheet.svg.querySelectorAll('path, rect, text')].filter((n) => !n.closest('.replaced')).map((n) => { const b = n.getBBox(); return { x: b.x * k, y: b.y * k, w: b.width * k, h: b.height * k }; }).filter((b) => b.w + b.h > 0);
     return sheet.boxes;
   }
 

@@ -477,6 +477,7 @@ body.no-highlight .hl-layer { display: none; }
 
 /* Akkordnamen (src/view/chordband.js); die Griffkarte dazu steht in griffkarte.css */
 .grip-card .say { margin: 0; padding: 0; }
+.osmd-chord-symbol.replaced { display: none; }
 .chord-layer { position: absolute; inset: 0; pointer-events: none; font-family: var(--font); }
 .chord { position: absolute; padding: 0; border: 0; background: none; color: var(--annot); font: 600 1em/1.2 var(--font); white-space: nowrap; border-radius: 3px; cursor: pointer; pointer-events: auto; text-shadow: 0 0 2px var(--paper), 0 0 3px var(--paper), 0 0 4px var(--paper); }
 .chord::after { content: ""; position: absolute; inset: -9px -5px; }
