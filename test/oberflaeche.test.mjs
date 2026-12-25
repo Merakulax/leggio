@@ -42,3 +42,25 @@ test('Alle Symbole und Schriften liegen bei', () => {
   assert.deepEqual([...new Set([...code.matchAll(/href="#(i-[\w-]+)"/g)].map((m) => m[1]))].filter((id) => !symbols.includes(id)), []);
   for (const [, path] of read('styles.css').matchAll(/url\("(vendor\/[^"]+)"\)/g)) assert.ok(readFileSync(new URL(`../${path}`, import.meta.url)).length > 1000, path);
 });
+
+test('Pult: Schublade, Deck und die beiden Seiten sind nie gleichzeitig offen', async () => {
+  const el = () => { const names = new Set(); return {
+    dataset: {}, setAttribute() {}, addEventListener() {}, querySelectorAll: () => [],
+    classList: { toggle: (n, on) => (on ? names.add(n) : names.delete(n)), contains: (n) => names.has(n) },
+  }; };
+  const found = new Map(), body = el();
+  body.dataset.view = 'pdf';
+  globalThis.document = { body, documentElement: {}, querySelector: (s) => found.get(s) || found.set(s, el()).get(s), querySelectorAll: () => [] };
+  try {
+    const { createPult } = await import('../src/ui/pult.js');
+    const pult = createPult({ onDeck() {}, onDrawer() {}, onMore() {}, onJump() {} });
+    const open = () => [pult.deck && 'deck', pult.drawer && 'drawer', pult.more && 'more'].filter(Boolean);
+    const steps = { deck: () => pult.show('range'), drawer: () => pult.openDrawer(true), more: () => pult.openMore('piece') };
+    for (const a in steps) for (const b in steps) {
+      steps[a](); steps[b]();
+      assert.deepEqual(open(), [b], `${a}, dann ${b}`);
+    }
+    assert.ok(pult.close());
+    assert.deepEqual(open(), []); // sonst taucht es beim nächsten Stück wieder auf
+  } finally { delete globalThis.document; }
+});

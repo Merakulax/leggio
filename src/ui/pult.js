@@ -47,6 +47,7 @@ export function createPult(app) {
 
   function show(name) {
     if (more) closeMore();
+    if (name && drawer) openDrawer(false); // hochkant verdeckt sie die Noten, auf die man gleich tippt
     if (deck === name) return;
     const before = deck;
     deck = name;

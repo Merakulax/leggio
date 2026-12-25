@@ -441,8 +441,8 @@ export class XmlView {
   }
 
   /** Übebereich zeigen, wie in pdfview.js: was davor und danach kommt, liegt unter einem Schleier. */
-  setRange(range) {
-    if (String(range) === String(this.range)) return;
+  setRange(range, force = false) {
+    if (!force && String(range) === String(this.range)) return;
     this.range = range || null;
     this._drawRange();
   }

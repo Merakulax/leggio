@@ -782,9 +782,9 @@ export class PdfView {
     layer.classList.toggle('uncertain', !!info?.uncertain);
   }
 
-  /** Übebereich zeigen: was davor und danach kommt, liegt unter einem Schleier. null = ganzes Stück. */
-  setRange(range) {
-    if (String(range) === String(this.range)) return;
+  /** Übebereich zeigen: was davor und danach kommt, liegt unter einem Schleier. null = ganzes Stück, force = neu beschriften. */
+  setRange(range, force = false) {
+    if (!force && String(range) === String(this.range)) return;
     this.range = range || null;
     this._drawRange();
   }

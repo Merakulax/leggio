@@ -362,10 +362,17 @@ body.listening .meter { display: block; }
 @media (max-aspect-ratio: 1/1) and (max-width: 1000px) { .host-side.act { display: none !important; } }
 @media (max-aspect-ratio: 1/1) and (max-width: 720px) {
   .p-head .title > span, .now.score-only { display: none; }
+  body .p-head .title { flex: none; width: 40px; padding: 0; justify-content: center; } /* statt des Namens nur der Pfeil */
+  body .p-head .title .i { display: block; }
   .act { padding: 4px 8px; font-size: 14px; }
   .p-main { min-width: 104px; }
   .main { padding: 4px 8px; }
   .p-head { max-width: none; }
+  /* Was nicht passt, lässt sich zur Seite wischen, statt unter den Pfeilen zu liegen */
+  .deck[data-for="listen"] { overflow-x: auto; scrollbar-width: none; }
+  .deck[data-for="listen"] > * { flex: none; }
+  .p-pages { grid-template-columns: 44px 44px; }
+  .p-pages .cell { display: none; }
 }
 
 /* Ruhe: beim Spielen bleibt nur die Stelle stehen. Der Platz bleibt, die Noten rücken nicht. */
@@ -698,6 +705,7 @@ body.tablet.offline .tablet-wait { display: none; }
 .toast.error { box-shadow: 0 0 0 1.5px var(--bad); }
 @keyframes toast-in { from { opacity: 0; transform: translateY(6px); } }
 .loading::after { content: "Lade …"; position: fixed; left: calc(50% + var(--pult-w) / 2); top: 50%; transform: translate(-50%, -50%); padding: 12px 24px; border-radius: 4px 4px 8px 8px; background: var(--key); z-index: 80; }
+html[lang="en"] .loading::after { content: "Loading …"; }
 .drop-overlay { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; background: rgba(14, 13, 12, 0.72); box-shadow: inset 0 0 0 4px var(--light); font: 400 32px/1.3 var(--serif); pointer-events: none; }
 
 /* ---------- PDF: Zeilen (Takte neu umbrochen) ---------- */

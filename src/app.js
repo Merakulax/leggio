@@ -714,7 +714,7 @@ function updateDebug() {
   const esc = (t) => String(t).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]);
   add(tr('Ansicht'), v ? `${S.kind}${S.kind === 'pdf' ? tr` · ${v.continuous ? tr('Zeilen') : v.fit === 'width' ? tr('Breite') : tr('Höhe')} · ${pagesText(v.spreadCount || 1)} · Zoom ${(v.zoom || 1).toFixed(2)}` : ''}` : '–');
   if (S.kind === 'pdf') {
-    add(tr('Takt-Layout'), esc(S.layoutStatus === 'ready' ? describeLayout(S.layout) : S.layoutStatus === 'searching' ? tr`wird gesucht … ${Math.round((S.layoutProgress || 0) * 100)} %` : S.layoutStatus === 'failed' ? tr`nicht gefunden ${S.layoutError || ''}` : tr('keins')));
+    add(tr('Takt-Layout'), esc(S.layoutStatus === 'ready' ? describeLayout(S.layout) : S.layoutStatus === 'searching' ? tr`wird gesucht … ${Math.round((S.layoutProgress || 0) * 100)} %` : S.layoutStatus === 'failed' ? tr`nicht gefunden ${said(S.layoutError)}` : tr('keins')));
     if (S.layout?.log?.length) add(tr('Zuordnung'), esc(S.layout.log.slice(0, 3).map(said).join(' · ')));
     add(tr('Seitenanfänge'), esc((S.doc?.pageMap || []).map((p) => `S.${p.page}:T.${measureLabel(p.firstMeasureIndex)}`).join(' ')));
   }
@@ -937,7 +937,7 @@ function updateFollowUi(force = false) {
   if (!TABLET) S.ask = S.listening ? S.follower?.suggestion ?? -1 : -1;
   updateActivity();
   $('#btnRangeOff').hidden = !S.range;
-  S.view?.setRange?.(rangeFrom == null ? S.range : [rangeFrom, rangeFrom]);
+  S.view?.setRange?.(rangeFrom == null ? S.range : [rangeFrom, rangeFrom], force);
   followPanel.update({
     mode: followMode(), range: S.range, ask: S.ask, measure: S.state?.measureIndex ?? 0, force,
     askMeasure: S.ask >= 0 ? S.score?.performance[S.ask]?.measureIndex ?? 0 : 0,
@@ -1088,7 +1088,7 @@ function updateStatus() {
     passShown = st.perfIndex;
     const passes = passesOf(S.score, st.measureIndex);
     setText($('#passText'), passes.length > 1 ? passes.findLast((p) => p.perfIndex <= st.perfIndex)?.label || '' : '');
-  }
+  } else if (!st || !S.score) { passShown = -1; setText($('#passText'), ''); }
   updateFollowUi();
   $('#stateMore').hidden = !(S.listening && S.heardNote);
   setText($('#statConf'), `${Math.round((st?.confidence ?? 0) * 100)} %`);

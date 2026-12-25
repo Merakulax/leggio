@@ -248,7 +248,13 @@ export function createHost(app) {
     jumped() { jump++; sendState(); },
     docChanged,
     note(text, error = false) { if (tablets) link?.send({ t: 'note', text, error }); },
-    async openPanel() { await refresh(); if (status?.running && !status.pairing) await act('/pair'); else { renderPanel(); renew(); } },
+    /** Koppeln nur anbieten, solange das Panel wirklich zu sehen ist: jeder Code öffnet das Heimnetz für fünf Minuten. */
+    async openPanel() {
+      if (!panelShown()) return;
+      await refresh();
+      if (!panelShown()) return;
+      if (status?.running && !status.pairing) await act('/pair'); else { renderPanel(); renew(); }
+    },
     get debug() { return { id, pieceId, published, tablets, outbox: sync.outbox.length }; },
   };
 }

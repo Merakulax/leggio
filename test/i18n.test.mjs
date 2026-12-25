@@ -18,6 +18,14 @@ test('Jeder Text ist übersetzt, keine Übersetzung ist übrig („node tools/te
 
 test('Kein deutscher Text geht an tr vorbei', () => assert.deepEqual(unwrapped(), []));
 
+test('Auch Texte im Stylesheet haben eine englische Fassung', () => {
+  const css = readFileSync(new URL('../styles.css', import.meta.url), 'utf8');
+  const rules = [...css.matchAll(/^([^{}\n]+)\{[^{}]*content: "[^"]*[a-zäöüß]{2}[^"]*"/gim)].map((m) => m[1].trim());
+  const german = rules.filter((r) => !r.startsWith('html[lang="en"] '));
+  assert.ok(german.length);
+  for (const r of german) assert.ok(rules.includes(`html[lang="en"] ${r}`), r);
+});
+
 test('Kein Text steht doppelt im Wörterbuch', () => {
   const keys = [...readFileSync(new URL('../src/i18n.en.js', import.meta.url), 'utf8').matchAll(/^ {2}('(?:\\.|[^'\\])*'):/gm)].map((m) => m[1]);
   assert.ok(keys.length > 1000);
