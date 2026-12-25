@@ -123,19 +123,20 @@ ist eine krumme Notation okay. Entscheidend ist, ob das Mitlesen beim Spielen fu
 
 ### E. Noten einlesen mit eigenem PDF (das Wichtigste)
 Im Regal unter einer PDF „Einlesen“ klicken.
-Oben rechts sollte „Audiveris bereit“ stehen.
-Falls nicht: Einstellungen → Pfad zur `Audiveris.exe` (meist `C:\Program Files\Audiveris\Audiveris.exe`).
+Hinter dem Zahnrad sollte „Audiveris bereit“ stehen.
+Falls nicht: dort den Pfad zur `Audiveris.exe` (meist `C:\Program Files\Audiveris\Audiveris.exe`).
 
 Bitte **drei Sorten** PDF testen, je eins:
 1. sauberer Verlagsdruck oder Notensatzprogramm,
 2. Scan (IMSLP oder Kopie),
-3. Real-Book- bzw. Handschrift-Stil („Notenbild“ auf Real-Book stellen, notfalls „Handschrift: von Claude abschreiben lassen“).
+3. Real-Book- bzw. Handschrift-Stil („Was für Noten sind das?“ auf Real-Book stellen, dann bietet die gelbe Taste „Von Claude abschreiben lassen“ an).
 
-Ablauf: „Noten erkennen (Audiveris)“ (10–60 s pro Seite) → Overlay ansehen (Blinken mit **B**,
-Zoom mit „Seite“/„Breite“/−/+ bzw. Tasten W und 0) → Taktgerüst prüfen (Takte, Wiederholungen,
-Volten) → Prüfliste mit **N** durchgehen → optional KI-Prüfung „Diese Seite“ → korrigieren →
-„Speichern und in Leggio öffnen“ → spielen. Danach liegt `<name>.musicxml` neben der PDF im
+Ablauf: immer der gelben Taste nach. „Noten erkennen“ (10–60 s pro Seite) → „… Takte nach der PDF korrigieren“, wenn
+Leggio das anbietet → Prüfliste mit **N** durchgehen (Blinken mit **B**, Zoom mit −/+ bzw. Tasten W und 0) →
+freiwillig „Claude prüfen lassen“, „Diese Seite“ → „Weiter: Übernehmen“ → Spielreihenfolge mit dem Druck vergleichen →
+„In Leggio öffnen“ → spielen. Danach liegt `<name>.musicxml` neben der PDF im
 Noten-Ordner, und im Regal steht jetzt „mit Noten“. Nachbessern: Stück öffnen → „Prüfen“.
+Von vorn: in Schritt 2 „Neu erkennen“.
 
 Darauf achten:
 - Sitzen die Taktkästen richtig (Seite ↔ Takt)? Achtung bei Klaviersatz mit langen Notenhälsen:
@@ -146,7 +147,7 @@ Darauf achten:
   gegen den Druck halten; ein falscher „sicherer“ Vorschlag ist die wichtigste Rückmeldung.
 - Takt bearbeiten (Taste **E**): eine Pause ergänzen, einen Notenwert ändern, einen Akkordton setzen.
   Stimmen die Vorschläge mit „passt“? Ein falsches „passt“ ist die wichtigste Rückmeldung. Auch am Tablet mit Finger und Stift.
-- Korrekturvorschläge (kommen nach der KI-Prüfung von selbst): Zeigen die drei Bilder wirklich
+- Korrekturvorschläge (kommen nach der KI-Prüfung von selbst): Zeigen die Bilder wirklich
   denselben Takt? Stimmt „Nach der Korrektur“ mit dem Druck überein? Einen Vorschlag mit **Enter**
   bestätigen, mit **Strg+Z** zurücknehmen, einen ablehnen. Danach die MusicXML im Noten-Ordner prüfen.
 - Einmal Gründlichkeit „mittel“ und einmal „niedrig“ auf derselben Seite: Wie viele Vorschläge stimmen?
