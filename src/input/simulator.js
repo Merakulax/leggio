@@ -16,6 +16,7 @@
  * Keine DOM-Abhängigkeiten (außer optional AudioContext in playThroughSpeakers).
  */
 
+import { NEUTRAL, dynamicsOf } from '../score/dynamics.js';
 import { normalizeSwing, swingWarp } from '../score/swing.js';
 import { tempoWarp } from '../score/tempomap.js';
 
@@ -45,6 +46,7 @@ const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
  * @typedef {Object} SimOptions
  * @property {number} [tempoBpm]        Standard: score.tempoBpm || 100
  * @property {{style?:string, ratio?:number}} [swing]  Spielweise statt der gedruckten, siehe score/swing.js
+ * @property {boolean} [flat=false]     p, f, Akzente, Staccato und Pedal der Partitur auslassen
  * @property {boolean} [steady=false]   Tempowechsel und Fermaten der Partitur auslassen
  * @property {number} [tempoDrift=0]    relative Zufallsdrift des Tempos pro Schlag (z.B. 0.02)
  * @property {number} [rubato=0]        Amplitude einer langsamen Tempowelle (z.B. 0.15 = ±15 %)
@@ -106,6 +108,7 @@ export class ScoreSimulator {
     const source = o.source || 'sim';
     const legato = o.legato ?? 0.9;
     const vel0 = o.velocity ?? 80;
+    const touch = o.flat ? null : dynamicsOf(sc);
     const out = [];
     if (end <= start) return out;
 
@@ -151,9 +154,11 @@ export class ScoreSimulator {
       const nextDur = Math.max(40, (nextT - on) * legato);
       /** Gehaltene Töne klingen unter den anderen Stimmen weiter */
       const durOf = (p) => {
-        const len = ev.lens?.[ev.pitches.indexOf(p)];
+        const at = ev.pitches.indexOf(p), len = ev.lens?.[at];
         if (!(len > 0)) return nextDur;
-        const full = timeAt(pe.perfBeat + len, i) - on;
+        const share = touch ? touch.share(ev, at) : 1, sounding = len * share, held = touch ? touch.held(ev, at, sounding) : len;
+        const full = timeAt(pe.perfBeat + held, i) - on;
+        if (share < 1 || held > sounding) return Math.max(40, full);
         return Math.max(40, full - (1 - legato) * Math.min(full, 60000 / baseBpm));
       };
       // Vorschläge kurz vor dem Schlag, höchstens über die halbe Zeit seit dem letzten Anschlag
@@ -161,7 +166,7 @@ export class ScoreSimulator {
       graces.forEach((chord, g) => {
         const time = on - step * (graces.length - g);
         for (const pitch of chord) {
-          out.push({ type: 'on', pitch, velocity: Math.round(vel0 * 0.85), time, source, confidence: 1, sim: 'grace' });
+          out.push({ type: 'on', pitch, velocity: clamp(Math.round(0.85 * (touch ? vel0 - NEUTRAL + touch.velocity(ev, 0) : vel0)), 1, 127), time, source, confidence: 1, sim: 'grace' });
           out.push({ type: 'off', pitch, velocity: 0, time: time + step, source, confidence: 1 });
         }
       });
@@ -186,7 +191,7 @@ export class ScoreSimulator {
         }
         if (o.timingJitterMs) time += rnd.normal() * o.timingJitterMs;
         if (audio) time += (o.latencyMs || 0) + rnd.normal() * 12;
-        const velocity = clamp(Math.round(vel0 + rnd.normal() * 8), 1, 127);
+        const velocity = clamp(Math.round(touch ? vel0 - NEUTRAL + touch.velocity(ev, ev.pitches.indexOf(p0)) + rnd.normal() * 4 : vel0 + rnd.normal() * 8), 1, 127);
         const confidence = audio ? Math.round((0.35 + 0.55 * rnd()) * 100) / 100 : 1;
         const e = { type: 'on', pitch: p, velocity, time, source, confidence, perfIndex: i };
         if (tag) e.sim = tag;
@@ -238,14 +243,22 @@ export class ScoreSimulator {
     const old = this.opts.tempoBpm || this.score.tempoBpm || 100;
     const same = JSON.stringify(normalizeSwing(swing)) === JSON.stringify(normalizeSwing(this.opts.swing));
     if (bpm === old && !!steady === !!this.opts.steady && same) return;
-    Object.assign(this.opts, { tempoBpm: bpm, steady, swing: swing && { ...swing } });
+    this._replan({ tempoBpm: bpm, steady, swing: swing && { ...swing } }, old / bpm);
+  }
+
+  /** Laut und leise mitspielen (false) oder alles gleich (true). */
+  setFlat(flat) { if (!!flat !== !!this.opts.flat) this._replan({ flat }, 1); }
+
+  /** Rest neu planen; der Weg bis zum nächsten Anschlag wird mit `stretch` gestreckt. */
+  _replan(opts, stretch) {
+    Object.assign(this.opts, opts);
     if (!this.playing) return;
     // Was schon klingt, wird nicht noch einmal angeschlagen
     const last = this._queue.findLast((e, i) => i < this._qi && e.type === 'on')?.perfIndex ?? -1;
     const next = this._queue.find((e, i) => i >= this._qi && e.type === 'on' && e.perfIndex > last);
     if (!next) return; // der letzte Anschlag klingt nur noch aus
     this.opts.startPerfIndex = next.perfIndex;
-    this.start(Math.max(50, ((next.time - this.now()) * old) / bpm));
+    this.start(Math.max(50, (next.time - this.now()) * stretch));
   }
 
   /** Laufende Wiedergabe an einer anderen Stelle fortsetzen. */

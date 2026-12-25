@@ -27,6 +27,8 @@
     <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
     <symbol id="i-close" viewBox="0 0 24 24"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></symbol>
     <symbol id="i-trash" viewBox="0 0 24 24"><path d="M5 7h14M10 7V4.5h4V7M7 7l.8 12.5h8.4L17 7M10.2 10.5v5.5M13.8 10.5v5.5"/></symbol>
+    <symbol id="i-pen" viewBox="0 0 24 24"><path d="M5 19l1-4L16.5 4.5l3 3L9 18z"/></symbol>
+    <symbol id="i-dots" viewBox="0 0 24 24"><path stroke-width="3" d="M6 12v.1M12 12v.1M18 12v.1"/></symbol>
     <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3.5 7a1.5 1.5 0 0 1 1.5-1.5h4l2 2h8A1.5 1.5 0 0 1 20.5 9v8.5A1.5 1.5 0 0 1 19 19H5a1.5 1.5 0 0 1-1.5-1.5z"/></symbol>
     <symbol id="i-file" viewBox="0 0 24 24"><path d="M6 3.5h8l4.5 4.5v12.5H6zM14 3.5V8h4.5M12 11.5v6M9 14.5h6"/></symbol>
     <symbol id="i-screen" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.8"/><path d="M12 3.2v2.4M12 18.4v2.4M3.2 12h2.4M18.4 12h2.4M5.8 5.8l1.7 1.7M16.5 16.5l1.7 1.7M5.8 18.2l1.7-1.7M16.5 7.5l1.7-1.7"/></symbol>
@@ -70,14 +72,19 @@
       <button class="key quiet icon chip" id="awakeChip" hidden aria-label="Bildschirm"><svg class="i" aria-hidden="true"><use href="#i-screen"/></svg><span class="chip-dot"></span></button>
     </div>
 
-    <div class="p-gap"></div>
+    <!-- Suche und Mappen: im Pult, hochkant über den Stücken (src/ui/regal.js) -->
+    <div class="shelf-nav home-only host-side" id="shelfNav">
+      <div class="search"><svg class="i" aria-hidden="true"><use href="#i-search"/></svg><input type="search" id="shelfSearch" placeholder="Stück suchen" aria-label="Stück suchen" autocomplete="off"></div>
+      <div class="maps" id="shelfMaps"></div>
+    </div>
+    <div class="p-gap" id="shelfNavHome"></div>
 
     <!-- Nachfrage vor einem weiten Sprung, bleibt auch in Ruhe sichtbar; den Inhalt baut src/view/followpanel.js -->
     <div id="jumpAsk" class="ask-jump" hidden role="status"></div>
 
     <!-- Startseite -->
     <div class="deck" data-for="home">
-      <p class="say host-only" id="shelfInfo"></p>
+      <button class="key" id="btnBin" hidden><svg class="i" aria-hidden="true"><use href="#i-trash"/></svg><span>Papierkorb</span><small id="binCount"></small></button>
       <button class="key host-only" id="btnReveal" title="Noten-Ordner im Explorer öffnen"><svg class="i" aria-hidden="true"><use href="#i-folder"/></svg>Ordner öffnen</button>
       <button class="key host-only" id="btnTabletEmpty"><svg class="i" aria-hidden="true"><use href="#i-tablet"/></svg>Tablet verbinden</button>
     </div>
@@ -254,18 +261,23 @@
 
   <!-- Startseite: das Regal -->
   <section id="empty" class="shelf" aria-label="Regal">
-    <div class="shelf-in" id="library">
-      <article class="drop" id="dropCard">
-        <div class="drop-text"><h2>Noten hier hineinziehen</h2><p>PDF, MusicXML oder MIDI. PDF und MusicXML gehen auch zusammen.</p></div>
-        <div class="board"><button class="key lift" id="btnOpenEmpty"><svg class="i" aria-hidden="true"><use href="#i-file"/></svg>Datei öffnen …</button></div>
-      </article>
+    <div class="shelf-in">
+      <header class="shelf-head" id="shelfHead">
+        <div><h1>Dein Regal</h1><p id="shelfInfo"></p></div>
+        <div class="drop" id="dropCard">
+          <svg class="i" aria-hidden="true"><use href="#i-out"/></svg>
+          <div><h2>Noten hier hineinziehen</h2><p>PDF, MusicXML oder MIDI, auch mehrere auf einmal</p></div>
+          <button class="key lift" id="btnOpenEmpty">Datei auswählen …</button>
+        </div>
+      </header>
+      <div id="library"></div>
     </div>
     <p class="tablet-wait">Mit dem Laptop verbunden. Sobald du dort Noten öffnest, stehen sie hier.</p>
     <p class="tablet-off">Keine Verbindung zum Laptop. Läuft Leggio dort, und ist die Tablet-Freigabe an?</p>
   </section>
 
   <!-- Drag-&-Drop-Overlay -->
-  <div id="dropOverlay" class="drop-overlay" hidden><div>Loslassen zum Öffnen</div></div>
+  <div id="dropOverlay" class="drop-overlay" hidden><div id="dropText"></div></div>
 
   <!-- Schublade neben dem Pult: Zuhören einstellen. Schiebt die Noten zur Seite, statt sie zu verdecken. -->
   <aside id="listenPanel" class="drawer" hidden aria-label="Zuhören einstellen">
@@ -306,6 +318,9 @@
       <div class="input" data-for="sim">
         <p class="say">Leggio spielt die Noten selbst ab, zum Ausprobieren ohne Klavier. Das Tempo stellst du oben im Pult ein.</p>
         <label class="key switch"><span>Hörbar abspielen</span><input type="checkbox" id="chkSimSound"></label>
+        <label class="key switch"><span>Laut und leise</span><input type="checkbox" id="chkSimDynamics"></label>
+        <p class="say">Spielt p, f, Crescendo, Akzente, Staccato und Pedal, wie sie in den Noten stehen.</p>
+        <label class="field"><span>Klang</span><select id="selSound"><option value="grand">Konzertflügel</option><option value="epiano">E-Piano</option><option value="plain">Einfach</option></select></label>
         <label class="slide"><span>Lautstärke</span><input type="range" id="rngSimVol" min="0" max="1" step="0.05"><output id="valSimVol"></output></label>
         <label class="slide"><span>Spielfehler</span><input type="range" id="rngSimErr" min="0" max="0.3" step="0.01"><output id="valSimErr"></output></label>
         <label class="field"><span>Ausgabe</span><select id="selOutput" title="Lautsprecher oder Kopfhörer für den Simulator"><option value="">Standard (Windows)</option></select></label>
@@ -412,7 +427,7 @@
         </section>
         <section class="laptop-only" data-topic="folder" id="libSettings">
           <h3>Noten-Ordner</h3>
-          <p class="say">Hier liegen deine PDFs, MusicXML- und MIDI-Dateien. Das Regal zeigt sie an, eingelesene Noten kommen als .musicxml daneben.</p>
+          <p class="say">Hier liegen deine PDFs, MusicXML- und MIDI-Dateien. Das Regal zeigt sie an, Unterordner sind Mappen. Eingelesene Noten kommen als .musicxml daneben. Umbenennen, Verschieben und Löschen im Regal ändern diese Dateien.</p>
           <div class="ask"><input type="text" id="inpLibDir" class="text" placeholder="z. B. C:\Users\…\Documents\Leggio" autocomplete="off" aria-label="Noten-Ordner"><button class="key" id="btnLibDir">Übernehmen</button></div>
         </section>
         <section data-topic="debug">

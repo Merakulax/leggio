@@ -14,7 +14,10 @@
  *   GET  /api/library/file?path Datei aus dem Noten-Ordner
  *   POST /api/library/score?pdf MusicXML als <name>.musicxml neben die PDF legen
  *   POST /api/library/file?ordner&name  neue Datei (PDF, MusicXML, MIDI) hineinlegen, überschreibt nie → { path }
- *   POST /api/library/reveal    Noten-Ordner im Explorer öffnen
+ *   GET  /api/library/hashes    Pfad → SHA-256 jeder PDF im Ordner
+ *   POST /api/library/move      { path, folder?, name? } umbenennen, in einen Unterordner legen → { path }
+ *   POST /api/library/trash     { path } in den Papierkorb → Eintrag; { restore: id } zurück → { path }; { purge: id } endgültig
+ *   POST /api/library/reveal    Noten-Ordner im Explorer öffnen, mit { path } bei dieser Datei
  *   …    /api/tablet…           Freigabe fürs Tablet (tools/tablet.mjs, eigener Port im Heimnetz)
  *
  * Schutz: Server lauscht nur auf 127.0.0.1 und beantwortet nur Host localhost/127.0.0.1/[::1]
@@ -35,7 +38,7 @@ import { randomUUID } from 'node:crypto';
 import { findAudiveris as findAud, runAudiveris as runAud, collectOutput, checkAudiverisPath } from './audiveris.mjs';
 import { homrCommand, mergePages, runHomr } from './homr.mjs';
 import { configDir, loadConfig as readConfig, saveConfig } from './config.mjs';
-import { defaultLibraryDir, listLibrary, readLibraryFile, writeScoreBeside, revealLibrary, validLibraryDir, writeNewFile } from './library.mjs';
+import { defaultLibraryDir, listLibrary, readLibraryFile, writeScoreBeside, revealLibrary, validLibraryDir, writeNewFile, libraryHashes, movePiece, trashPiece, listTrash, restorePiece, purgePiece, revealPiece } from './library.mjs';
 import { VALIDATE_SCHEMA, CORRECT_SCHEMA, CORRECT_SYSTEM, TRANSCRIBE_SCHEMA, validatePrompt, correctPrompt, transcribePrompt, inLanguage, STYLE_HINTS } from './prompts.mjs';
 import { marked, tr } from '../src/i18n.js';
 import { PRESCAN_SCHEMA, PRESCAN_SYSTEM, prescanPrompt, switchesFromFeatures, sanitizeSwitches, SWITCHES } from './prescan.mjs';
@@ -351,7 +354,7 @@ export function createApi(root, { cfgDir = configDir(), tablet = null, anthropic
       }
       if (tablet && (p === '/api/tablet' || p.startsWith('/api/tablet/'))) return await tablet.handleLocal(req, res, url, sendJson);
       const libDir = config.libraryDir || defaultLibraryDir();
-      if (req.method === 'GET' && p === '/api/library') return sendJson(res, 200, await listLibrary(libDir));
+      if (req.method === 'GET' && p === '/api/library') return sendJson(res, 200, { ...await listLibrary(libDir), trash: await listTrash(libDir) });
       if (req.method === 'GET' && p === '/api/library/file') {
         const bytes = await readLibraryFile(libDir, url.searchParams.get('path'));
         if (!bytes) throw httpError(404, 'Datei nicht im Noten-Ordner');
@@ -373,7 +376,28 @@ export function createApi(root, { cfgDir = configDir(), tablet = null, anthropic
         if (!path) throw httpError(400, 'Ungültiger Ordner oder Name');
         return sendJson(res, 200, { path });
       }
-      if (req.method === 'POST' && p === '/api/library/reveal') { await revealLibrary(libDir); return sendJson(res, 200, { ok: true }); }
+      if (req.method === 'GET' && p === '/api/library/hashes') return sendJson(res, 200, await libraryHashes(libDir));
+      if (req.method === 'POST' && (p === '/api/library/move' || p === '/api/library/trash')) {
+        const body = await readJson(req);
+        let out;
+        try {
+          if (p.endsWith('move')) out = await movePiece(libDir, body.path, { folder: body.folder, name: body.name }).then((path) => path && { path });
+          else if (body.restore) out = await restorePiece(libDir, body.restore).then((path) => path && { path });
+          else if (body.purge) out = await purgePiece(libDir, body.purge) && { ok: true };
+          else out = await trashPiece(libDir, body.path);
+        } catch (e) {
+          if (/^(EBUSY|EPERM|EACCES)$/.test(e.code)) throw httpError(409, 'Die Datei ist gerade gesperrt. Ist sie in einem anderen Programm offen?');
+          throw e;
+        }
+        if (!out) throw httpError(400, 'Das geht nicht: Die Datei fehlt, oder der Name ist ungültig.');
+        return sendJson(res, 200, out);
+      }
+      if (req.method === 'POST' && p === '/api/library/reveal') {
+        const { path } = await readJson(req);
+        if (!path) await revealLibrary(libDir);
+        else if (!await revealPiece(libDir, path)) throw httpError(404, 'Datei nicht im Noten-Ordner');
+        return sendJson(res, 200, { ok: true });
+      }
       if (req.method === 'POST' && p === '/api/validate') return sendJson(res, 200, await validate(await readJson(req)));
       if (req.method === 'POST' && p === '/api/correct') return sendJson(res, 200, await correct(await readJson(req)));
       if (req.method === 'POST' && p === '/api/prescan') return sendJson(res, 200, await prescan(await readJson(req)));

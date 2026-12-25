@@ -25,7 +25,7 @@ export const ORTE = [
     ['Ganze Höhe, ganze Breite, Zeilen', 'Ansicht', '', 'view', 'pdf', 'größe einpassen umbrechen'],
     ['Größer und kleiner', 'Ansicht, Strg + Mausrad, zwei Finger', '+ −', 'view', 'piece', 'zoom'],
     ['Ohne Wiederholungen spielen', 'Stücktitel', '', 'topic:piece:repeats', 'score', 'klammer da capo'],
-    ['Mikrofon, MIDI oder Simulator', 'Zuhören einstellen', '', 'listenSetup', 'score host', 'eingabe klavier gerät pegel test empfindlichkeit lautstärke ausgabe lautsprecher spielfehler'],
+    ['Mikrofon, MIDI oder Simulator', 'Zuhören einstellen', '', 'listenSetup', 'score host', 'eingabe klavier gerät pegel test empfindlichkeit lautstärke ausgabe lautsprecher spielfehler klang flügel e-piano forte crescendo pedal'],
   ]],
   ['Eintragen', [
     ['Fingersatz', 'Eintragen, Ziffer wählen, Note antippen', 'G', 'tool:finger', 'piece', 'finger zahl'],
@@ -39,7 +39,9 @@ export const ORTE = [
   ]],
   ['Noten', [
     ['Datei öffnen', 'Regal, oder ins Fenster ziehen', 'O', 'open', 'host', 'pdf musicxml midi laden'],
-    ['Stück löschen', 'Regal, Papierkorb auf der Karte', '', '', 'host', 'entfernen weg neu laden'],
+    ['Stück suchen', 'Regal, Suchfeld', '', 'search', 'host', 'finden titel liste sortieren'],
+    ['Umbenennen, in eine Mappe legen', 'Regal, drei Punkte am Stück', '', '', 'host', 'ordnen ordner verschieben titel name'],
+    ['Stück löschen oder zurückholen', 'Regal, drei Punkte am Stück, Papierkorb', '', '', 'host', 'entfernen weg wiederherstellen'],
     ['Zurück ins Regal', 'oben links im Pult', '', 'close', 'piece host', 'schließen startseite anderes stück'],
     ['Noten einlesen', 'Haupttaste, wenn nur das Bild da ist', '', 'read', 'pdf host', 'erkennen omr audiveris homr teil auszug band album einzelnes stück'],
     ['Prüfen und verbessern', 'Pult: Prüfen', '', 'read', 'pdf host', 'korrigieren fehler claude takte nachbessern'],

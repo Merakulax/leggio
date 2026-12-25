@@ -24,6 +24,7 @@ Follower kennt nur `NoteEvent`s und weiß über `source`/`confidence`, wie sehr 
 | `src/input/audio.js` | Mikrofon → AudioNoteDetector → NoteEvents | Pipeline |
 | `src/input/detector.js` | `AudioNoteDetector`, rein rechnend, in Node testbar | Pipeline |
 | `src/input/simulator.js` | spielt ein Score-Modell als NoteEvents ab (Tempo, Fehler) | Pipeline |
+| `src/score/dynamics.js` | Laut und leise, Akzente, Staccato, Pedal für den Simulator | Following |
 | `src/score/swing.js` | Swing: Angaben lesen, Zeitachse für den Simulator | Following |
 | `src/score/tempomap.js` | Tempowechsel und Fermaten → Zeitachse für den Simulator | Following |
 | `src/score/passes.js` | Durchgänge eines Takts, Ablauf ohne Wiederholungen | Following |
@@ -39,7 +40,9 @@ Follower kennt nur `NoteEvent`s und weiß über `source`/`confidence`, wie sehr 
 | `src/annot/*` | Fingersätze, Notizen, Stift-Striche, Rückgängig, Speicherung | UI |
 | `src/ui/pult.js` | das Pult: was die eine Leiste gerade zeigt, Schublade „Zuhören“, Seiten hinter Stücktitel und Zahnrad | UI |
 | `src/ui/wo.js` | „Wo ist was?“: Verzeichnis aller Funktionen mit Ort und Taste | UI |
-| `src/library.js` | Regal (Startseite): Stücke aus dem Noten-Ordner, Demos | UI |
+| `src/library.js` | Regal, Daten: Dateien aus dem Noten-Ordner und Stücke im Browser zu einer Liste, Ablegen, Papierkorb | UI |
+| `src/ui/regal.js` | Regal, Oberfläche (Startseite): Suche, Mappen, Liste, Menü am Stück, Rückfragen | UI |
+| `tools/library.mjs` | Noten-Ordner auf der Platte: auflisten, neue Dateien, verschieben, `.leggio/papierkorb/` | Server |
 | `src/i18n.js`, `src/i18n.en.js`, `tools/texte.mjs` | Sprache: Deutsch im Code, englisches Wörterbuch, Prüfung auf Lücken | alle |
 | `src/app.js`, `index.html`, `styles.css` | Verdrahtung, Oberfläche | UI |
 | `test/*.test.mjs` | `node --test` | alle |
@@ -47,6 +50,19 @@ Follower kennt nur `NoteEvent`s und weiß über `source`/`confidence`, wie sehr 
 Rechenmodule (`detector`, `musicxml`, `follower`, `pageturner`, `simulator`) dürfen **keine** DOM-APIs
 außer `DOMParser`-Ersatz nutzen: `musicxml.js` bekommt einen eigenen kleinen XML-Parser oder nimmt einen
 injizierten Parser, damit er in Node läuft.
+
+### Regal und Noten-Ordner
+
+Der Noten-Ordner ist der eine Ort für Stücke, eine Mappe ist ein Unterordner. Ein Stück ist eine PDF samt gleichnamiger
+Dateien daneben; Umbenennen, Verschieben und Löschen (`/api/library/move`, `/api/library/trash`) fassen sie zusammen an.
+Geht dabei etwas schief, liegt danach alles wieder am alten Platz, und nichts wird überschrieben („Titel (2).pdf“).
+
+Eintragungen und eingelesene Noten hängen am SHA-256 der PDF, nicht am Namen. Darum bleibt ein Stück auch dann eines,
+wenn die Datei im Explorer umbenannt wurde. Beim Umbenennen im Regal zieht `libPath` (auch in `origin`) mit.
+
+Gelöschtes liegt in `<Noten-Ordner>/.leggio/papierkorb/<id>/` mit `info.json`; nach 30 Tagen räumt das Regal es
+weg. Eintragungen gehen erst beim endgültigen Löschen, und nur, wenn dieselbe PDF nirgends mehr steht. Stücke, die
+nur im Browser liegen, merkt sich der Papierkorb in `leggio.trash`. Das Tablet kann keine Dateien ändern.
 
 ## Verträge
 
@@ -80,13 +96,18 @@ injizierten Parser, damit er in Node läuft.
   events: [                 // Anschlagsgruppen (alle Töne, die gleichzeitig angeschlagen werden), geschrieben
     { id, measureIndex, beatInMeasure, writtenBeat, pitches: [60, 64, 67],
       lens: [1, 1, 3],     // Länge je Ton in Vierteln, Haltebögen zusammengezählt; nur fürs Abspielen
-      graces: [[61]] }     // Vorschläge davor, je Eintrag ein Akkord; fehlt ohne Vorschlag
+      graces: [[61]],      // Vorschläge davor, je Eintrag ein Akkord; fehlt ohne Vorschlag
+      lines: ['0/1', …],   // je Ton Stimme/Notenzeile
+      touch: [null, { accent, share }, …] } // je Ton Akzent und Staccato; fehlt ohne
   ],
   performance: [            // gespielte Reihenfolge, Wiederholungen/Volta/D.C. aufgefaltet
     { eventId, perfBeat, measureIndex }
   ],
   tempoMarks: [             // Tempowechsel und Fermaten am notierten Ort, siehe tempomap.js
     { measureIndex, beat, kind: 'bpm' | 'ramp' | 'step' | 'reset' | 'first' | 'hold' | 'section', … }
+  ],
+  dynamicMarks: [           // p, f, Gabeln, cresc., Pedal am notierten Ort, siehe dynamics.js
+    { measureIndex, beat, part, staff, level? | accent? | way? | kind: 'pedal', until? }
   ],
   swingMarks: [             // „Swing“, „Straight“, <swing> am notierten Ort, siehe swing.js
     { measureIndex, beat, style: 'straight' | 'eighth' | '16th', ratio? }
@@ -116,6 +137,20 @@ andere Stimmen weiterspielen. Vorschläge (`events[].graces`) klingen je 90 ms k
 
 Der Follower benutzt die Tempoerwartung bewusst nicht: Gemessen an 14 Trainingsstücken (rund 4185 simulierte Minuten je Spieler) brachte
 die Erwartung nichts Messbares; in einem härteren Test blätterte er für Spieler, die die Zeichen übergehen, ungenauer.
+
+### Laut und leise (`src/score/dynamics.js`)
+
+`dynamicsOf(score)` gibt `null` (nichts notiert) oder `{ velocity, share, held }` je Ton: Anschlagstärke, klingender Anteil, Länge samt Pedal.
+
+| Zeichen | Regel (Richtwerte) |
+|---|---|
+| ppp, pp, p, mp, mf, f, ff, fff | 28, 40, 52, 66, 80, 96, 110, 120; ohne Zeichen 80 |
+| Gabel, cresc., dim. | gleichmäßig zum folgenden Zeichen, sonst eine Stufe (15), zusammen höchstens 30 vom letzten Zeichen weg |
+| sf, Akzent, marcato | nur dieser Anschlag, 24, 14, 22 stärker; fp: f, danach p |
+| Staccato, Portato, Staccatissimo | 50, 75, 30 % der Länge |
+| zwei Notenzeilen | ein Zeichen gilt für beide, zwei an derselben Stelle je für ihre |
+
+Anschlagzeiten ändern sich nicht, der Follower merkt also nichts davon. `flat: true` schaltet alles ab.
 
 ### Swing (`src/score/swing.js`)
 

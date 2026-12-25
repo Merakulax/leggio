@@ -164,8 +164,9 @@ Abstände am besten zu den Taktbreiten der Quelle (`<measure width>`) passen.
   bei ihnen nur „gefunden“ oder „unsicher“, nie einen Fehler, und sie zählen nicht für den Taktstatus.
 - **Vorhandene MusicXML oder MIDI** zur PDF legen.
 
-Ganz löschen lässt sich ein Stück mit dem Papierkorb im Regal: Leggio vergisst dann Noten, Korrekturen, Eintragungen
-und Schalter dazu. Dateien im Noten-Ordner bleiben; eine MusicXML neben der PDF wird beim nächsten Öffnen wieder geladen.
+Löschen lässt sich ein Stück im Regal hinter den drei Punkten. Nach einer Rückfrage wandern PDF und MusicXML aus dem
+Noten-Ordner in den Papierkorb. Erst beim endgültigen Löschen oder nach 30 Tagen vergisst Leggio auch Noten,
+Korrekturen, Eintragungen und Schalter dazu.
 - **KI-Abschrift (experimentell)**: Claude liest jedes System als Bild und gibt Noten, Taktgrenzen
   und Akkordsymbole als JSON zurück (`/api/transcribe`), daraus wird MusicXML. Gedacht für
   Handschrift-Stil, bei dem klassische OMR scheitert.

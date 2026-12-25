@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, readFile, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { listLibrary, readLibraryFile, writeNewFile, writeScoreBeside, resolveInLibrary, validLibraryDir } from '../tools/library.mjs';
+import { libraryHashes, listTrash, movePiece, purgePiece, restorePiece, trashPiece, listLibrary, readLibraryFile, writeNewFile, writeScoreBeside, resolveInLibrary, validLibraryDir } from '../tools/library.mjs';
 import { readdir, realpath } from 'node:fs/promises';
 import { parse, relative } from 'node:path';
 
@@ -90,4 +90,53 @@ test('Noten-Ordner: neue Datei in einen Unterordner, überschreibt nie, bleibt i
   await symlink(join(base, 'draussen'), join(dir, 'Link'));
   assert.equal(await put('Link', 'x.pdf'), null);
   assert.deepEqual(await readdir(join(base, 'draussen')), []);
+});
+
+test('Regal: umbenennen und verschieben nimmt die MusicXML mit und überschreibt nie', async () => {
+  const base = await mkdtemp(join(tmpdir(), 'leggio-lib4-')), dir = join(base, 'Noten');
+  await mkdir(join(dir, 'Bach'), { recursive: true });
+  for (const f of ['Lied.pdf', 'Lied.musicxml', 'lied.mxl', 'Lied.mid', 'Neu.pdf', 'Bach/Lied.musicxml']) await writeFile(join(dir, f), f);
+  const paths = async () => (await listLibrary(dir)).files.map((f) => f.path).sort();
+  assert.deepEqual((await listLibrary(dir)).files.find((f) => f.path === 'Lied.pdf').beside.sort(), ['Lied.musicxml', 'lied.mxl']);
+  assert.equal(await movePiece(dir, 'Lied.pdf', { name: 'Neu' }), 'Neu (2).pdf');
+  assert.deepEqual(await paths(), ['Bach/Lied.musicxml', 'Lied.mid', 'Neu (2).musicxml', 'Neu (2).mxl', 'Neu (2).pdf', 'Neu.pdf']);
+  assert.equal(await readFile(join(dir, 'Neu.pdf'), 'utf8'), 'Neu.pdf');
+  assert.equal(await movePiece(dir, 'Neu (2).pdf', { name: 'Lied', folder: 'Bach' }), 'Bach/Lied (2).pdf'); // dort liegt eine fremde Lied.musicxml
+  assert.equal(await movePiece(dir, 'Bach/Lied (2).pdf', { name: 'lied (2)' }), 'Bach/lied (2).pdf'); // nur groß/klein: kein „(2) (2)“
+  assert.equal(await movePiece(dir, 'Bach/lied (2).pdf', { folder: 'A: b/c', name: 'Wer? Ich!' }), 'A b/c/Wer Ich!.pdf');
+  assert.equal(await movePiece(dir, 'A b/c/Wer Ich!.pdf', { folder: '' }), 'Wer Ich!.pdf');
+  assert.deepEqual(await paths(), ['Bach/Lied.musicxml', 'Lied.mid', 'Neu.pdf', 'Wer Ich!.musicxml', 'Wer Ich!.mxl', 'Wer Ich!.pdf']);
+  await writeFile(join(base, 'geheim.pdf'), 'x');
+  for (const [path, to] of [['../geheim.pdf', { name: 'x' }], ['Neu.pdf', { name: '???' }], ['Neu.pdf', { folder: '../..' }], ['fehlt.pdf', { name: 'x' }], ['Bach', { name: 'x' }], [undefined, { name: 'x' }]]) assert.equal(await movePiece(dir, path, to), null, path);
+});
+
+test('Regal: Papierkorb gibt alles zurück, löscht endgültig nur eigene Einträge', async () => {
+  const base = await mkdtemp(join(tmpdir(), 'leggio-lib5-')), dir = join(base, 'Noten');
+  await mkdir(join(dir, 'Bach'), { recursive: true });
+  assert.deepEqual(await listTrash(dir), []);
+  for (const f of ['Bach/Lied.pdf', 'Bach/Lied.musicxml', 'Rest.pdf']) await writeFile(join(dir, f), f);
+  const hash = (await libraryHashes(dir))['Bach/Lied.pdf'];
+  assert.match(hash, /^[0-9a-f]{64}$/);
+  assert.equal((await listLibrary(dir)).files.find((f) => f.path === 'Bach/Lied.pdf').hash, hash);
+  const gone = await trashPiece(dir, 'Bach/Lied.pdf');
+  assert.deepEqual([gone.hash, gone.files], [hash, ['Bach/Lied.pdf', 'Bach/Lied.musicxml']]);
+  assert.deepEqual((await listLibrary(dir)).files.map((f) => f.path), ['Rest.pdf']); // der Papierkorb steht nicht im Regal
+  assert.equal(await readLibraryFile(dir, `.leggio/papierkorb/${gone.id}/Lied.pdf`), null);
+  await writeFile(join(dir, 'Bach', 'Lied.pdf'), 'neu');
+  assert.equal(await restorePiece(dir, gone.id), 'Bach/Lied (2).pdf');
+  assert.equal(await readFile(join(dir, 'Bach', 'Lied (2).musicxml'), 'utf8'), 'Bach/Lied.musicxml');
+  assert.equal(await readFile(join(dir, 'Bach', 'Lied.pdf'), 'utf8'), 'neu');
+  assert.deepEqual(await listTrash(dir), []);
+  const again = await trashPiece(dir, 'Rest.pdf');
+  for (const id of ['..', '../..', '', 'x', undefined, `${again.id}/..`]) { assert.equal(await purgePiece(dir, id), false); assert.equal(await restorePiece(dir, id), null); }
+  assert.equal(await purgePiece(dir, again.id), true);
+  assert.deepEqual(await listTrash(dir), []);
+  // Ein Papierkorb, der nach draußen zeigt, wird nicht benutzt
+  const other = join(base, 'Andere');
+  await mkdir(join(base, 'draussen', 'papierkorb'), { recursive: true });
+  await mkdir(other);
+  await writeFile(join(other, 'a.pdf'), 'x');
+  await symlink(join(base, 'draussen'), join(other, '.leggio'));
+  assert.equal(await trashPiece(other, 'a.pdf'), null);
+  assert.equal(await readFile(join(other, 'a.pdf'), 'utf8'), 'x');
 });

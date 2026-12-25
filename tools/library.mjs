@@ -6,12 +6,12 @@
  * `<name>.musicxml` neben die PDF. So liegt alles an einem Ort und ist auch ohne Leggio lesbar.
  *
  * Sicherheit: Es werden nur Dateien mit Noten-Endungen gelesen und nur `.musicxml` und neue
- * Noten-Dateien geschrieben,
+ * Noten-Dateien geschrieben. Umbenennen, Verschieben und Löschen (Papierkorb) betreffen nur Noten-Dateien,
  * jeweils nur innerhalb des Ordners (kein `..`, keine versteckten Teile, Symlinks dürfen nicht hinaus).
  */
 
-import { mkdir, open, readdir, readFile, realpath, rm, stat, rename } from 'node:fs/promises';
-import { randomBytes } from 'node:crypto';
+import { mkdir, open, readdir, readFile, realpath, rm, rmdir, stat, rename, writeFile } from 'node:fs/promises';
+import { createHash, randomBytes } from 'node:crypto';
 import { homedir } from 'node:os';
 import { extname, join, relative, resolve, sep, basename, parse } from 'node:path';
 import { spawn } from 'node:child_process';
@@ -55,6 +55,27 @@ export async function resolveInLibrary(dir, rel, { mustExist = true } = {}) {
   return real && inside(root, real) ? real : null;
 }
 
+// Eine PDF erkennt Leggio an ihrem Inhalt (SHA-256, wie im Browser), so übersteht sie Umbenennen im Explorer.
+const hashes = new Map(); // hashKey → hex, solange der Server läuft
+const hashKey = (abs, { size, mtime }) => `${abs}|${size}|${mtime}`;
+
+/** Fehlende Hashes nachrechnen; getrennt von der Liste, damit das Regal nicht auf große Ordner wartet. @returns {Promise<Record<string,string>>} Pfad → Hash */
+export async function libraryHashes(dir) {
+  const { dir: root, files } = await listLibrary(dir);
+  const out = {};
+  for (const f of files) {
+    if (f.kind !== 'pdf') continue;
+    const abs = join(root, f.path), key = hashKey(abs, f);
+    if (!hashes.has(key)) {
+      const bytes = await readFile(abs).catch(() => null); // gerade gelöscht oder gesperrt
+      if (!bytes) continue;
+      hashes.set(key, createHash('sha256').update(bytes).digest('hex'));
+    }
+    out[f.path] = hashes.get(key);
+  }
+  return out;
+}
+
 /** Listet Noten-Dateien (bis 3 Ordner tief), neueste zuerst; markiert PDFs mit MusicXML daneben. */
 export async function listLibrary(dir) {
   await mkdir(dir, { recursive: true });
@@ -86,7 +107,13 @@ export async function listLibrary(dir) {
     const k = stemOf(f.path), cur = scores.get(k);
     if (!cur || rank(f.path) < rank(cur)) scores.set(k, f.path);
   }
-  for (const f of out) if (f.kind === 'pdf') f.score = scores.get(stemOf(f.path)) || null;
+  const beside = Map.groupBy(out.filter((f) => f.kind === 'musicxml'), (f) => stemOf(f.path));
+  for (const f of out) {
+    if (f.kind !== 'pdf') continue;
+    f.score = scores.get(stemOf(f.path)) || null;
+    f.beside = (beside.get(stemOf(f.path)) || []).map((x) => x.path); // alles, was mit der PDF umzieht
+    f.hash = hashes.get(hashKey(join(root, f.path), f)) || null;      // sonst erst nach libraryHashes()
+  }
   out.sort((a, b) => b.mtime - a.mtime);
   return { dir: root, files: out };
 }
@@ -120,6 +147,18 @@ function safeName(text) {
   return /^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(s) ? `_${s}` : s;
 }
 
+/** Unterordner (Teile des Pfads) anlegen, falls es ihn nicht gibt. @returns {Promise<string|null>} null, wenn er nach draußen führt */
+async function openFolder(root, segs) {
+  let at = root;
+  for (const seg of segs.map(safeName).filter(Boolean).slice(0, MAX_DEPTH)) {
+    // Stück für Stück, damit kein Link nach draußen führt
+    await mkdir(join(at, seg)).catch((e) => { if (e.code !== 'EEXIST') throw e; });
+    at = await realpath(join(at, seg));
+    if (!inside(root, at)) return null;
+  }
+  return at;
+}
+
 /**
  * Legt eine neue Noten-Datei in den Noten-Ordner, auf Wunsch in einen Unterordner (wird angelegt). Überschreibt nie: Gibt
  * es den Namen schon, heißt sie „Name (2).pdf“. Bei einer PDF zählt auch eine gleichnamige MusicXML, sonst gehörte die
@@ -138,13 +177,8 @@ export async function writeNewFile(dir, folder, name, bytes) {
   if (!stem || raw.some((s) => /^\.+$/.test(s))) return null;
   await mkdir(dir, { recursive: true });
   const root = await realpath(dir);
-  let at = root;
-  for (const seg of raw.map(safeName).filter(Boolean).slice(0, MAX_DEPTH)) {
-    // Stück für Stück, damit kein Link nach draußen führt
-    await mkdir(join(at, seg)).catch((e) => { if (e.code !== 'EEXIST') throw e; });
-    at = await realpath(join(at, seg));
-    if (!inside(root, at)) return null;
-  }
+  const at = await openFolder(root, raw);
+  if (!at) return null;
   const there = new Set((await readdir(at)).map((f) => f.toLowerCase()));
   for (let n = 1; n < 1000; n++) {
     const base = n === 1 ? stem : `${stem} (${n})`;
@@ -157,6 +191,141 @@ export async function writeNewFile(dir, folder, name, bytes) {
     return relative(root, target).split(sep).join('/');
   }
   return null;
+}
+
+/** Ein Stück = seine Datei und, bei einer PDF, jede gleichnamige MusicXML daneben. @returns {Promise<string[]|null>} volle Pfade, die Datei zuerst */
+async function pieceFiles(dir, rel) {
+  const file = await resolveInLibrary(dir, rel);
+  const ext = file && extname(file).toLowerCase();
+  if (!file || !Object.hasOwn(KINDS, ext) || !(await stat(file)).isFile()) return null;
+  if (ext !== '.pdf') return [file];
+  const { dir: at, name } = parse(file);
+  const more = (await readdir(at, { withFileTypes: true })).filter((e) => e.isFile() && KINDS[extname(e.name).toLowerCase()] === 'musicxml' && parse(e.name).name.toLowerCase() === name.toLowerCase());
+  return [file, ...more.map((e) => join(at, e.name))];
+}
+
+/** Alle oder keine: Klemmt eine Datei (unter Windows, weil sie woanders offen ist), kommen die anderen zurück. */
+async function moveAll(pairs) {
+  const done = [];
+  try {
+    for (const [from, to] of pairs) { if (from === to) continue; await rename(from, to); done.push([from, to]); }
+  } catch (e) {
+    for (const [from, to] of done.reverse()) await rename(to, from).catch(() => {});
+    throw e;
+  }
+}
+
+/** Freier Name für ein Stück in `at`; `own`: Dateien, die gerade umziehen, stehen sich nicht selbst im Weg. */
+async function freeStem(at, stem, exts, own = []) {
+  const mine = new Set(own.map((f) => f.toLowerCase()));
+  const there = new Set((await readdir(at)).map((f) => f.toLowerCase()).filter((f) => !mine.has(join(at, f).toLowerCase())));
+  // Neben einer PDF zählt jede Notendatei, sonst gehörte eine fremde plötzlich dazu
+  const taken = exts.includes('.pdf') ? ['.pdf', '.musicxml', '.mxl', '.xml'] : exts;
+  for (let n = 1; n < 1000; n++) {
+    const base = n === 1 ? stem : `${stem} (${n})`;
+    if (!taken.some((e) => there.has((base + e).toLowerCase()))) return base;
+  }
+  return null;
+}
+
+/**
+ * Stück umbenennen und/oder in einen anderen Unterordner legen. Überschreibt nie: Ist der Name vergeben, heißt es „Name (2)“.
+ * @param {{folder?:string, name?:string}} to  name ohne Endung; was fehlt, bleibt
+ * @returns {Promise<string|null>} neuer Pfad, null bei ungültigen Angaben
+ */
+export async function movePiece(dir, rel, { folder, name }) {
+  const files = await pieceFiles(dir, rel);
+  if (!files) return null;
+  const root = await realpath(dir), stem = name === undefined ? parse(files[0]).name : safeName(name);
+  const segs = folder === undefined ? null : String(folder).split(/[\\/]+/).filter(Boolean);
+  if (!stem || segs?.some((s) => /^\.+$/.test(s))) return null;
+  const at = segs ? await openFolder(root, segs) : parse(files[0]).dir;
+  if (!at) return null;
+  const base = await freeStem(at, stem, files.map((f) => extname(f).toLowerCase()), files);
+  if (!base) return null;
+  const pairs = files.map((f) => [f, join(at, base + extname(f))]);
+  await moveAll(pairs);
+  return relative(root, pairs[0][1]).split(sep).join('/');
+}
+
+// ---- Papierkorb: <Noten-Ordner>/.leggio/papierkorb/<id>/ mit den Dateien und info.json ----
+
+const TRASH_ID = /^\d{13}-[0-9a-f]{8}$/;
+async function trashDir(dir, create = false) {
+  const root = await realpath(dir), at = join(root, '.leggio', 'papierkorb');
+  if (create) await mkdir(at, { recursive: true });
+  const real = await realpath(at).catch(() => null);
+  return real && inside(root, real) ? real : null;
+}
+
+/** Stück in den Papierkorb legen. @returns {Promise<object|null>} Eintrag wie in listTrash */
+export async function trashPiece(dir, rel) {
+  const files = await pieceFiles(dir, rel);
+  if (!files) return null;
+  const trash = await trashDir(dir, true);
+  if (!trash) return null;
+  const root = await realpath(dir), at = Date.now();
+  const hash = extname(files[0]).toLowerCase() === '.pdf' ? createHash('sha256').update(await readFile(files[0])).digest('hex') : null;
+  const info = { id: `${at}-${randomBytes(4).toString('hex')}`, at, hash, files: files.map((f) => relative(root, f).split(sep).join('/')) };
+  const into = join(trash, info.id);
+  await mkdir(into);
+  try {
+    await writeFile(join(into, 'info.json'), JSON.stringify(info, null, 2));
+    await moveAll(files.map((f) => [f, join(into, basename(f))]));
+  } catch (e) { await rm(into, { recursive: true, force: true }); throw e; }
+  return info;
+}
+
+async function trashInfo(trash, id) {
+  if (!trash || !TRASH_ID.test(id || '')) return null;
+  try {
+    const info = JSON.parse(await readFile(join(trash, id, 'info.json'), 'utf8'));
+    return Array.isArray(info.files) && info.files.length && info.files.every((f) => typeof f === 'string' && Object.hasOwn(KINDS, extname(f).toLowerCase())) ? { ...info, id } : null;
+  } catch { return null; }
+}
+
+/** @returns {Promise<{id:string, at:number, hash:string|null, files:string[]}[]>} zuletzt Gelöschtes zuerst; files: wo es lag */
+export async function listTrash(dir) {
+  const trash = await trashDir(dir).catch(() => null);
+  if (!trash) return [];
+  const all = await Promise.all((await readdir(trash)).map((id) => trashInfo(trash, id)));
+  return all.filter(Boolean).sort((a, b) => b.at - a.at);
+}
+
+/** Zurück an den alten Platz (ist er vergeben, als „Name (2)“). @returns {Promise<string|null>} Pfad */
+export async function restorePiece(dir, id) {
+  const trash = await trashDir(dir), info = await trashInfo(trash, id);
+  if (!info) return null;
+  const root = await realpath(dir), segs = info.files[0].split('/').slice(0, -1);
+  if (segs.some((s) => /^\.+$/.test(s))) return null;
+  const at = await openFolder(root, segs), { name } = parse(info.files[0]);
+  const base = at && await freeStem(at, name, info.files.map((f) => extname(f).toLowerCase()));
+  if (!base) return null;
+  const pairs = info.files.map((f) => [join(trash, id, basename(f)), join(at, base + extname(f))]);
+  await moveAll(pairs);
+  await rm(join(trash, id, 'info.json'));
+  await rmdir(join(trash, id)).catch(() => {}); // liegt noch etwas darin, bleibt es
+  return relative(root, pairs[0][1]).split(sep).join('/');
+}
+
+/** Endgültig löschen: nur, was schon im Papierkorb liegt. */
+export async function purgePiece(dir, id) {
+  const trash = await trashDir(dir), info = await trashInfo(trash, id);
+  if (!info) return false;
+  await rm(join(trash, id), { recursive: true });
+  return true;
+}
+
+/** Ein Stück im Explorer/Finder zeigen. @returns {Promise<boolean>} false, wenn es die Datei nicht gibt */
+export async function revealPiece(dir, rel, platform = process.platform) {
+  const file = (await pieceFiles(dir, rel))?.[0];
+  if (!file) return false;
+  // Der Explorer will genau /select,"Pfad"; Windows-Dateinamen enthalten nie ein Anführungszeichen
+  const [cmd, args] = platform === 'win32' ? ['explorer.exe', [`/select,"${file}"`]] : platform === 'darwin' ? ['open', ['-R', file]] : ['xdg-open', [parse(file).dir]];
+  const child = spawn(cmd, args, { detached: true, stdio: 'ignore', windowsVerbatimArguments: true });
+  child.on('error', () => {});
+  child.unref();
+  return true;
 }
 
 /** Öffnet den Ordner im Explorer/Finder (nur der Ordner selbst, keine Argumente vom Browser). */

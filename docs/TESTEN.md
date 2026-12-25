@@ -25,7 +25,7 @@ Danach: Repo als ZIP laden oder klonen, `start.bat` doppelklicken. Beim ersten S
 das Claude-Paket installiert (braucht Internet, dauert kurz). Der Browser öffnet
 `http://localhost:8765/`. Die Startseite ist das Regal mit den Stücken aus dem **Noten-Ordner**
 (Standard `Dokumente\Leggio`, änderbar hinter dem Zahnrad → Noten-Ordner). Am besten ein paar eigene
-PDFs (und .mid) dort hineinkopieren.
+PDFs (und .mid) auf die Startseite ziehen oder dort hineinkopieren.
 
 ## 2. Testplan
 
@@ -35,9 +35,11 @@ bei Fehlern die Browser-Konsole (F12 → Konsole) bzw. das Fenster von `start.ba
 ### A. Blattwender mit Demo und Simulator (5 Min, ohne Klavier)
 Im Regal die Karte „Demo mit PDF“ öffnen → „Zuhören einstellen“ → **Simulator** → Enter. Erwartung: Der Simulator spielt hörbar, die Markierung
 läuft mit und blättert kurz vor Seitenende. Darauf achten:
-- **Ton:** „Hörbar abspielen“, Lautstärke und Ausgabegerät (z. B. Kopfhörer) stehen unter „Zuhören einstellen“ →
+- **Ton:** „Hörbar abspielen“, Klang (Konzertflügel, E-Piano, Einfach), Lautstärke und Ausgabegerät (z. B. Kopfhörer) stehen unter „Zuhören einstellen“ →
   Simulator und wirken ohne Neustart. Knackt oder stottert es?
 - **Tempo:** auf das Tempo im Pult tippen und ändern. Folgt die Markierung, blättert sie trotzdem rechtzeitig?
+- **Laut und leise:** ein Stück mit p, f und Gabeln abspielen. Ist der Unterschied zu groß, zu klein? Klingt Staccato zu kurz, das Pedal
+  verwaschen? Abschalten: „Zuhören einstellen“ → „Laut und leise“.
 - **Swing:** aufs Tempo tippen → „Swing ♪“, dazu „Leicht“, „Triole“ oder „Hart“, dann mit dem Simulator abspielen. Klingt es richtig?
   Steht „Swing“ in den Noten, ist es schon gewählt.
 - **Tempowechsel:** ein Stück mit „rit.“ oder Fermate mit dem Simulator abspielen. Klingt das Bremsen natürlich, zu stark, zu
@@ -63,7 +65,16 @@ Die Leiste mit allen Tasten, neu seit Dezember 2026. Bitte einmal ohne Anleitung
   stehen? „Noten einlesen“ und das Tablet haben ihre englische Fassung auch.
 
 ### A2. Noten-Ordner und PDF-Ansicht
-Regal: Erscheinen die Stücke aus dem Noten-Ordner, das zuletzt geöffnete groß vorn? „nur Bild“ und „Einlesen“ heißt noch
+Regal, am besten mit Kopien von Noten:
+- Eine PDF auf die Startseite ziehen. Beim ersten Mal erklärt ein Fenster, wohin die Kopie kommt. Ist das verständlich?
+  „Nur ansehen“ legt nichts ab. Danach mehrere Dateien auf einmal ziehen, auch eine PDF mit gleichnamiger MusicXML.
+- Drei Punkte am Stück: umbenennen, in eine neue Mappe legen, „Im Ordner zeigen“. Der Explorer soll die Datei
+  markieren (auf echtem Windows noch ungetestet), Fingersätze und Noten sollen am Stück bleiben.
+- Löschen: Kommt immer erst die Rückfrage? Danach im Papierkorb „Zurück ins Regal“.
+- Eine PDF umbenennen oder löschen, während sie in einem anderen Programm offen ist: Es soll eine Meldung kommen und
+  nichts verloren gehen.
+
+Erscheinen die Stücke aus dem Noten-Ordner, das zuletzt geöffnete groß vorn? „nur Bild“ und „Einlesen“ heißt noch
 ohne Noten, „mit Noten“ heißt, es liegt eine gleichnamige .musicxml daneben. Eine PDF
 öffnen und zoomen: Strg+Mausrad, Bild↓/Leertaste (scrollt erst, blättert dann). Darauf achten:
 Bleibt die Stelle beim Zoomen erhalten? Ist der Text bei starkem Zoom scharf, bleibt die Seite
