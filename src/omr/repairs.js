@@ -385,6 +385,32 @@ export function takeHead(ctx, h, value = null) {
   return { reading: E.placeAt(ctx.reading, staff, spot.at, { pitch, clef, duration: v.duration, dots: v.dots || 0, tuplet: v.tuplet || 0 }, spot.full ? { insert: spot.voice } : {}), pitch, value: v, ...spot };
 }
 
+/**
+ * Ganze zweite Stimme übersehen: Die freien Köpfe einer Zeile, in der eine Stimme schon den Takt füllt, werden
+ * zusammen als eigene Stimme eingetragen. Jede Note klingt bis zur nächsten freien, die letzte bis zum Taktende.
+ */
+export function secondVoiceRepairs(ctx) {
+  const out = [], free = freeHeads(ctx);
+  for (const st of ctx.reading.staves) {
+    const [one, more] = ctx.voices.filter((x) => x.staff === st.staff), heads = free.filter((h) => h.staff === st.staff - 1);
+    if (!one || more || !heads.length || (!one.lone && !near(one.sum, ctx.want))) continue;
+    const at = new Map();
+    for (const h of heads) { const spot = onsetAt(ctx, st.staff, h.x), id = Math.round(spot.at * 960); if (!at.has(id)) at.set(id, { on: spot.at, heads: [] }); at.get(id).heads.push(h); }
+    const cols = [...at.values()].sort((a, b) => a.on - b.on), v = [];
+    if (cols.length < 2 && !cols[0].heads.some((h) => h.hollow)) continue; // ein einzelner gefüllter Kopf ist eher ein Akkordton
+    const values = cols.map((c, i) => VALUES.find((o) => near(o.q, (cols[i + 1]?.on ?? ctx.want) - c.on)));
+    if (values.some((o, i) => !o || (cols[i].heads.some((h) => h.hollow) ? o.q < 2 : o.q >= 2))) continue;
+    const clef = pitchOfHead(ctx, heads[0]).clef;
+    if (cols[0].on > EPS) v.push(...E.fillVoice({ staves: [{ staff: 1, voices: [[]] }] }, 1, 0, cols[0].on).staves[0].voices[0].map((n) => ({ ...n, clef })));
+    cols.forEach((c, i) => c.heads.map((h) => pitchOfHead(ctx, h)).forEach((p, j) => v.push({ pitch: p.pitch, clef: p.clef, duration: values[i].duration, dots: values[i].dots, tuplet: 0, tie: 'none', chord: j > 0, grace: false })));
+    const r = structuredClone(ctx.reading);
+    r.staves.find((s) => s.staff === st.staff).voices.push(v);
+    const names = [...new Set(v.filter((n) => !E.isRest(n)).map((n) => name(n.pitch)))];
+    out.push({ kind: 'second', staff: st.staff, reading: E.tag(r), rank: 79, sure: false, title: `Zeile ${st.staff}: zweite Stimme mit ${list(names)}`, why: `${plural(heads.length, 'Kopf', 'Köpfe')} ohne gelesene Note, zusammen füllen sie den Takt` });
+  }
+  return out;
+}
+
 /** Zeile ganz neu nach den gedruckten Köpfen: Rhythmus von der anderen Zeile oder gleichmäßig verteilt. */
 export function rebuildRepairs(ctx) {
   const out = [], now = conflicts(ctx.reading, ctx), freeNow = freeHeads(ctx);
@@ -437,7 +463,8 @@ export function rebuildRepairs(ctx) {
     if (done) continue;
     const gaps = cols.slice(1).map((c, i) => c.x - cols[i].x), even = Math.max(...gaps) < 1.6 * Math.min(...gaps);
     const hit = Object.entries(BASE).flatMap(([duration, q]) => [{ duration, tuplet: 0, q }, { duration, tuplet: 3, q: (q * 2) / 3 }]).find((v) => near(v.q * n, ctx.want));
-    if (even && hit) push(build(cols.map(() => ({ duration: hit.duration, tuplet: hit.tuplet }))), `${n} gleiche ${VALUE[hit.duration][1]}${hit.tuplet ? ' in Triolen' : ''}`, `${n} gedruckte Spalten in gleichen Abständen füllen genau den Takt`, 84);
+    // Gefüllte Köpfe sind höchstens Viertel
+    if (even && hit && !BIG.has(hit.duration)) push(build(cols.map(() => ({ duration: hit.duration, tuplet: hit.tuplet }))), `${n} gleiche ${VALUE[hit.duration][1]}${hit.tuplet ? ' in Triolen' : ''}`, `${n} gedruckte Spalten in gleichen Abständen füllen genau den Takt`, 84);
   }
   return out;
 }
@@ -724,7 +751,7 @@ export function settle(repair, facts) {
 /** Alle Vorschläge, der am besten belegte zuerst. Vorschläge, die zum selben Ergebnis führen, nur einmal. */
 export function findRepairs(input) {
   const ctx = makeContext(input), all = [];
-  for (const f of [clefRepairs, accidentalRepairs, ottavaRepairs, joinRepairs, tupletRepairs, rebuildRepairs, octaveRepairs, voiceRepairs, headRepairs, graceRepairs, valueRepairs, tieRepairs]) all.push(...f(ctx));
+  for (const f of [clefRepairs, accidentalRepairs, ottavaRepairs, joinRepairs, tupletRepairs, rebuildRepairs, octaveRepairs, voiceRepairs, secondVoiceRepairs, headRepairs, graceRepairs, valueRepairs, tieRepairs]) all.push(...f(ctx));
   // Liegt eine ganze Zeile daneben, sind fehlende und überzählige Einzelköpfe nur Folgen davon
   const big = new Set(all.filter((r) => r.sure && ['ottava', 'octave', 'clef', 'rebuild', 'join'].includes(r.kind)).map((r) => r.staff));
   for (let i = all.length - 1; i >= 0; i--) if (['add', 'delete', 'move'].includes(all[i].kind) && big.has(all[i].staff)) all.splice(i, 1);

@@ -143,3 +143,47 @@ test('Schlüssel und 8va landen in der MusicXML, die Takte danach klingen wie vo
   assert.equal(ex3.measures[mi + 1].notes.find((x) => x.staff === 1 && !x.rest).clef.sign, 'F');
   ex.measures.forEach((m, i) => { if (i !== mi) assert.deepEqual(midi(ex3.measures[i]), midi(m)); });
 });
+
+const low4 = () => [n('rest', 'whole')];
+const kinds = (f) => R.findRepairs(f).filter((r) => r.sure).map((r) => r.kind);
+
+test('Zwei kurze Stimmen hintereinander sind eine; ohne volle Zeile daneben nur ein Hinweis', () => {
+  const p = ['C5', 'D5', 'E5', 'F5'], split = () => [[n('C5'), n('D5')], [n('E5'), n('F5')]], cols = [[[100, 140], [180, 220]]];
+  const best = R.findRepairs(facts(reading(split(), [low4()]), row(0, p), { cols }))[0];
+  assert.equal(best.kind, 'join');
+  assert.ok(best.sure);
+  assert.equal(best.reading.staves[0].voices.length, 1);
+  assert.deepEqual(pitches(best.reading), p);
+  assert.ok(!kinds(facts(reading(split()), row(0, p), { cols })).includes('join'), 'könnte ein Auftakt sein');
+});
+
+test('Fehlende Endpause ist belegt, wenn hinter der letzten Note noch ein Zeichen steht', () => {
+  const p = ['C5', 'D5', 'E5'], make = (rests) => facts(reading([p.map((x) => n(x))], [low4()]), row(0, p), { rests: () => rests });
+  const [best] = sure(make(1));
+  assert.deepEqual(pitches(best.reading), [...p, 'rest']);
+  assert.equal(sure(make(0)).length, 0);
+});
+
+test('Akkordton ohne Kopf wird gelöscht, ein Fleck zwischen zwei Terztönen ist keiner', () => {
+  const chord = (extra) => [n('C5'), ...extra.map((x) => n(x, 'quarter', { chord: true })), n('D5'), n('E5'), n('F5')], heads = row(0, ['C5', 'D5', 'E5', 'F5']);
+  const [best] = sure(facts(reading([chord(['G5'])]), heads));
+  assert.equal(best.kind, 'delete');
+  assert.deepEqual(pitches(best.reading), ['C5', 'D5', 'E5', 'F5']);
+  const both = [...heads, head(0, 100, 'E5'), head(0, 100, 'D5')];
+  assert.deepEqual(R.findRepairs(facts(reading([chord(['E5'])]), both)), []);
+});
+
+test('Kleiner Kopf ohne gelesene Note wird Vorschlagsnote, am Schlüssel nicht', () => {
+  const p = ['C5', 'D5', 'E5', 'F5'], small = [{ ...head(0, 125, 'E5'), main: 140 }], make = (more) => facts(reading([p.map((x) => n(x))]), row(0, p), { small, ...more });
+  const best = R.findRepairs(make({}))[0];
+  assert.equal(best.kind, 'grace');
+  assert.deepEqual(best.reading.staves[0].voices[0].map((m) => [m.pitch, m.grace]), [['C5', false], ['E5', true], ['D5', false], ['E5', false], ['F5', false]]);
+  assert.deepEqual(R.findRepairs(make({ clefs: [{ staff: 0, x: 122, sign: 'G' }] })), []);
+});
+
+test('Freie hohle Köpfe werden zusammen als zweite Stimme angeboten, nie als „passt“', () => {
+  const p = ['C5', 'D5', 'E5', 'F5'], hollow = [{ ...head(0, 100, 'E4'), hollow: true }, { ...head(0, 180, 'F4'), hollow: true }];
+  const hit = R.findRepairs(facts(reading([p.map((x) => n(x))]), row(0, p), { hollow })).find((r) => r.kind === 'second');
+  assert.ok(hit && !hit.sure);
+  assert.deepEqual(hit.reading.staves[0].voices[1].map((m) => [m.pitch, m.duration]), [['E4', 'half'], ['F4', 'half']]);
+});

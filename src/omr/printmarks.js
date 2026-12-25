@@ -4,7 +4,7 @@
  *  - gestrichelte 8va-Linien (`dashedLines`)
  *  - Schlüsselwechsel (`clefMarks`), verglichen mit dem Schlüssel am Zeilenanfang derselben Seite
  *  - hohle Köpfe (`hollowHeads`); printedHeads findet nur gefüllte
- * Kleine Köpfe (Vorschlagsnoten) fehlen: Sie sind von Resten anderer Zeichen nicht sicher zu unterscheiden.
+ *  - kleine Köpfe kurz vor einem gewöhnlichen (`smallHeads`), Hilfslinien, Hälse und Pausen zur Gegenprobe
  * Alles Hinweise, keine Gewissheit. Pixel des Analysebildes wie in geometry.js, läuft ohne DOM.
  */
 
