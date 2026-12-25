@@ -8,12 +8,15 @@
 //    mit, wenn die Seite höher als der Bildschirm ist (Breite einpassen, Zoom).
 //  • Zeilen: die Takte werden aus den Seiten ausgeschnitten und neu umbrochen – so viele pro Zeile,
 //    wie in die Bildschirmbreite passen. Zeilen, die mitten im System beginnen, bekommen Schlüssel
-//    und Tonart vorangestellt. Die Ansicht scrollt beim Spielen mit. Braucht das Takt-Layout.
+//    und Tonart vorangestellt; alte Zeilenanfänge mitten in einer Zeile verlieren sie (rowcut.js), Bögen
+//    über den Umbruch werden neu gezogen (rowbows.js). Die Ansicht scrollt beim Spielen mit. Braucht das Takt-Layout.
 //
 // Annotationen bleiben in Seitenkoordinaten (Seite, x, y in 0..1) gespeichert und werden in beiden
 // Darstellungen an die richtige Stelle gerechnet.
 
-import { flowRows, measureRect, measuresBySystem } from '../score/layout.js';
+import { cellV, cellY, flowRows, measureRect, measuresBySystem } from '../score/layout.js';
+import { arcPath, pageBows, rowBows, scaleMarks } from '../score/rowbows.js';
+import { validCut } from '../score/rowcut.js';
 import { openPdf } from './pdfhost.js';
 import { Pager } from './pager.js';
 import { tr } from '../i18n.js';
@@ -32,7 +35,8 @@ const INK_W = 760;     // Breite der Schwarzkarte einer Seite (Bildpunkte): fein
 export class PdfView {
   /**
    * @param {HTMLElement} host
-   * @param {object} opts { onRendered(), onPageChange(page), onUserTurn(fromPages, toPages) }
+   * @param {object} opts { onRendered(), onPageChange(page), onUserTurn(fromPages, toPages), findCut(layout) }
+   *   findCut: Schnittstellen für die Zeilen suchen, falls sie dem Layout noch fehlen; danach refreshCut().
    *   onPageChange feuert bei jedem Seitenwechsel, onUserTurn zusätzlich nach dem Wischen.
    */
   constructor(host, opts = {}) {
@@ -61,6 +65,7 @@ export class PdfView {
     this._epoch = 0;
     this._userScrollAt = -Infinity;
     this._visibleKey = '';
+    this._marks = new Map();   // Seite → { promise, list } Bögen und Zeichen der PDF (nur Zeilenmodus)
     this._inkMaps = new Map(); // Seite → { w, h, dark }, nur wenn Akkordnamen an sind
 
     this.stage = document.createElement('div');
@@ -397,13 +402,14 @@ export class PdfView {
 
   // ---- Zeichnen: eine Seite nach der anderen, im Worker (pdfhost.js) --------------------------------
 
-  _key(page, w, h) { return `${page}|${w}x${h}|${devicePixelRatio}`; }
+  _key(page, w, h, bare) { return `${page}|${w}x${h}|${devicePixelRatio}${bare ? '|b' : ''}`; }
 
-  _enqueue(page, w, h) {
-    const key = this._key(page, w, h);
+  /** @param {boolean} [bare]  ohne die Bögen, die der Zeilenmodus selbst zieht */
+  _enqueue(page, w, h, bare = false) {
+    const key = this._key(page, w, h, bare);
     let entry = this.cache.get(key);
     if (!entry) {
-      entry = { key, page, w, h, canvas: document.createElement('canvas'), done: false, used: performance.now() };
+      entry = { key, page, w, h, bare, canvas: document.createElement('canvas'), done: false, used: performance.now() };
       entry.promise = new Promise((resolve, reject) => { entry.resolve = resolve; entry.reject = reject; });
       entry.promise.catch(() => {});
       this.cache.set(key, entry);
@@ -473,7 +479,8 @@ export class PdfView {
     // Bildpuffer begrenzen (Kante ≤ 4096 px, ≤ 16 Mio. Pixel): sonst bleiben Seiten bei starkem Zoom
     // auf großen/HiDPI-Bildschirmen leer oder der Tab läuft voll. Darüber wird der Puffer gestreckt.
     const scale = Math.min((entry.w / base.w) * dpr, MAX_EDGE / Math.max(base.w, base.h), Math.sqrt(MAX_PIXELS / (base.w * base.h)));
-    const bitmap = await this.doc.render(entry.page, scale);
+    const bows = entry.bows = entry.bare ? await this._bowsOf(entry.page) : [];
+    const bitmap = await this.doc.render(entry.page, scale, bows.flatMap((b) => b.ops));
     const c = entry.canvas;
     c.width = bitmap.width; c.height = bitmap.height;
     c.getContext('bitmaprenderer').transferFromImageBitmap(bitmap); // übernimmt das Bild, ohne es zu kopieren
@@ -560,7 +567,9 @@ export class PdfView {
     this.pager.setPanes([]);
     this.spreads = []; this.slots = [];
     const avail = this._avail();
-    const rows = flowRows(this.layoutData, (p) => this._rowPageSize(p), avail.w);
+    const cut = this._cut = validCut(this.layoutData) ? this.layoutData.cut : null;
+    if (!cut) this.opts.findCut?.(this.layoutData);
+    const rows = flowRows(this.layoutData, (p) => this._rowPageSize(p), avail.w, cut);
     if (this._chordRoom === 'over' || this._chordRoom === 'under') {
       for (const r of rows) {
         const c = r.cells.find((x) => x.kind === 'measure');
@@ -621,8 +630,8 @@ export class PdfView {
     if (row.canvas || row.pending) return;
     row.pending = true;
     const epoch = this._epoch;
-    const pages = [...new Set(row.cells.map((c) => c.page))];
-    const entries = pages.map((p) => { const s = this._rowPageSize(p); return [p, this._enqueue(p, s.w, s.h)]; });
+    const pages = [...new Set(row.cells.flatMap((c) => [c.page, ...(c.swap || []).map(([k]) => this.layoutData.systems[k].page)]))];
+    const entries = pages.map((p) => { const s = this._rowPageSize(p); return [p, this._enqueue(p, s.w, s.h, !!this._cut)]; });
     // Seitenbilder festhalten, bis diese Zeile gezeichnet ist (Referenzzähler: mehrere Zeilen teilen Seiten)
     const pins = this._pinned;
     for (const [, e] of entries) { e.used = performance.now(); pins.set(e.key, (pins.get(e.key) || 0) + 1); }
@@ -634,7 +643,7 @@ export class PdfView {
       }
     };
     this._pump();
-    Promise.all(entries.map(([, e]) => e.promise)).then(() => {
+    Promise.all([Promise.all(entries.map(([, e]) => e.promise)), this._cut ? Promise.all(pages.map((p) => this._bowsOf(p))) : []]).then(([, bows]) => {
       if (epoch !== this._epoch || !row.near) return;
       const dpr = Math.min(3, window.devicePixelRatio || 1);
       const c = document.createElement('canvas');
@@ -645,13 +654,93 @@ export class PdfView {
       const map = new Map(entries);
       for (const cell of row.cells) {
         const src = map.get(cell.page).canvas;
-        const sx = cell.sx0 * src.width, sy = cell.sy0 * src.height;
-        const sw = (cell.sx1 - cell.sx0) * src.width, sh = (cell.sy1 - cell.sy0) * src.height;
-        ctx.drawImage(src, sx, sy, sw, sh, cell.x * dpr, cell.y * dpr, cell.w * dpr, cell.h * dpr);
+        const sx = cell.sx0 * src.width, sw = (cell.sx1 - cell.sx0) * src.width, x = cell.x * dpr, w = cell.w * dpr;
+        let from = cell.sy0;
+        for (const to of [...(cell.gaps || []).map((g) => g.at), cell.sy1]) {
+          const y = cellY(cell, from + 1e-9) * dpr, h = cellY(cell, to) * dpr - y;
+          ctx.drawImage(src, sx, from * src.height, sw, (to - from) * src.height, x, y, w, h);
+          // gestreckt wird eine einzige Bildzeile: Hälse und Taktstriche laufen durch
+          if (to < cell.sy1) ctx.drawImage(src, sx, Math.round(to * src.height), sw, 1, x, y + h - 0.5, w, cellY(cell, to + 1e-9) * dpr - y - h + 1);
+          from = to;
+        }
+        if (cell.swap) this._swapHead(ctx, map, cell, dpr);
+        for (const t of cell.move || []) this._moveText(ctx, src, cell, t, dpr);
       }
+      if (this._cut) this._tidyNumbers(ctx, row, dpr);
+      this._drawBows(ctx, row, new Map(pages.map((p, i) => [p, bows[i] || []])), dpr);
       row.canvas = c;
       row.el.prepend(c);
     }).catch(() => {}).finally(unpin);
+  }
+
+  /** Kopf vor einer Zeile: je Notenzeile den Ausschnitt mit dem Schlüssel nehmen, der hier gilt. */
+  _swapHead(ctx, images, cell, dpr) {
+    const L = this.layoutData, own = L.systems[cell.system], k = this._rowPageSize(cell.page).h * dpr;
+    cell.swap.forEach(([sys, j], i) => {
+      const s = L.systems[sys], from = s.staves[j], to = own.staves[i], img = images.get(s.page)?.canvas;
+      if (!img || (sys === cell.system && j === i)) return;
+      // bis zur Mitte zwischen den Zeilen, höchstens zwei Linienabstände
+      const room = (list, n, sp) => Math.min(1.9 * sp, ...[n - 1, n].filter((q) => list[q] && list[q + 1]).map((q) => (list[q + 1].top - list[q].bottom) / 2));
+      const pad = Math.min(room(own.staves, i, own.spacing), room(s.staves, j, s.spacing)), x = cell.x * dpr + 0.35 * own.spacing * k, w = (cell.x + cell.w) * dpr - x;
+      const sx0 = (s.x0 + 0.35 * s.spacingX) * img.width, sx1 = this._cut.heads[sys].x1 * img.width;
+      const y = cellY(cell, to.top) * dpr - pad * k, h = (to.bottom - to.top + 2 * pad) * k;
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(x, y, w, h);
+      ctx.drawImage(img, sx0, (from.top - pad) * img.height, sx1 - sx0, (from.bottom - from.top + 2 * pad) * img.height, x, y, w, h);
+    });
+  }
+
+  /** Text, der über einem weggefallenen Kopf begann, an den Taktanfang rücken. */
+  _moveText(ctx, img, cell, t, dpr) {
+    const kx = (cell.w * dpr) / (cell.sx1 - cell.sx0), ky = this._rowPageSize(cell.page).h * dpr, x = cell.x * dpr, y = cellY(cell, t.y0) * dpr;
+    const w = (t.x1 - t.x0) * kx, h = (t.y1 - t.y0) * ky;
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(x, y, Math.max(0, (t.x1 - cell.sx0) * kx), h);
+    ctx.drawImage(img, t.x0 * img.width, t.y0 * img.height, (t.x1 - t.x0) * img.width, (t.y1 - t.y0) * img.height, x, y, w, h);
+  }
+
+  /** Gedruckte Taktnummern am Anfang und Ende einer Zeile weg: Sie stünden halb abgeschnitten da, und die Zeile trägt ihre eigene. */
+  _tidyNumbers(ctx, row, dpr) {
+    const { nums } = this._cut, M = this.layoutData.measures, last = row.cells.at(-1), first = row.cells.find((c) => c.kind === 'measure');
+    const wipe = (cell, n) => {
+      if (!n) return;
+      const kx = cell.w / (cell.sx1 - cell.sx0), x0 = Math.max(cell.x, cell.x + (n[0] - cell.sx0) * kx), x1 = Math.min(cell.x + cell.w, cell.x + (n[2] - cell.sx0) * kx);
+      const y0 = Math.max(cell.y, cellY(cell, n[1])), y1 = cellY(cell, n[3]);
+      ctx.fillStyle = '#fff';
+      if (x1 > x0 && y1 > y0) ctx.fillRect(x0 * dpr, y0 * dpr, (x1 - x0) * dpr, (y1 - y0) * dpr);
+    };
+    for (const c of row.cells) {
+      if (c.kind === 'header') wipe(c, nums[this._firstOf(c.system)]);
+      else if (c.kind === 'pad' || c === first) wipe(c, nums[first.mi]);
+    }
+    if (last.kind === 'measure' && M[last.mi + 1]?.system === last.system) wipe(last, nums[last.mi + 1]);
+  }
+
+  /** Bögen einer Seite, die der Zeilenmodus selbst zieht, in PDF-Punkten (rowbows.js). */
+  async _bowsOf(page) {
+    let m = this._marks.get(page);
+    if (!m) this._marks.set(page, m = this.doc.marks(page).catch((e) => { console.warn('Bögen der PDF:', e.message); return []; }));
+    const { w, h } = this.pageSizes[page - 1];
+    return this.layoutData ? pageBows(this.layoutData, page, await m, w, h) : [];
+  }
+
+  _drawBows(ctx, row, bows, dpr) {
+    const scaled = new Map([...bows].map(([p, list]) => {
+      const f = this._rowPageSize(p).w / this.pageSizes[p - 1].w;
+      return [p, scaleMarks(list, f).map((b) => ({ ...b, sp: b.sp * f, off: b.off * f, paths: scaleMarks(b.paths, f) }))];
+    }));
+    const trace = (path) => {
+      ctx.beginPath();
+      for (const [op, ...v] of path) { if (op === 0) ctx.moveTo(...v); else if (op === 1) ctx.lineTo(...v); else if (op === 2) ctx.bezierCurveTo(...v); else if (op === 3) ctx.quadraticCurveTo(...v); else ctx.closePath(); }
+    };
+    ctx.fillStyle = ctx.strokeStyle = '#000';
+    ctx.lineJoin = ctx.lineCap = 'round';
+    for (const b of rowBows(this.layoutData, row, scaled, (p) => this._rowPageSize(p))) {
+      ctx.setTransform(dpr, 0, 0, dpr, (b.dx || 0) * dpr, (b.dy || 0) * dpr);
+      if (b.arc) { trace(arcPath(b.arc)); ctx.lineWidth = 0.08 * b.arc.sp; ctx.fill(); ctx.stroke(); }
+      for (const { path, stroke } of b.paths || []) { trace(path); if (stroke) { ctx.lineWidth = stroke; ctx.stroke(); } if (!stroke || path.length > 2) ctx.fill(); }
+    }
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
   }
 
   _rowsVisiblePages() {
@@ -666,6 +755,14 @@ export class PdfView {
     }
     if (!pages.size && this.rows.length) for (const c of this.rows[0].cells) pages.add(c.page);
     return [...pages].sort((a, b) => a - b);
+  }
+
+  /** Schnittstellen sind da: Zeilen neu umbrechen, die Stelle bleibt. */
+  refreshCut() {
+    if (!this.continuous || this._dead) return;
+    const mi = this._firstVisibleMeasure(), moved = this.scroller.scrollTop > 4;
+    this.layout();
+    if (moved && mi !== null) this._scrollToMeasure(mi, { smooth: false, at: 0.02 });
   }
 
   _firstVisibleMeasure() {
@@ -757,8 +854,8 @@ export class PdfView {
     if (this.continuous) {
       for (const row of this.rows) {
         const cell = r ? row.cells.find((c) => c.kind === 'measure' && c.mi === info.measureIndex) : null;
-        this._placeHl(row.hl, cell ? { left: cell.x, top: cell.y + (r.top - cell.sy0) / (cell.sy1 - cell.sy0) * cell.h, width: cell.w,
-          height: (r.bottom - r.top) / (cell.sy1 - cell.sy0) * cell.h, unit: 'px', pad: (r.spacing / (cell.sy1 - cell.sy0)) * cell.h } : null, info);
+        this._placeHl(row.hl, cell ? { left: cell.x, top: cellY(cell, r.top), width: cell.w,
+          height: cellY(cell, r.bottom) - cellY(cell, r.top), unit: 'px', pad: r.spacing * this._rowPageSize(cell.page).h } : null, info);
       }
       return;
     }
@@ -903,17 +1000,23 @@ export class PdfView {
       return this.rows.map((row) => {
         const cells = row.cells.filter((c) => c.kind === 'measure' && L.measures[c.mi]);
         if (!cells.length) return null;
-        const s = L.systems[L.measures[cells[0].mi].system], c0 = cells[0], k = c0.h / (c0.sy1 - c0.sy0), y = (v) => c0.y + (v - c0.sy0) * k;
+        const s = L.systems[L.measures[cells[0].mi].system], c0 = cells[0], k = this._rowPageSize(c0.page).h, y = (v) => cellY(c0, v);
         const gap = staffs(s);
+        // Takt am Anfang eines alten Systems: Der Kopf steht noch davor oder ist weggefallen, die Musik beginnt danach
+        const from = (c) => {
+          if (c.mi !== this._firstOf(c.system)) return undefined;
+          const end = this._cut?.heads[c.system]?.x1 ?? L.systems[c.system].headerX1;
+          return c.x + Math.max(0, (end - c.sx0) / (c.sx1 - c.sx0)) * c.w;
+        };
         return {
           el: row.el, before: row.hl, page: c0.page, sp: s.spacing * k, top: y(s.top), bottom: y(s.bottom), gap: gap && gap.map(y), room: [0, row.height],
           left: c0.x, right: cells.at(-1).x + cells.at(-1).w,
-          bars: cells.map((c) => ({ mi: c.mi, x0: c.x, x1: c.x + c.w })),
+          bars: cells.map((c) => ({ mi: c.mi, x0: c.x, x1: c.x + c.w, from: from(c) })),
           ready: cells.every((c) => this._ink(c.page)),
           hit: (x0, y0, x1, y1) => row.cells.some((c) => {
             const a = Math.max(x0, c.x), b = Math.min(x1, c.x + c.w), top = Math.max(y0, c.y), low = Math.min(y1, c.y + c.h);
             if (a >= b || top >= low) return false; // daneben ist das Blatt leer
-            const fx = (x) => c.sx0 + ((x - c.x) / c.w) * (c.sx1 - c.sx0), fy = (v) => c.sy0 + ((v - c.y) / c.h) * (c.sy1 - c.sy0);
+            const fx = (x) => c.sx0 + ((x - c.x) / c.w) * (c.sx1 - c.sx0), fy = (v) => cellV(c, v);
             return this._inked(c.page, fx(a), fy(top), fx(b), fy(low));
           }),
         };
@@ -958,6 +1061,17 @@ export class PdfView {
     ctx.drawImage(src.canvas, 0, 0, w, h);
     const px = ctx.getImageData(0, 0, w, h).data, dark = new Uint8Array(w * h);
     for (let i = 0; i < dark.length; i++) dark[i] = px[4 * i + 1] < 215 ? 1 : 0;
+    if (src.bare) {
+      // von der Zeilenansicht weggelassene Bögen: grob entlang der Kurve
+      const f = w / this.pageSizes[page - 1].w, at = (a, b, c, d, t) => (1 - t) ** 3 * a + 3 * (1 - t) ** 2 * t * b + 3 * (1 - t) * t * t * c + t ** 3 * d;
+      for (const { path: [[, x0, y0], curve] } of (src.bows || []).flatMap((b) => b.paths)) {
+        const [, xa, ya, xb, yb, x1, y1] = curve;
+        for (let t = 0; t <= 1; t += 1 / 64) {
+          const i = Math.round(at(y0, ya, yb, y1, t) * f) * w + Math.round(at(x0, xa, xb, x1, t) * f);
+          if (i >= 0 && i < dark.length) dark[i] = 1;
+        }
+      }
+    }
     const map = { w, h, dark };
     this._inkMaps.set(page, map);
     return map;
@@ -988,8 +1102,7 @@ export class PdfView {
           if (!c) return null;
           fx = 0;
         }
-        const fy = Math.max(0, Math.min(1, (ly - c.y) / c.h));
-        return { mode: 'pdf', page: c.page, x: round4(c.sx0 + fx * (c.sx1 - c.sx0)), y: round4(c.sy0 + fy * (c.sy1 - c.sy0)) };
+        return { mode: 'pdf', page: c.page, x: round4(c.sx0 + fx * (c.sx1 - c.sx0)), y: round4(Math.max(c.sy0, Math.min(c.sy1, cellV(c, ly)))) };
       }
       return null;
     }
@@ -1007,13 +1120,14 @@ export class PdfView {
     if (this.continuous) {
       for (const row of this.rows) {
         const c = row.cells.find((x) => x.kind === 'measure' && x.page === anchor.page
-          && anchor.x >= x.sx0 && anchor.x <= x.sx1 && anchor.y >= x.sy0 && anchor.y <= x.sy1);
+          && anchor.x >= x.sx0 && anchor.x <= x.sx1 && anchor.y >= x.sy0 && anchor.y <= x.sy1)
+          || this._besideCell(row, anchor);
         if (!c) continue;
         const ph = this._rowPageSize(c.page).h;
         return {
           layer: row.layer,
-          x: c.x + ((anchor.x - c.sx0) / (c.sx1 - c.sx0)) * c.w,
-          y: c.y + ((anchor.y - c.sy0) / (c.sy1 - c.sy0)) * c.h,
+          x: c.x + Math.max(0, (anchor.x - c.sx0) / (c.sx1 - c.sx0)) * c.w,
+          y: cellY(c, anchor.y),
           scale: this._annotScale(anchor, ph),
           unit: this._rowPageSize(c.page).w / 1000,
         };
@@ -1024,6 +1138,16 @@ export class PdfView {
     if (!s) return null;
     return { layer: s.layer, x: anchor.x * s.w, y: anchor.y * s.h, scale: this._annotScale(anchor, s.h), unit: s.w / 1000 };
   }
+
+  /** Annotation auf etwas, das im Zeilenmodus wegfällt (alter Kopf, Taktstrich): an den Anfang des Takts dahinter. */
+  _besideCell(row, anchor) {
+    return this._cut ? row.cells.find((c) => {
+      if (c.kind !== 'measure' || c.page !== anchor.page || anchor.y < c.sy0 || anchor.y > c.sy1 || anchor.x >= c.sx0) return false;
+      const s = this.layoutData.systems[c.system], m = this.layoutData.measures[c.mi];
+      return anchor.x >= Math.min(m.x0, c.mi === this._firstOf(c.system) ? s.x0 : 1);
+    }) : undefined;
+  }
+  _firstOf(system) { return this.layoutData.measures.findIndex((m) => m?.system === system); }
 
   /**
    * Größe der Annotationen: am Linienabstand der Noten ausgerichtet (Fingersätze sollen so groß

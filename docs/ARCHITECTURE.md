@@ -280,6 +280,18 @@ Ziel: Der Hauptthread bleibt frei, solange jemand wischt, schreibt oder spielt.
 - **Blättern:** `pager.js` legt alle Seiten in einen Scroll-Container mit `scroll-snap`. Wischen macht der Browser
   selbst, ohne JavaScript pro Bild. `onUserSettle` meldet, wenn jemand von Hand geblättert hat.
 - **Vorrat:** Aktuelle Seite scharf, Nachbarn vorgezeichnet, weitere als kleine Vorschau. Obergrenze `CACHE_PIXELS`.
+- **Zeilen schneiden:** Die Ansicht „Zeilen“ setzt Ausschnitte der gedruckten Seite neu zusammen (`flowRows`). Damit das nicht
+  nach Schere aussieht, sucht `score/rowcut.js` einmal je Layout die Schnittstellen und legt sie als `layout.cut` daneben:
+  - Schlüssel und Vorzeichen eines alten Zeilenanfangs fallen mitten in der neuen Zeile weg. Sie bleiben (`keep`), wenn sich
+    Schlüssel oder Tonart dort ändern oder wenn Text darüber sich nicht verschieben lässt.
+  - Vor einer Zeile steht der Schlüssel, der dort gilt (`from`), auch nach einem Wechsel mitten im System.
+  - Stehen die Notenzeilen zweier Systeme verschieden weit auseinander, wird das engere an einer freien Stelle gestreckt
+    (`splits`), damit die Linien durchlaufen. Seitenhöhe ↔ Zeilenhöhe rechnen deshalb nur `cellY` und `cellV` um.
+  - Bögen über einen Taktstrich lässt pdf.js beim Zeichnen weg (`operationsFilter`), `score/rowbows.js` zieht sie neu: ganz, wenn
+    beide Enden in einer Zeile stehen, sonst als zwei Hälften mit Platz davor.
+
+  Grundlage sind die Zeichen der PDF (`omr/pdfglyphs.js`). Bei Scans gibt es keine: Dort wird der Kopf im Bild gesucht, was nicht
+  überall gelingt, und Bögen bleiben, wie sie gedruckt sind. Ändert sich das Ergebnis der Suche, `CUT_VERSION` erhöhen.
 - **Takte suchen:** `analysis.js` rechnet in einem Worker und wartet, solange Seiten zu zeichnen sind.
 - **Gesten:** `gestures.js` regelt Stift gegen Finger gegen Handballen, Zwei-Finger-Zoom und Radierer.
 - **Setzen und Auswählen sind getrennt:** Bei Fingersatz und Notiz setzen Finger und Stift immer neu, eine Ziffer genau
