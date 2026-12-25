@@ -216,8 +216,22 @@ test('Tablet-Server: Freigabe, Kopplung, Umfang, Nachrichten', { timeout: 20000 
 
   // Gekoppelt: Tablet-Ansicht und Programmdateien, aber weder API noch Einstellungen noch andere Seiten
   assert.match(await (await get('/', C)).text(), /<meta name="leggio-role" content="tablet">/);
-  assert.equal((await get('/src/app.js', C)).status, 200);
-  for (const p of ['/api/status', '/api/library', '/api/tablet', '/api/config', '/einlesen.html', '/package.json', '/tools/api.mjs', '/.git/HEAD', '/src/..%2ftools/api.mjs', '/src/%2e%2e/package.json', '/samples/demo-minuet.pdf']) {
+  // … und zwar alles, was die Seite lädt: Stylesheets, Schriften, Module und was diese nachladen
+  const seen = new Set(), want = [new URL(lan + '/')];
+  for (let u; (u = want.pop());) {
+    if (seen.has(u.pathname)) continue;
+    seen.add(u.pathname);
+    const r = await get(u.pathname, C);
+    assert.equal(r.status, 200, `Das Tablet bekommt ${u.pathname} nicht (Freigabe in tools/tablet.mjs)`);
+    if (!/html|css|javascript/.test(r.headers.get('content-type')) || u.pathname.startsWith('/vendor/')) continue;
+    const text = await r.text();
+    const found = u.pathname === '/' ? [...text.matchAll(/<(?:link|script|img)\b[^>]*?(?:href|src)="([^"]+)"/g)]
+      : u.pathname.endsWith('.css') ? [...text.matchAll(/url\("?([^")]+)"?\)/g)]
+      : [...text.matchAll(/\bfrom '(\.[^']+)'|(?<!\{)\bimport\('(\.[^']+)'\)|new URL\('(\.[^']+)', import\.meta\.url\)/g)];
+    for (const m of found) { const ref = m[1] || m[2] || m[3]; if (!/^(data:|#)/.test(ref)) want.push(new URL(ref, u)); }
+  }
+  for (const p of ['/styles.css', '/src/app.js', '/src/view/pdfhost.worker.js']) assert.ok(seen.has(p), p);
+  for (const p of ['/api/status', '/api/library', '/api/tablet', '/api/config', '/einlesen.html', '/akkorde.html', '/akkorde.css', '/werkstatt.css', '/package.json', '/tools/api.mjs', '/.git/HEAD', '/src/..%2ftools/api.mjs', '/src/%2e%2e/package.json', '/samples/demo-minuet.pdf']) {
     assert.ok([403, 404].includes((await get(p, C)).status), p);
   }
   assert.equal((await fetch(`${lan}/api/config`, { method: 'POST', headers: C, body: '{}' })).status, 404);
