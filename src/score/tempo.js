@@ -6,9 +6,11 @@
  * Läuft ohne DOM.
  */
 
+import { marked, num, tr } from '../i18n.js';
+
 const QUARTERS = { whole: 4, half: 2, quarter: 1, eighth: 0.5, '16th': 0.25 };
 const GLYPH = { whole: '𝅝', half: '𝅗𝅥', quarter: '♩', eighth: '♪', '16th': '𝅘𝅥𝅯' };
-const NAME = { whole: 'Ganze', half: 'Halbe', quarter: 'Viertel', eighth: 'Achtel', '16th': 'Sechzehntel' };
+const NAME = marked({ whole: 'Ganze', half: 'Halbe', quarter: 'Viertel', eighth: 'Achtel', '16th': 'Sechzehntel' });
 
 /** Die Bezugsnoten, die man in der Leiste wählen kann (Reihenfolge = Anzeige). */
 export const BEAT_UNITS = [
@@ -51,12 +53,12 @@ export function parseUnitKey(k) {
 export function unitGlyph(beatUnit, dots = 0) { return (GLYPH[beatUnit] || '♩') + (dots ? '.' : ''); }
 /** „punktierte Achtel“ */
 export function unitName(beatUnit, dots = 0) {
-  const n = NAME[beatUnit] || 'Viertel';
-  return dots ? `punktierte ${n}` : n;
+  const n = tr(NAME[beatUnit] || 'Viertel');
+  return dots ? tr`punktierte ${n}` : n;
 }
 /** „♪. = 92“ */
 export function tempoLabel(t) {
-  return `${unitGlyph(t.beatUnit, t.dots)} = ${String(t.bpm).replace('.', ',')}`;
+  return `${unitGlyph(t.beatUnit, t.dots)} = ${num(t.bpm)}`;
 }
 
 /** Übliche Zählzeit zu einer Taktart: 6/8 → punktierte Viertel, 3/8 → Achtel, 2/2 → Halbe, sonst Viertel. */

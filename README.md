@@ -16,15 +16,19 @@ Prototyp, entstanden in einer Nacht. Läuft komplett offline im Browser. Nur fü
 
 Ausführlicher Testplan (Installation, Klavier, MIDI, Noten einlesen): [docs/TESTEN.md](docs/TESTEN.md)
 
-Ohne Klavier ausprobieren: links unten „Demo zum Ausprobieren“ → „Zuhören einstellen“ → Eingabe **Simulator** →
+Ohne Klavier ausprobieren: im Regal die Karte „Demo mit PDF“ öffnen → „Zuhören einstellen“ → Eingabe **Simulator** →
 **Zuhören** (Enter). Der Simulator spielt hörbar; Lautstärke und Ausgabegerät stehen gleich darunter.
 
 **Das Pult:** Alle Tasten stehen in einer Leiste, am Laptop und quer gehaltenen Tablet links, hochkant unten. Darin wählst
-du, was du gerade tust: **Spielen**, **Üben**, **Schreiben** oder **Prüfen** (eingelesene Noten nachbessern). Die Mitte
+du, was du gerade tust: **Spielen**, **Üben**, **Eintragen** oder **Prüfen** (eingelesene Noten nachbessern). Die Mitte
 zeigt nur die Tasten dafür. Tippe auf die Taktzahl, um zu einem Takt zu springen, und auf das Tempo, um es zu ändern.
 Beim Zuhören bleibt nach ein paar Sekunden nur die Stelle stehen; Maus bewegen oder in die Mitte tippen holt das Pult
 zurück. Die Noten verdeckt und verschiebt es dabei nie. Seltenes steht hinter dem Stücktitel (gilt für das Stück) und
-dem Zahnrad (gilt für Leggio). Dort findet **„Wo ist was?“** (Taste ?) jede Funktion.
+dem Zahnrad (gilt für Leggio). Dort findet **„Wo ist was?“** (Taste ?) jede Funktion. Oben links geht es immer zurück ins
+Regal.
+
+**Sprache:** Deutsch oder Englisch, umschaltbar hinter dem Zahnrad. Beim ersten Start gilt die Sprache des Browsers, am
+Tablet die des Tablets.
 
 **Regal:** Die Startseite zeigt alle PDFs/MusicXML/MIDI aus dem Noten-Ordner `Dokumente\Leggio` (änderbar hinter dem
 Zahnrad), zuletzt geöffnete vorn. Eingelesene Noten landen als `.musicxml` neben der PDF.
@@ -81,7 +85,7 @@ selbst umblättern. Die Zuordnung wird mit den Annotationen gespeichert.
 | Strg+Z / Strg+Y | Annotation rückgängig / wiederholen |
 | Entf / Rechtsklick | Annotation löschen |
 | + / − | größer / kleiner |
-| Esc | zurück: Taste, Schublade oder Seite schließen, Schreiben beenden |
+| Esc | zurück: Taste, Schublade oder Seite schließen, Eintragen beenden |
 | V / E / O / ? | Vollbild / Leggio einstellen / Datei öffnen / Wo ist was? |
 
 ## Wie es funktioniert
@@ -147,6 +151,7 @@ node tools/eval-follower.mjs  # Follower-Metriken
 node tools/eval-uebung.mjs    # wie oft die Verfolgung beim Üben falsch springt
 node tools/eval-detector.mjs  # Detektor-Metriken
 node tools/make-samples.mjs   # Demo-Stücke neu erzeugen
+node tools/texte.mjs          # Texte ohne englische Übersetzung finden
 ```
 
 Laufzeit-Abhängigkeiten: `vendor/` (pdf.js, Apache-2.0, mit Bilddecodern aus PDFium, OpenJPEG und qcms, Lizenzen in `vendor/pdfjs/wasm/`; OpenSheetMusicDisplay, BSD-3-Clause; qrcode-generator, MIT; Schriften Instrument Sans, Old Standard TT und Noto Music, SIL OFL 1.1, Lizenzen in `vendor/fonts/`).

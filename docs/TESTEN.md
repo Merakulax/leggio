@@ -24,7 +24,7 @@ Bitte bei jedem Teil notieren: **was gemacht, was erwartet, was passiert**, plus
 bei Fehlern die Browser-Konsole (F12 → Konsole) bzw. das Fenster von `start.bat`.
 
 ### A. Blattwender mit Demo und Simulator (5 Min, ohne Klavier)
-Links unten „Demo zum Ausprobieren“ → „Zuhören einstellen“ → **Simulator** → Enter. Erwartung: Der Simulator spielt hörbar, die Markierung
+Im Regal die Karte „Demo mit PDF“ öffnen → „Zuhören einstellen“ → **Simulator** → Enter. Erwartung: Der Simulator spielt hörbar, die Markierung
 läuft mit und blättert kurz vor Seitenende. Darauf achten:
 - **Ton:** „Hörbar abspielen“, Lautstärke und Ausgabegerät (z. B. Kopfhörer) stehen unter „Zuhören einstellen“ →
   Simulator und wirken ohne Neustart. Knackt oder stottert es?
@@ -43,7 +43,11 @@ Die Leiste mit allen Tasten, neu seit Dezember 2026. Bitte einmal ohne Anleitung
 - **Ruhe:** Beim Zuhören bleibt nach ein paar Sekunden nur die Stelle stehen. Zu früh, zu spät? Kommt das Pult zurück,
   wenn du die Maus bewegst oder in die Mitte tippst? Die Noten dürfen dabei nicht rücken.
 - Auf die **Taktzahl** tippen und eine Zahl eingeben, auf das **Tempo** tippen und es ändern.
+- Hinter dem **Stücktitel** steht, was zum Stück gehört, hinter dem **Zahnrad**, was für Leggio gilt. Suchst du etwas auf
+  der falschen Seite?
 - **Wo ist was?** (Taste ?): Findet die Suche, was du suchst, mit deinem Wort dafür?
+- **Englisch** (Zahnrad, „Sprache“): Klingt etwas hölzern, passt ein Wort nicht auf seine Taste, bleibt irgendwo Deutsch
+  stehen? „Noten einlesen“ und das Tablet haben ihre englische Fassung auch.
 
 ### A2. Noten-Ordner und PDF-Ansicht
 Regal: Erscheinen die Stücke aus dem Noten-Ordner, das zuletzt geöffnete groß vorn? „nur Bild“ und „Einlesen“ heißt noch
@@ -64,7 +68,7 @@ Takte im Notenbild gesucht (dauert pro Seite etwa eine Sekunde, danach gespeiche
   und schauen, ob die Ansicht rechtzeitig mitkommt.
 - Tempo im Pult: Bezugsnote wählen (♪, ♪., ♩, ♩. …) und Zahl eintippen (Pfeiltasten ±1, Umschalt ±5).
   Wird pro Stück gespeichert.
-- **Notiz** (unter „Schreiben“): die Art wählen (Text, p/mf/f…, Ped./✱, ’, Kreis, ♯♭♮,
+- **Notiz** (unter „Eintragen“): die Art wählen (Text, p/mf/f…, Ped./✱, ’, Kreis, ♯♭♮,
   r.H./l.H., Zählhilfe), dann in die Noten klicken. Fingersätze (**G**, Ziffern 1–5) sind so groß wie gedruckte.
 - **Seitenanfänge** (Stücktitel antippen) zeigt, ob die Takte gefunden wurden; nur wenn nicht, muss man dort etwas eintragen.
 
@@ -89,9 +93,9 @@ Bisher nur mit nachgebildetem Touchscreen geprüft, nicht auf einem echten Gerä
 - **Pult:** Ist bei jedem Werkzeug die ganze Seite zu sehen, hoch und quer? Sind die Tasten groß genug für den Finger?
 - **Fingersatz, Notiz:** kurz tippen setzt, auch dicht neben Vorhandenem. Finger kurz liegen lassen: Eine Lupe zeigt die
   Stelle, schieben zielt, loslassen setzt. Kommt die Lupe zu früh (beim Tippen) oder zu spät?
-- **Auswählen** (unter „Schreiben“): Nur hier fasst man Vorhandenes an. Antippen zeigt A−, A+ und Löschen, ziehen
+- **Auswählen** (unter „Eintragen“): Nur hier fasst man Vorhandenes an. Antippen zeigt A−, A+ und Löschen, ziehen
   verschiebt. Trifft man die richtige, wenn zwei dicht beieinander liegen?
-- **Radierer, Rückgängig:** unter „Schreiben“.
+- **Radierer, Rückgängig:** unter „Eintragen“.
 Zurückmelden: Tablet-Modell, Browser, Stück (Scan oder Druck).
 
 ### B. Blattwender mit Mikrofon am Klavier

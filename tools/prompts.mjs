@@ -3,6 +3,7 @@
  * Eigene Datei, damit man Formulierungen ändern kann, ohne die Server-Logik anzufassen.
  */
 
+import { marked } from '../src/i18n.js';
 import { READING_SCHEMA, READING_TEXT_LEGEND } from '../src/score/takt.js';
 
 export const STYLE_HINTS = {
@@ -13,21 +14,38 @@ export const STYLE_HINTS = {
     'Never invent problems to seem useful; if everything matches, say so. Write all free-text fields in German, short and concrete, using German note names (c, cis, des, h, b) with octave marks like c\'\' when helpful.',
   ].join(' '),
   engraved: {
-    label: 'Gestochener Notensatz (Verlag, Notensatzprogramm)',
+    label: marked('Gestochener Notensatz (Verlag, Notensatzprogramm)'),
     audiverisFont: null, // Bravura (Standard)
     prompt: 'The image is cleanly engraved sheet music (publisher or notation software).',
   },
   scan: {
-    label: 'Älterer Scan (IMSLP, Kopie, leicht schief/verrauscht)',
+    label: marked('Älterer Scan (IMSLP, Kopie, leicht schief/verrauscht)'),
     audiverisFont: null,
     prompt: 'The image is a scan of printed music; expect noise, slightly bent staff lines, broken stems and faint dots. Do not report scan artefacts as musical errors.',
   },
   jazz: {
-    label: 'Real-Book-/Handschrift-Stil (Lead Sheet, Jazz-Font)',
+    label: marked('Real-Book-/Handschrift-Stil (Lead Sheet, Jazz-Font)'),
     audiverisFont: 'FinaleJazz',
     prompt: 'The image is a jazz lead sheet in hand-written style (Real Book / Inkpen / Finale Jazz look): usually one treble staff with melody, chord symbols above the staff, rhythmic slashes, repeat signs, first/second endings, segno/coda. Hand-drawn noteheads may sit slightly off the line or space; judge by the intended position. Chord symbols matter: report missing or misread chord symbols as kind "chord_symbol".',
   },
 };
+
+const TO_ENGLISH = [
+  [/using German note names \([^)]*\) with octave marks like c'' when helpful/g, 'using scientific pitch names (F#5, Bb3) when helpful'],
+  [/\bGerman\b/g, 'English'],
+  [/\bViertel\b/g, 'quarter'],
+];
+
+/**
+ * Die Prompts verlangen Freitext auf Deutsch. Ist die Oberfläche englisch, wird genau diese Vorgabe ersetzt;
+ * auf Deutsch bleibt jeder Prompt unverändert. x: Text, Schema oder Liste von Inhalten (Bilder bleiben, wie sie sind).
+ */
+export function inLanguage(lang, x) {
+  if (lang !== 'en' || x?.type === 'image') return x;
+  if (typeof x === 'string') return TO_ENGLISH.reduce((s, [from, to]) => s.replace(from, to), x);
+  if (Array.isArray(x)) return x.map((v) => inLanguage(lang, v));
+  return x && typeof x === 'object' ? Object.fromEntries(Object.entries(x).map(([k, v]) => [k, inLanguage(lang, v)])) : x;
+}
 
 const ISSUE_KINDS = ['pitch', 'accidental', 'octave', 'rhythm', 'missing_note', 'extra_note', 'rest', 'tie', 'clef', 'key', 'time', 'barline', 'measure_alignment', 'chord_symbol', 'other'];
 

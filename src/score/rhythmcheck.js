@@ -22,6 +22,7 @@
  * Läuft ohne DOM (Node und Browser). Alle Längen in Vierteln.
  */
 
+import { tr } from '../i18n.js';
 import { parseXML } from './musicxml.js';
 
 const EPS = 1e-6;
@@ -41,13 +42,13 @@ export function quarterText(q) {
     const n = (q * den) / 4;
     if (Math.round(n) !== 0 && Math.abs(n - Math.round(n)) < 1e-4) return `${Math.round(n)}/${den}`;
   }
-  return `${q.toFixed(3)} Viertel`;
+  return tr`${q.toFixed(3)} Viertel`;
 }
 
 /** Zwei Längen so schreiben, dass sie sich sichtbar unterscheiden. */
 function twoTexts(a, b) {
   const ta = quarterText(a), tb = quarterText(b);
-  return ta !== tb ? [ta, tb] : [`${a.toFixed(4)} Viertel`, `${b.toFixed(4)} Viertel`];
+  return ta !== tb ? [ta, tb] : [tr`${a.toFixed(4)} Viertel`, tr`${b.toFixed(4)} Viertel`];
 }
 
 /** Kapazität einer Taktart in Vierteln; mehrere <beats>/<beat-type>-Paare und „3+2“ werden addiert. */
@@ -68,7 +69,7 @@ function timeCapacity(time) {
 
 function timeLabel(time) {
   if (!time) return '';
-  if (child(time, 'senza-misura')) return 'ohne Takt';
+  if (child(time, 'senza-misura')) return tr('ohne Takt');
   const beats = kids(time, 'beats').map((b) => b.text.trim());
   const types = kids(time, 'beat-type').map((b) => b.text.trim());
   if (!beats.length) return '?';
@@ -210,7 +211,7 @@ export function checkRhythm(text) {
   // Bewertung
   const issues = [];
   const M = measures.length;
-  const vName = (v) => `Stimme ${v.voice}${multi ? ` in ${v.part}` : ''} (Zeile ${v.staff})`;
+  const vName = (v) => (multi ? tr`Stimme ${v.voice} in ${v.part} (Zeile ${v.staff})` : tr`Stimme ${v.voice} (Zeile ${v.staff})`);
   const measured = (m) => m.parts.filter((p) => p.capacity !== null);
   /** Takt ist kurz, wenn jeder Part mit fester Taktart unter seiner Kapazität bleibt (aber nicht leer ist). */
   const shortOf = (m) => {
@@ -230,13 +231,13 @@ export function checkRhythm(text) {
 
   for (let i = 0; i < M; i++) {
     const m = measures[i];
-    if (!measured(m).length) { m.status = 'free'; m.reason = 'Taktart ohne festes Maß'; continue; }
+    if (!measured(m).length) { m.status = 'free'; m.reason = tr('Taktart ohne festes Maß'); continue; }
     if (isEmpty(m)) {
-      m.status = 'empty'; m.reason = 'leer';
+      m.status = 'empty'; m.reason = tr('leer');
       issues.push({
-        measureIndex: i, number: m.number, code: 'empty', kind: 'Taktlänge', severity: 'medium',
-        title: `Takt ${m.number}: leer`,
-        description: 'Der Takt enthält weder Noten noch Pausen. Fehlt eine Ganztaktpause, oder wurde der Inhalt nicht erkannt?',
+        measureIndex: i, number: m.number, code: 'empty', kind: tr('Taktlänge'), severity: 'medium',
+        title: tr`Takt ${m.number}: leer`,
+        description: tr('Der Takt enthält weder Noten noch Pausen. Fehlt eine Ganztaktpause, oder wurde der Inhalt nicht erkannt?'),
       });
       continue;
     }
@@ -250,46 +251,46 @@ export function checkRhythm(text) {
       const end = worst ? worst.end : overParts[0].filled;
       const label = (worst ? m.parts.find((p) => p.part === worst.part) : overParts[0])?.timeLabel || m.timeLabel;
       const [tEnd, tCap] = twoTexts(end, cap);
-      m.reason = `${worst ? vName(worst) : 'ein Sprung (forward)'} hat ${tEnd} statt ${tCap}`;
-      const who = overVoices.length > 1 ? `${overVoices.length} Stimmen sind länger, am längsten ${vName(worst)} mit ${tEnd}`
-        : worst ? `${vName(worst)} ist länger (${tEnd})` : `ein unsichtbarer Sprung (forward) reicht bis ${tEnd}`;
+      m.reason = tr`${worst ? vName(worst) : tr('ein Sprung (forward)')} hat ${tEnd} statt ${tCap}`;
+      const who = overVoices.length > 1 ? tr`${overVoices.length} Stimmen sind länger, am längsten ${vName(worst)} mit ${tEnd}`
+        : worst ? tr`${vName(worst)} ist länger (${tEnd})` : tr`ein unsichtbarer Sprung (forward) reicht bis ${tEnd}`;
       issues.push({
-        measureIndex: i, number: m.number, code: 'over', kind: 'Taktlänge', severity: last ? 'low' : 'high',
-        title: `Takt ${m.number}: zu lang`,
-        description: `${label} fasst ${tCap}, ${who}. `
-          + (last ? 'Im Schlusstakt manchmal so gedruckt (lange Fermate); mit dem Original vergleichen.' : 'Meist ein falsch gelesener Notenwert, Punkt oder eine Triole. Bei Kadenzen oder Rezitativ-Takten auch so gedruckt.'),
+        measureIndex: i, number: m.number, code: 'over', kind: tr('Taktlänge'), severity: last ? 'low' : 'high',
+        title: tr`Takt ${m.number}: zu lang`,
+        description: `${tr`${label} fasst ${tCap}, ${who}.`} ${last ? tr('Im Schlusstakt manchmal so gedruckt (lange Fermate); mit dem Original vergleichen.')
+          : tr('Meist ein falsch gelesener Notenwert, Punkt oder eine Triole. Bei Kadenzen oder Rezitativ-Takten auch so gedruckt.')}`,
       });
       continue;
     }
     if (shortOf(m)) {
       const prev = measures[i - 1], next = measures[i + 1];
       let explained = '';
-      if (i === 0) explained = 'Auftakt';
-      else if (last) explained = 'Schlusstakt (ergänzt den Auftakt oder endet früher)';
-      else if (pairedWith.has(i)) explained = 'geteilter Takt (zwei Teile ergeben einen Takt)';
-      else if (m.implicit) explained = 'als Teiltakt markiert (implicit)';
+      if (i === 0) explained = tr('Auftakt');
+      else if (last) explained = tr('Schlusstakt (ergänzt den Auftakt oder endet früher)');
+      else if (pairedWith.has(i)) explained = tr('geteilter Takt (zwei Teile ergeben einen Takt)');
+      else if (m.implicit) explained = tr('als Teiltakt markiert (implicit)');
       else if (m.boundary.leftRepeat || m.boundary.leftDouble || m.boundary.rightRepeat || m.boundary.rightDouble || m.boundary.ending
         || (prev && (prev.boundary.rightRepeat || prev.boundary.rightDouble))
-        || (next && (next.boundary.leftRepeat || next.boundary.leftDouble || next.boundary.ending))) explained = 'Teiltakt an Wiederholung, Volte oder Doppelstrich';
+        || (next && (next.boundary.leftRepeat || next.boundary.leftDouble || next.boundary.ending))) explained = tr('Teiltakt an Wiederholung, Volte oder Doppelstrich');
       const [tFill, tCap] = twoTexts(m.filled, m.capacity);
       if (explained) {
         m.status = i === 0 ? 'pickup' : last ? 'final' : pairedWith.has(i) ? 'split' : 'partial';
-        m.reason = `${explained}: ${tFill} von ${tCap}`;
+        m.reason = tr`${explained}: ${tFill} von ${tCap}`;
       } else {
         m.status = 'short';
-        m.reason = `nur ${tFill} von ${tCap}`;
+        m.reason = tr`nur ${tFill} von ${tCap}`;
         issues.push({
-          measureIndex: i, number: m.number, code: 'short', kind: 'Taktlänge', severity: 'medium',
-          title: `Takt ${m.number}: zu kurz`,
-          description: `${m.timeLabel} fasst ${tCap}, keine Stimme kommt über ${tFill}. Fehlt eine Note oder Pause, oder wurde ein Notenwert zu kurz gelesen?`,
+          measureIndex: i, number: m.number, code: 'short', kind: tr('Taktlänge'), severity: 'medium',
+          title: tr`Takt ${m.number}: zu kurz`,
+          description: tr`${m.timeLabel} fasst ${tCap}, keine Stimme kommt über ${tFill}. Fehlt eine Note oder Pause, oder wurde ein Notenwert zu kurz gelesen?`,
         });
       }
     }
     for (const g of m.voices.filter((v) => v.gaps > EPS)) {
       issues.push({
-        measureIndex: i, number: m.number, code: `gap:${g.part}:${g.voice}`, kind: 'Stimme', severity: 'low',
-        title: `Takt ${m.number}: Lücke in Stimme ${g.voice}`,
-        description: `${vName(g)} setzt nach einer Lücke von ${quarterText(g.gaps)} ohne Pause wieder ein. Oft harmlos (unsichtbare Pause), manchmal fehlt eine Note.`,
+        measureIndex: i, number: m.number, code: `gap:${g.part}:${g.voice}`, kind: tr('Stimme'), severity: 'low',
+        title: tr`Takt ${m.number}: Lücke in Stimme ${g.voice}`,
+        description: tr`${vName(g)} setzt nach einer Lücke von ${quarterText(g.gaps)} ohne Pause wieder ein. Oft harmlos (unsichtbare Pause), manchmal fehlt eine Note.`,
       });
     }
   }
@@ -319,12 +320,12 @@ export function checkRhythm(text) {
     });
     if (!short.length) continue;
     m.status = 'voice';
-    m.reason = short.map((v) => `Stimme ${v.voice} hat nur ${quarterText(v.sum)} von ${quarterText(v.capacity)}`).join('; ');
+    m.reason = short.map((v) => tr`Stimme ${v.voice} hat nur ${quarterText(v.sum)} von ${quarterText(v.capacity)}`).join('; ');
     for (const v of short) {
       issues.push({
-        measureIndex: m.index, number: m.number, code: `voice:${v.part}:${v.voice}`, kind: 'Taktlänge', severity: 'medium',
-        title: `Takt ${m.number}: Stimme ${v.voice} zu kurz`,
-        description: `${vName(v)} füllt sonst jeden Takt, hier nur ${quarterText(v.sum)} von ${quarterText(v.capacity)}. Halbierter Notenwert, fehlender Punkt oder fehlende Note/Pause?`,
+        measureIndex: m.index, number: m.number, code: `voice:${v.part}:${v.voice}`, kind: tr('Taktlänge'), severity: 'medium',
+        title: tr`Takt ${m.number}: Stimme ${v.voice} zu kurz`,
+        description: tr`${vName(v)} füllt sonst jeden Takt, hier nur ${quarterText(v.sum)} von ${quarterText(v.capacity)}. Halbierter Notenwert, fehlender Punkt oder fehlende Note/Pause?`,
       });
     }
   }
@@ -336,7 +337,7 @@ export function checkRhythm(text) {
     short: measures.filter((m) => m.status === 'short').length,
     voice: measures.filter((m) => m.status === 'voice').length,
     empty: measures.filter((m) => m.status === 'empty').length,
-    gaps: issues.filter((x) => x.kind === 'Stimme').length,
+    gaps: issues.filter((x) => x.code.startsWith('gap:')).length,
     explained: measures.filter((m) => ['pickup', 'final', 'split', 'partial'].includes(m.status)).length,
   };
   return { measures, issues, summary };

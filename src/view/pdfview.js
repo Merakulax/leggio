@@ -16,6 +16,7 @@
 import { flowRows, measureRect, measuresBySystem } from '../score/layout.js';
 import { openPdf } from './pdfhost.js';
 import { Pager } from './pager.js';
+import { tr } from '../i18n.js';
 
 const CACHE_PIXELS = 40e6;      // so viele Bildpunkte dürfen gezeichnete Seiten zusammen belegen (4 Byte je Punkt)
 const MAX_EDGE = 4096;          // größte Kante eines Seiten-Bildpuffers (px)
@@ -807,8 +808,8 @@ export class PdfView {
       };
       return {
         veil: (x, y, w, h) => { if (w > 0.5) box('range-veil', x, y, w, h); },
-        from: (x, y, h) => box('range-mark from', x - 3, y, null, h, `ab ${this.labelFor(a)}`),
-        to: (x, y, h) => box('range-mark to', x, y, null, h, `bis ${this.labelFor(b)}`),
+        from: (x, y, h) => box('range-mark from', x - 3, y, null, h, tr`ab ${this.labelFor(a)}`),
+        to: (x, y, h) => box('range-mark to', x, y, null, h, tr`bis ${this.labelFor(b)}`),
       };
     };
     if (this.continuous) {
@@ -861,14 +862,14 @@ export class PdfView {
     };
     if (this.continuous) {
       for (const row of this.rows) for (const c of row.cells) {
-        mk(row.dbg, c.kind === 'header' ? 'dbg-box dbg-head' : 'dbg-box', c.x, c.y, c.w, c.h, c.kind === 'measure' ? `${this.labelFor(c.mi)} · S.${c.page}` : 'Kopf');
+        mk(row.dbg, c.kind === 'header' ? 'dbg-box dbg-head' : 'dbg-box', c.x, c.y, c.w, c.h, c.kind === 'measure' ? `${this.labelFor(c.mi)} · S.${c.page}` : tr('Kopf'));
       }
       return;
     }
     for (const s of this.slots) {
       L.systems.forEach((sys, k) => {
         if (sys.page !== s.page) return;
-        mk(s.dbg, 'dbg-band', 0, sys.bandTop * s.h, s.w, (sys.bandBottom - sys.bandTop) * s.h, `System ${k + 1}`);
+        mk(s.dbg, 'dbg-band', 0, sys.bandTop * s.h, s.w, (sys.bandBottom - sys.bandTop) * s.h, tr`System ${k + 1}`);
         mk(s.dbg, 'dbg-head', sys.x0 * s.w, sys.top * s.h, (sys.headerX1 - sys.x0) * s.w, (sys.bottom - sys.top) * s.h, null);
       });
       L.measures.forEach((m, mi) => {

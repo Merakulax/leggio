@@ -7,6 +7,7 @@
 import { Link, randomId } from './link.js';
 import { DocSync, HOST_FIELDS } from './docsync.js';
 import { keepAwake } from './awake.js';
+import { onLang, said, tr } from '../i18n.js';
 
 const STATE_MS = 60; // höchstens so oft wird die Position gemeldet
 
@@ -68,7 +69,7 @@ export function createHost(app) {
       } else publish();
     } else if (m.t === 'tablets') { setTablets(m.n); sendState(); }
     else if (m.t === 'paired') refresh();
-    else if (m.t === 'replaced') { disconnect(); app.toast('Das Tablet wird jetzt von einem anderen Leggio-Fenster versorgt.', { ms: 5000 }); }
+    else if (m.t === 'replaced') { disconnect(); app.toast(tr('Das Tablet wird jetzt von einem anderen Leggio-Fenster versorgt.'), { ms: 5000 }); }
     else if (m.t === 'listen') app.onListen(m.on);
     else if (m.t === 'jump') { if (m.piece === pieceId) app.onJump(m.perfIndex, m.skip); }
     else if (m.t === 'follow') { if (m.piece === pieceId) app.onFollow(m); }
@@ -82,7 +83,7 @@ export function createHost(app) {
   }
 
   function setTablets(n) {
-    if (n > tablets) app.toast('Tablet verbunden.', { ms: 2500 });
+    if (n > tablets) app.toast(tr('Tablet verbunden.'), { ms: 2500 });
     if (tablets && !n) app.onTabletView(null, false);
     tablets = n || 0;
     keepAwake(tablets > 0); // sonst geht der Laptop mitten im Stück schlafen
@@ -108,7 +109,7 @@ export function createHost(app) {
       sync.reset(p.doc);
       published = link.send({ t: 'piece', piece: { id: newId, kind: p.kind, title: p.title, files: p.files, doc: p.doc }, state: stateMsg() });
     } catch (e) {
-      if (run === publishing) app.toast(`Tablet: Stück konnte nicht übertragen werden (${e.message}).`, { error: true });
+      if (run === publishing) app.toast(tr`Tablet: Stück konnte nicht übertragen werden (${said(e)}).`, { error: true });
     }
   }
 
@@ -172,7 +173,7 @@ export function createHost(app) {
     $('#tabUnpair').hidden = !status?.paired;
     if (!on) return;
     const n = tablets;
-    $('#tabCount').textContent = n ? (n === 1 ? 'Ein Tablet ist verbunden.' : `${n} Tablets sind verbunden.`) : 'Noch kein Tablet verbunden.';
+    $('#tabCount').textContent = n ? (n === 1 ? tr('Ein Tablet ist verbunden.') : tr`${n} Tablets sind verbunden.`) : tr('Noch kein Tablet verbunden.');
     $('#tabCount').classList.toggle('ok', n > 0);
     const urls = status.urls;
     const sel = $('#tabAddr');
@@ -195,7 +196,7 @@ export function createHost(app) {
     const c = $('#tabletChip');
     c.hidden = !link;
     c.dataset.on = String(tablets > 0);
-    c.title = tablets ? 'Tablet verbunden' : 'Tablet-Freigabe an, kein Tablet verbunden';
+    c.title = tablets ? tr('Tablet verbunden') : tr('Tablet-Freigabe an, kein Tablet verbunden');
   }
 
   async function refresh() {
@@ -219,13 +220,14 @@ export function createHost(app) {
     try {
       status = await api(path, { method: 'POST' });
       if (status.running) connect(); else disconnect();
-    } catch (e) { app.toast(e.message, { error: true, ms: 6000 }); }
+    } catch (e) { app.toast(said(e), { error: true, ms: 6000 }); }
     renderPanel(); renew();
   }
 
+  onLang(() => { renderPanel(); renderChip(); });
   $('#tabStart').onclick = () => act('/start');
   $('#tabStop').onclick = () => act('/stop');
-  $('#tabUnpair').onclick = () => { if (confirm('Alle gekoppelten Tablets vergessen? Sie müssen danach neu gekoppelt werden.')) act('/unpair'); };
+  $('#tabUnpair').onclick = () => { if (confirm(tr('Alle gekoppelten Tablets vergessen? Sie müssen danach neu gekoppelt werden.'))) act('/unpair'); };
   $('#tabAddr').onchange = (e) => { e.target.blur(); renderPanel(); };
 
   // Nach dem Neuladen der Seite: läuft die Freigabe noch und versorgt sie kein anderes Fenster?

@@ -5,6 +5,9 @@
  * score (mit Noten im Sinn von MusicXML), host (Laptop), server (Leggio läuft über Node).
  */
 
+import { tr } from '../i18n.js';
+
+/** [Gruppe, [Name, Ort, Taste, wohin der Klick führt, `is`, weitere Suchwörter][]][]; Texte für src/i18n.en.js wie überall. */
 export const ORTE = [
   ['Spielen und Üben', [
     ['Zuhören starten und stoppen', 'Haupttaste unten', 'Enter', 'listen', 'score', 'mithören mikrofon stopp'],
@@ -35,7 +38,7 @@ export const ORTE = [
   ]],
   ['Noten', [
     ['Datei öffnen', 'Regal, oder ins Fenster ziehen', 'O', 'open', 'host', 'pdf musicxml midi laden'],
-    ['Zurück ins Regal', 'Stücktitel, dann oben im Pult', '', 'close', 'piece host', 'schließen startseite anderes stück'],
+    ['Zurück ins Regal', 'oben links im Pult', '', 'close', 'piece host', 'schließen startseite anderes stück'],
     ['Noten einlesen', 'Haupttaste, wenn nur das Bild da ist', '', 'read', 'pdf host', 'erkennen omr audiveris homr'],
     ['Prüfen und verbessern', 'Pult: Prüfen', '', 'read', 'pdf host', 'korrigieren fehler claude takte nachbessern'],
     ['Noten zur PDF dazulegen', 'Stücktitel', '', 'topic:piece:score', 'pdf host', 'musicxml midi verbinden'],
@@ -45,6 +48,7 @@ export const ORTE = [
   ['Leggio', [
     ['Tablet verbinden', 'Zahnrad', '', 'topic:app:tablet', 'host server', 'qr code koppeln wlan freigabe'],
     ['Blatt hell, sepia oder dunkel', 'Zahnrad', '', 'topic:app:sheet', '', 'farbe nacht thema papier'],
+    ['Sprache', 'Zahnrad', '', 'topic:app:lang', '', 'language english englisch deutsch german'],
     ['Vollbild', 'Zahnrad', 'V', 'fullscreen', '', 'ganzer bildschirm'],
     ['Taktrahmen und Fehlersuche', 'Zahnrad', 'D', 'topic:app:debug', '', 'debug kasten'],
     ['Diese Liste', 'Zahnrad', '?', '', '', 'hilfe tasten kürzel'],
@@ -59,7 +63,8 @@ export function createWhere({ list, search }, app) {
   function render() {
     const words = search.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
     list.textContent = '';
-    for (const [group, rows] of ORTE) {
+    for (const [group, all] of ORTE) {
+      const rows = all.map(([name, place, key, action, is, more]) => [tr(name), tr(place), tr(key), action, is, tr(more)]);
       const hits = rows.filter(([name, place, key, , is, more]) => {
         // Was dieses Gerät nie kann, steht nicht da; was nur gerade fehlt (kein Stück offen), schon
         if (is.split(' ').some((x) => (x === 'host' || x === 'server') && !app.is(x))) return false;
@@ -68,7 +73,7 @@ export function createWhere({ list, search }, app) {
       });
       if (!hits.length) continue;
       const h = document.createElement('h3');
-      h.textContent = group;
+      h.textContent = tr(group);
       list.append(h);
       for (const [name, place, key, action, is] of hits) {
         const can = !!action && is.split(' ').every((x) => !x || app.is(x));
@@ -79,7 +84,7 @@ export function createWhere({ list, search }, app) {
         list.append(row);
       }
     }
-    if (!list.childElementCount) { const p = document.createElement('p'); p.className = 'say'; p.textContent = 'Nichts gefunden.'; list.append(p); }
+    if (!list.childElementCount) { const p = document.createElement('p'); p.className = 'say'; p.textContent = tr('Nichts gefunden.'); list.append(p); }
   }
   search.addEventListener('input', render);
   search.addEventListener('keydown', (e) => {

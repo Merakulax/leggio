@@ -13,15 +13,23 @@
  * Läuft ohne DOM.
  */
 
-const MAJOR = ['Ces', 'Ges', 'Des', 'As', 'Es', 'B', 'F', 'C', 'G', 'D', 'A', 'E', 'H', 'Fis', 'Cis'];
-const MINOR = ['as', 'es', 'b', 'f', 'c', 'g', 'd', 'a', 'e', 'h', 'fis', 'cis', 'gis', 'dis', 'ais'];
+import { lang, tr } from '../i18n.js';
+
+const KEYS = {
+  de: { major: ['Ces', 'Ges', 'Des', 'As', 'Es', 'B', 'F', 'C', 'G', 'D', 'A', 'E', 'H', 'Fis', 'Cis'], minor: ['as', 'es', 'b', 'f', 'c', 'g', 'd', 'a', 'e', 'h', 'fis', 'cis', 'gis', 'dis', 'ais'] },
+  en: { major: ['C♭', 'G♭', 'D♭', 'A♭', 'E♭', 'B♭', 'F', 'C', 'G', 'D', 'A', 'E', 'B', 'F♯', 'C♯'], minor: ['A♭', 'E♭', 'B♭', 'F', 'C', 'G', 'D', 'A', 'E', 'B', 'F♯', 'C♯', 'G♯', 'D♯', 'A♯'] },
+};
 
 /** Tonart aus Vorzeichenzahl, z. B. 3 → "3♯ (A-Dur / fis-Moll)". */
 export function keyLabel(fifths) {
   const f = Math.max(-7, Math.min(7, Math.round(fifths || 0)));
-  const acc = f === 0 ? 'ohne Vorzeichen' : f > 0 ? `${f}♯` : `${-f}♭`;
-  return `${acc} (${MAJOR[f + 7]}-Dur / ${MINOR[f + 7]}-Moll)`;
+  const acc = f === 0 ? tr('ohne Vorzeichen') : f > 0 ? `${f}♯` : `${-f}♭`;
+  const { major, minor } = KEYS[lang()];
+  return tr`${acc} (${major[f + 7]}-Dur / ${minor[f + 7]}-Moll)`;
 }
+
+/** Taktarten oder Tonarten mit ihren Wechseln: „4/4, 3/4 ab T. 17“. */
+export const changesText = (list) => list.map((t, k) => (k ? tr`${t.label} ab T. ${t.number}` : t.label)).join(', ');
 
 /** Folge von Taktnummern als Bereiche: ["1","2","3","1","2","4"] → "1–3, 1–2, 4". */
 export function compressRanges(numbers) {
@@ -70,20 +78,20 @@ export function buildSkeleton(score, extracted = null, assignment = null, opts =
   const marks = [];
   ms.forEach((m, i) => {
     const n = num(i);
-    if (m.repeat?.forward) marks.push({ measureIndex: i, number: n, kind: 'repeat-start', text: `‖: ab Takt ${n}` });
+    if (m.repeat?.forward) marks.push({ measureIndex: i, number: n, kind: 'repeat-start', text: tr`‖: ab Takt ${n}` });
     if (m.ending && (i === 0 || ms[i - 1].endingGroup !== m.endingGroup || String(ms[i - 1].ending) !== String(m.ending))) {
       let j = i;
       while (j + 1 < ms.length && !ms[j].endingEnd && ms[j + 1].ending && ms[j + 1].endingGroup === m.endingGroup && String(ms[j + 1].ending) === String(m.ending)) j++;
-      marks.push({ measureIndex: i, number: n, kind: 'ending', detail: `${m.ending.join(',')}:${j - i + 1}`, text: `${m.ending.join('./')}. Volte: Takt ${n}${j > i ? `–${num(j)}` : ''}` });
+      marks.push({ measureIndex: i, number: n, kind: 'ending', detail: `${m.ending.join(',')}:${j - i + 1}`, text: j > i ? tr`${m.ending.join('./')}. Volte: Takte ${n}–${num(j)}` : tr`${m.ending.join('./')}. Volte: Takt ${n}` });
     }
-    if (m.repeat?.backward) marks.push({ measureIndex: i, number: n, kind: 'repeat-end', detail: String(m.repeat.times || 2), text: `:‖ am Ende von Takt ${n}${m.repeat.times > 2 ? ` (${m.repeat.times}×)` : ''}` });
+    if (m.repeat?.backward) marks.push({ measureIndex: i, number: n, kind: 'repeat-end', detail: String(m.repeat.times || 2), text: tr`:‖ am Ende von Takt ${n}` + (m.repeat.times > 2 ? ` (${m.repeat.times}×)` : '') });
     const j = m.jump || {};
-    if (j.segno) marks.push({ measureIndex: i, number: n, kind: 'segno', text: `Segno in Takt ${n}` });
-    if (j.coda) marks.push({ measureIndex: i, number: n, kind: 'coda', text: `Coda ab Takt ${n}` });
-    if (j.tocoda) marks.push({ measureIndex: i, number: n, kind: 'tocoda', text: `„zur Coda“ in Takt ${n}` });
-    if (j.fine) marks.push({ measureIndex: i, number: n, kind: 'fine', text: `Fine in Takt ${n}` });
-    if (j.dacapo) marks.push({ measureIndex: i, number: n, kind: 'dacapo', text: `D.C. am Ende von Takt ${n}` });
-    if (j.dalsegno) marks.push({ measureIndex: i, number: n, kind: 'dalsegno', text: `D.S. am Ende von Takt ${n}` });
+    if (j.segno) marks.push({ measureIndex: i, number: n, kind: 'segno', text: tr`Segno in Takt ${n}` });
+    if (j.coda) marks.push({ measureIndex: i, number: n, kind: 'coda', text: tr`Coda ab Takt ${n}` });
+    if (j.tocoda) marks.push({ measureIndex: i, number: n, kind: 'tocoda', text: tr`„zur Coda“ in Takt ${n}` });
+    if (j.fine) marks.push({ measureIndex: i, number: n, kind: 'fine', text: tr`Fine in Takt ${n}` });
+    if (j.dacapo) marks.push({ measureIndex: i, number: n, kind: 'dacapo', text: tr`D.C. am Ende von Takt ${n}` });
+    if (j.dalsegno) marks.push({ measureIndex: i, number: n, kind: 'dalsegno', text: tr`D.S. am Ende von Takt ${n}` });
   });
 
   const perf = Array.isArray(score.performanceMeasures) ? score.performanceMeasures.map((p) => p.measureIndex) : ms.map((_, i) => i);
@@ -117,11 +125,11 @@ export function buildSkeleton(score, extracted = null, assignment = null, opts =
   }
   const unplaced = placedAny ? assignment.boxes.filter((b) => !b).length : 0;
 
-  facts.push(`${ms.length} Takte${pickup ? ' mit Auftakt' : ''}`);
-  facts.push(`Taktart ${timeSigs.map((t, k) => (k ? `${t.label} ab T. ${t.number}` : t.label)).join(', ')}`);
-  if (keys.length) facts.push(`Tonart ${keys.map((t, k) => (k ? `${t.label} ab T. ${t.number}` : t.label)).join(', ')}`);
-  facts.push(marks.length ? `${marks.length} Wiederholungs-/Sprungzeichen` : 'keine Wiederholungen oder Sprünge');
-  facts.push(`gespielt ${order.performed} Takte`);
+  facts.push(pickup ? tr`${ms.length} Takte mit Auftakt` : tr`${ms.length} Takte`);
+  facts.push(tr`Taktart ${changesText(timeSigs)}`);
+  if (keys.length) facts.push(tr`Tonart ${changesText(keys)}`);
+  facts.push(marks.length ? tr`${marks.length} Wiederholungs-/Sprungzeichen` : tr('keine Wiederholungen oder Sprünge'));
+  facts.push(tr`gespielt ${order.performed} Takte`);
 
   const signature = JSON.stringify({
     n: ms.length, pickup,

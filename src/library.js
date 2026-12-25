@@ -6,6 +6,8 @@
  * (tools/library.mjs). Läuft der Python-Notbehelf statt Node, fehlt der Noten-Ordner.
  */
 
+import { lang, locale, tr } from './i18n.js';
+
 const RECENT_KEY = 'leggio.recent';
 const RECENT_MAX = 12;
 
@@ -62,9 +64,9 @@ export async function setLibraryDir(dir) {
 const stem = (name) => name.replace(/\.[^.]+$/, '');
 const when = (t) => {
   const d = new Date(t), days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(t).setHours(0, 0, 0, 0)) / 864e5);
-  if (days <= 0) return `heute, ${d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })} Uhr`;
-  if (days === 1) return 'gestern';
-  return d.toLocaleDateString('de-DE', { day: 'numeric', month: 'long' });
+  if (days <= 0) return tr`heute, ${d.toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' })} Uhr`;
+  if (days === 1) return tr('gestern');
+  return d.toLocaleDateString(locale(), { day: 'numeric', month: 'long' });
 };
 
 /** Die Demo steht als letzte im Regal und rückt wie jedes Stück nach vorn, wenn man sie öffnet. */
@@ -93,7 +95,7 @@ export function listPieces(files, stored, recent) {
     if (!s.hasPdf || r?.demo || out.some((p) => p.hash === s.hash)) continue;
     out.push({ key: s.hash, name: stem(s.name), stored: s.hash, kind: 'pdf', at: r?.at || s.updated, notes: s.xmlSize > 0, open: s.review?.open || 0 });
   }
-  for (const d of DEMOS) out.push({ ...d, at: recent.find((x) => x.demo === d.demo)?.at || 0, notes: true, open: 0 });
+  for (const d of DEMOS) out.push({ ...d, name: tr(d.name), at: recent.find((x) => x.demo === d.demo)?.at || 0, notes: true, open: 0 });
   return out.sort((a, b) => b.at - a.at || !!a.demo - !!b.demo || a.name.localeCompare(b.name, 'de'));
 }
 
@@ -130,9 +132,9 @@ export async function renderLibrary(host, h) {
   const [lib, stored] = await Promise.all([fetchLibrary(), h.listStored ? h.listStored().catch(() => []) : []]);
   const pieces = listPieces(lib?.files || [], stored, loadRecent());
   const n = pieces.filter((p) => p.path).length;
-  h.info.textContent = !lib ? '' : n ? `${n} ${n === 1 ? 'Stück' : 'Stücke'} im Noten-Ordner, zuletzt geöffnete vorn` : 'Dein Noten-Ordner ist noch leer.';
+  h.info.textContent = !lib ? '' : n ? (n === 1 ? tr('Ein Stück im Noten-Ordner') : tr`${n} Stücke im Noten-Ordner, zuletzt geöffnete vorn`) : tr('Dein Noten-Ordner ist noch leer.');
   h.info.title = lib?.dir || '';
-  const state = JSON.stringify(pieces);
+  const state = JSON.stringify([lang(), pieces]);
   if (state === shown) return; // beim Zurückkommen ins Fenster hat sich meist nichts getan
   shown = state;
   watch.disconnect();
@@ -144,26 +146,26 @@ export async function renderLibrary(host, h) {
 function card(p, h, hero) {
   const a = el('article', hero ? 'piece hero' : 'piece');
   const cover = el('button', 'cover');
-  cover.title = `„${p.name}“ öffnen`;
+  cover.title = tr`„${p.name}“ öffnen`;
   cover.onclick = () => h.open(p);
   if (p.kind === 'pdf') { cover.append(icon('blank')); cover.classList.add('none'); preview(cover, p, h, hero); } else { cover.append(icon('score')); cover.classList.add('none'); }
 
   const board = el('div', 'board'), name = el('div', 'name'), meta = el('p');
   const h2 = el('h2', null, p.name);
   h2.title = p.path || p.name;
-  const label = p.demo ? (p.demo === 'pdf' ? 'Demo mit PDF' : 'Demo als Notensatz') : p.kind === 'midi' ? 'MIDI' : p.kind !== 'pdf' ? 'Notensatz' : !p.notes ? 'nur Bild' : p.open ? `${p.open} ${p.open === 1 ? 'Stelle' : 'Stellen'} offen` : 'mit Noten';
-  meta.append(icon(!p.notes ? 'blank' : p.open ? 'warn' : 'score'), hero ? `${label}, zuletzt ${when(p.at)}` : label);
+  const label = p.demo ? (p.demo === 'pdf' ? tr('Demo mit PDF') : tr('Demo als Notensatz')) : p.kind === 'midi' ? 'MIDI' : p.kind !== 'pdf' ? tr('Notensatz') : !p.notes ? tr('nur Bild') : p.open ? (p.open === 1 ? tr('eine Stelle offen') : tr`${p.open} Stellen offen`) : tr('mit Noten');
+  meta.append(icon(!p.notes ? 'blank' : p.open ? 'warn' : 'score'), hero ? tr`${label}, zuletzt ${when(p.at)}` : label);
   name.append(h2, meta);
   const key = (text, cls, fn) => { const b = el('button', `key mid ${cls}`, text); b.onclick = fn; return b; };
   board.append(name);
   if (hero) {
     const acts = el('div', 'acts');
-    if (p.notes) acts.append(key('Spielen', 'lit', () => h.open(p, 'play')), key('Üben', 'lift', () => h.open(p, 'practice')));
-    else acts.append(key('Einlesen', 'lit', () => h.read(p)), key('Ansehen', 'lift', () => h.open(p)));
+    if (p.notes) acts.append(key(tr('Spielen'), 'lit', () => h.open(p, 'play')), key(tr('Üben'), 'lift', () => h.open(p, 'practice')));
+    else acts.append(key(tr('Einlesen'), 'lit', () => h.read(p)), key(tr('Ansehen'), 'lift', () => h.open(p)));
     board.append(acts);
-  } else if (!p.notes) board.append(key('Einlesen', 'lift', () => h.read(p)));
-  else if (p.open) board.append(key('Prüfen', 'lift', () => h.read(p)));
-  else board.append(key('Öffnen', 'lift', () => h.open(p)));
+  } else if (!p.notes) board.append(key(tr('Einlesen'), 'lift', () => h.read(p)));
+  else if (p.open) board.append(key(tr('Prüfen'), 'lift', () => h.read(p)));
+  else board.append(key(tr('Öffnen'), 'lift', () => h.open(p)));
   a.append(cover, board);
   return a;
 }

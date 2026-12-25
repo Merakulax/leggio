@@ -10,6 +10,8 @@
  *   data-main      listen | done | back | read | ''                                    die Haupttaste
  */
 
+import { tr } from '../i18n.js';
+
 const DECKS = { jump: 'btnMeasure', tempo: 'btnTempo', view: 'btnView', here: 'btnHere', range: 'btnRange' }; // Deck → Taste, die es öffnet
 
 /**
@@ -35,7 +37,7 @@ export function createPult(app) {
     for (const [name, id] of Object.entries(DECKS)) press(id, deck === name && !more);
     press('btnListenSetup', drawer);
     press('btnTitle', more === 'piece'); press('btnApp', more === 'app' || more === 'where');
-    $('#backText').textContent = empty ? 'Zum Regal' : 'Zu den Noten';
+    $('#backText').textContent = empty ? tr('Zum Regal') : tr('Zu den Noten');
     $('#listenPanel').hidden = !drawer;
     body.classList.toggle('drawer-open', drawer);
     $('#more').hidden = !more;

@@ -35,9 +35,10 @@ Follower kennt nur `NoteEvent`s und weiß über `source`/`confidence`, wie sehr 
 | `src/view/*` | PDF-Ansicht (pdf.js), MusicXML-Ansicht (OSMD), Layout | UI |
 | `src/remote/*`, `tools/tablet.mjs` | Tablet im Heimnetz: Abgleich, Verbindung, eigener Server (Details: `docs/TABLET.md`) | Tablet |
 | `src/annot/*` | Fingersätze, Notizen, Stift-Striche, Rückgängig, Speicherung | UI |
-| `src/ui/pult.js` | das Pult: was die eine Leiste gerade zeigt, Schublade „Zuhören“, Seite „Mehr“ | UI |
+| `src/ui/pult.js` | das Pult: was die eine Leiste gerade zeigt, Schublade „Zuhören“, Seiten hinter Stücktitel und Zahnrad | UI |
 | `src/ui/wo.js` | „Wo ist was?“: Verzeichnis aller Funktionen mit Ort und Taste | UI |
-| `src/library.js` | Regal (Startseite): Stücke aus dem Noten-Ordner | UI |
+| `src/library.js` | Regal (Startseite): Stücke aus dem Noten-Ordner, Demos | UI |
+| `src/i18n.js`, `src/i18n.en.js`, `tools/texte.mjs` | Sprache: Deutsch im Code, englisches Wörterbuch, Prüfung auf Lücken | alle |
 | `src/app.js`, `index.html`, `styles.css` | Verdrahtung, Oberfläche | UI |
 | `test/*.test.mjs` | `node --test` | alle |
 
@@ -164,13 +165,26 @@ Eine Leiste für Laptop und Tablet. `pult.js` entscheidet nur, was zu sehen ist,
 | `data-deck` | `home` · `listen` · `write` · `jump` · `tempo` · `view` · `here` · `range` · `more`: Mitte des Pults |
 | `data-main` | `listen` · `done` · `back` · `read`: die Haupttaste, immer an derselben Stelle |
 
-- **Eine Tätigkeit ist kein eigener Zustand.** Spielen ist die Stufe `hier`, Üben `ueben` oder `frei`, Schreiben ein
+- **Eine Tätigkeit ist kein eigener Zustand.** Spielen ist die Stufe `hier`, Üben `ueben` oder `frei`, Eintragen ein
   Werkzeug, das schreibt. So bleiben Laptop und Tablet gleich, ohne dass etwas Neues übertragen wird. Ein Übebereich gilt
   nur beim Üben: „Spielen“ hebt ihn auf, ein neuer Bereich schaltet auf „Üben“.
 - **Gedrückt** heißt `aria-pressed="true"`, nicht `.active`.
-- **Neue Funktion?** Eine Zeile in `ORTE` (`src/ui/wo.js`), sonst ist sie nicht auffindbar. Seltenes gehört auf die Seite
-  „Mehr“ (`#more`), nicht ins Pult.
+- **Neue Funktion?** Eine Zeile in `ORTE` (`src/ui/wo.js`), sonst ist sie nicht auffindbar. Seltenes gehört nicht
+  ins Pult, sondern in `#more`: hinter den Stücktitel, was zum Stück gehört, hinter das Zahnrad, was für Leggio gilt.
 - Die Einlesen-Seite benutzt nichts davon; ihr Aussehen steht allein in `werkstatt.css`.
+
+### Sprache (`src/i18n.js`)
+
+Deutsch steht im Code und ist zugleich der Schlüssel. `src/i18n.en.js` kennt zu jedem Text den englischen.
+
+- **Neuer Text im Code:** `` tr`Takt ${n} gibt es nicht.` `` oder `tr('Fertig')`, dazu eine Zeile in `src/i18n.en.js`
+  (`'Takt {0} gibt es nicht.': 'There is no bar {0}.'`). Einzahl und Mehrzahl sind zwei Sätze. Konstanten markiert
+  `marked(…)`, angezeigt werden sie mit `tr(…)`.
+- **Neuer Text im HTML:** nur die Zeile im Wörterbuch. `translatePage` übersetzt beim Start und beim Umschalten.
+- **Fertige Meldungen** (vom Server, aus Lesern und Workern) bleiben deutsch und gehen beim Anzeigen durch `said(…)`.
+- **Umschalten im Betrieb:** Wer Text selbst ins DOM schreibt, schreibt ihn in `onLang(…)` neu.
+- **Prompts** bleiben, wie sie sind; auf Englisch bittet `inLanguage` (`tools/prompts.mjs`) Claude um englische Antworten.
+- `node tools/texte.mjs` zeigt Lücken, `npm test` schlägt fehl, solange es welche gibt.
 
 ### Ansicht und Gesten (`src/view/`)
 

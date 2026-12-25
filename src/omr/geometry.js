@@ -14,6 +14,7 @@
  * rechnet für Anzeige und Speicherung auf 0..1 um. Läuft ohne DOM.
  */
 
+import { tr } from '../i18n.js';
 import { alignColumns, readPrinted, stepBelowTop } from './inkcheck.js';
 import { pitchToY, noteheadEvidence, staffAt, staffDrift, yToPitch } from './staffdetect.js';
 
@@ -52,7 +53,7 @@ export function assignMeasures(pages, xml) {
   const boxes = new Array(M).fill(null);
 
   if (hasBreaks && xmlSystems.length === systems.length) {
-    log.push('Systemumbrüche aus der MusicXML passen zur Seite: systemweiser Abgleich.');
+    log.push(tr('Systemumbrüche aus der MusicXML passen zur Seite: systemweiser Abgleich.'));
     systems.forEach((s, k) => {
       let bx = s.boxes;
       const want = xmlSystems[k].length;
@@ -60,8 +61,8 @@ export function assignMeasures(pages, xml) {
       if (bx.length > want) {
         const before = bx.length;
         bx = chooseBoxes(bx, xmlSystems[k].map((mi) => xml.measures[mi]), s.sys.spacing);
-        log.push(`Seite ${s.page}, System ${s.system + 1}: ${before} Kästen für ${want} Takte – überzählige Striche (vermutlich Hälse) nach Taktbreiten übergangen.`);
-      } else if (bx.length !== want) log.push(`Seite ${s.page}, System ${s.system + 1}: ${bx.length} Kästen für ${want} Takte.`);
+        log.push(tr`Seite ${s.page}, System ${s.system + 1}: ${before} Kästen für ${want} Takte – überzählige Striche (vermutlich Hälse) nach Taktbreiten übergangen.`);
+      } else if (bx.length !== want) log.push(tr`Seite ${s.page}, System ${s.system + 1}: ${bx.length} Kästen für ${want} Takte.`);
       xmlSystems[k].forEach((mi, j) => { const b = bx[j]; if (b) boxes[mi] = { page: s.page, system: s.system, x0: b.x0, x1: b.x1 }; });
     });
   } else {
@@ -70,14 +71,14 @@ export function assignMeasures(pages, xml) {
     if (excess > 0) {
       const cands = systems.filter(isHeader).sort((a, b) => (a.boxes[0].x1 - a.boxes[0].x0) - (b.boxes[0].x1 - b.boxes[0].x0));
       for (const s of cands) { if (excess <= 0) break; dropped.add(s.boxes[0]); excess--; }
-      if (dropped.size) log.push(`${dropped.size} Kopfbereich(e) vor Wiederholungszeichen übersprungen.`);
+      if (dropped.size) log.push(tr`${dropped.size} Kopfbereich(e) vor Wiederholungszeichen übersprungen.`);
     }
     let mi = 0;
     for (const s of systems) for (const b of s.boxes) {
       if (dropped.has(b)) continue;
       if (mi < M) boxes[mi++] = { page: s.page, system: s.system, x0: b.x0, x1: b.x1 };
     }
-    if (all.length - dropped.size !== M) log.push(`Takte gefunden: ${all.length - dropped.size}, in der Partitur: ${M}. Zuordnung kann ab der ersten Abweichung verrutschen.`);
+    if (all.length - dropped.size !== M) log.push(tr`Takte gefunden: ${all.length - dropped.size}, in der Partitur: ${M}. Zuordnung kann ab der ersten Abweichung verrutschen.`);
   }
 
   return { boxes, pageMap: pageMapOf(boxes, pages.length), log };
@@ -185,7 +186,11 @@ export function refineAssignment(xml, pages, images, assignment) {
     else if (mv === 3) { j--; if (!boxes[j].header) unread.unshift({ ...pick(boxes[j]), before: i }); } else { j -= 2; i--; out[i] = { ...pick(boxes[j]), x1: boxes[j + 1].x1 }; }
   }
   const lost = out.filter((b) => !b).length;
-  const log = [`Zuordnung nach den gedruckten Köpfen ausgerichtet${unread.length ? `; ${unread.length} gedruckte Takte ohne gelesene Noten` : ''}${lost ? `; ${lost} gelesene Takte ohne Kasten` : ''}.`];
+  const log = [`${[
+    tr('Zuordnung nach den gedruckten Köpfen ausgerichtet'),
+    unread.length && tr`${unread.length} gedruckte Takte ohne gelesene Noten`,
+    lost && tr`${lost} gelesene Takte ohne Kasten`,
+  ].filter(Boolean).join('; ')}.`];
   return { boxes: out, pageMap: pageMapOf(out, pages.length), log, unread };
 }
 

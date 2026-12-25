@@ -7,6 +7,7 @@
 // Alle Koordinaten (measures, systems, pages) bleiben Pixel im gesamten Satz („Inhalt“).
 
 import { Pager } from './pager.js';
+import { tr } from '../i18n.js';
 
 const OSMD_URL = new URL('../../vendor/osmd/opensheetmusicdisplay.min.js', import.meta.url).href;
 const UNIT = 10;     // OSMD: 1 Einheit = 10 px bei Zoom 1
@@ -471,8 +472,8 @@ export class XmlView {
         if (!inside.length) { box('range-veil', 0, y, this.width, h); return; }
         const m0 = this.measures[inside[0]], m1 = this.measures[inside[inside.length - 1]];
         const my = m0.top - pad, mh = m0.bottom - m0.top + 2 * pad;
-        if (inside[0] === a) { box('range-veil', 0, y, m0.x, h); box('range-mark from', m0.x - 3, my, null, mh, `ab ${this.labelFor(a)}`); }
-        if (inside[inside.length - 1] === b) { box('range-veil', m1.x + m1.w, y, this.width - m1.x - m1.w, h); box('range-mark to', m1.x + m1.w, my, null, mh, `bis ${this.labelFor(b)}`); }
+        if (inside[0] === a) { box('range-veil', 0, y, m0.x, h); box('range-mark from', m0.x - 3, my, null, mh, tr`ab ${this.labelFor(a)}`); }
+        if (inside[inside.length - 1] === b) { box('range-veil', m1.x + m1.w, y, this.width - m1.x - m1.w, h); box('range-mark to', m1.x + m1.w, my, null, mh, tr`bis ${this.labelFor(b)}`); }
       });
     });
   }

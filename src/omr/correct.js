@@ -15,11 +15,12 @@
 
 import { applyReading, readingFromMeasure, validateReading } from '../score/takt.js';
 import { checkRhythm } from '../score/rhythmcheck.js';
+import { marked, num, tr } from '../i18n.js';
 import { applyEdits } from './edit.js';
 import { noteLabel } from './notes.js';
 
 const QUARTERS = { whole: 4, half: 2, quarter: 1, eighth: 0.5, '16th': 0.25, '32nd': 0.125, '64th': 0.0625 };
-const VALUE_DE = { whole: 'Ganze', half: 'Halbe', quarter: 'Viertel', eighth: 'Achtel', '16th': 'Sechzehntel', '32nd': 'Zweiunddreißigstel', '64th': 'Vierundsechzigstel' };
+const VALUE_NAME = marked({ whole: 'Ganze', half: 'Halbe', quarter: 'Viertel', eighth: 'Achtel', '16th': 'Sechzehntel', '32nd': 'Zweiunddreißigstel', '64th': 'Vierundsechzigstel' });
 const SEMI = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
 
 /** „F#4“ → {step, alter, octave}; null bei „rest“. */
@@ -157,28 +158,36 @@ export function diffReadings(before, after) {
   return out.sort((x, y) => x.staff - y.staff || x.onset - y.onset);
 }
 
-const label = (n) => (n.pitch === 'rest' ? 'Pause' : noteLabel(parsePitch(n.pitch)));
-const valueDe = (n) => `${n.dots ? (n.dots > 1 ? 'doppelt punktierte ' : 'punktierte ') : ''}${VALUE_DE[n.duration]}${n.tuplet ? (n.tuplet === 3 ? ' (Triole)' : ` (${n.tuplet}er-Gruppe)`) : ''}`;
-const TIE_DE = { none: 'kein Haltebogen', start: 'Haltebogen zur nächsten Note', stop: 'Haltebogen von der vorigen Note', both: 'Haltebogen auf beiden Seiten' };
+const label = (n) => (n.pitch === 'rest' ? tr('Pause') : noteLabel(parsePitch(n.pitch)));
+function valueText(n) {
+  const name = tr(VALUE_NAME[n.duration]);
+  const value = n.dots > 1 ? tr`doppelt punktierte ${name}` : n.dots ? tr`punktierte ${name}` : name;
+  return !n.tuplet ? value : n.tuplet === 3 ? tr`${value} (Triole)` : tr`${value} (${n.tuplet}er-Gruppe)`;
+}
+const TIE_TEXT = marked({ none: 'kein Haltebogen', start: 'Haltebogen zur nächsten Note', stop: 'Haltebogen von der vorigen Note', both: 'Haltebogen auf beiden Seiten' });
 
-/** Unterschiede als kurze deutsche Zeilen, z. B. „Zeile 1, Zählzeit 2,5: fis'' statt f''“. */
+/** Unterschiede als kurze Zeilen, z. B. „Zeile 1, Zählzeit 2,5: fis'' statt f''“. */
 export function describeDiff(diff, { timeSig = [4, 4], staffCount = 2 } = {}) {
-  const beat = (q) => String(Math.round((1 + (q * timeSig[1]) / 4) * 100) / 100).replace('.', ',');
+  const beat = (q) => num(Math.round((1 + (q * timeSig[1]) / 4) * 100) / 100);
   const lines = [], moved = new Map();
   for (const d of diff) {
     if (d.kind === 'moved' && d.from.value === d.to.value) { moved.set(d.staff, (moved.get(d.staff) || 0) + 1); continue; }
-    const g = (d.to || d.from).grace ? 'Vorschlag ' : '';
+    const name = (n) => (n.grace ? tr`Vorschlag ${label(n)}` : label(n));
+    const { from, to } = d;
     const text = {
-      pitch: () => `${g}${label(d.to)} statt ${label(d.from)}${d.from.value !== d.to.value ? ` (${valueDe(d.to)} statt ${valueDe(d.from)})` : ''}`,
-      value: () => `${g}${label(d.to)}: ${valueDe(d.to)} statt ${valueDe(d.from)}`,
-      moved: () => `${g}${label(d.to)}: jetzt hier als ${valueDe(d.to)}, vorher Zählzeit ${beat(d.from.onset)}`,
-      tie: () => `${label(d.to)}: ${TIE_DE[d.to.tie]}`,
-      added: () => `${g}${label(d.to)} (${valueDe(d.to)}) kommt dazu`,
-      removed: () => `${g}${label(d.from)} (${valueDe(d.from)}) entfällt`,
+      pitch: () => (from.value === to.value ? tr`${name(to)} statt ${label(from)}` : tr`${name(to)} statt ${label(from)} (${valueText(to)} statt ${valueText(from)})`),
+      value: () => tr`${name(to)}: ${valueText(to)} statt ${valueText(from)}`,
+      moved: () => tr`${name(to)}: jetzt hier als ${valueText(to)}, vorher Zählzeit ${beat(from.onset)}`,
+      tie: () => `${label(to)}: ${tr(TIE_TEXT[to.tie])}`,
+      added: () => tr`${name(to)} (${valueText(to)}) kommt dazu`,
+      removed: () => tr`${name(from)} (${valueText(from)}) entfällt`,
     }[d.kind]();
-    lines.push(`${staffCount > 1 ? `Zeile ${d.staff}, ` : ''}Zählzeit ${beat(d.onset)}: ${text}`);
+    lines.push(`${staffCount > 1 ? tr`Zeile ${d.staff}, Zählzeit ${beat(d.onset)}` : tr`Zählzeit ${beat(d.onset)}`}: ${text}`);
   }
-  for (const [staff, n] of moved) lines.push(`${staffCount > 1 ? `Zeile ${staff}: ` : ''}${n} Note${n > 1 ? 'n rücken' : ' rückt'} dadurch auf eine andere Zählzeit`);
+  for (const [staff, n] of moved) {
+    const text = n > 1 ? tr`${n} Noten rücken dadurch auf eine andere Zählzeit` : tr('1 Note rückt dadurch auf eine andere Zählzeit');
+    lines.push(staffCount > 1 ? `${tr`Zeile ${staff}`}: ${text}` : text);
+  }
   return lines;
 }
 
@@ -226,21 +235,21 @@ export function assess({ before, after, newXml, mi, placedBefore, placedAfter, m
   let kept = 0;
   for (const h of old) { const k = pool.indexOf(h); if (k >= 0) { pool.splice(k, 1); kept++; } }
   const foreign = old.length >= 4 && kept / old.length < 0.4;
-  if (match === 'other') checks.push({ ok: false, text: 'Claude meint: Der Bildausschnitt zeigt einen anderen Takt. Erst den Taktkasten prüfen.' });
-  else if (foreign) checks.push({ ok: false, text: `Nur ${kept} von ${old.length} Noten bleiben gleich. Vielleicht zeigt der Ausschnitt einen anderen Takt.` });
-  else if (match !== 'same') checks.push({ ok: false, text: 'Claude ist nicht sicher, ob Bildausschnitt und Takt zusammengehören.' });
-  else checks.push({ ok: true, text: 'Bildausschnitt und Takt passen zusammen' });
+  if (match === 'other') checks.push({ ok: false, text: tr('Claude meint: Der Bildausschnitt zeigt einen anderen Takt. Erst den Taktkasten prüfen.') });
+  else if (foreign) checks.push({ ok: false, text: tr`Nur ${kept} von ${old.length} Noten bleiben gleich. Vielleicht zeigt der Ausschnitt einen anderen Takt.` });
+  else if (match !== 'same') checks.push({ ok: false, text: tr('Claude ist nicht sicher, ob Bildausschnitt und Takt zusammengehören.') });
+  else checks.push({ ok: true, text: tr('Bildausschnitt und Takt passen zusammen') });
   // 2. Taktlänge
   const r = checkRhythm(newXml).measures[mi];
   const bad = RHYTHM_BAD.has(r.status);
-  checks.push({ ok: !bad, text: bad ? `Taktlänge geht nicht auf: ${r.reason}` : 'Taktlänge geht auf' });
+  checks.push({ ok: !bad, text: bad ? tr`Taktlänge geht nicht auf: ${r.reason}` : tr('Taktlänge geht auf') });
   // 3. Pixelprüfung
   if (placedAfter?.box) {
     const n0 = badHeads(placedBefore), n1 = badHeads(placedAfter);
-    checks.push(n1 === 0 ? { ok: true, text: 'Pixelprüfung ohne Widerspruch' }
-      : { ok: false, text: `${n1} ${n1 === 1 ? 'Notenkopf passt' : 'Notenköpfe passen'} nicht zum Bild (vorher ${n0})` });
+    checks.push(n1 === 0 ? { ok: true, text: tr('Pixelprüfung ohne Widerspruch') }
+      : { ok: false, text: n1 === 1 ? tr`1 Notenkopf passt nicht zum Bild (vorher ${n0})` : tr`${n1} Notenköpfe passen nicht zum Bild (vorher ${n0})` });
   }
-  if (confidence === 'low') checks.push({ ok: false, text: 'Claude ist sich bei dieser Lesart unsicher' });
+  if (confidence === 'low') checks.push({ ok: false, text: tr('Claude ist sich bei dieser Lesart unsicher') });
   return { ok: checks.every((c) => c.ok), checks };
 }
 
@@ -264,23 +273,23 @@ export function assess({ before, after, newXml, mi, placedBefore, placedAfter, m
 export function trust({ checks, diff, before, confidence, rhythmBefore, placedAfter, ids = new Set(), suspicionBefore, suspicionAfter }) {
   const critical = checks.filter((c) => !c.ok).map((c) => c.text);
   const look = [];
-  if (!placedAfter?.box) critical.push('Der Takt liegt auf keinem Kasten der Seite, das Bild lässt sich nicht vergleichen');
-  if (!suspicionAfter) look.push('Der Fehlerverdacht ließ sich nicht berechnen');
-  else if (suspicionAfter.level === 'high') critical.push('Der Takt sieht auch nach der Korrektur falsch gelesen aus');
-  else if (suspicionAfter.level) look.push('Der Takt bleibt auch nach der Korrektur auffällig');
-  if (confidence === 'medium') look.push('Claude ist sich nicht ganz sicher');
+  if (!placedAfter?.box) critical.push(tr('Der Takt liegt auf keinem Kasten der Seite, das Bild lässt sich nicht vergleichen'));
+  if (!suspicionAfter) look.push(tr('Der Fehlerverdacht ließ sich nicht berechnen'));
+  else if (suspicionAfter.level === 'high') critical.push(tr('Der Takt sieht auch nach der Korrektur falsch gelesen aus'));
+  else if (suspicionAfter.level) look.push(tr('Der Takt bleibt auch nach der Korrektur auffällig'));
+  if (confidence === 'medium') look.push(tr('Claude ist sich nicht ganz sicher'));
   for (const text of new Set((suspicionAfter?.hints || []).map((h) => h.text))) look.push(text);
 
   const values = diff.filter((d) => ['value', 'moved', 'added', 'removed'].includes(d.kind) || (d.kind === 'pitch' && d.from.value !== d.to.value));
-  if (values.some((d) => !(d.to || d.from).grace) && !RHYTHM_BAD.has(rhythmBefore)) look.push('Notenwerte oder Notenzahl ändern sich, obwohl die Taktlänge schon vorher aufging');
-  if (diff.some((d) => d.kind === 'tie' || (d.kind === 'added' && d.to.tie !== 'none'))) look.push('Haltebögen lassen sich am Bild nicht nachprüfen');
-  if (diff.some((d) => d.kind === 'removed' && d.from.chord)) look.push('Ob ein entfallener Akkordton wirklich fehlt, lässt sich nicht nachprüfen');
-  if (diff.some((d) => (d.to || d.from).grace)) look.push('Vorschlagsnoten lassen sich am Bild kaum nachprüfen');
+  if (values.some((d) => !(d.to || d.from).grace) && !RHYTHM_BAD.has(rhythmBefore)) look.push(tr('Notenwerte oder Notenzahl ändern sich, obwohl die Taktlänge schon vorher aufging'));
+  if (diff.some((d) => d.kind === 'tie' || (d.kind === 'added' && d.to.tie !== 'none'))) look.push(tr('Haltebögen lassen sich am Bild nicht nachprüfen'));
+  if (diff.some((d) => d.kind === 'removed' && d.from.chord)) look.push(tr('Ob ein entfallener Akkordton wirklich fehlt, lässt sich nicht nachprüfen'));
+  if (diff.some((d) => (d.to || d.from).grace)) look.push(tr('Vorschlagsnoten lassen sich am Bild kaum nachprüfen'));
   // Gleiche Stufe, anderes Vorzeichen: der Kopf sitzt gleich, die Kopfprüfung sagt dazu nichts
   const signs = diff.filter((d) => d.kind === 'pitch' && d.from.pitch.replace(/[#b]/g, '') === d.to.pitch.replace(/[#b]/g, ''));
-  if (signs.length && !suspicionBefore?.hints?.some((h) => h.code === 'accidental')) look.push('Ein Vorzeichen ändert sich, am Bild war es vorher nicht aufgefallen');
-  if (placedAfter?.notes?.some((n) => ids.has(n.id) && !n.rest && n.check !== 'ok')) look.push('Ein geänderter Notenkopf ist im Bild nicht deutlich zu finden');
+  if (signs.length && !suspicionBefore?.hints?.some((h) => h.code === 'accidental')) look.push(tr('Ein Vorzeichen ändert sich, am Bild war es vorher nicht aufgefallen'));
+  if (placedAfter?.notes?.some((n) => ids.has(n.id) && !n.rest && n.check !== 'ok')) look.push(tr('Ein geänderter Notenkopf ist im Bild nicht deutlich zu finden'));
   const total = before.staves.reduce((s, x) => s + x.voices.reduce((k, v) => k + v.length, 0), 0);
-  if (diff.length > Math.max(3, total / 2)) look.push('Mehr als die Hälfte des Takts ändert sich');
+  if (diff.length > Math.max(3, total / 2)) look.push(tr('Mehr als die Hälfte des Takts ändert sich'));
   return { level: critical.length ? 'critical' : look.length ? 'look' : 'sure', reasons: [...new Set([...critical, ...look])] };
 }

@@ -8,6 +8,7 @@
  * Takt-Indizes stimmen mit `parseMusicXML(...).measures` überein (Reihenfolge der ersten Stimme).
  */
 
+import { lang, tr } from '../i18n.js';
 import { parseXML } from '../score/musicxml.js';
 
 const child = (n, name) => (n ? n.children.find((c) => c.name === name) || null : null);
@@ -178,9 +179,10 @@ export function extractNotes(text) {
 
 const NAMES_DE = { C: 'c', D: 'd', E: 'e', F: 'f', G: 'g', A: 'a', B: 'h' };
 
-/** Kurzname einer Note für Beschriftungen, z. B. "fis''", "b'", "C". */
+/** Kurzname einer Note für Beschriftungen, z. B. "fis''", "b'", "C"; auf Englisch "F♯5", "B♭4", "C2". */
 export function noteLabel(n) {
-  if (n.rest) return 'Pause';
+  if (n.rest) return tr('Pause');
+  if (lang() !== 'de') return noteSign(n);
   let base = NAMES_DE[n.step];
   if (n.alter === 1) base = n.step === 'E' ? 'eis' : n.step === 'B' ? 'his' : base + 'is';
   else if (n.alter === 2) base += 'isis';
@@ -193,7 +195,9 @@ export function noteLabel(n) {
   return o === 2 ? up : up + ','.repeat(2 - o);
 }
 
-/** Wissenschaftliche Schreibweise für Prompts: "F#5", "Bb3". */
+/** Wissenschaftliche Schreibweise für die Anzeige: "F♯5", "B♭3". */
+export const noteSign = (n) => `${n.step}${n.alter > 0 ? '♯'.repeat(n.alter) : '♭'.repeat(-n.alter || 0)}${n.octave}`;
+
 const KIND_TEXT = { major: '', minor: 'm', augmented: '+', diminished: 'dim', dominant: '7', 'major-seventh': 'maj7', 'minor-seventh': 'm7', 'diminished-seventh': 'dim7', 'augmented-seventh': '+7', 'half-diminished': 'm7b5', 'major-minor': 'm(maj7)', 'major-sixth': '6', 'minor-sixth': 'm6', 'dominant-ninth': '9', 'major-ninth': 'maj9', 'minor-ninth': 'm9', 'dominant-11th': '11', 'dominant-13th': '13', 'suspended-second': 'sus2', 'suspended-fourth': 'sus4', power: '5', none: 'N.C.' };
 
 /** <harmony> → „F#m7b5/C“ */
@@ -211,8 +215,9 @@ function chordText(el) {
   return s;
 }
 
-const CLEF_TEXT = (c) => (c.sign === 'G' ? 'Violinschlüssel' : c.sign === 'F' ? 'Bassschlüssel' : c.sign === 'C' ? `C-Schlüssel (Linie ${c.line})` : c.sign) + (c.octaveChange ? ` ${c.octaveChange > 0 ? '+' : ''}${c.octaveChange * 8}` : '');
+const CLEF_TEXT = (c, say) => (c.sign === 'G' ? say('Violinschlüssel') : c.sign === 'F' ? say('Bassschlüssel') : c.sign === 'C' ? say('C-Schlüssel (Linie {0})', c.line) : c.sign) + (c.octaveChange ? ` ${c.octaveChange > 0 ? '+' : ''}${c.octaveChange * 8}` : '');
 
+/** Wissenschaftliche Schreibweise für Prompts: "F#5", "Bb3". */
 export function noteSci(n) {
   if (n.rest) return 'rest';
   const acc = n.alter === 1 ? '#' : n.alter === 2 ? '##' : n.alter === -1 ? 'b' : n.alter === -2 ? 'bb' : '';
@@ -225,9 +230,11 @@ const TYPE_SHORT = { whole: '1', half: '2', quarter: '4', eighth: '8', '16th': '
  * Kompakte Textfassung eines Takts für das Sprachmodell, je Notenzeile:
  * "T. 12 | Zeile 1: D5/4 [G4 B4 D5]/2 rest/4 | Zeile 2: G2/2. "
  * Vorschlagsnoten stehen vor ihrer Hauptnote als „Vorschlag(E5/16 F#5/16)“.
+ * Die Prompts erklären genau diese deutschen Wörter; für die Anzeige übersetzt say = tr sie.
  */
-export function measureToText(m, staffNames) {
+export function measureToText(m, staffNames, say = (text, ...v) => text.replace(/\{(\d)\}/g, (_, i) => v[i])) {
   const parts = [];
+  const nameOf = (k) => staffNames?.[k] || say('Zeile {0}', k + 1);
   const byStaff = new Map();
   for (const n of m.notes) {
     if (!byStaff.has(n.staff)) byStaff.set(n.staff, []);
@@ -247,20 +254,20 @@ export function measureToText(m, staffNames) {
       if (g && !n.rest) g.notes.push(n); else groups.push({ onset: n.onset, voice: n.voice, rest: n.rest, notes: [n] });
     }
     const tokens = groups.map((g) => {
-      if (g.grace) return `Vorschlag(${g.notes.map((n) => `${noteSci(n)}/${TYPE_SHORT[n.type] || '?'}`).join(' ')})`;
+      if (g.grace) return `${say('Vorschlag')}(${g.notes.map((n) => `${noteSci(n)}/${TYPE_SHORT[n.type] || '?'}`).join(' ')})`;
       const n = g.notes[0];
-      const dur = (TYPE_SHORT[n.type] || (n.measureRest ? 'Takt' : '?')) + '.'.repeat(n.dots || 0);
+      const dur = (TYPE_SHORT[n.type] || (n.measureRest ? say('Takt') : '?')) + '.'.repeat(n.dots || 0);
       const head = g.notes.length > 1 ? `[${g.notes.map(noteSci).join(' ')}]` : noteSci(n);
-      return `${head}/${dur}${n.tieStop ? '(gebunden)' : ''}`;
+      return `${head}/${dur}${n.tieStop ? `(${say('gebunden')})` : ''}`;
     });
-    const label = staffNames?.[staff] || `Zeile ${staff + 1}`;
+    const label = nameOf(staff);
     parts.push(`${label}: ${tokens.join(' ')}`);
   }
   // Wechsel von Schlüssel/Tonart/Taktart und Akkordsymbole mitgeben, damit Claude sie prüfen kann
   const head = [];
-  if (m.changes?.clef && m.clefs?.length) head.push(`Schlüssel: ${m.clefs.map((c, k) => `${staffNames?.[k] || `Zeile ${k + 1}`} ${CLEF_TEXT(c)}`).join(', ')}`);
-  if (m.changes?.key) head.push(`Tonart: ${m.keyFifths > 0 ? `${m.keyFifths}#` : m.keyFifths < 0 ? `${-m.keyFifths}b` : 'keine Vorzeichen'}`);
-  if (m.changes?.time) head.push(`Takt: ${m.timeSig.join('/')}`);
-  if (m.harmonies?.length) head.push(`Akkorde: ${m.harmonies.map((h) => `${h.text}@${+h.onset.toFixed(2)}`).join(' ')}`);
-  return `T. ${m.number}${head.length ? ` [${head.join('; ')}]` : ''} | ${parts.join(' | ') || 'leer'}`;
+  if (m.changes?.clef && m.clefs?.length) head.push(`${say('Schlüssel')}: ${m.clefs.map((c, k) => `${nameOf(k)} ${CLEF_TEXT(c, say)}`).join(', ')}`);
+  if (m.changes?.key) head.push(`${say('Tonart')}: ${m.keyFifths > 0 ? `${m.keyFifths}#` : m.keyFifths < 0 ? `${-m.keyFifths}b` : say('keine Vorzeichen')}`);
+  if (m.changes?.time) head.push(say('Takt: {0}', m.timeSig.join('/')));
+  if (m.harmonies?.length) head.push(`${say('Akkorde')}: ${m.harmonies.map((h) => `${h.text}@${+h.onset.toFixed(2)}`).join(' ')}`);
+  return `${say('T. {0}', m.number)}${head.length ? ` [${head.join('; ')}]` : ''} | ${parts.join(' | ') || say('leer')}`;
 }

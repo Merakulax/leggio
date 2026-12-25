@@ -12,6 +12,8 @@
  * Die Schalter eines Buchs starten mit dem Wert dieser Konstanten, darum wirkt das auf jede Seite.
  */
 
+import { marked, tr } from '../src/i18n.js';
+
 export const SWITCH_PREFIX = 'org.audiveris.omr.sheet.ProcessingSwitches.';
 
 /**
@@ -19,19 +21,19 @@ export const SWITCH_PREFIX = 'org.audiveris.omr.sheet.ProcessingSwitches.';
  * `feature` = Merkmal aus dem Vorabscan, das den Schalter einschaltet (null = nie automatisch).
  */
 export const SWITCHES = {
-  smallHeads:           { label: 'Kleine Notenköpfe (Vorschlags- und Stichnoten)', audiveris: false, feature: 'small_noteheads' },
-  smallBeams:           { label: 'Kleine Balken (gebalkte Vorschläge, Stichnoten)', audiveris: false, feature: 'small_beams' },
-  fingerings:           { label: 'Fingersatz-Ziffern', audiveris: false, feature: 'fingerings' },
-  tremolos:             { label: 'Tremolo-Striche', audiveris: false, feature: 'tremolos' },
-  crossHeads:           { label: 'Kreuz-Notenköpfe (x)', audiveris: false, feature: 'cross_noteheads' },
-  chordNames:           { label: 'Akkordsymbole (Cmaj7, F#m …)', audiveris: false, feature: 'chord_symbols' },
-  lyrics:               { label: 'Liedtext unter den Noten', audiveris: true, feature: 'lyrics' },
+  smallHeads:           { label: marked('Kleine Notenköpfe (Vorschlags- und Stichnoten)'), audiveris: false, feature: 'small_noteheads' },
+  smallBeams:           { label: marked('Kleine Balken (gebalkte Vorschläge, Stichnoten)'), audiveris: false, feature: 'small_beams' },
+  fingerings:           { label: marked('Fingersatz-Ziffern'), audiveris: false, feature: 'fingerings' },
+  tremolos:             { label: marked('Tremolo-Striche'), audiveris: false, feature: 'tremolos' },
+  crossHeads:           { label: marked('Kreuz-Notenköpfe (x)'), audiveris: false, feature: 'cross_noteheads' },
+  chordNames:           { label: marked('Akkordsymbole (Cmaj7, F#m …)'), audiveris: false, feature: 'chord_symbols' },
+  lyrics:               { label: marked('Liedtext unter den Noten'), audiveris: true, feature: 'lyrics' },
   // Wird vom Vorabscan kaum erkannt (Messung: 0 von 4) – meist von Hand setzen.
-  implicitTuplets:      { label: 'Triolen ohne gedruckte „3“', audiveris: false, feature: 'implicit_tuplets' },
-  sixStringTablatures:  { label: 'Gitarren-Tabulatur (6 Linien)', audiveris: false, feature: 'guitar_tablature' },
-  fourStringTablatures: { label: 'Bass-Tabulatur (4 Linien)', audiveris: false, feature: 'bass_tablature' },
-  oneLineStaves:        { label: 'Einlinien-Schlagzeugsysteme', audiveris: false, feature: 'one_line_percussion' },
-  drumNotation:         { label: 'Schlagzeug auf 5 Linien', audiveris: false, feature: 'drum_notation' },
+  implicitTuplets:      { label: marked('Triolen ohne gedruckte „3“'), audiveris: false, feature: 'implicit_tuplets' },
+  sixStringTablatures:  { label: marked('Gitarren-Tabulatur (6 Linien)'), audiveris: false, feature: 'guitar_tablature' },
+  fourStringTablatures: { label: marked('Bass-Tabulatur (4 Linien)'), audiveris: false, feature: 'bass_tablature' },
+  oneLineStaves:        { label: marked('Einlinien-Schlagzeugsysteme'), audiveris: false, feature: 'one_line_percussion' },
+  drumNotation:         { label: marked('Schlagzeug auf 5 Linien'), audiveris: false, feature: 'drum_notation' },
 };
 
 /** Merkmale, nach denen Claude sucht – mit Beschreibung für das Modell (englisch, weil präziser). */
@@ -105,16 +107,17 @@ export function switchesFromFeatures(features = {}) {
     const f = sw.feature && features[sw.feature];
     if (f?.present && f.confidence !== 'low') {
       switches[key] = true;
-      reasons[key] = `erkannt (${f.confidence === 'high' ? 'sicher' : 'wahrscheinlich'})${f.evidence ? `: ${f.evidence}` : ''}`;
+      const sure = f.confidence === 'high' ? tr('sicher') : tr('wahrscheinlich');
+      reasons[key] = f.evidence ? tr`erkannt (${sure}): ${f.evidence}` : tr`erkannt (${sure})`;
     } else {
       switches[key] = sw.audiveris;
-      reasons[key] = f?.present ? `unsicher gesehen${f.evidence ? `: ${f.evidence}` : ''} – nicht eingeschaltet` : '';
+      reasons[key] = !f?.present ? '' : f.evidence ? tr`unsicher gesehen: ${f.evidence} – nicht eingeschaltet` : tr('unsicher gesehen – nicht eingeschaltet');
     }
   }
   // Kleine Balken ohne kleine Köpfe gibt es nicht: gebalkte Vorschläge brauchen beides.
   if (switches.smallBeams && !switches.smallHeads) {
     switches.smallHeads = true;
-    reasons.smallHeads = 'eingeschaltet, weil kleine Balken erkannt wurden';
+    reasons.smallHeads = tr('eingeschaltet, weil kleine Balken erkannt wurden');
   }
   return { switches, reasons };
 }

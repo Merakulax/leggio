@@ -64,6 +64,7 @@
  * Läuft ohne DOM (Node und Browser).
  */
 
+import { marked } from '../i18n.js';
 import { parseXML } from './musicxml.js';
 import { serializeXML } from '../omr/edit.js';
 
@@ -251,7 +252,7 @@ function normalizeNote(raw, where) {
   else {
     const m = PITCH_RE.exec(p);
     if (!m) {
-      const hint = /^[Hh]/.test(p) ? ' (deutsches H heißt hier B, deutsches B heißt Bb)' : '';
+      const hint = /^[Hh]/.test(p) ? marked(' (deutsches H heißt hier B, deutsches B heißt Bb)') : '';
       throw new Error(`${where}: unbekannte Tonhöhe „${p}“ – erwartet z. B. „F#4“, „Bb3“, „C5“ oder „rest“${hint}.`);
     }
     const step = m[1].toUpperCase(), alter = ACC_IN[m[2] || ''], octave = Number(m[3]);
@@ -289,10 +290,10 @@ function normalizeReading(reading) {
     for (const v of s.voices) {
       const label = `Zeile ${s.staff}, Stimme ${voices.length + 1}`;
       if (!Array.isArray(v)) throw new Error(`${label}: Liste von Noten erwartet.`);
-      const notes = v.map((raw, j) => normalizeNote(raw, `${label}, Note ${j + 1}`));
+      const notes = v.map((raw, j) => normalizeNote(raw, marked(`${label}, Note ${j + 1}`)));
       notes.forEach((n, j) => {
         if (!n.chord) return;
-        const where = `${label}, Note ${j + 1}`;
+        const where = marked(`${label}, Note ${j + 1}`);
         const prev = notes[j - 1];
         if (!prev) throw new Error(`${where}: Akkordton („chord“: true) ohne vorangehende Note.`);
         if (prev.rest) throw new Error(`${where}: Akkordton nach einer Pause.`);
@@ -386,7 +387,7 @@ function scoreRoot(xmlText) {
 function partOf(root, partIndex) {
   const parts = kids(root, 'part');
   const part = parts[partIndex];
-  if (!part) throw new Error(`Part-Index ${partIndex} gibt es nicht (die Datei hat ${parts.length} Part${parts.length === 1 ? '' : 's'}).`);
+  if (!part) throw new Error(marked(parts.length === 1 ? `Part-Index ${partIndex} gibt es nicht (die Datei hat ${parts.length} Part).` : `Part-Index ${partIndex} gibt es nicht (die Datei hat ${parts.length} Parts).`));
   return part;
 }
 
@@ -802,7 +803,7 @@ export function applyReading(xmlText, measureIndex, reading, { partIndex = 0, mi
   const orig = scanMeasure(measure, st.divisionsBefore);
   const staffCount = Math.max(st.staves, orig.maxStaff);
   for (const s of norm.staves) {
-    if (s.staff > staffCount && hasNotes(s)) throw new Error(`Zeile ${s.staff} gibt es hier nicht: Part-Index ${partIndex} hat ${staffCount} Notenzeile${staffCount === 1 ? '' : 'n'}.`);
+    if (s.staff > staffCount && hasNotes(s)) throw new Error(marked(staffCount === 1 ? `Zeile ${s.staff} gibt es hier nicht: Part-Index ${partIndex} hat ${staffCount} Notenzeile.` : `Zeile ${s.staff} gibt es hier nicht: Part-Index ${partIndex} hat ${staffCount} Notenzeilen.`));
   }
   let staves = norm.staves.filter((s) => s.staff <= staffCount);
   if (missingStaves !== 'empty') {

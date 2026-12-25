@@ -8,6 +8,7 @@
  */
 
 import * as E from './readingedit.js';
+import { num, said, tr } from '../i18n.js';
 import { noteLabel } from './notes.js';
 import { parsePitch } from './correct.js';
 
@@ -21,8 +22,8 @@ export function createEditor({ render, onAccept, toast }) {
 
   function open(o) {
     ed = { ...o, reading: structuredClone(o.reading), start: JSON.stringify(o.reading), undo: [], insert: false, value: 'eighth', at: null, view: null, ids: new Map() };
-    $('#edTitle').textContent = `Takt ${o.number} bearbeiten`;
-    $('#edHint').textContent = o.fromProposal ? 'Ausgangspunkt ist Claudes Vorschlag.' : 'Ausgangspunkt ist die jetzige Partitur.';
+    $('#edTitle').textContent = tr`Takt ${o.number} bearbeiten`;
+    $('#edHint').textContent = o.fromProposal ? tr('Ausgangspunkt ist Claudes Vorschlag.') : tr('Ausgangspunkt ist die jetzige Partitur.');
     dlg.hidden = false;
     ed.at = E.step(ed.reading, null, 0);
     refresh();
@@ -31,7 +32,7 @@ export function createEditor({ render, onAccept, toast }) {
   function close() { dlg.hidden = true; ed = null; stage.replaceChildren(); }
   const dirty = () => JSON.stringify(ed.reading) !== ed.start;
   function cancel() {
-    if (dirty() && !window.confirm('Änderungen an diesem Takt verwerfen?')) return;
+    if (dirty() && !window.confirm(tr('Änderungen an diesem Takt verwerfen?'))) return;
     close();
   }
 
@@ -42,20 +43,21 @@ export function createEditor({ render, onAccept, toast }) {
       const view = render(ed.mi, ed.reading, { selected: (measure) => { ed.ids = E.idsOf(ed.reading, measure); return ed.at ? ed.ids.get(key(ed.at)) : null; } });
       ed.view = view;
       stage.replaceChildren(view.canvas);
-    } catch (e) { error = e.message; }
+    } catch (e) { error = said(e); }
     ed.error = error;
+    const whereOf = (staff, voice) => (many.has(staff) ? tr`Zeile ${staff}, Stimme ${voice + 1}` : tr`Zeile ${staff}`);
     const many = new Set(ed.reading.staves.filter((s) => s.voices.length > 1).map((s) => s.staff));
     const len = E.lengths(ed.reading, ed.timeSig).map((l) => {
       const d = l.sum - l.want, ok = Math.abs(d) < 1e-6;
-      const where = `Zeile ${l.staff}${many.has(l.staff) ? `, Stimme ${l.voice + 1}` : ''}`;
-      return `<li class="${ok ? 'ok' : 'bad'}">${esc(where)}: ${ok ? 'Länge stimmt' : `${esc(amount(Math.abs(d)))} zu ${d > 0 ? 'viel' : 'wenig'}`}</li>`;
+      const text = ok ? tr('Länge stimmt') : d > 0 ? tr`${amount(d)} zu viel` : tr`${amount(-d)} zu wenig`;
+      return `<li class="${ok ? 'ok' : 'bad'}">${esc(whereOf(l.staff, l.voice))}: ${esc(text)}</li>`;
     });
     if (error) len.push(`<li class="bad">${esc(error)}</li>`);
     $('#edLengths').innerHTML = len.join('');
     const lines = error ? [] : ed.view?.lines || [];
-    $('#edLines').innerHTML = lines.length ? lines.map((l) => `<li>${esc(l)}</li>`).join('') : '<li class="muted">Noch keine Änderung gegenüber der Partitur.</li>';
+    $('#edLines').innerHTML = lines.length ? lines.map((l) => `<li>${esc(l)}</li>`).join('') : `<li class="muted">${tr('Noch keine Änderung gegenüber der Partitur.')}</li>`;
     const n = E.noteAt(ed.reading, ed.at), rest = n?.pitch === 'rest';
-    $('#edSel').textContent = !n ? 'Nichts ausgewählt' : `${rest ? 'Pause' : noteLabel(parsePitch(n.pitch))}, Zeile ${ed.at.staff}${many.has(ed.at.staff) ? `, Stimme ${ed.at.voice + 1}` : ''}`;
+    $('#edSel').textContent = !n ? tr('Nichts ausgewählt') : `${rest ? tr('Pause') : noteLabel(parsePitch(n.pitch))}, ${whereOf(ed.at.staff, ed.at.voice)}`;
     for (const b of dlg.querySelectorAll('[data-value]')) b.classList.toggle('active', (ed.insert ? ed.value : n?.duration) === b.dataset.value);
     const on = { dot: !!n?.dots, triplet: !!n?.tuplet, rest, tie: n?.tie === 'start' || n?.tie === 'both', insert: ed.insert };
     for (const b of dlg.querySelectorAll('[data-ed]')) {
@@ -70,9 +72,9 @@ export function createEditor({ render, onAccept, toast }) {
   const key = (at) => `${at.staff}:${at.voice}:${at.index}`;
   function amount(q) {
     const e = q * 2; // Achtel
-    if (Math.abs(q - Math.round(q)) < 1e-6) return `${Math.round(q)} Viertel`;
-    if (Math.abs(e - Math.round(e)) < 1e-6) return `${Math.round(e)} Achtel`;
-    return `${Math.round(q * 4 * 100) / 100} Sechzehntel`.replace('.', ',');
+    if (Math.abs(q - Math.round(q)) < 1e-6) return tr`${Math.round(q)} Viertel`;
+    if (Math.abs(e - Math.round(e)) < 1e-6) return tr`${Math.round(e)} Achtel`;
+    return tr`${num(Math.round(q * 4 * 100) / 100)} Sechzehntel`;
   }
 
   function change(fn) {
@@ -136,7 +138,7 @@ export function createEditor({ render, onAccept, toast }) {
     const on = here.filter((n) => Math.abs(n.x - x) < s * 0.9).sort((a, b) => Math.abs(a.x - x) - Math.abs(b.x - x))[0];
     const prev = here.filter((n) => n.x < x).pop(), next = here.find((n) => n.x >= x);
     const target = atOf((on || prev || next)?.id);
-    if (!target) { toast('In dieser Zeile ist noch nichts, woran sich die Note hängen lässt.'); return; }
+    if (!target) { toast(tr('In dieser Zeile ist noch nichts, woran sich die Note hängen lässt.')); return; }
     ed.at = target;
     if (on) change((r, at) => E.addChordTone(r, at, pitch));
     else change((r, at) => E.insertNote(r, at, { pitch, duration: ed.value }, { before: !prev }));

@@ -5,6 +5,7 @@
  * hohe Töne klingen kürzer. Reicht, um beim Simulieren zu hören, was gerade „gespielt“ wird.
  * Ausgabegerät: `AudioContext.setSinkId` (Chrome/Edge ab 110); sonst das Standardgerät von Windows.
  */
+import { marked } from '../i18n.js';
 
 let ctx = null;
 let master = null;
@@ -43,7 +44,7 @@ export async function listOutputs() {
   if (!navigator.mediaDevices?.enumerateDevices) return [];
   const devs = await navigator.mediaDevices.enumerateDevices();
   return devs.filter((d) => d.kind === 'audiooutput')
-    .map((d, i) => ({ id: d.deviceId, label: d.label || (d.deviceId === 'default' ? 'Standard' : `Ausgabe ${i + 1}`) }));
+    .map((d, i) => ({ id: d.deviceId, label: d.label || (d.deviceId === 'default' ? 'Standard' : marked(`Ausgabe ${i + 1}`)) }));
 }
 
 export async function setOutput(deviceId) {
