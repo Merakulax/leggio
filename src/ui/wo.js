@@ -25,7 +25,7 @@ export const ORTE = [
     ['Ganze Höhe, ganze Breite, Zeilen', 'Ansicht', '', 'view', 'pdf', 'größe einpassen umbrechen'],
     ['Größer und kleiner', 'Ansicht, Strg + Mausrad, zwei Finger', '+ −', 'view', 'piece', 'zoom'],
     ['Ohne Wiederholungen spielen', 'Stücktitel', '', 'topic:piece:repeats', 'score', 'klammer da capo'],
-    ['Mikrofon, MIDI oder Simulator', 'Zuhören einstellen', '', 'listenSetup', 'score host', 'eingabe klavier gerät pegel test empfindlichkeit lautstärke ausgabe lautsprecher spielfehler'],
+    ['Mikrofon, MIDI oder Simulator', 'Zuhören einstellen', '', 'listenSetup', 'score host', 'eingabe klavier gerät pegel test empfindlichkeit lautstärke ausgabe lautsprecher spielfehler klang flügel e-piano forte crescendo pedal'],
   ]],
   ['Eintragen', [
     ['Fingersatz', 'Eintragen, Ziffer wählen, Note antippen', 'G', 'tool:finger', 'piece', 'finger zahl'],

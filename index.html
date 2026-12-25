@@ -318,6 +318,9 @@
       <div class="input" data-for="sim">
         <p class="say">Leggio spielt die Noten selbst ab, zum Ausprobieren ohne Klavier. Das Tempo stellst du oben im Pult ein.</p>
         <label class="key switch"><span>Hörbar abspielen</span><input type="checkbox" id="chkSimSound"></label>
+        <label class="key switch"><span>Laut und leise</span><input type="checkbox" id="chkSimDynamics"></label>
+        <p class="say">Spielt p, f, Crescendo, Akzente, Staccato und Pedal, wie sie in den Noten stehen.</p>
+        <label class="field"><span>Klang</span><select id="selSound"><option value="grand">Konzertflügel</option><option value="epiano">E-Piano</option><option value="plain">Einfach</option></select></label>
         <label class="slide"><span>Lautstärke</span><input type="range" id="rngSimVol" min="0" max="1" step="0.05"><output id="valSimVol"></output></label>
         <label class="slide"><span>Spielfehler</span><input type="range" id="rngSimErr" min="0" max="0.3" step="0.01"><output id="valSimErr"></output></label>
         <label class="field"><span>Ausgabe</span><select id="selOutput" title="Lautsprecher oder Kopfhörer für den Simulator"><option value="">Standard (Windows)</option></select></label>

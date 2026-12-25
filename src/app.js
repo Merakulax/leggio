@@ -1353,6 +1353,7 @@ async function createInput(kind) {
       wrongNoteRate: err, dropRate: err / 2, extraNoteRate: err / 2,
       steady: !!S.doc?.steadyTempo,
       swing: S.doc?.swing,
+      flat: !settings.simDynamics,
       tempoDrift: 0.01,
       seed: (Date.now() & 0xffff) + 1,
       onEnd: () => {
@@ -2228,6 +2229,11 @@ $('#chkSimSound').onchange = (e) => {
   if (!settings.simSound) synthMod?.allOff();
   else synthMod?.resumeSynth().catch(() => {}); // Klick = Nutzergeste: Audio darf jetzt starten
 };
+$('#chkSimDynamics').checked = settings.simDynamics;
+$('#chkSimDynamics').onchange = (e) => { settings.simDynamics = e.target.checked; persistSettings(); e.target.blur(); S.input?.sim?.setFlat(!settings.simDynamics); };
+synthMod?.setSound(settings.sound);
+$('#selSound').value = settings.sound;
+$('#selSound').onchange = (e) => { settings.sound = e.target.value; persistSettings(); e.target.blur(); synthMod?.setSound(settings.sound); };
 async function refreshOutputs() {
   const sel = $('#selOutput');
   if (!synthMod?.canChooseOutput()) {

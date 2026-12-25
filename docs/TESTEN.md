@@ -35,9 +35,11 @@ bei Fehlern die Browser-Konsole (F12 → Konsole) bzw. das Fenster von `start.ba
 ### A. Blattwender mit Demo und Simulator (5 Min, ohne Klavier)
 Im Regal die Karte „Demo mit PDF“ öffnen → „Zuhören einstellen“ → **Simulator** → Enter. Erwartung: Der Simulator spielt hörbar, die Markierung
 läuft mit und blättert kurz vor Seitenende. Darauf achten:
-- **Ton:** „Hörbar abspielen“, Lautstärke und Ausgabegerät (z. B. Kopfhörer) stehen unter „Zuhören einstellen“ →
+- **Ton:** „Hörbar abspielen“, Klang (Konzertflügel, E-Piano, Einfach), Lautstärke und Ausgabegerät (z. B. Kopfhörer) stehen unter „Zuhören einstellen“ →
   Simulator und wirken ohne Neustart. Knackt oder stottert es?
 - **Tempo:** auf das Tempo im Pult tippen und ändern. Folgt die Markierung, blättert sie trotzdem rechtzeitig?
+- **Laut und leise:** ein Stück mit p, f und Gabeln abspielen. Ist der Unterschied zu groß, zu klein? Klingt Staccato zu kurz, das Pedal
+  verwaschen? Abschalten: „Zuhören einstellen“ → „Laut und leise“.
 - **Swing:** aufs Tempo tippen → „Swing ♪“, dazu „Leicht“, „Triole“ oder „Hart“, dann mit dem Simulator abspielen. Klingt es richtig?
   Steht „Swing“ in den Noten, ist es schon gewählt.
 - **Tempowechsel:** ein Stück mit „rit.“ oder Fermate mit dem Simulator abspielen. Klingt das Bremsen natürlich, zu stark, zu
