@@ -66,6 +66,7 @@
  * Läuft ohne DOM (Node und Browser).
  */
 
+import { marked } from '../i18n.js';
 import { parseXML } from './musicxml.js';
 import { serializeXML } from '../omr/edit.js';
 
@@ -253,7 +254,7 @@ function normalizeNote(raw, where) {
   else {
     const m = PITCH_RE.exec(p);
     if (!m) {
-      const hint = /^[Hh]/.test(p) ? ' (deutsches H heißt hier B, deutsches B heißt Bb)' : '';
+      const hint = /^[Hh]/.test(p) ? marked(' (deutsches H heißt hier B, deutsches B heißt Bb)') : '';
       throw new Error(`${where}: unbekannte Tonhöhe „${p}“ – erwartet z. B. „F#4“, „Bb3“, „C5“ oder „rest“${hint}.`);
     }
     const step = m[1].toUpperCase(), alter = ACC_IN[m[2] || ''], octave = Number(m[3]);
@@ -291,10 +292,10 @@ function normalizeReading(reading) {
     for (const v of s.voices) {
       const label = `Zeile ${s.staff}, Stimme ${voices.length + 1}`;
       if (!Array.isArray(v)) throw new Error(`${label}: Liste von Noten erwartet.`);
-      const notes = v.map((raw, j) => normalizeNote(raw, `${label}, Note ${j + 1}`));
+      const notes = v.map((raw, j) => normalizeNote(raw, marked(`${label}, Note ${j + 1}`)));
       notes.forEach((n, j) => {
         if (!n.chord) return;
-        const where = `${label}, Note ${j + 1}`;
+        const where = marked(`${label}, Note ${j + 1}`);
         const prev = notes[j - 1];
         if (!prev) throw new Error(`${where}: Akkordton („chord“: true) ohne vorangehende Note.`);
         if (prev.rest) throw new Error(`${where}: Akkordton nach einer Pause.`);
@@ -388,7 +389,7 @@ function scoreRoot(xmlText) {
 function partOf(root, partIndex) {
   const parts = kids(root, 'part');
   const part = parts[partIndex];
-  if (!part) throw new Error(`Part-Index ${partIndex} gibt es nicht (die Datei hat ${parts.length} Part${parts.length === 1 ? '' : 's'}).`);
+  if (!part) throw new Error(marked(parts.length === 1 ? `Part-Index ${partIndex} gibt es nicht (die Datei hat ${parts.length} Part).` : `Part-Index ${partIndex} gibt es nicht (die Datei hat ${parts.length} Parts).`));
   return part;
 }
 
@@ -639,10 +640,25 @@ export function readingFromMeasure(xmlText, measureIndex, { partIndex = 0 } = {}
   return readMeasure(measures, measureIndex);
 }
 
-/** Pausen (Form der Lesung) für eine Lücke in Vierteln, z. B. 0,6 → punktierte Achtel in der Quintole. */
-export function restsForQuarters(q) {
-  const den = 64 * 9 * 5 * 7; // fasst 64stel, Triolen (auch verschachtelt), Quintolen und Septolen
-  return restsFor(F(Math.round(q * den), den));
+/**
+ * Pausen (Form der Lesung) in der angegebenen N-tole für eine Lücke in Vierteln, z. B. 0,6 in der Quintole →
+ * punktierte Achtel. So bleibt die Klammer ganz. Leer, wenn die Lücke in dieser N-tole nicht genau aufgeht.
+ */
+export function tupletRests(q, tuplet) {
+  const den = 64 * 9 * 5 * 7 * 11 * 13; // fasst 64stel und N-tolen bis 13
+  let left = F(Math.round(q * den), den);
+  const out = [];
+  while (left.n > 0) {
+    let pick = null;
+    for (const duration of DURATIONS) for (const dots of [0, 1]) {
+      const v = quartersOf(duration, dots, tuplet);
+      if (fCmp(v, left) <= 0 && (!pick || fCmp(v, pick.v) > 0) && (!dots || fCmp(v, left) === 0)) pick = { duration, dots, v };
+    }
+    if (!pick) return [];
+    out.push({ pitch: 'rest', duration: pick.duration, dots: pick.dots, chord: false, grace: false, tuplet, tie: 'none' });
+    left = fSub(left, pick.v);
+  }
+  return out;
 }
 
 /**
@@ -722,11 +738,13 @@ function matchNotes(a, b) {
 
 /**
  * Zeit in der neuen Fassung für ein Element, das zwischen zwei Noten seiner Zeile stand. Passt seine alte
- * Zeit noch zwischen dieselben Noten, bleibt sie (null); sonst der Einsatz der Note, vor der es stand.
+ * Zeit noch zwischen dieselben Noten, bleibt sie (null); sonst der Einsatz der Note, vor der es stand,
+ * oder das Ende der Zeile, wenn danach keine Note mehr kommt.
  * @param {{t, staff, index}} item  @param {Array} notes alte Noten  @param {Array} entries neue Noten
- * @param {(t) => object} landing Zeit, an der das Element ohne Eingriff landen würde
+ * @param {object|null} landing Zeit, an der das Element ohne Eingriff in seiner Zeile landen würde
+ * @param {object} end Ende der Zeile in der neuen Fassung
  */
-function anchorTime(item, notes, entries, landing) {
+function anchorTime(item, notes, entries, landing, end) {
   const staff = item.staff || 1;
   const old = notes.filter((n) => n.staff === staff && !n.rest && !n.grace && !n.chord).sort((x, y) => fCmp(x.onset, y.onset) || x.index - y.index);
   const now = entries.filter((e) => e.staff === staff && !e.n.rest && !e.n.grace && !e.n.chord).sort((x, y) => fCmp(x.onset, y.onset))
@@ -737,7 +755,7 @@ function anchorTime(item, notes, entries, landing) {
   const lo = map.get(before)?.onset, hi = map.get(after)?.onset;
   if (landing && (!lo || fCmp(landing, lo) > 0) && (!hi || fCmp(landing, hi) <= 0)) return null;
   if (hi) return hi;
-  return lo ? now.find((n) => fCmp(n.onset, lo) > 0)?.onset || null : null;
+  return lo ? (after && now.find((n) => fCmp(n.onset, lo) > 0)?.onset) || end : null;
 }
 
 /** <offset>/<duration> in kopierten Elementen (direction, harmony, figured-bass) auf neue divisions umrechnen. */
@@ -848,7 +866,7 @@ export function applyReading(xmlText, measureIndex, reading, { partIndex = 0, mi
   const orig = scanMeasure(measure, st.divisionsBefore);
   const staffCount = Math.max(st.staves, orig.maxStaff);
   for (const s of norm.staves) {
-    if (s.staff > staffCount && hasNotes(s)) throw new Error(`Zeile ${s.staff} gibt es hier nicht: Part-Index ${partIndex} hat ${staffCount} Notenzeile${staffCount === 1 ? '' : 'n'}.`);
+    if (s.staff > staffCount && hasNotes(s)) throw new Error(marked(staffCount === 1 ? `Zeile ${s.staff} gibt es hier nicht: Part-Index ${partIndex} hat ${staffCount} Notenzeile.` : `Zeile ${s.staff} gibt es hier nicht: Part-Index ${partIndex} hat ${staffCount} Notenzeilen.`));
   }
   let staves = norm.staves.filter((s) => s.staff <= staffCount);
   if (missingStaves !== 'empty') {
@@ -946,9 +964,15 @@ export function applyReading(xmlText, measureIndex, reading, { partIndex = 0, mi
       off = b ? fSub(m.t, b.t) : m.t;
     }
     if (bindsToNotes(m.node)) {
-      const t = anchorTime(m, orig.notes, entries, b?.t);
-      const at = t && bounds.find((x) => x.staff === (m.staff || 1) && fCmp(x.t, t) === 0);
-      if (at) { b = at; off = ZERO; }
+      // Sie wirken in Dokumentreihenfolge und müssen deshalb im Strom ihrer eigenen Zeile stehen
+      const staff = m.staff || 1, own = bounds.filter((x) => x.staff === staff);
+      if (own.length) {
+        const latest = (list) => list.reduce((a, x) => (!a || fCmp(x.t, a.t) > 0 ? x : a), null);
+        const here = b?.staff === staff ? b : null;
+        const t = anchorTime(m, orig.notes, entries, here?.t, latest(own).t);
+        const at = t ? own.find((x) => fCmp(x.t, t) === 0) : here ? null : latest(own.filter((x) => fCmp(x.t, m.t) <= 0)) || own[0];
+        if (at) { b = at; off = ZERO; }
+      }
     }
     if (off.n > 0) addOffset(m.node, (off.n * D) / off.d);
     const at = b ? b.at : 0;

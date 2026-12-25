@@ -50,3 +50,51 @@ test('Text für Claude nennt die N-tole', () => {
   const { xml } = applyCorrection(XML, extractNotes(XML), MI, READING);
   assert.match(measureToText(extractNotes(xml).measures[MI]), /F4\/16\(5\)/);
 });
+
+const val = (pitch, duration, tuplet = 0, dots = 0) => ({ pitch, duration, dots, chord: false, grace: false, tuplet, tie: 'none' });
+const REST3 = val('rest', 'half', 0, 1);
+
+test('Ergänzte Pausen gehen genau auf und bleiben in ihrer N-tole', () => {
+  for (const [n, unit, below, above] of [[9, '32nd', 1, 8], [6, '16th', 3, 3], [11, '32nd', 4, 7], [9, '32nd', 4, 5]]) {
+    const run = (p, k) => Array.from({ length: k }, () => val(p, unit, n));
+    const { reading, filled } = completeTuplets({ staves: [
+      { staff: 1, voices: [[REST3, ...run('rest', below), ...run('C5', above)]] },
+      { staff: 2, voices: [[REST3, ...run('C3', below)]] },
+    ] }, SIG);
+    assert.deepEqual(filled, [2], `${n}-tole`);
+    assert.ok(reading.staves[1].voices[0].slice(1).every((x) => x.tuplet === n), `${n}-tole bleibt ganz`);
+    for (const l of lengths(reading, SIG)) assert.ok(Math.abs(l.sum - 4) < 1e-6, `${n}-tole: ${l.sum}`);
+  }
+});
+
+test('Zwei ergänzte Stimmen derselben Zeile nennen die Zeile einmal', () => {
+  const two = [val('C3', '16th', 5), val('E3', '16th', 5)];
+  const { filled } = completeTuplets({ staves: [
+    { staff: 1, voices: [[REST3, val('rest', 'eighth', 5), val('C5', '16th', 5), val('D5', '16th', 5), val('E5', '16th', 5)]] },
+    { staff: 2, voices: [[REST3, ...two], [REST3, ...two]] },
+  ] }, SIG);
+  assert.deepEqual(filled, [2]);
+});
+
+// Zeile 1 steht zuerst im Takt; Schlüssel und 8va von Zeile 2 dürfen nicht in ihren Notenstrom geraten
+const n2 = (step, type, dur, staff) => `<note><pitch><step>${step}</step><octave>${staff === 1 ? 5 : 3}</octave></pitch><duration>${dur}</duration><voice>${staff}</voice><type>${type}</type><staff>${staff}</staff></note>`;
+const two = (low) => `<score-partwise><part-list><score-part id="P1"><part-name/></score-part></part-list><part id="P1"><measure number="1"><attributes><divisions>2</divisions><time><beats>4</beats><beat-type>4</beat-type></time><staves>2</staves><clef number="1"><sign>G</sign><line>2</line></clef><clef number="2"><sign>F</sign><line>4</line></clef></attributes>${['C', 'D', 'E', 'F'].map((s) => n2(s, 'quarter', 2, 1)).join('')}<backup><duration>8</duration></backup>${low}</measure></part></score-partwise>`;
+const CLEF = '<attributes><clef number="2"><sign>G</sign><line>2</line></clef></attributes>';
+const OCT = (t) => `<direction><direction-type><octave-shift type="${t}" size="8" number="1"/></direction-type><staff>2</staff></direction>`;
+const TOP = { staff: 1, voices: [['C5', 'D5', 'E5', 'F5'].map((p) => val(p, 'quarter'))] };
+const fix = (xml, low) => extractNotes(applyCorrection(xml, extractNotes(xml), 0, { staves: [TOP, { staff: 2, voices: [low] }] }).xml).measures[0].notes
+  .filter((n) => n.staff === 1 && !n.rest).map((n) => `${n.step}${n.clef.sign}${n.clef.octaveChange}`);
+
+test('Schlüssel der unteren Zeile landet nicht im Strom der oberen', () => {
+  const xml = two(n2('C', 'quarter', 2, 2) + CLEF + n2('D', 'quarter', 2, 2) + n2('E', 'half', 4, 2));
+  // Zählzeit 2 gibt es danach nur noch oben
+  assert.deepEqual(fix(xml, [val('C3', 'half'), val('D3', 'quarter'), val('E3', 'quarter')]), ['CF0', 'DG0', 'EG0']);
+  // keine Note wiedererkannt: trotzdem in der eigenen Zeile
+  assert.deepEqual(fix(xml, [val('A3', 'half'), val('B3', 'half')]).length, 2);
+  assert.equal(fix(xml, [val('A3', 'half', 0, 1), val('B3', 'quarter')])[0], 'AG0');
+});
+
+test('8va-Ende nach der letzten Note bleibt dahinter', () => {
+  const xml = two(OCT('down') + n2('C', 'quarter', 2, 2) + n2('D', 'quarter', 2, 2) + OCT('stop'));
+  assert.deepEqual(fix(xml, [val('C3', 'half'), val('D3', 'half')]), ['CF1', 'DF1']);
+});

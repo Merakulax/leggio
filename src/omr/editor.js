@@ -17,16 +17,16 @@ import { onsets, parsePitch, quarters } from './correct.js';
 import { tupletSpans } from './rhythmstrip.js';
 import { staffAt } from './staffdetect.js';
 import { quarterText } from '../score/rhythmcheck.js';
+import { marked, said, tr } from '../i18n.js';
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const EPS = 1e-6;
-const SHORT = { whole: 'Ganze', half: 'Halbe', quarter: 'Viertel', eighth: 'Achtel', '16th': '16tel', '32nd': '32tel', '64th': '64tel' };
+const SHORT = marked({ whole: 'Ganze', half: 'Halbe', quarter: 'Viertel', eighth: 'Achtel', '16th': '16tel', '32nd': '32tel', '64th': '64tel' });
 const FRAC = { whole: '1/1', half: '1/2', quarter: '1/4', eighth: '1/8', '16th': '1/16', '32nd': '1/32', '64th': '1/64' };
 const ACC = { '-2': '♭♭', '-1': '♭', 0: '♮', 1: '♯', 2: '×' };
-const TUPLET = { 3: 'Triole', 5: 'Quintole', 6: 'Sextole', 7: 'Septole' };
 const FIRST = 6, MIN_RANK = 50; // so viele Vorschläge zeigt die Liste gleich; schwächer belegte erst auf Wunsch
-const valueText = (n) => `${SHORT[n.duration]}${n.dots ? ' punktiert' : ''}${n.grace ? ', Vorschlag' : n.tuplet ? `, ${TUPLET[n.tuplet] || `${n.tuplet}er-Gruppe`}` : ''}`;
+const valueText = (n) => { const d = tr(SHORT[n.duration]); return `${n.dots ? tr`${d} punktiert` : d}${n.grace ? `, ${tr('Vorschlag')}` : n.tuplet ? `, ${R.tupletName(n.tuplet)}` : ''}`; };
 const print = (n) => [n.pitch, n.duration, n.dots, n.grace, n.tuplet, n.tie, n.clef?.sign, n.clef?.octaveChange || 0].join('|');
 const plain = (r) => JSON.stringify(r.staves.map((s) => s.voices.map((v) => v.map((n) => `${print(n)}|${n.chord}`))));
 
@@ -39,10 +39,10 @@ export function createEditor({ begin, render, onAccept, onNext, toast }) {
 
   function open(o) {
     let start;
-    try { start = begin(o.mi, structuredClone(o.reading)); } catch (e) { toast(e.message, { error: true }); return; }
+    try { start = begin(o.mi, structuredClone(o.reading)); } catch (e) { toast(said(e), { error: true }); return; }
     ed = { ...o, ...start, start: start.reading, sel: new Set(), undo: [], redo: [], multi: false, insert: null, more: false, caret: -1, spots: new Map(), back: document.activeElement };
-    $('#edTitle').textContent = `Takt ${o.number} bearbeiten`;
-    $('#edHint').textContent = o.fromProposal ? 'Ausgangspunkt ist Claudes Vorschlag' : '';
+    $('#edTitle').textContent = tr`Takt ${o.number} bearbeiten`;
+    $('#edHint').textContent = o.fromProposal ? tr('Ausgangspunkt ist Claudes Vorschlag.') : '';
     for (const t of document.querySelectorAll('.toast')) t.classList.add('before'); // alte Meldungen verdecken sonst die Kopfzeile
     ed.svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
     const { x0, y0, x1, y1 } = ed.view;
@@ -50,7 +50,7 @@ export function createEditor({ begin, render, onAccept, onNext, toast }) {
     page.replaceChildren(ed.canvas, ed.svg);
     dlg.hidden = false;
     $('.ed-under').style.minHeight = '';
-    try { ed.now = look(ed.reading); } catch (e) { toast(e.message, { error: true }); close(); return; }
+    try { ed.now = look(ed.reading); } catch (e) { toast(said(e), { error: true }); close(); return; }
     update();
     fit();
     dlg.focus({ preventScroll: true });
@@ -58,7 +58,7 @@ export function createEditor({ begin, render, onAccept, onNext, toast }) {
   function close() { const from = ed?.back; clearTimeout(ed?.timer); ed = null; drag = null; dlg.hidden = true; page.replaceChildren(); side.replaceChildren(); if (from?.isConnected) from.focus({ preventScroll: true }); }
   const dirty = () => plain(ed.reading) !== plain(ed.start);
   function cancel() {
-    if (dirty() && !window.confirm('Änderungen an diesem Takt verwerfen?')) return;
+    if (dirty() && !window.confirm(tr('Änderungen an diesem Takt verwerfen?'))) return;
     close();
   }
   const writes = () => dirty() || ed.fromProposal;
@@ -70,7 +70,7 @@ export function createEditor({ begin, render, onAccept, onNext, toast }) {
     close();
     if (!next) return;
     onNext(mi);
-    if (ed && wrote) $('#edHint').textContent = `Takt ${number} übernommen`;
+    if (ed && wrote) $('#edHint').textContent = tr`Takt ${number} übernommen`;
   }
   function fit() {
     if (!ed) return;
@@ -98,7 +98,7 @@ export function createEditor({ begin, render, onAccept, onNext, toast }) {
     endPreview();
     if (plain(reading) === plain(ed.reading)) { ed.sel = alive(sel, ed.reading); update(false); return false; }
     let now;
-    try { now = look(reading); } catch (e) { toast(`Das geht hier nicht: ${e.message}`, { error: true }); return false; }
+    try { now = look(reading); } catch (e) { toast(tr`Das geht hier nicht: ${said(e)}`, { error: true }); return false; }
     ed.undo.push({ now: ed.now, sel: ed.sel }); ed.redo = [];
     show(now, alive(sel, reading));
     return true;
@@ -229,7 +229,7 @@ export function createEditor({ begin, render, onAccept, onNext, toast }) {
     if (drag.to && drag.pull.length === 1) { const { pitch } = E.find(drag.to, n.u).n; if (E.groups(ed.reading.staves.find((o) => o.staff === staff).voices[drag.grab.voice]).some((g) => g.notes.some((o) => o.u === n.u) && g.notes.some((o) => o.u !== n.u && o.pitch === pitch))) drag.to = null; }
     ed.ghost = drag.pull.map((x) => { const o = ctx.pos.get(x.n.u); return o ? ledgers(staffAt(ed.staves[x.staff - 1], o.x), E.stepOf(x.n.pitch, x.n.clef) - by, o.x) + head(o.x, o.y - by * half, 'ghost', x.n.grace ? 0.65 : 1) : ''; }).join('');
     const to = drag.to && E.find(drag.to, n.u).n.pitch;
-    $('#edSel').textContent = to ? `${R.name(n.pitch)} → ${R.name(to)}${drag.pull.length > 1 ? `, ${drag.pull.length - 1} weitere mit` : ''}` : describe(drag.grab);
+    $('#edSel').textContent = to ? `${R.name(n.pitch)} → ${R.name(to)}${drag.pull.length > 1 ? tr`, ${drag.pull.length - 1} weitere mit` : ''}` : describe(drag.grab);
     draw();
   }
   page.addEventListener('pointerleave', () => { if (ed && !drag) { ghost(null); hover(null); } });
@@ -251,23 +251,34 @@ export function createEditor({ begin, render, onAccept, onNext, toast }) {
     if (!h) { idle(); return; }
     const say = (t) => { $('#edSel').innerHTML = `<small>${esc(t)}</small>`; };
     const m = h.head && mate(h.head);
-    if (m) say(`Klick rückt ${R.name(m.n.pitch)} auf diesen Kopf (${R.name(R.pitchOfHead(ed.now.ctx, h.head).pitch)}).`);
-    else if (h.head) { const t = R.takeHead(ed.now.ctx, h.head); say(`Gedruckt, aber nicht gelesen. Klick ergänzt ${R.name(t.pitch)} auf Zählzeit ${beat(t.at)} (${valueText({ ...t.value, grace: false })}).`); } else say(describe(E.find(ed.reading, h.u)));
+    if (m) say(tr`Klick rückt ${R.name(m.n.pitch)} auf diesen Kopf (${R.name(R.pitchOfHead(ed.now.ctx, h.head).pitch)}).`);
+    else if (h.head?.small) say(tr`Kleiner Kopf, nicht gelesen. Klick ergänzt ihn als Vorschlagsnote ${R.name(R.pitchOfHead(ed.now.ctx, h.head).pitch)}.`);
+    else if (h.head) { const t = R.takeHead(ed.now.ctx, h.head); say(tr`Gedruckt, aber nicht gelesen. Klick ergänzt ${R.name(t.pitch)} auf Zählzeit ${beat(t.at)} (${valueText({ ...t.value, grace: false })}).`); } else say(describe(E.find(ed.reading, h.u)));
   }
 
   /** Neue Noten als Unterschied zweier Lesungen. */
   const added = (r) => { const old = new Set(E.allNotes(ed.reading).map((x) => x.n.u)); return new Set(E.allNotes(r).filter((x) => !old.has(x.n.u) && !E.isRest(x.n)).map((x) => x.n.u)); };
   /** Gelesene Note in derselben Spalte, die auf keinem Kopf sitzt: Sie gehört vermutlich zu diesem Kopf. */
   function mate(h) {
+    if (h.small) return null;
     const { ctx } = ed.now, far = (x) => Math.abs(ctx.pos.get(x.n.u).y - h.y);
     return E.allNotes(ed.reading).filter((x) => x.staff === h.staff + 1 && !E.isRest(x.n) && !x.n.grace && ['nohead', 'offstep'].includes(ctx.pos.get(x.n.u)?.check) && Math.abs(ctx.pos.get(x.n.u).x - h.x) < 1.3 * ctx.s).sort((a, b) => far(a) - far(b))[0] || null;
   }
   /** Gedruckten Kopf übernehmen: eine danebenliegende Note dorthin rücken, sonst eine neue setzen. */
   function take(h) {
+    if (h.small) { addGrace(h); return; }
     const m = mate(h);
     if (m) { commit(E.mapNotes(ed.reading, new Set([m.n.u]), () => ({ pitch: R.pitchOfHead(ed.now.ctx, h).pitch })), new Set([m.n.u])); return; }
     const r = R.takeHead(ed.now.ctx, h).reading;
     commit(r, added(r));
+  }
+
+  /** Kleinen gedruckten Kopf als Vorschlagsnote eintragen. */
+  function addGrace(h) {
+    const { ctx } = ed.now, { pitch, clef } = R.pitchOfHead(ctx, h), like = E.allNotes(ctx.reading).find((q) => q.n.grace);
+    const r = sortGrace(E.placeAt(ctx.reading, h.staff + 1, R.onsetAt(ctx, h.staff + 1, h.x).at, { pitch, clef, grace: true, duration: like?.n.duration || '16th', dots: 0, tuplet: 0 }), ctx, h.x), fresh = added(r);
+    for (const u of fresh) ed.spots.set(u, h.x);
+    commit(r, fresh);
   }
 
   /** Stelle für eine neue Note: Zeile und Stufe aus der Höhe, Zählzeit aus den Nachbarn. */
@@ -303,7 +314,7 @@ export function createEditor({ begin, render, onAccept, onNext, toast }) {
   }
   function place(p) {
     let q;
-    try { q = spot(p); } catch (e) { toast(e.message, { error: true }); return; }
+    try { q = spot(p); } catch (e) { toast(said(e), { error: true }); return; }
     const fresh = added(q.reading);
     if (ed.insert.grace) for (const u of fresh) ed.spots.set(u, p.x);
     if (commit(q.reading, fresh)) { ghost(null); idle(); }
@@ -320,7 +331,7 @@ export function createEditor({ begin, render, onAccept, onNext, toast }) {
     if (ed.insert && p) try {
       const q = spot(p);
       ed.ghost = (q.st ? ledgers(q.st, q.k, q.x) : '') + head(q.x, q.y, 'ghost', q.value.grace ? 0.65 : 1);
-      ed.say = `${R.name(q.pitch)} auf Zählzeit ${beat(q.at)}, ${valueText(q.value)}`;
+      ed.say = tr`${R.name(q.pitch)} auf Zählzeit ${beat(q.at)}, ${valueText(q.value)}`;
     } catch { ed.ghost = null; }
     if (ed.insert) { idle(); draw(); }
   }
@@ -373,7 +384,7 @@ export function createEditor({ begin, render, onAccept, onNext, toast }) {
         over.push(`<path class="ottava" d="M${xa + 1.4 * s} ${y}H${Math.max(xb, xa + 1.8 * s)}v${by * 0.7 * s}"/><text class="acc" x="${xa - 0.9 * s}" y="${y + 0.35 * s}" font-size="${1.1 * s}">${by > 0 ? '8va' : '8vb'}</text>`);
       }
     }
-    if (!ed.preview) for (const h of ed.free) over.push(`<circle class="free${h === ed.hot || ed.blink ? ' hot' : ''}" cx="${h.x}" cy="${h.y}" r="${0.95 * s}"/>`);
+    if (!ed.preview) for (const h of ed.free) over.push(`<circle class="free${h === ed.hot || ed.blink ? ' hot' : ''}" cx="${h.x}" cy="${h.y}" r="${(h.small ? 0.65 : 0.95) * s}"/>`);
     ed.svg.innerHTML = out.join('') + over.join('') + (drag?.rect || '') + (ed.ghost || '');
     stage.classList.toggle('preview', !!ed.preview);
     page.classList.toggle('inserting', !!ed.insert);
@@ -399,15 +410,15 @@ export function createEditor({ begin, render, onAccept, onNext, toast }) {
         cells.push(cell(g.notes, [on + q > want + EPS && 'over'], `left:${pct(on)};width:${pct(q)}${lead ? `;padding-left:${28 * lead}px` : ''}`));
         on += q; lead = 0;
       }
-      if (d < -EPS) cells.push(`<button type="button" tabindex="-1" class="gap${side ? ' calm' : ''}" data-gap="${x.staff}:${x.voice}" style="left:${pct(x.sum)};width:${pct(-d)}" title="${side ? 'Diese Nebenstimme hört früher auf. Das ist erlaubt.' : 'Hier fehlt etwas.'} Klick füllt mit Pausen auf.">${side ? 'frei' : 'fehlt'} ${quarterText(-d)}<small>mit Pause füllen</small></button>`);
+      if (d < -EPS) cells.push(`<button type="button" tabindex="-1" class="gap${side ? ' calm' : ''}" data-gap="${x.staff}:${x.voice}" style="left:${pct(x.sum)};width:${pct(-d)}" title="${side ? tr('Diese Nebenstimme hört früher auf. Das ist erlaubt. Klick füllt mit Pausen auf.') : tr('Hier fehlt etwas. Klick füllt mit Pausen auf.')}">${side ? tr`${quarterText(-d)} frei` : tr`${quarterText(-d)} fehlen`}<small>${tr('mit Pause füllen')}</small></button>`);
       const t = tupletSpans(x.v).map((o) => `<i style="left:calc(${pct(o.from)} + 2px);width:calc(${pct(o.to - o.from)} - 4px)"><b>${o.tuplet}</b></i>`).join('');
-      return `<button type="button" tabindex="-1" class="btn${bad ? ' bad' : ''}" data-row="${x.staff}:${x.voice}" title="Alle Noten dieser Stimme auswählen">${many ? `St. ${x.voice + 1}` : 'alle'}${d > EPS ? ` +${quarterText(d)}` : ''}</button><div class="ed-cells">${cells.join('')}${t}${d > EPS ? `<u style="left:${pct(want)}" title="Taktende"></u>` : ''}</div>${many ? `<button type="button" tabindex="-1" class="btn" data-drop="${x.staff}:${x.voice}" title="Diese Stimme löschen" aria-label="Stimme ${x.voice + 1} in Zeile ${x.staff} löschen">✕</button>` : '<span></span>'}`;
+      return `<button type="button" tabindex="-1" class="btn${bad ? ' bad' : ''}" data-row="${x.staff}:${x.voice}" title="${tr('Alle Noten dieser Stimme auswählen')}">${many ? tr`St. ${x.voice + 1}` : tr('alle')}${d > EPS ? ` +${quarterText(d)}` : ''}</button><div class="ed-cells">${cells.join('')}${t}${d > EPS ? `<u style="left:${pct(want)}" title="${tr('Taktende')}"></u>` : ''}</div>${many ? `<button type="button" tabindex="-1" class="btn" data-drop="${x.staff}:${x.voice}" title="${tr('Diese Stimme löschen')}" aria-label="${tr`Stimme ${x.voice + 1} in Zeile ${x.staff} löschen`}">✕</button>` : '<span></span>'}`;
     };
     const box = $('#edStrip');
     box.classList.toggle('dense', v.ctx.voices.length > 4);
     box.innerHTML = `<div class="ed-beats">${marks}</div>${reading.staves.map((st) => {
       const mine = v.ctx.voices.filter((x) => x.staff === st.staff), many = mine.length > 1;
-      return `<div class="ed-voices"><div class="ed-name" style="grid-row:span ${mine.length || 1}">${reading.staves.length > 1 ? `Zeile ${st.staff}` : 'Takt'}${many ? `<button type="button" tabindex="-1" class="btn" data-merge="${st.staff}" title="Alle Noten dieser Zeile der Reihe nach in eine einzige Stimme legen">Zu einer Stimme</button>` : ''}</div>${mine.map((x) => row(x, many)).join('') || '<small class="ed-none">keine Noten gelesen</small>'}</div>`;
+      return `<div class="ed-voices"><div class="ed-name" style="grid-row:span ${mine.length || 1}">${reading.staves.length > 1 ? tr`Zeile ${st.staff}` : tr('Takt')}${many ? `<button type="button" tabindex="-1" class="btn" data-merge="${st.staff}" title="${tr('Alle Noten dieser Zeile der Reihe nach in eine einzige Stimme legen')}">${tr('Zu einer Stimme')}</button>` : ''}</div>${mine.map((x) => row(x, many)).join('') || `<small class="ed-none">${tr('keine Noten gelesen')}</small>`}</div>`;
     }).join('')}`;
     // Fällt eine Stimme weg, bleibt ihr Platz: Das Bild soll nicht unter dem Zeiger springen
     const low = $('.ed-under');
@@ -417,13 +428,13 @@ export function createEditor({ begin, render, onAccept, onNext, toast }) {
   /** Zeile unter dem Bild: was von der Lesung noch nicht zum Druck passt. Antippen zeigt die Stellen. Sie gibt nie Entwarnung. */
   function openLine() {
     const { heads, lost, signs, length, order, none } = ed.points, chip = (k, cls, n, one, many, title) => (n ? `<button type="button" class="btn" data-open="${k}" title="${title}"><i class="${cls}"></i>${n} ${n === 1 ? one : many}</button>` : '');
-    $('#edOpen').innerHTML = (none ? !ed.fixes ? 'Vergleiche mit dem Druck …' : ed.fixes.some((f) => f.sure || f.rank >= MIN_RANK) ? 'Noch offen: siehe Vorschläge rechts.' : 'Taktlänge, Einsätze, große Köpfe und Vorzeichen: keine Abweichung gefunden.' : 'Noch offen:'
-      + chip('heads', 'free', heads.length, 'Kopf nicht gelesen', 'Köpfe nicht gelesen', 'Gedruckt, aber ohne gelesene Note. Den Kopf im Bild anklicken ergänzt ihn')
-      + chip('lost', 'bad', lost.length, 'Note ohne Kopf', 'Noten ohne Kopf', 'Gelesen, aber an dieser Stelle ist kein Kopf zu erkennen. Antippen wählt aus')
-      + chip('signs', 'sign', signs.length, 'Vorzeichen anders', 'Vorzeichen anders', 'Am Kopf steht das gedruckte Vorzeichen in Orange. Antippen wählt aus')
-      + chip('length', 'len', length.length, 'Stimme falsch lang', 'Stimmen falsch lang', 'Zu kurz oder zu lang für die Taktart. Antippen wählt aus')
-      + (order ? '<span title="Im Druck steht nacheinander, was hier gleichzeitig klingt, oder umgekehrt. Meist stimmt ein Notenwert oder eine Gruppe nicht"><i class="len"></i>Einsätze passen nicht zum Bild</span>' : ''))
-      + '<small>Nicht geprüft: Vorschlagsnoten, Bögen, Pausen</small>';
+    $('#edOpen').innerHTML = (none ? !ed.fixes ? tr('Vergleiche mit dem Druck …') : ed.fixes.some((f) => f.sure || f.rank >= MIN_RANK) ? tr('Noch offen: siehe Vorschläge rechts.') : tr('Taktlänge, Einsätze, große Köpfe und Vorzeichen: keine Abweichung gefunden.') : tr('Noch offen:')
+      + chip('heads', 'free', heads.length, tr('Kopf nicht gelesen'), tr('Köpfe nicht gelesen'), tr('Gedruckt, aber ohne gelesene Note. Den Kopf im Bild anklicken ergänzt ihn'))
+      + chip('lost', 'bad', lost.length, tr('Note ohne Kopf'), tr('Noten ohne Kopf'), tr('Gelesen, aber an dieser Stelle ist kein Kopf zu erkennen. Antippen wählt aus'))
+      + chip('signs', 'sign', signs.length, tr('Vorzeichen anders'), tr('Vorzeichen anders'), tr('Am Kopf steht das gedruckte Vorzeichen in Orange. Antippen wählt aus'))
+      + chip('length', 'len', length.length, tr('Stimme falsch lang'), tr('Stimmen falsch lang'), tr('Zu kurz oder zu lang für die Taktart. Antippen wählt aus'))
+      + (order ? `<span title="${tr('Im Druck steht nacheinander, was hier gleichzeitig klingt, oder umgekehrt. Meist stimmt ein Notenwert oder eine Gruppe nicht')}"><i class="len"></i>${tr('Einsätze passen nicht zum Bild')}</span>` : ''))
+      + `<small>${tr('Nicht geprüft: Vorschlagsnoten, Bögen, Pausen')}</small>`;
   }
   function showOpen(k) {
     if (k === 'heads') { const me = ed; ed.blink = true; draw(); setTimeout(() => { if (ed === me) { ed.blink = false; draw(); } }, 1200); return; }
@@ -434,22 +445,22 @@ export function createEditor({ begin, render, onAccept, onNext, toast }) {
 
   function describe(x) {
     const n = x.n, on = onsets(ed.reading.staves.find((s) => s.staff === x.staff).voices[x.voice])[x.index];
-    return `${R.name(n.pitch)} · ${valueText(n)} · Zählzeit ${beat(on)}${n.clef?.octaveChange ? ` · unter ${n.clef.octaveChange > 0 ? '8va' : '8vb'}` : ''}${ed.signs.has(n.u) ? ` · im Druck ${ACC[ed.signs.get(n.u)]}` : ''}`;
+    return [R.name(n.pitch), valueText(n), tr`Zählzeit ${beat(on)}`, n.clef?.octaveChange && (n.clef.octaveChange > 0 ? '8va' : '8vb'), ed.signs.has(n.u) && tr`im Druck ${ACC[ed.signs.get(n.u)]}`].filter(Boolean).join(' · ');
   }
   function idle() {
-    if (ed.insert) $('#edSel').innerHTML = `Neue Note <small>${esc(ed.ghost ? `Klick setzt ${ed.say}` : ed.sel.size ? `Eben gesetzt: ${chosen().map((x) => R.name(x.n.pitch)).join(', ')}. Vorzeichen und Höhe lassen sich gleich ändern` : ed.insert.rest ? 'Ins Bild klicken, wo die Pause hin soll' : ed.insert.grace ? 'Ins Bild klicken: kleine Note vor der nächsten' : 'Ins Bild klicken. Über oder unter einer Note entsteht ein Akkordton, mit anderem Wert eine eigene Stimme')}</small>`;
-    else $('#edSel').innerHTML = '<small>Kopf anklicken oder einen Rahmen um mehrere ziehen. Kopf senkrecht ziehen ändert die Höhe, Doppelklick wählt alle gleichen Töne.</small>';
+    if (ed.insert) $('#edSel').innerHTML = `${tr('Neue Note')} <small>${esc(ed.ghost ? tr`Klick setzt ${ed.say}` : ed.sel.size ? tr`Eben gesetzt: ${chosen().map((x) => R.name(x.n.pitch)).join(', ')}. Vorzeichen und Höhe lassen sich gleich ändern` : ed.insert.rest ? tr('Ins Bild klicken, wo die Pause hin soll') : ed.insert.grace ? tr('Ins Bild klicken: kleine Note vor der nächsten') : tr('Ins Bild klicken. Über oder unter einer Note entsteht ein Akkordton, mit anderem Wert eine eigene Stimme'))}</small>`;
+    else $('#edSel').innerHTML = `<small>${tr('Kopf anklicken oder einen Rahmen um mehrere ziehen. Kopf senkrecht ziehen ändert die Höhe, Doppelklick wählt alle gleichen Töne.')}</small>`;
   }
   /** Werkzeugleiste: nur zeigen, was für Auswahl oder Modus gilt. */
   function tools() {
     const sel = chosen(), notes = sel.filter((x) => !E.isRest(x.n)), ins = ed.insert, any = !!sel.length && !ins, one = (f, list = sel) => { const s = new Set(list.map((x) => f(x.n))); return s.size === 1 ? [...s][0] : null; };
     const names = [...new Set(notes.map((x) => R.name(x.n.pitch)))];
-    if (any) $('#edSel').innerHTML = sel.length === 1 ? esc(describe(sel[0])) : `${sel.length} ausgewählt <small>${esc(names.slice(0, 8).join(' · '))}${names.length > 8 ? ' …' : ''}</small>`;
+    if (any) $('#edSel').innerHTML = sel.length === 1 ? esc(describe(sel[0])) : `${tr`${sel.length} ausgewählt`} <small>${esc(names.slice(0, 8).join(' · '))}${names.length > 8 ? ' …' : ''}</small>`;
     // Jedes Werkzeug behält seinen Platz und ist nur blass, wenn es nichts zu tun hat. Im Setzmodus gilt die zweite Zeile der eben gesetzten Note
     for (const b of dlg.querySelectorAll('#edTools1 .btn, #edTools2 .btn')) b.disabled = !sel.length && !(ins && b.closest('#edTools1'));
     for (const g of dlg.querySelectorAll('[data-for]')) g.hidden = (g.dataset.for === 'insert') !== !!ins;
     const wrong = sel.filter((x) => ed.signs.has(x.n.u)), as = dlg.querySelector('[data-ed="asPrinted"]');
-    as.hidden = !wrong.length; as.textContent = `Wie gedruckt: ${[...new Set(wrong.map((x) => ACC[ed.signs.get(x.n.u)]))].join(' ')}`;
+    as.hidden = !wrong.length; as.textContent = tr`Wie gedruckt: ${[...new Set(wrong.map((x) => ACC[ed.signs.get(x.n.u)]))].join(' ')}`;
     const value = ins ? ins.value : one((n) => n.duration), tup = one((n) => n.tuplet), alt = one((n) => parsePitch(n.pitch).alter, notes);
     for (const b of dlg.querySelectorAll('[data-value]')) b.classList.toggle('active', b.dataset.value === value);
     for (const b of dlg.querySelectorAll('[data-tuplet]')) b.classList.toggle('active', tup !== null && Number(b.dataset.tuplet) === tup && tup > 0);
@@ -464,21 +475,21 @@ export function createEditor({ begin, render, onAccept, onNext, toast }) {
     }
     const sign = one((n) => n.clef?.sign, notes), oct = one((n) => Math.sign(n.clef?.octaveChange || 0), notes);
     for (const b of dlg.querySelectorAll('[data-clef]')) b.classList.toggle('active', !!notes.length && (b.dataset.clef === sign || (oct !== null && Math.sign(Number(b.dataset.clef)) === oct)));
-    dlg.querySelector('[data-ed="insert"]').textContent = ins ? 'Fertig' : '＋ Note setzen';
+    dlg.querySelector('[data-ed="insert"]').textContent = ins ? tr('Fertig') : tr('＋ Note setzen');
     if (sel.length) {
       const staff = one0(sel.map((x) => x.staff)), count = staff ? ed.reading.staves.find((s) => s.staff === staff).voices.length : 0, voice = one0(sel.map((x) => x.voice));
-      $('#edVoices').innerHTML = '<button class="btn" data-back title="Zurück zu den Werkzeugen" aria-label="Zurück">‹</button>' + (notes.some((x) => x.n.grace) ? '<button class="btn" data-voice="normal">Normale Note daraus machen</button>' : '') + (notes.some((x) => !x.n.grace) ? '<button class="btn" data-voice="grace">Vorschlagsnote daraus machen</button>' : '')
-        + (staff ? Array.from({ length: count }, (_, i) => (i === voice ? '' : `<button class="btn" data-voice="${i}">In Stimme ${i + 1} legen</button>`)).join('') + `<button class="btn" data-voice="${count}">In eine neue Stimme legen</button>` : '<small>Für einen Stimmwechsel nur Noten einer Zeile auswählen.</small>');
+      $('#edVoices').innerHTML = `<button class="btn" data-back title="${tr('Zurück zu den Werkzeugen')}" aria-label="${tr('Zurück')}">‹</button>` + (notes.some((x) => x.n.grace) ? `<button class="btn" data-voice="normal">${tr('Normale Note daraus machen')}</button>` : '') + (notes.some((x) => !x.n.grace) ? `<button class="btn" data-voice="grace">${tr('Vorschlagsnote daraus machen')}</button>` : '')
+        + (staff ? Array.from({ length: count }, (_, i) => (i === voice ? '' : `<button class="btn" data-voice="${i}">${tr`In Stimme ${i + 1} legen`}</button>`)).join('') + `<button class="btn" data-voice="${count}">${tr('In eine neue Stimme legen')}</button>` : `<small>${tr('Für einen Stimmwechsel nur Noten einer Zeile auswählen.')}</small>`);
     }
     $('#edAccept').disabled = !writes();
-    $('#edNext').textContent = writes() ? 'Übernehmen, weiter ›' : 'Weiter ›';
+    $('#edNext').textContent = writes() ? tr('Übernehmen, weiter ›') : tr('Weiter ›');
     page.classList.toggle('inserting', !!ins);
     if (!any) idle();
   }
   const one0 = (a) => (new Set(a).size === 1 ? a[0] : null);
 
   function update(changed = true) {
-    if (changed) { const { ctx } = ed.now; ed.free = R.freeHeads(ctx); ed.signs = signDiffs(ctx); ed.points = openPoints(ctx, ed.free, ed.signs); ed.hot = null; ed.all = null; ed.fixes = null; openLine(); clearTimeout(ed.timer); const me = ed; ed.timer = setTimeout(() => { if (ed === me) { ed.fixes = R.findRepairs(ed.now.facts); listFixes(); } }, 0); }
+    if (changed) { const { ctx } = ed.now; const big = R.freeHeads(ctx); ed.free = [...big, ...R.freeSmall(ctx)]; ed.signs = signDiffs(ctx); ed.points = openPoints(ctx, big, ed.signs); ed.hot = null; ed.all = null; ed.fixes = null; openLine(); clearTimeout(ed.timer); const me = ed; ed.timer = setTimeout(() => { if (ed === me) { ed.fixes = R.findRepairs(ed.now.facts); listFixes(); } }, 0); }
     draw(); strip(); tools();
   }
 
@@ -487,11 +498,11 @@ export function createEditor({ begin, render, onAccept, onNext, toast }) {
 
   function listFixes() {
     const all = ed.fixes, good = all.filter((f) => f.sure || f.rank >= MIN_RANK), shown = ed.more ? all : good.slice(0, Math.max(FIRST, good.filter((f) => f.sure).length)), sure = all.filter((f) => f.sure).length, hidden = all.length - shown.length;
-    $('#edFixHint').textContent = shown.length ? 'Aus dem Bild berechnet. Zeigen: Vorschau. Antippen: übernehmen.' : hidden ? 'Nichts Deutliches gefunden.' : 'Kein Vorschlag. Was noch offen ist, steht unter dem Bild.';
+    $('#edFixHint').textContent = shown.length ? tr('Aus dem Bild berechnet. Zeigen: Vorschau. Antippen: übernehmen.') : hidden ? tr('Nichts Deutliches gefunden.') : tr('Kein Vorschlag. Was noch offen ist, steht unter dem Bild.');
     openLine();
-    side.innerHTML = (sure > 1 ? `<button type="button" class="btn primary" id="edAll" title="Genau die ${sure} Vorschläge, die mit „passt“ markiert sind">Die ${sure} passenden übernehmen</button>` : '')
-      + shown.map((f) => `<button type="button" class="ed-fix${f.sure ? ' sure' : ''}" data-fix="${all.indexOf(f)}">${esc(f.title)}<small><em>${f.sure ? 'passt' : 'unsicher'}</em> · ${esc(f.why)}</small></button>`).join('')
-      + (hidden ? `<button type="button" class="btn quiet ed-more" data-more>${hidden} schwächere zeigen</button>` : '');
+    side.innerHTML = (sure > 1 ? `<button type="button" class="btn primary" id="edAll" title="${tr`Genau die ${sure} Vorschläge, die mit „passt“ markiert sind`}">${tr`Die ${sure} passenden übernehmen`}</button>` : '')
+      + shown.map((f) => `<button type="button" class="ed-fix${f.sure ? ' sure' : ''}" data-fix="${all.indexOf(f)}">${esc(f.title)}<small><em>${f.sure ? tr('passt') : tr('unsicher')}</em> · ${esc(f.why)}</small></button>`).join('')
+      + (hidden ? `<button type="button" class="btn quiet ed-more" data-more>${tr`${hidden} schwächere zeigen`}</button>` : '');
   }
   const settled = (f) => (f.done ||= R.settle(f, factsOf));
   function preview(f) {

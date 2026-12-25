@@ -3,6 +3,7 @@
 // Dieselben Bausteine wie beim Einlesen, nur ohne Bearbeitung von Hand. Gerechnet wird in einem Worker,
 // damit man währenddessen schon wischen und schreiben kann.
 
+import { marked } from '../i18n.js';
 import { createAnalysis } from './analysis.js';
 
 const ANALYSIS_WIDTH = 1800; // wie beim Einlesen: dafür sind die Schwellen der Erkennung ausgelegt
@@ -23,7 +24,7 @@ function openAnalysis() {
     waiting.delete(e.data.id);
     if (e.data.ok) w?.resolve(e.data.value); else w?.reject(new Error(e.data.error));
   };
-  worker.onerror = (e) => failAll(e.message || 'Takt-Suche im Hintergrund abgebrochen');
+  worker.onerror = (e) => failAll(e.message || marked('Takt-Suche im Hintergrund abgebrochen'));
   return {
     call: (op, args, transfer = []) => new Promise((resolve, reject) => {
       waiting.set(++n, { resolve, reject });

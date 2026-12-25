@@ -6,6 +6,7 @@
  * Lesefehlern im Trainingsteil des Eval-Korpus. Messwerte und Grenzen: docs/VERDACHT.md
  */
 
+import { tr } from '../i18n.js';
 import { expectedAccidentals, inkCheck } from './inkcheck.js';
 import { noteLabel } from './notes.js';
 
@@ -166,16 +167,16 @@ export function assessMeasures(xml, rhythm, pages, images, placed) {
     const p = suspicionOf(row), hints = [], q = ink[i], f = (name) => row[FEATURES.indexOf(name)];
     // Ein Kopf zwischen eng gesetzten Zeilen kann für beide Zeilen gemeldet sein: nur einmal zeigen
     const heads = (q?.unclaimed || []).filter((h, k, all) => !all.slice(0, k).some((o) => Math.abs(o.x - h.x) < 3 && Math.abs(o.y - h.y) < 3));
-    for (const h of heads) hints.push({ code: 'unclaimed', staff: h.staff, x: h.x, y: h.y, text: 'Gedruckter Notenkopf ohne gelesene Note.' });
+    for (const h of heads) hints.push({ code: 'unclaimed', staff: h.staff, x: h.x, y: h.y, text: tr('Gedruckter Notenkopf ohne gelesene Note.') });
     for (const a of q?.accidentals || []) {
       if (a.doubt < 0.8) continue;
       const n = placed[i].notes.find((o) => o.id === a.id);
-      const sign = { '-1': 'ein B', 0: 'ein Auflöser', 1: 'ein Kreuz' }[a.printed];
-      hints.push({ code: 'accidental', noteId: a.id, staff: n.staff, x: n.x, y: n.y, printed: a.printed, text: `${noteLabel(n.note)} gelesen, vor dem Kopf steht ${sign ? `anscheinend ${sign}` : 'aber kein passendes Vorzeichen'}.` });
+      const sign = { '-1': tr('ein B'), 0: tr('ein Auflöser'), 1: tr('ein Kreuz') }[a.printed], read = noteLabel(n.note);
+      hints.push({ code: 'accidental', noteId: a.id, staff: n.staff, x: n.x, y: n.y, printed: a.printed, text: sign ? tr`${read} gelesen, vor dem Kopf steht anscheinend ${sign}.` : tr`${read} gelesen, vor dem Kopf steht aber kein passendes Vorzeichen.` });
     }
-    if (f('tieHalf')) hints.push({ code: 'tie', text: 'Nur ein Teil des Akkords ist übergebunden. Fehlt ein Haltebogen?' });
-    if (f('tieLoose')) hints.push({ code: 'tie', text: 'Ein Haltebogen endet hier, aber der Ton klang vorher nicht.' });
-    if (f('clash')) hints.push({ code: 'clash', text: 'Dieselbe Stufe erklingt gleichzeitig mit zwei verschiedenen Vorzeichen.' });
+    if (f('tieHalf')) hints.push({ code: 'tie', text: tr('Nur ein Teil des Akkords ist übergebunden. Fehlt ein Haltebogen?') });
+    if (f('tieLoose')) hints.push({ code: 'tie', text: tr('Ein Haltebogen endet hier, aber der Ton klang vorher nicht.') });
+    if (f('clash')) hints.push({ code: 'clash', text: tr('Dieselbe Stufe erklingt gleichzeitig mit zwei verschiedenen Vorzeichen.') });
     return { p, level: p >= LEVELS.high ? 'high' : p >= LEVELS.medium ? 'medium' : null, hints };
   });
 }

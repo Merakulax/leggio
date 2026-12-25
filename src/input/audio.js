@@ -15,6 +15,7 @@
  * AudioContext). Gerätenamen liefert listAudioInputs() erst nach erteilter Mikrofonfreigabe.
  */
 
+import { marked } from '../i18n.js';
 import { AudioNoteDetector } from './detector.js';
 
 const WORKLET_CODE = `
@@ -57,7 +58,7 @@ export async function listAudioInputs() {
   const devs = await navigator.mediaDevices.enumerateDevices();
   return devs
     .filter((d) => d.kind === 'audioinput')
-    .map((d, i) => ({ deviceId: d.deviceId, label: d.label || `Mikrofon ${i + 1}`, groupId: d.groupId }));
+    .map((d, i) => ({ deviceId: d.deviceId, label: d.label || marked(`Mikrofon ${i + 1}`), groupId: d.groupId }));
 }
 
 /**

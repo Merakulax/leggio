@@ -12,6 +12,7 @@ import { spawn } from 'node:child_process';
 import { statSync } from 'node:fs';
 import { readFile, readdir } from 'node:fs/promises';
 import { basename, delimiter, isAbsolute, join } from 'node:path';
+import { marked } from '../src/i18n.js';
 import { extractMxl } from '../src/score/musicxml.js';
 import { switchArgs } from './prescan.mjs';
 
@@ -35,9 +36,9 @@ const isFile = (p) => { try { return statSync(p).isFile(); } catch { return fals
 
 /** Gültiger Audiveris-Pfad? Liefert eine Fehlermeldung oder null. Nur Programme namens „audiveris“. */
 export function checkAudiverisPath(p) {
-  if (!isAbsolute(p)) return 'Bitte den vollständigen Pfad zu Audiveris angeben.';
-  if (!/^audiveris(\.exe|\.bat|\.cmd)?$/i.test(basename(p))) return 'Der Pfad muss auf das Audiveris-Programm zeigen (Audiveris.exe, Audiveris.bat oder audiveris).';
-  if (!isFile(p)) return 'Unter diesem Pfad gibt es keine Datei.';
+  if (!isAbsolute(p)) return marked('Bitte den vollständigen Pfad zu Audiveris angeben.');
+  if (!/^audiveris(\.exe|\.bat|\.cmd)?$/i.test(basename(p))) return marked('Der Pfad muss auf das Audiveris-Programm zeigen (Audiveris.exe, Audiveris.bat oder audiveris).');
+  if (!isFile(p)) return marked('Unter diesem Pfad gibt es keine Datei.');
   return null;
 }
 

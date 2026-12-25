@@ -7,11 +7,12 @@
 // Alle Koordinaten (measures, systems, pages) bleiben Pixel im gesamten Satz („Inhalt“).
 
 import { Pager } from './pager.js';
+import { tr } from '../i18n.js';
 
 const OSMD_URL = new URL('../../vendor/osmd/opensheetmusicdisplay.min.js', import.meta.url).href;
 const UNIT = 10;     // OSMD: 1 Einheit = 10 px bei Zoom 1
-const PAD_TOP = 60;     // Abstand oben (Platz für die Werkzeugleiste)
-const PAD_BOTTOM = 58;  // Abstand unten (Statusleiste)
+const PAD_TOP = 20;     // Rand über und unter den Noten (px)
+const PAD_BOTTOM = 36;
 
 let osmdPromise = null;
 export function loadOsmd() {
@@ -46,6 +47,8 @@ export class XmlView {
     this.systems = [];           // [{ top, bottom, measures: [mi] }] (px)
     this.measures = [];          // mi → { x, w, top, bottom, sys, beats: [{beat, x}], totalBeats }
     this.highlight = null;
+    this.range = null;           // Übebereich [von, bis] (Taktindizes): der Rest tritt zurück
+    this.labelFor = (mi) => String(mi + 1);
 
     this.viewport = document.createElement('div');
     this.viewport.className = 'xml-viewport';
@@ -102,9 +105,6 @@ export class XmlView {
 
   /** true, solange gerade gewischt wird: automatisches Blättern soll dann warten. */
   get busy() { return this.pager.busy; }
-
-  /** Die Leisten verdecken nichts: PAD_TOP und PAD_BOTTOM halten den Platz immer frei. */
-  setBarsInset() {}
 
   previewZoom(f, x, y, dx = 0, dy = 0) {
     const el = this.sheets[this.page - 1]?.el;
@@ -200,6 +200,7 @@ export class XmlView {
       this.pages.forEach((p, i) => { const d = y < p.top ? p.top - y : y > p.bottom ? y - p.bottom : 0; if (d < bestD) { bestD = d; best = i; } });
       this.sheets[best]?.svg.appendChild(node);
     }
+    this._drawRange();
     this.page = this.pages.length ? this.pageOfMeasure(keepMeasure) || 1 : 1;
     this.pager.setPanes(this.sheets.map((s) => s.pane), this.page - 1);
     this.opts.onRendered?.();
@@ -437,6 +438,44 @@ export class XmlView {
     if (info.beat != null) this.hlLine.style.transform = `translate(${this.beatX(m, info.beat).toFixed(1)}px, ${y}px)`;
     layer.classList.add('on');
     layer.classList.toggle('uncertain', !!info.uncertain);
+  }
+
+  /** Übebereich zeigen, wie in pdfview.js: was davor und danach kommt, liegt unter einem Schleier. */
+  setRange(range, force = false) {
+    if (!force && String(range) === String(this.range)) return;
+    this.range = range || null;
+    this._drawRange();
+  }
+
+  _drawRange() {
+    for (const el of this.viewport.querySelectorAll('.range-layer')) el.remove();
+    if (!this.range) return;
+    const [a, b] = this.range;
+    const pad = 1.5 * UNIT * this.effectiveZoom;
+    this.pages.forEach((p, i) => {
+      const layer = document.createElement('div');
+      layer.className = 'range-layer';
+      this.sheets[i].el.insertBefore(layer, this.sheets[i].hl);
+      const box = (cls, x, y, w, h, text) => {
+        const d = document.createElement('div');
+        d.className = cls;
+        Object.assign(d.style, { left: `${x}px`, top: `${y}px`, height: `${h}px` });
+        if (w != null) d.style.width = `${Math.max(0, w)}px`;
+        if (text) { const t = document.createElement('span'); t.textContent = text; d.append(t); }
+        layer.append(d);
+      };
+      p.systems.forEach((si, k) => {
+        const sys = this.systems[si];
+        const y = k ? (this.systems[p.systems[k - 1]].bottom + sys.top) / 2 : sys.staffTop - pad;
+        const h = (k + 1 < p.systems.length ? (sys.bottom + this.systems[p.systems[k + 1]].top) / 2 : p.bottom + PAD_BOTTOM) - y;
+        const inside = sys.measures.filter((mi) => mi >= a && mi <= b);
+        if (!inside.length) { box('range-veil', 0, y, this.width, h); return; }
+        const m0 = this.measures[inside[0]], m1 = this.measures[inside[inside.length - 1]];
+        const my = m0.top - pad, mh = m0.bottom - m0.top + 2 * pad;
+        if (inside[0] === a) { box('range-veil', 0, y, m0.x, h); box('range-mark from', m0.x - 3, my, null, mh, tr`ab ${this.labelFor(a)}`); }
+        if (inside[inside.length - 1] === b) { box('range-veil', m1.x + m1.w, y, this.width - m1.x - m1.w, h); box('range-mark to', m1.x + m1.w, my, null, mh, tr`bis ${this.labelFor(b)}`); }
+      });
+    });
   }
 
   destroy() {

@@ -60,7 +60,7 @@ export function readMarks({ pm, img, pg, starts }) {
   return out;
 }
 
-/** Lage der gelesenen Noten und ihre gedruckten Vorzeichen: Eingabe für findRepairs. */
+/** Lage der gelesenen Noten und ihre gedruckten Vorzeichen: Eingabe für findRepairs. Eine ausgeblendete Zeile hat kein Bild (marks.staves kürzer als die Lesung). */
 export function gatherFacts({ reading, timeSig, fifths, pm, measure, img, marks }) {
   const ids = idsOf(reading, measure), at = new Map(pm.notes.map((n) => [n.id, n])), pos = new Map(), signs = new Map();
   const heads = pm.notes.filter((n) => !n.rest), printed = [...(pm.printed || []), ...marks.far].filter((h) => h.score >= 0.93 && marks.staves[h.staff] && !marks.beams.has(`${Math.round(h.x)}:${Math.round(h.y)}`));
@@ -70,13 +70,13 @@ export function gatherFacts({ reading, timeSig, fifths, pm, measure, img, marks 
     const p = at.get(ids.get(`${st.staff}:${voice}:${i}`));
     if (!p) return;
     pos.set(n.u, { x: p.x, y: p.y, check: p.check || 'none', staff: st.staff, ...(p.grace ? { small: smallHead(img, marks.s, p.x - 5 * marks.s, mainX(v, i, st.staff, voice, p) - 0.6 * marks.s, p.y, printed) } : {}) });
-    if (!p.rest && !p.grace) signs.set(n.u, signAt(img, marks.staves[p.staff], p.x, p.y, [...heads, ...printed.filter((h) => h.score >= 0.95 && h.clear)]));
+    if (!p.rest && !p.grace && marks.staves[p.staff]) signs.set(n.u, signAt(img, marks.staves[p.staff], p.x, p.y, [...heads, ...printed.filter((h) => h.score >= 0.95 && h.clear)]));
   }));
   return {
     reading, timeSig, fifths, s: marks.s, pos, signs, printed, hollow: marks.hollow, small: marks.small || [], clefs: marks.clefs, dashes: marks.dashes,
-    arc: (staff, a, b) => tieArc(img, marks.staves[staff], a.x, b ? b.x : pm.box.x1, a.y, { open: !b }),
+    arc: (staff, a, b) => !!marks.staves[staff] && tieArc(img, marks.staves[staff], a.x, b ? b.x : pm.box.x1, a.y, { open: !b }),
     exact: (h) => { const e = exactStep(img, marks.staves[h.staff], h); return e.k === h.k && Math.abs(e.off) < 0.3; },
-    rests: (staff, x) => middleSigns(img, marks.staves[staff], x, pm.box.x1 - 0.6 * marks.s).length,
+    rests: (staff, x) => (marks.staves[staff] ? middleSigns(img, marks.staves[staff], x, pm.box.x1 - 0.6 * marks.s).length : 0),
     stem: (a, b) => stemBetween(img, marks.s, a, b),
     signAt: (staff, x, y) => signAt(img, marks.staves[staff], x, y, [...heads, ...printed.filter((h) => h.clear)].filter((h) => h.x !== x || h.y !== y)),
   };

@@ -11,7 +11,7 @@
 
 import { onsets, parsePitch, quarters } from './correct.js';
 import { shiftStep } from './edit.js';
-import { restsForQuarters } from '../score/takt.js';
+import { tupletRests } from '../score/takt.js';
 
 export const DURATIONS_BY_KEY = { 1: '64th', 2: '32nd', 3: '16th', 4: 'eighth', 5: 'quarter', 6: 'half', 7: 'whole' };
 const ACC = { '-2': 'bb', '-1': 'b', 0: '', 1: '#', 2: '##' };
@@ -172,7 +172,11 @@ export function toVoice(reading, sel, voice) {
 }
 export const removeVoice = (reading, staff, voice) => { const r = structuredClone(reading), s = r.staves.find((x) => x.staff === staff); s.voices.splice(voice, 1); tidy(s); return tag(r); };
 
-const restNotes = (q) => (q > 1e-6 ? restsForQuarters(q) : []);
+/** Pausen für eine Lücke, wenn möglich gewöhnliche, sonst in der ersten N-tole, in der sie aufgeht. */
+function restNotes(q) {
+  if (q > 1e-6) for (const t of [0, 3, 5, 7, 9, 11, 13]) { const out = tupletRests(q, t); if (out.length) return out; }
+  return [];
+}
 /** Ist die Stimme in [from, to) frei (Pausen oder hinter dem Ende)? */
 export function isFree(v, from, to) {
   let t = 0;

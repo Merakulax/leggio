@@ -26,6 +26,8 @@ import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto
 import { networkInterfaces } from 'node:os';
 import { readFile, rename, writeFile, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
+import { marked } from '../src/i18n.js';
+import { EN } from '../src/i18n.en.js';
 import { applyPatch, cleanPatch, HOST_FIELDS, TABLET_FIELDS } from '../src/remote/docsync.js';
 
 const COOKIE = 'leggio_tablet';
@@ -273,37 +275,38 @@ export function createTabletShare({ root, cfgDir, port, serveStatic, readBody, a
     const text = (code, t, h = {}) => { res.writeHead(code, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', ...h }).end(t); };
     const html = (code, t, h = {}) => { res.writeHead(code, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', ...h }).end(t); };
     const json = (code, o, h = {}) => { res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...h }).end(JSON.stringify(o)); };
+    const say = sayFor(req);
     try {
       if (!isPrivateAddress(req.socket.remoteAddress)) { req.socket.destroy(); return; }
-      if (!hostOk(req.headers.host)) { text(421, 'Unbekannte Adresse'); return; }
+      if (!hostOk(req.headers.host)) { text(421, say('Unbekannte Adresse')); return; }
       const path = new URL(req.url, 'http://x').pathname;
       const isGet = req.method === 'GET' || req.method === 'HEAD';
       // Schreibende Anfragen: nur von unserer eigenen Seite
-      if (!isGet && (req.headers['x-leggio'] !== '1' || (req.headers.origin && req.headers.origin !== `http://${req.headers.host}`))) { text(403, 'Verboten'); return; }
+      if (!isGet && (req.headers['x-leggio'] !== '1' || (req.headers.origin && req.headers.origin !== `http://${req.headers.host}`))) { text(403, say('Verboten')); return; }
 
       if (req.method === 'GET' && path.startsWith('/k/')) {
-        if (deviceOf(req)) { html(200, goHome()); return; }
-        if (!pairingOpen()) { html(410, pairPage('Dieser Link ist abgelaufen. Bitte den neuen QR-Code scannen.')); return; }
-        if (!safeEq(path.slice(3), pairing.token)) { pairing.tries++; html(403, pairPage('Dieser Link gilt nicht mehr. Bitte den aktuellen QR-Code scannen.')); return; }
+        if (deviceOf(req)) { html(200, goHome(say)); return; }
+        if (!pairingOpen()) { html(410, pairPage(say, marked('Dieser Link ist abgelaufen. Bitte den neuen QR-Code scannen.'))); return; }
+        if (!safeEq(path.slice(3), pairing.token)) { pairing.tries++; html(403, pairPage(say, marked('Dieser Link gilt nicht mehr. Bitte den aktuellen QR-Code scannen.'))); return; }
         // Kein Redirect, sondern eine Zwischenseite: so steht der Link nicht im Verlauf
-        html(200, goHome(), { 'Set-Cookie': await pairDevice() });
+        html(200, goHome(say), { 'Set-Cookie': await pairDevice() });
         return;
       }
       if (req.method === 'POST' && path === '/pair') {
         const { code } = await readObj(req, 1000);
-        if (!pairingOpen()) { json(410, { error: 'Der Code ist abgelaufen. Auf dem Laptop „Tablet verbinden“ öffnen, dort steht ein neuer.' }); return; }
-        if (!safeEq(String(code || '').replace(/\D/g, ''), pairing.code)) { pairing.tries++; json(403, { error: 'Falscher Code.' }); return; }
+        if (!pairingOpen()) { json(410, { error: say('Der Code ist abgelaufen. Auf dem Laptop „Tablet verbinden“ öffnen, dort steht ein neuer.') }); return; }
+        if (!safeEq(String(code || '').replace(/\D/g, ''), pairing.code)) { pairing.tries++; json(403, { error: say('Falscher Code.') }); return; }
         json(200, { ok: true }, { 'Set-Cookie': await pairDevice() });
         return;
       }
       const device = deviceOf(req);
       if (!device) {
-        if (req.method === 'GET' && (path === '/' || path === '/index.html')) html(200, pairPage());
-        else text(401, 'Nicht gekoppelt');
+        if (req.method === 'GET' && (path === '/' || path === '/index.html')) html(200, pairPage(say));
+        else text(401, say('Nicht gekoppelt'));
         return;
       }
       if (req.method === 'GET' && path === '/tablet/stream') {
-        if (req.headers['x-leggio'] !== '1') { text(403, 'Verboten'); return; }
+        if (req.headers['x-leggio'] !== '1') { text(403, say('Verboten')); return; }
         openStream(res);
         const me = { res, device };
         tablets.add(me);
@@ -316,7 +319,7 @@ export function createTabletShare({ root, cfgDir, port, serveStatic, readBody, a
       const fm = /^\/tablet\/file\/([\w-]+)\/(pdf|xml)$/.exec(path);
       if (isGet && fm) {
         const bytes = piece?.id === fm[1] ? piece.files[fm[2]] : null;
-        if (!bytes) { text(404, 'Stück ist nicht mehr geöffnet'); return; }
+        if (!bytes) { text(404, say('Stück ist nicht mehr geöffnet')); return; }
         res.writeHead(200, { 'Content-Type': PARTS[fm[2]], 'Content-Length': bytes.length, 'Cache-Control': 'no-store' }).end(req.method === 'HEAD' ? undefined : bytes);
         return;
       }
@@ -326,17 +329,26 @@ export function createTabletShare({ root, cfgDir, port, serveStatic, readBody, a
         return;
       }
       if (isGet && (path === '/styles.css' || /^\/(src|vendor)\//.test(path)) && !/%|\\|\.\./.test(path)) { await serveStatic(root, req, res, path); return; }
-      text(404, 'Nicht gefunden');
+      text(404, say('Nicht gefunden'));
     } catch (e) {
-      if (!res.headersSent) text(e.status || 500, e.status ? e.message : 'Fehler'); else res.destroy();
+      if (!res.headersSent) text(e.status || 500, say(e.status ? e.message : marked('Fehler'))); else res.destroy();
       if (!e.status) console.error('Tablet-Server:', e);
     }
   }
 
-  /** Nur diese vier Dinge darf ein Tablet auslösen. */
+  const cleanRange = (r) => (Array.isArray(r) && r.length === 2 && r.every((x) => Number.isInteger(x) && x >= 0) && r[0] <= r[1] ? [r[0], r[1]] : null);
+
+  /** Nur diese Dinge darf ein Tablet auslösen. */
   function fromTablet(m) {
     if (m.t === 'listen') toHost({ t: 'listen', on: m.on === true });
     else if (m.t === 'jump' && piece && m.piece === piece.id && Number.isInteger(m.perfIndex) && m.perfIndex >= 0) toHost({ t: 'jump', piece: piece.id, perfIndex: m.perfIndex, skip: m.skip === true });
+    else if (m.t === 'follow' && piece && m.piece === piece.id) {
+      const out = { t: 'follow', piece: piece.id };
+      if (['hier', 'ueben', 'frei'].includes(m.mode)) out.mode = m.mode;
+      if (m.range !== undefined) out.range = cleanRange(m.range);
+      if (m.refuse === true) out.refuse = true;
+      toHost(out);
+    } else if (m.t === 'view' && piece && m.piece === piece.id) toHost({ t: 'view', piece: piece.id, range: cleanRange(m.range), byHand: m.byHand === true });
     else if (m.t === 'doc') {
       // Ohne Laptop nicht annehmen: das Tablet behält die Änderung und schickt sie später erneut
       const out = host && piece && host.piece === piece.id && applyDoc(m, TABLET_FIELDS);
@@ -356,12 +368,17 @@ export function createTabletShare({ root, cfgDir, port, serveStatic, readBody, a
 
 function httpError(status, message) { const e = new Error(message); e.status = status; return e; }
 
-const STYLE = 'body{font:18px/1.5 system-ui,sans-serif;margin:0;min-height:100vh;display:grid;place-items:center;background:#f4f2ee;color:#23272b}main{max-width:26rem;padding:24px;text-align:center}h1{color:#2f6f73;margin:0 0 8px}input{font:600 34px/1.2 ui-monospace,monospace;letter-spacing:.3em;width:7.5em;padding:10px 0 10px .3em;text-align:center;border:1px solid #b9b4aa;border-radius:10px;margin:12px 0}button{font:600 18px system-ui;padding:12px 28px;border:0;border-radius:10px;background:#2f6f73;color:#fff}.err{color:#a32020;min-height:1.5em}';
-const goHome = () => `<!DOCTYPE html><html lang="de"><meta charset="utf-8"><title>Leggio</title><script>location.replace('/')</script><a href="/">Weiter zu Leggio</a></html>`;
-const pairPage = (msg = '') => `<!DOCTYPE html>
-<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Leggio koppeln</title><style>${STYLE}</style></head>
-<body><main><h1>Leggio</h1><p>Auf dem Laptop im Menü „Tablet verbinden“ öffnen und den Code von dort eingeben – oder den QR-Code mit der Kamera scannen.</p>
-<form><input name="code" inputmode="numeric" autocomplete="off" maxlength="7" aria-label="Code" autofocus><br><button>Koppeln</button></form><p class="err" role="alert">${msg}</p></main>
+const STYLE = 'body{font:18px/1.5 system-ui,sans-serif;margin:0;min-height:100vh;display:grid;place-items:center;background:#0e0d0c;color:#f0ebdf}main{max-width:26rem;padding:24px;text-align:center}h1{font:400 34px/1.2 "Times New Roman",Times,serif;margin:0 0 12px}input{font:600 34px/1.2 ui-monospace,monospace;letter-spacing:.3em;width:7.5em;padding:10px 0 10px .3em;text-align:center;border:1px solid #575044;border-radius:4px;margin:12px 0;background:#15120d;color:inherit}button{font:600 18px system-ui;padding:12px 28px;border:0;border-radius:4px;background:#f2b54b;color:#15120d}.err{color:#ff8a75;min-height:1.5em}';
+/** Kopplungsseite in der Sprache des Tablets; die App selbst übersetzt sich im Browser (src/i18n.js). */
+function sayFor(req) {
+  const first = /^\s*([a-z]{2})\b/i.exec(req.headers['accept-language'] || '')?.[1].toLowerCase();
+  return first && first !== 'de' ? Object.assign((text) => EN[text] ?? text, { lang: 'en' }) : Object.assign((text) => text, { lang: 'de' });
+}
+const goHome = (say) => `<!DOCTYPE html><html lang="${say.lang}"><meta charset="utf-8"><title>Leggio</title><script>location.replace('/')</script><a href="/">${say('Weiter zu Leggio')}</a></html>`;
+const pairPage = (say, msg = '') => `<!DOCTYPE html>
+<html lang="${say.lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${say('Leggio koppeln')}</title><style>${STYLE}</style></head>
+<body><main><h1>Leggio</h1><p>${say('Tippe am Laptop auf „Tablet verbinden“ und gib den Code von dort ein. Oder scanne den QR-Code mit der Kamera.')}</p>
+<form><input name="code" inputmode="numeric" autocomplete="off" maxlength="7" aria-label="Code" autofocus><br><button>${say('Koppeln')}</button></form><p class="err" role="alert">${msg && say(msg)}</p></main>
 <script>
 document.querySelector('form').onsubmit = async (e) => {
   e.preventDefault();
@@ -370,6 +387,6 @@ document.querySelector('form').onsubmit = async (e) => {
     const r = await fetch('/pair', { method: 'POST', headers: { 'X-Leggio': '1', 'Content-Type': 'application/json' }, body: JSON.stringify({ code: e.target.code.value }) });
     if (r.ok) { location.replace('/'); return; }
     err.textContent = (await r.json()).error;
-  } catch { err.textContent = 'Laptop nicht erreichbar.'; }
+  } catch { err.textContent = ${JSON.stringify(say('Laptop nicht erreichbar.'))}; }
 };
 </script></body></html>`;
