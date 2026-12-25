@@ -33,19 +33,20 @@ import { randomUUID } from 'node:crypto';
 import { findAudiveris as findAud, runAudiveris as runAud, collectOutput, checkAudiverisPath } from './audiveris.mjs';
 import { configDir, loadConfig as readConfig, saveConfig } from './config.mjs';
 import { defaultLibraryDir, listLibrary, readLibraryFile, writeScoreBeside, revealLibrary, validLibraryDir } from './library.mjs';
-import { VALIDATE_SCHEMA, CORRECT_SCHEMA, CORRECT_SYSTEM, TRANSCRIBE_SCHEMA, validatePrompt, correctPrompt, transcribePrompt, STYLE_HINTS } from './prompts.mjs';
+import { VALIDATE_SCHEMA, CORRECT_SCHEMA, CORRECT_SYSTEM, TRANSCRIBE_SCHEMA, validatePrompt, correctPrompt, transcribePrompt, inLanguage, STYLE_HINTS } from './prompts.mjs';
+import { marked, tr } from '../src/i18n.js';
 import { PRESCAN_SCHEMA, PRESCAN_SYSTEM, prescanPrompt, switchesFromFeatures, sanitizeSwitches, SWITCHES } from './prescan.mjs';
 
-export const MODELS = {
+export const MODELS = marked({
   'claude-opus-5-6': 'Opus 5.6 (stärker, doppelter Preis)',
   'claude-sonnet-5-6': 'Sonnet 5.6 (Standard)',
   'claude-haiku-5-5': 'Haiku 5.5 (sehr günstig, schwächer beim Lesen)',
-};
+});
 // Prüfen und Korrigieren sind getrennt wählbar; Standard ist für beides Sonnet.
 const DEFAULT_MODEL = 'claude-sonnet-5-6';
 const DEFAULT_CORRECT_MODEL = 'claude-sonnet-5-6';
 /** Gründlichkeit (effort) für Prüfung, Korrektur und Abschrift; der Vorabscan bleibt fest auf „medium“. */
-export const EFFORTS = { medium: 'mittel (Standard)', low: 'niedrig (schneller, günstiger)' };
+export const EFFORTS = marked({ medium: 'mittel (Standard)', low: 'niedrig (schneller, günstiger)' });
 const DEFAULT_EFFORT = 'medium';
 const effortOf = (e) => (typeof e === 'string' && Object.hasOwn(EFFORTS, e) ? e : DEFAULT_EFFORT);
 // Der Vorabscan fragt nur „kommt X vor?“ – dafür reicht das kleinste Modell meist (siehe docs/WERKSTATT.md).
@@ -84,10 +85,10 @@ export function createApi(root, { cfgDir = configDir(), tablet = null, anthropic
   const dropClient = () => { client = null; clientKey = undefined; };
 
   function claudeSource() {
-    if (config.apiKey) return 'Einstellungen';
-    if (process.env.ANTHROPIC_API_KEY) return 'Umgebungsvariable ANTHROPIC_API_KEY';
-    if (process.env.ANTHROPIC_AUTH_TOKEN) return 'Umgebungsvariable ANTHROPIC_AUTH_TOKEN';
-    if (antConfigDirs().some((d) => existsSync(d))) return 'ant auth login (vermutlich)';
+    if (config.apiKey) return marked('Einstellungen');
+    if (process.env.ANTHROPIC_API_KEY) return marked('Umgebungsvariable ANTHROPIC_API_KEY');
+    if (process.env.ANTHROPIC_AUTH_TOKEN) return marked('Umgebungsvariable ANTHROPIC_AUTH_TOKEN');
+    if (antConfigDirs().some((d) => existsSync(d))) return marked('ant auth login (vermutlich)');
     return null;
   }
 
@@ -118,11 +119,11 @@ export function createApi(root, { cfgDir = configDir(), tablet = null, anthropic
         const results = await collectOutput(outDir);
         if (!results.length) throw new Error('Audiveris hat keine MusicXML exportiert (Seite nicht erkannt? Auflösung zu gering?). Details im Protokoll.');
         job.results = results;
-        if (results.length > 1) job.log.push(`Hinweis: ${results.length} Sätze/Teile exportiert, der erste wird verwendet.`);
+        if (results.length > 1) job.log.push(tr`Hinweis: ${results.length} Sätze/Teile exportiert, der erste wird verwendet.`);
         job.state = 'done';
       } catch (e) {
         job.state = 'error';
-        job.error = job.cancelled ? 'Abgebrochen' : job.timedOut ? `Zeitlimit (${OMR_TIMEOUT_MS / 60e3} min) überschritten` : e.message;
+        job.error = job.cancelled ? tr('Abgebrochen') : job.timedOut ? tr`Zeitlimit (${OMR_TIMEOUT_MS / 60e3} min) überschritten` : e.message;
       } finally {
         clearTimeout(timer);
         job.kill = null;
@@ -138,16 +139,16 @@ export function createApi(root, { cfgDir = configDir(), tablet = null, anthropic
   // ------------------------------------------------------------------------------------------
   // Claude
 
-  async function askClaude({ model, system, content, schema, maxTokens = 16000, effort = 'medium' }) {
+  async function askClaude({ model, lang, system, content, schema, maxTokens = 16000, effort = 'medium' }) {
     const { client: c, Anthropic } = await getClient();
     const m = isModel(model) ? model : (isModel(config.model) ? config.model : DEFAULT_MODEL);
     const params = {
       model: m,
       max_tokens: maxTokens,
-      system,
-      messages: [{ role: 'user', content }],
+      system: inLanguage(lang, system),
+      messages: [{ role: 'user', content: inLanguage(lang, content) }],
       // Effort ausdrücklich setzen; Denken selbst lässt sich bei den 5.6-Modellen nicht abschalten.
-      output_config: { effort, format: { type: 'json_schema', schema } },
+      output_config: { effort, format: { type: 'json_schema', schema: inLanguage(lang, schema) } },
     };
     let res;
     const ask = () => {
@@ -197,7 +198,7 @@ export function createApi(root, { cfgDir = configDir(), tablet = null, anthropic
       content.push(imageBlock(overlay));
     }
     content.push({ type: 'text', text: validatePrompt({ text, style, pageInfo }) });
-    return askClaude({ model, effort: effortOf(effort), system: STYLE_HINTS.system, content, schema: VALIDATE_SCHEMA });
+    return askClaude({ model, lang: body.lang, effort: effortOf(effort), system: STYLE_HINTS.system, content, schema: VALIDATE_SCHEMA });
   }
 
   /** Ein Takt: Claude liest ihn neu. Eingesetzt wird nichts – das entscheidet der Mensch in der Prüfliste. */
@@ -209,7 +210,7 @@ export function createApi(root, { cfgDir = configDir(), tablet = null, anthropic
     const content = [{ type: 'text', text: 'Image 1:' }, imageBlock(image)];
     if (overlay) content.push({ type: 'text', text: 'Image 2:' }, imageBlock(overlay));
     content.push({ type: 'text', text: correctPrompt({ ...body, overlay: !!overlay }) });
-    return askClaude({ model: isModel(model) ? model : DEFAULT_CORRECT_MODEL, effort: effortOf(effort), system: CORRECT_SYSTEM, content, schema: CORRECT_SCHEMA });
+    return askClaude({ model: isModel(model) ? model : DEFAULT_CORRECT_MODEL, lang: body.lang, effort: effortOf(effort), system: CORRECT_SYSTEM, content, schema: CORRECT_SCHEMA });
   }
 
   async function prescan(body) {
@@ -222,7 +223,7 @@ export function createApi(root, { cfgDir = configDir(), tablet = null, anthropic
     const m = isModel(model) ? model : (isModel(config.prescanModel) ? config.prescanModel : DEFAULT_PRESCAN_MODEL);
     // Effort „medium“: gemessen an 12 Testseiten (docs/WERKSTATT.md) ohne Aussetzer, „low“ verpasste einmal
     // seltenen Fingersatz. Mit Haiku trotzdem rund 0,1 Cent je PDF.
-    const r = await askClaude({ model: m, system: PRESCAN_SYSTEM, content, schema: PRESCAN_SCHEMA, maxTokens: 6000, effort: 'medium' });
+    const r = await askClaude({ model: m, lang: body.lang, system: PRESCAN_SYSTEM, content, schema: PRESCAN_SCHEMA, maxTokens: 6000, effort: 'medium' });
     const { switches, reasons } = switchesFromFeatures(r.data.features);
     return { ...r, switches, reasons };
   }
@@ -234,7 +235,7 @@ export function createApi(root, { cfgDir = configDir(), tablet = null, anthropic
       imageBlock(image),
       { type: 'text', text: transcribePrompt({ style, hints }) },
     ];
-    return askClaude({ model, effort: effortOf(effort), system: STYLE_HINTS.system, content, schema: TRANSCRIBE_SCHEMA, maxTokens: 32000 });
+    return askClaude({ model, lang: body.lang, effort: effortOf(effort), system: STYLE_HINTS.system, content, schema: TRANSCRIBE_SCHEMA, maxTokens: 32000 });
   }
 
   // ------------------------------------------------------------------------------------------

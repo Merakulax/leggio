@@ -4,6 +4,7 @@
  * Experimentell: Rhythmen mit Triolen werden auf das Sechzehntelraster gerundet.
  */
 
+import { tr } from '../i18n.js';
 import { neutralToMusicXML } from '../score/writer.js';
 
 const DUR = { whole: 4, half: 2, quarter: 1, eighth: 0.5, '16th': 0.25, '32nd': 0.125 };
@@ -59,7 +60,10 @@ export function transcriptionToMusicXML(systems, opts = {}) {
       const isPickup = measureCount === 0 && len > 1e-6 && len < nominal - 1e-6;
       const mlen = isPickup ? len : nominal;
       if (isPickup) pickupBeats = len;
-      else if (Math.abs(len - nominal) > 1e-6 && len > 0) uncertain.push(`Takt ${measureCount + 1}: Dauern ergeben ${+len.toFixed(2)} statt ${nominal} Viertel${len > nominal ? ' (Überhang abgeschnitten)' : ''}`);
+      else if (Math.abs(len - nominal) > 1e-6 && len > 0) {
+        const text = tr`Takt ${measureCount + 1}: Dauern ergeben ${+len.toFixed(2)} statt ${nominal} Viertel`;
+        uncertain.push(len > nominal ? `${text} (${tr('Überhang abgeschnitten')})` : text);
+      }
       for (const st of m.staves || []) {
         const k = Math.min(staffCount - 1, Math.max(0, (st.staff || 1) - 1));
         let t = 0, prevOnset = 0, prevDur = 0;

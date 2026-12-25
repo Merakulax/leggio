@@ -13,16 +13,17 @@
 // Annotationen bleiben in Seitenkoordinaten (Seite, x, y in 0..1) gespeichert und werden in beiden
 // Darstellungen an die richtige Stelle gerechnet.
 
-import { flowRows, measureRect } from '../score/layout.js';
+import { flowRows, measureRect, measuresBySystem } from '../score/layout.js';
 import { openPdf } from './pdfhost.js';
 import { Pager } from './pager.js';
+import { tr } from '../i18n.js';
 
 const CACHE_PIXELS = 40e6;      // so viele Bildpunkte dürfen gezeichnete Seiten zusammen belegen (4 Byte je Punkt)
 const MAX_EDGE = 4096;          // größte Kante eines Seiten-Bildpuffers (px)
 const MAX_PIXELS = 4096 * 4096;
 const THUMB_W = 260;            // Breite der Vorschaubilder (px)
 const THUMB_RANGE = 24;         // Vorschaubilder für so viele Seiten vor und hinter der aktuellen
-const GAP = 16;        // Abstand zwischen zwei Seiten (px)
+const GAP = 6;         // Abstand zwischen zwei Seiten (px), wie in styles.css (.pdf-spread)
 const PAD = 8;         // Rand um die Seiten (px)
 const MAX_SPREAD = 3;  // höchstens so viele Seiten nebeneinander (Seiten: auto)
 const USER_SCROLL_HOLD_MS = 2500; // nach eigenem Scrollen so lange nicht automatisch mitscrollen
@@ -50,10 +51,9 @@ export class PdfView {
     this.rows = [];            // Zeilenmodus: { el, layer, hl, dbg, cells, width, height, firstMeasureIndex, drawn }
     this.layoutData = null;    // Takt-Layout (Seitenanteile), siehe src/score/layout.js
     this.debug = false;
-    this.inset = { top: 0, bottom: 0 }; // Platz für sichtbare Leisten (px)
-    this._fitH = 0;            // Höhe, auf die eingepasst wurde; bleibt beim Vergrößern stehen
     this.labelFor = (mi) => String(mi + 1);
     this.highlight = null;
+    this.range = null;         // Übebereich [von, bis] (Taktindizes): der Rest tritt zurück
     this._queue = [];
     this._rendering = false;
     this._drawing = null;      // was _pump gerade zeichnet
@@ -102,6 +102,7 @@ export class PdfView {
     if (this.continuous) return 1;
     const n = this.pageCount;
     if (this.spread === 'double') return Math.min(2, Math.max(1, n));
+    if (this.spread === 'triple') return Math.min(3, Math.max(1, n));
     if (this.spread === 'single' || n < 2) return 1;
     if (this.fit === 'width') return 1;
     const { w, h } = this._avail();
@@ -195,43 +196,6 @@ export class PdfView {
     pane.scrollTop += r.top + near.fy * r.height - (y + dy);
   }
 
-  /**
-   * Platz für die Leisten freihalten (Höhen in px, 0 = nichts zu sehen). Eingepasste Blätter werden dafür
-   * etwas kleiner, damit nie eine Notenzeile unter einer Leiste liegt.
-   */
-  setBarsInset(top, bottom) {
-    if (this.inset.top === top && this.inset.bottom === bottom) return;
-    const moved = top - this.inset.top;
-    this.inset = { top, bottom };
-    this.stage.style.top = `${top}px`;
-    this.stage.style.bottom = `${bottom}px`;
-    if (!this.doc) return;
-    if (this.continuous || this._tall) {
-      // Größe bleibt. Die Noten stehen still, außer am Anfang: da soll die erste Zeile unter der Leiste hervorkommen
-      const sc = this.scroller;
-      if (sc.scrollTop > 1) sc.scrollTop += moved;
-      if (!this.continuous) return;
-      this._onRowsScroll();
-      return;
-    }
-    const el = this.spreads[this.pager.index]?.el;
-    const before = el?.firstElementChild?.getBoundingClientRect();
-    this.layout();
-    this._growFrom(el, before);
-  }
-
-  /** Größenwechsel des Blatts kurz überblenden (nur Transform, das macht der Compositor allein). */
-  _growFrom(el, before) {
-    const now = el?.firstElementChild?.getBoundingClientRect();
-    if (!now?.width || !before?.width || !el.animate || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    const box = el.getBoundingClientRect(), f = before.width / now.width;
-    const ox = now.left - box.left, oy = now.top - box.top;
-    el.animate([
-      { transformOrigin: `${ox}px ${oy}px`, transform: `translate(${before.left - now.left}px, ${before.top - now.top}px) scale(${f})` },
-      { transformOrigin: `${ox}px ${oy}px`, transform: 'none' },
-    ], { duration: 160, easing: 'ease-out' });
-  }
-
   /** Takt-Layout setzen (oder entfernen). Baut den Zeilenmodus neu und zeichnet Markierung/Rahmen. */
   setMeasureLayout(layout) {
     this.layoutData = layout || null;
@@ -289,21 +253,15 @@ export class PdfView {
     this._buildPages();
   }
 
-  /** Platz ohne Rücksicht auf Leisten: Seitenzahl und Zeilenumbruch sollen beim Einblenden nicht springen. */
+  /** Platz für die Noten. */
   _avail() {
     return { w: Math.max(100, this.host.clientWidth - 2 * PAD), h: Math.max(100, this.host.clientHeight - 2 * PAD) };
-  }
-
-  /** Höhe zum Einpassen eines Blatts, zwischen den Leisten. Vergrößert bleibt der letzte Wert. */
-  _fitHeight() {
-    if (this.zoom <= 1 || !this._fitH) this._fitH = Math.max(100, this._avail().h - this.inset.top - this.inset.bottom);
-    return this._fitH;
   }
 
   /** CSS-Größe einer Seite im aktuellen Layout. */
   _cssSize(page, count) {
     const ps = this.pageSizes[page - 1];
-    const { w } = this._avail(), h = this._fitHeight();
+    const { w, h } = this._avail();
     const colW = (w - (count - 1) * GAP) / count;
     let scale = this.fit === 'width' ? colW / ps.w : Math.min(h / ps.h, colW / ps.w);
     scale *= this.zoom || 1;
@@ -547,7 +505,6 @@ export class PdfView {
     // Bildschirmtastatur beim Notizschreiben: Noten nicht neu aufbauen, sonst verliert das Textfeld den Fokus
     if (w === this._lastSize.w && document.activeElement?.isContentEditable) return;
     this._lastSize = { w, h };
-    this._fitH = 0;
     if (!this.doc) return;
     if (!this.continuous) this.pager.realign();
     clearTimeout(this._resizeTimer);
@@ -825,8 +782,69 @@ export class PdfView {
     layer.classList.toggle('uncertain', !!info?.uncertain);
   }
 
+  /** Übebereich zeigen: was davor und danach kommt, liegt unter einem Schleier. null = ganzes Stück, force = neu beschriften. */
+  setRange(range, force = false) {
+    if (!force && String(range) === String(this.range)) return;
+    this.range = range || null;
+    this._drawRange();
+  }
+
+  _drawRange() {
+    const R = this.range, L = this.layoutData;
+    for (const el of this.stage.querySelectorAll('.range-layer')) el.remove();
+    if (!R || !L) return;
+    const [a, b] = R;
+    const draw = (target, height) => {
+      const layer = document.createElement('div');
+      layer.className = 'range-layer';
+      target.el.insertBefore(layer, target.hl);
+      const box = (cls, x, y, w, h, text) => {
+        const d = document.createElement('div');
+        d.className = cls;
+        Object.assign(d.style, { left: `${x}px`, top: `${y}px`, height: `${Math.min(h, height - y)}px` });
+        if (w != null) d.style.width = `${w}px`;
+        if (text) { const t = document.createElement('span'); t.textContent = text; d.append(t); }
+        layer.append(d);
+      };
+      return {
+        veil: (x, y, w, h) => { if (w > 0.5) box('range-veil', x, y, w, h); },
+        from: (x, y, h) => box('range-mark from', x - 3, y, null, h, tr`ab ${this.labelFor(a)}`),
+        to: (x, y, h) => box('range-mark to', x, y, null, h, tr`bis ${this.labelFor(b)}`),
+      };
+    };
+    if (this.continuous) {
+      for (const row of this.rows) {
+        const d = draw(row, row.height);
+        for (const c of row.cells) {
+          if (c.kind !== 'measure') continue;
+          if (c.mi < a || c.mi > b) d.veil(c.x, 0, c.w, row.height);
+          if (c.mi === a) d.from(c.x, 0, row.height - 20);
+          if (c.mi === b) d.to(c.x + c.w, 0, row.height - 20);
+        }
+      }
+      return;
+    }
+    const bySystem = measuresBySystem(L);
+    for (const s of this.slots) {
+      const d = draw(s, s.h);
+      L.systems.forEach((sys, k) => {
+        if (sys.page !== s.page || !bySystem[k].length) return;
+        // Titel über dem ersten System bleibt klar
+        const y = (L.systems[k - 1]?.page === s.page ? sys.bandTop : Math.max(sys.bandTop, sys.top - 5 * sys.spacing)) * s.h;
+        const h = sys.bandBottom * s.h - y;
+        const inside = bySystem[k].filter((mi) => mi >= a && mi <= b);
+        if (!inside.length) { d.veil(0, y, s.w, h); return; }
+        const m0 = L.measures[inside[0]], m1 = L.measures[inside[inside.length - 1]];
+        const my = Math.max(0, sys.top - 2 * sys.spacing) * s.h, mh = (sys.bottom - sys.top + 4 * sys.spacing) * s.h;
+        if (inside[0] === a) { d.veil(0, y, m0.x0 * s.w, h); d.from(m0.x0 * s.w, my, mh); }
+        if (inside[inside.length - 1] === b) { d.veil(m1.x1 * s.w, y, s.w - m1.x1 * s.w, h); d.to(m1.x1 * s.w, my, mh); }
+      });
+    }
+  }
+
   _drawOverlays() {
     this._drawHighlight();
+    this._drawRange();
     this._drawDebug();
   }
 
@@ -844,14 +862,14 @@ export class PdfView {
     };
     if (this.continuous) {
       for (const row of this.rows) for (const c of row.cells) {
-        mk(row.dbg, c.kind === 'header' ? 'dbg-box dbg-head' : 'dbg-box', c.x, c.y, c.w, c.h, c.kind === 'measure' ? `${this.labelFor(c.mi)} · S.${c.page}` : 'Kopf');
+        mk(row.dbg, c.kind === 'header' ? 'dbg-box dbg-head' : 'dbg-box', c.x, c.y, c.w, c.h, c.kind === 'measure' ? `${this.labelFor(c.mi)} · S.${c.page}` : tr('Kopf'));
       }
       return;
     }
     for (const s of this.slots) {
       L.systems.forEach((sys, k) => {
         if (sys.page !== s.page) return;
-        mk(s.dbg, 'dbg-band', 0, sys.bandTop * s.h, s.w, (sys.bandBottom - sys.bandTop) * s.h, `System ${k + 1}`);
+        mk(s.dbg, 'dbg-band', 0, sys.bandTop * s.h, s.w, (sys.bandBottom - sys.bandTop) * s.h, tr`System ${k + 1}`);
         mk(s.dbg, 'dbg-head', sys.x0 * s.w, sys.top * s.h, (sys.headerX1 - sys.x0) * s.w, (sys.bottom - sys.top) * s.h, null);
       });
       L.measures.forEach((m, mi) => {

@@ -9,12 +9,14 @@
 // Jede Änderung läuft über _add/_change/_drop: dort entstehen Rückgängig-Verlauf und onChange.
 
 import { History } from './history.js';
+import { onLang, tr, marked } from '../i18n.js';
 import { encodePoints, inkDistance, inkHit, inkPath } from './ink.js';
 
-const KIND_TITLE = {
+const KIND_TITLE = marked({
   finger: 'Fingersatz', text: 'Notiz', dynamic: 'Dynamik', pedal: 'Pedal', breath: 'Atemzeichen',
   circle: 'Markierung', accidental: 'Vorzeichen-Erinnerung', hand: 'Hand', count: 'Zählhilfe', ink: 'Strich',
-};
+});
+const titleOf = (item) => tr`${tr(KIND_TITLE[item.kind] || 'Notiz')}: ziehen zum Verschieben, Doppelklick zum Bearbeiten, Rechtsklick oder Entf zum Löschen`;
 
 let idCounter = 0;
 // Zufallsanteil: zwei Geräte dürfen im selben Moment Einträge anlegen, ohne dass sich die ids treffen
@@ -48,6 +50,7 @@ export class AnnotationManager {
     this._drag = null;
     this._editEnd = -Infinity;     // wann zuletzt ein Textfeld geschlossen wurde
     this._buildBar();
+    onLang(() => this._relabel());
     this._onKey = this._onKey.bind(this);
     window.addEventListener('keydown', this._onKey);
   }
@@ -278,11 +281,18 @@ export class AnnotationManager {
       bar.appendChild(b);
       return b;
     };
-    this._barSize = [btn('A−', 'kleiner', (it) => this._resize(it, 1 / 1.2)), btn('A+', 'größer', (it) => this._resize(it, 1.2))];
-    this._barEdit = btn('Bearbeiten', 'Text ändern', (it) => this.edit(it.id));
-    btn('Löschen', 'Annotation löschen (Entf)', (it) => this.remove(it.id)).classList.add('danger');
+    this._barSize = [btn('A−', tr('kleiner'), (it) => this._resize(it, 1 / 1.2)), btn('A+', tr('größer'), (it) => this._resize(it, 1.2))];
+    this._barEdit = btn(tr('Bearbeiten'), tr('Text ändern'), (it) => this.edit(it.id));
+    btn(tr('Löschen'), tr('Annotation löschen (Entf)'), (it) => this.remove(it.id)).classList.add('danger');
     document.body.appendChild(bar);
     this.bar = bar;
+  }
+
+  _relabel() {
+    this.bar.remove();
+    this._buildBar();
+    for (const it of this.items) { const el = this.elements.get(it.id); if (el?.title) el.title = titleOf(it); }
+    this._placeBar();
   }
 
   _resize(item, f) {
@@ -304,7 +314,7 @@ export class AnnotationManager {
     const w = this.bar.offsetWidth, h = this.bar.offsetHeight;
     const above = r.top - h - 12;
     this.bar.style.left = `${Math.max(6, Math.min(innerWidth - w - 6, r.left + r.width / 2 - w / 2))}px`;
-    this.bar.style.top = `${above > 58 ? above : Math.min(innerHeight - h - 62, r.bottom + 12)}px`;
+    this.bar.style.top = `${above > 6 ? above : Math.min(innerHeight - h - 6, r.bottom + 12)}px`;
   }
 
   edit(id, isNew = false) {
@@ -407,7 +417,7 @@ export class AnnotationManager {
     el.className = `annot annot-${item.kind}`;
     el.dataset.id = item.id;
     if (item.kind === 'ink') return el; // Striche fasst man nur mit „Auswählen“ an (grab)
-    el.title = (KIND_TITLE[item.kind] || 'Notiz') + ' – ziehen zum Verschieben, Doppelklick zum Bearbeiten, Rechtsklick/Entf zum Löschen';
+    el.title = titleOf(item);
     el.addEventListener('pointerdown', (e) => this._pointerDown(e, item.id));
     el.addEventListener('dblclick', (e) => { if (this._inert(e)) return; e.stopPropagation(); this.edit(item.id); });
     el.addEventListener('contextmenu', (e) => {

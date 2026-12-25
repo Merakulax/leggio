@@ -8,7 +8,7 @@ Zoom, Hell/Dunkel), Blättern ohne Umweg über den Laptop.
 ## Benutzen
 
 1. Leggio auf dem Laptop mit **Node.js** starten (`start.bat`). Mit dem Python-Notbehelf gibt es die Funktion nicht.
-2. „Tablet verbinden …“ (Startseite oder Menü) → **Fürs Tablet freigeben**. Fragt Windows nach der
+2. „Tablet verbinden“ (im Regal oder hinter dem Zahnrad) → **Fürs Tablet freigeben**. Fragt Windows nach der
    Firewall, „Private Netzwerke“ zulassen.
 3. QR-Code mit der Tablet-Kamera scannen, oder im Tablet-Browser die angezeigte Adresse öffnen und den
    sechsstelligen Code eingeben.
@@ -19,8 +19,8 @@ am Tablet die alte Seite (solange der Laptop dieselbe IP-Adresse hat, sonst neu 
 
 | | Laptop | Tablet |
 |---|---|---|
-| Stück öffnen, Noten einlesen, Eingabegerät wählen, Seiten ↔ Takte | ✅ | – |
-| Zuhören starten/stoppen, „Hier bin ich“, Tempo, ohne Wiederholungen | ✅ | ✅ |
+| Stück öffnen, Noten einlesen, Eingabegerät wählen, Seitenanfänge | ✅ | – |
+| Zuhören starten/stoppen, Spielen/Üben, Übebereich, „Hier bin ich“, Tempo, ohne Wiederholungen | ✅ | ✅ |
 | Annotationen setzen, ändern, löschen | ✅ | ✅ (gespeichert wird am Laptop) |
 | Blättern, Zoom, Darstellung | eigene | eigene |
 
@@ -35,7 +35,7 @@ Annotationen aus dieser Zeit werden nachgereicht.
 - Beide Geräte im selben WLAN? Gastnetze trennen Geräte oft voneinander.
 - Windows: Einstellungen → Netzwerk → WLAN-Eigenschaften → **Privates Netzwerk**.
 - Windows-Sicherheit → Firewall → App zulassen → **Node.js** für *Privat* anhaken.
-- Zeigt das Panel mehrere Adressen (VPN, WSL, virtuelle Maschinen), die andere probieren.
+- Zeigt der Laptop mehrere Adressen (VPN, WSL, virtuelle Maschinen), die andere probieren.
 
 ## Sicherheit
 
@@ -43,7 +43,7 @@ Der Hauptserver (Port 8765) bleibt nur über `localhost` erreichbar; dort liegen
 Noten-Ordner. Fürs Tablet lauscht erst nach Knopfdruck ein **zweiter Server** (Port 8766, `tools/tablet.mjs`):
 
 - Er kennt keine der `/api/`-Funktionen. Ausgeliefert werden die Tablet-Ansicht und das gerade geöffnete Stück.
-- Vom Tablet nimmt er nur vier Dinge an: Zuhören an/aus, „Hier bin ich“, Annotationen, Stückeinstellungen (Tempo, ohne Wiederholungen).
+- Vom Tablet nimmt er nur an: Zuhören an/aus, „Hier bin ich“, Mithören einstellen (Stufe, Übebereich, Nachfrage), sichtbare Takte, Annotationen, Stückeinstellungen (Tempo, ohne Wiederholungen).
 - Antworten nur an private Netzadressen und nur unter der eigenen IP (gegen DNS-Rebinding).
 - Kopplung per Einmal-Code oder Einmal-Link, zehn Minuten gültig, höchstens zehn Fehlversuche. Danach
   gilt ein Cookie; auf dem Laptop liegt davon nur der Hash (`tablets.json` neben `config.json`).

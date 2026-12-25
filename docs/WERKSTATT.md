@@ -8,7 +8,7 @@
 
 Leggio braucht für das automatische Blättern die Noten als Daten (MusicXML): Welche Töne kommen in
 welchem Takt, und welcher Takt steht auf welcher Seite? Die meisten Noten liegen aber nur als PDF vor.
-Die Werkstatt (`werkstatt.html`, im Menü „Werkstatt: Noten aus PDF erkennen …“) macht daraus geprüfte
+Die Seite „Noten einlesen“ (im Regal unter der PDF, bei offenem Stück unter „Prüfen“) macht daraus geprüfte
 Noten und bindet sie an genau diese PDF.
 
 ## Kurz zu den Fragen vorab

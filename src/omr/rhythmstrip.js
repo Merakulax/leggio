@@ -8,9 +8,10 @@ import { onsets, parsePitch, quarters } from './correct.js';
 import { lengths } from './readingedit.js';
 import { noteLabel } from './notes.js';
 import { quarterText } from '../score/rhythmcheck.js';
+import { marked, tr } from '../i18n.js';
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const VALUE = { whole: 'Ganze', half: 'Halbe', quarter: 'Viertel', eighth: 'Achtel', '16th': '16tel', '32nd': '32tel', '64th': '64tel' };
+const VALUE = marked({ whole: 'Ganze', half: 'Halbe', quarter: 'Viertel', eighth: 'Achtel', '16th': '16tel', '32nd': '32tel', '64th': '64tel' });
 const EPS = 1e-6;
 
 /** N-tolen einer Stimme als Zeitspannen [{tuplet, from, to}]. */
@@ -49,15 +50,16 @@ export function rhythmStrip(reading, timeSig, { bad = false } = {}) {
       if (n.grace || n.chord) return '';
       const chord = [n]; for (let j = k + 1; v[j]?.chord; j++) chord.push(v[j]);
       const rest = n.pitch === 'rest', q = whole ? want : quarters(n), to = on[k] + q;
-      const name = rest ? 'Pause' : chord.map((c) => noteLabel(parsePitch(c.pitch))).join(' ');
-      const text = `${name}, ${n.dots ? 'punktierte ' : ''}${VALUE[n.duration]}${n.tuplet ? ` in ${n.tuplet}er-Gruppe` : ''}`;
+      const name = rest ? tr('Pause') : chord.map((c) => noteLabel(parsePitch(c.pitch))).join(' ');
+      const value = n.dots ? tr`punktierte ${tr(VALUE[n.duration])}` : tr(VALUE[n.duration]);
+      const text = `${name}, ${n.tuplet ? tr`${value} in ${n.tuplet}er-Gruppe` : value}`;
       return `<span class="${rest ? 'rest' : 'note'}${to > want + EPS ? ' over' : ''}" style="${pos(on[k], to)}" title="${esc(text)}"></span>`;
     }).join('');
     const tup = tupletSpans(v).map((t) => `<b style="${pos(t.from, t.to)}">${t.tuplet}</b>`).join('');
     const d = l.sum - want;
-    const gap = d < -EPS ? `<span class="gap${bad ? ' bad' : ''}" style="${pos(l.sum, want)}" title="Hier fehlen ${quarterText(-d)}"></span>` : '';
-    const note = d > EPS ? `<em class="bad">${quarterText(d)} zu viel</em>` : d < -EPS ? `<em class="${bad ? 'bad' : ''}">${quarterText(-d)} ${bad ? 'fehlen' : 'frei'}</em>` : '<em>voll</em>';
-    return `<div class="rs-row"><span class="rs-name">Zeile ${l.staff}${staff.voices.length > 1 ? `/${l.voice + 1}` : ''}</span><div class="rs-bar">${beats.join('')}${cells}${gap}${tup}</div>${note}</div>`;
+    const gap = d < -EPS ? `<span class="gap${bad ? ' bad' : ''}" style="${pos(l.sum, want)}" title="${tr`Hier fehlen ${quarterText(-d)}`}"></span>` : '';
+    const note = d > EPS ? `<em class="bad">${tr`${quarterText(d)} zu viel`}</em>` : d < -EPS ? `<em class="${bad ? 'bad' : ''}">${bad ? tr`${quarterText(-d)} fehlen` : tr`${quarterText(-d)} frei`}</em>` : `<em>${tr('voll')}</em>`;
+    return `<div class="rs-row"><span class="rs-name">${tr`Zeile ${l.staff}`}${staff.voices.length > 1 ? `/${l.voice + 1}` : ''}</span><div class="rs-bar">${beats.join('')}${cells}${gap}${tup}</div>${note}</div>`;
   });
-  return `<div class="rstrip" role="img" aria-label="Taktlänge: ${esc(ls.map((l) => `Zeile ${l.staff} ${quarterText(l.sum)} von ${quarterText(want)}`).join(', '))}">${rows.join('')}</div>`;
+  return `<div class="rstrip" role="img" aria-label="${esc(tr`Taktlänge: ${ls.map((l) => tr`Zeile ${l.staff} ${quarterText(l.sum)} von ${quarterText(want)}`).join(', ')}`)}">${rows.join('')}</div>`;
 }

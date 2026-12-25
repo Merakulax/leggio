@@ -1,12 +1,13 @@
 /**
  * Leggio – Laptop-Seite der Tablet-Anzeige: meldet Stück, Position und Annotationen an den Server und
  * nimmt Zuhören an/aus, „Hier bin ich“, Annotationen und Tempo vom Tablet entgegen.
- * Dazu das Panel „Tablet verbinden“ mit QR-Code.
+ * Dazu der Abschnitt „Tablet“ der Seite „Mehr“ mit QR-Code.
  */
 
 import { Link, randomId } from './link.js';
 import { DocSync, HOST_FIELDS } from './docsync.js';
 import { keepAwake } from './awake.js';
+import { onLang, said, tr } from '../i18n.js';
 
 const STATE_MS = 60; // höchstens so oft wird die Position gemeldet
 
@@ -24,6 +25,8 @@ const api = async (path, opts = {}) => {
  * @param {(changed:{items:boolean, fields:string[]}) => void} app.onDocChanged
  * @param {(on:boolean) => void} app.onListen
  * @param {(perfIndex:number, skip:boolean) => void} app.onJump
+ * @param {(m:{mode?:string, range?:number[]|null, refuse?:boolean}) => void} app.onFollow  Mithören einstellen
+ * @param {(range:number[]|null, byHand:boolean) => void} app.onTabletView  was das Tablet zeigt; null = kein Tablet mehr
  * @param {(msg:string, o?:object) => void} app.toast
  */
 export function createHost(app) {
@@ -33,6 +36,7 @@ export function createHost(app) {
   let link = null, status = null, tablets = 0;
   let pieceId = null, published = false, jump = 0;
   let publishing = 0, stateTimer = 0, lastSent = 0;
+  let seen = null; // was das Tablet zuletzt gezeigt hat; es meldet das nach einer Unterbrechung hier nicht von selbst neu
 
   // ---- Verbindung ---------------------------------------------------------
 
@@ -42,13 +46,14 @@ export function createHost(app) {
       get streamUrl() { return `/api/tablet/stream?host=${id}${published && pieceId ? `&piece=${pieceId}` : ''}`; },
       sendUrl: `/api/tablet/msg?host=${id}`,
       onMessage,
-      onDown: () => { tablets = 0; renderChip(); },
+      onDown: () => { if (tablets) app.onTabletView(null, false); tablets = 0; renderChip(); },
     });
     link.open();
   }
 
   function disconnect() {
     link?.close(); link = null;
+    if (tablets) app.onTabletView(null, false);
     tablets = 0; published = false;
     keepAwake(false);
     renderChip();
@@ -61,13 +66,16 @@ export function createHost(app) {
       if (published && pieceId && m.piece?.id === pieceId) {
         const p = app.getPiece();
         if (p) { app.onDocChanged(sync.resync(p.doc, m.piece.doc)); for (const patch of sync.outbox) sendPatch(patch); }
+        if (tablets && seen) app.onTabletView(seen, false);
         sendState();
       } else publish();
     } else if (m.t === 'tablets') { setTablets(m.n); sendState(); }
     else if (m.t === 'paired') refresh();
-    else if (m.t === 'replaced') { disconnect(); app.toast('Das Tablet wird jetzt von einem anderen Leggio-Fenster versorgt.', { ms: 5000 }); }
+    else if (m.t === 'replaced') { disconnect(); app.toast(tr('Das Tablet wird jetzt von einem anderen Leggio-Fenster versorgt.'), { ms: 5000 }); }
     else if (m.t === 'listen') app.onListen(m.on);
     else if (m.t === 'jump') { if (m.piece === pieceId) app.onJump(m.perfIndex, m.skip); }
+    else if (m.t === 'follow') { if (m.piece === pieceId) app.onFollow(m); }
+    else if (m.t === 'view') { if (m.piece === pieceId) app.onTabletView(seen = m.range, m.byHand); }
     else if (m.t === 'doc' && m.piece === pieceId) {
       const p = app.getPiece();
       if (!p) return;
@@ -77,8 +85,10 @@ export function createHost(app) {
   }
 
   function setTablets(n) {
-    if (n > tablets) app.toast('Tablet verbunden.', { ms: 2500 });
+    if (n > tablets) app.toast(tr('Tablet verbunden.'), { ms: 2500 });
+    if (tablets && !n) app.onTabletView(null, false);
     tablets = n || 0;
+    if (!tablets) seen = null;
     keepAwake(tablets > 0); // sonst geht der Laptop mitten im Stück schlafen
     renderChip(); renderPanel();
   }
@@ -98,11 +108,11 @@ export function createHost(app) {
       if (p.kind === 'pdf') await put('pdf', await p.pdf());
       if (p.xmlText) await put('xml', new TextEncoder().encode(p.xmlText));
       if (run !== publishing || !link) return; // inzwischen anderes Stück
-      pieceId = newId;
+      pieceId = newId; seen = null;
       sync.reset(p.doc);
       published = link.send({ t: 'piece', piece: { id: newId, kind: p.kind, title: p.title, files: p.files, doc: p.doc }, state: stateMsg() });
     } catch (e) {
-      if (run === publishing) app.toast(`Tablet: Stück konnte nicht übertragen werden (${e.message}).`, { error: true });
+      if (run === publishing) app.toast(tr`Tablet: Stück konnte nicht übertragen werden (${said(e)}).`, { error: true });
     }
   }
 
@@ -156,14 +166,17 @@ export function createHost(app) {
     svg.append(path); box.append(svg);
   }
 
+  /** Steht der Abschnitt gerade auf dem Bildschirm? */
+  const panelShown = () => $('#tabletPanel').getClientRects().length > 0;
+
   function renderPanel() {
-    if ($('#tabletPanel').hidden) return;
+    if (!panelShown()) return;
     const on = !!status?.running;
     $('#tabOff').hidden = on; $('#tabOn').hidden = !on;
     $('#tabUnpair').hidden = !status?.paired;
     if (!on) return;
     const n = tablets;
-    $('#tabCount').textContent = n ? (n === 1 ? 'Ein Tablet ist verbunden.' : `${n} Tablets sind verbunden.`) : 'Noch kein Tablet verbunden.';
+    $('#tabCount').textContent = n ? (n === 1 ? tr('Ein Tablet ist verbunden.') : tr`${n} Tablets sind verbunden.`) : tr('Noch kein Tablet verbunden.');
     $('#tabCount').classList.toggle('ok', n > 0);
     const urls = status.urls;
     const sel = $('#tabAddr');
@@ -186,7 +199,7 @@ export function createHost(app) {
     const c = $('#tabletChip');
     c.hidden = !link;
     c.dataset.on = String(tablets > 0);
-    c.title = tablets ? 'Tablet verbunden' : 'Tablet-Freigabe an, kein Tablet verbunden';
+    c.title = tablets ? tr('Tablet verbunden') : tr('Tablet-Freigabe an, kein Tablet verbunden');
   }
 
   async function refresh() {
@@ -198,10 +211,10 @@ export function createHost(app) {
   let renewTimer = 0;
   function renew() {
     clearTimeout(renewTimer);
-    if ($('#tabletPanel').hidden || !status?.running) return;
+    if (!panelShown() || !status?.running) return;
     const left = status.pairing ? status.pairing.until - Date.now() - 20e3 : 0;
     renewTimer = setTimeout(async () => {
-      if ($('#tabletPanel').hidden) return;
+      if (!panelShown()) return;
       try { status = await api('/pair', { method: 'POST' }); renderPanel(); renew(); } catch { refresh(); }
     }, Math.max(0, left));
   }
@@ -210,13 +223,14 @@ export function createHost(app) {
     try {
       status = await api(path, { method: 'POST' });
       if (status.running) connect(); else disconnect();
-    } catch (e) { app.toast(e.message, { error: true, ms: 6000 }); }
+    } catch (e) { app.toast(said(e), { error: true, ms: 6000 }); }
     renderPanel(); renew();
   }
 
+  onLang(() => { renderPanel(); renderChip(); });
   $('#tabStart').onclick = () => act('/start');
   $('#tabStop').onclick = () => act('/stop');
-  $('#tabUnpair').onclick = () => { if (confirm('Alle gekoppelten Tablets vergessen? Sie müssen danach neu gekoppelt werden.')) act('/unpair'); };
+  $('#tabUnpair').onclick = () => { if (confirm(tr('Alle gekoppelten Tablets vergessen? Sie müssen danach neu gekoppelt werden.'))) act('/unpair'); };
   $('#tabAddr').onchange = (e) => { e.target.blur(); renderPanel(); };
 
   // Nach dem Neuladen der Seite: läuft die Freigabe noch und versorgt sie kein anderes Fenster?
@@ -237,7 +251,13 @@ export function createHost(app) {
     jumped() { jump++; sendState(); },
     docChanged,
     note(text, error = false) { if (tablets) link?.send({ t: 'note', text, error }); },
-    async openPanel() { await refresh(); if (status?.running && !status.pairing) await act('/pair'); else { renderPanel(); renew(); } },
+    /** Koppeln nur anbieten, solange das Panel wirklich zu sehen ist: jeder Code öffnet das Heimnetz für fünf Minuten. */
+    async openPanel() {
+      if (!panelShown()) return;
+      await refresh();
+      if (!panelShown()) return;
+      if (status?.running && !status.pairing) await act('/pair'); else { renderPanel(); renew(); }
+    },
     get debug() { return { id, pieceId, published, tablets, outbox: sync.outbox.length }; },
   };
 }
