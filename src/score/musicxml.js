@@ -227,6 +227,22 @@ function swingFromNotes(metronome) {
 }
 
 /**
+ * Gebrochene Akkorde eines Anschlags. Steht die Wellenlinie nur an einem Ton, gilt sie dem ganzen Akkord. Gleiche Nummer = eine
+ * Linie durch beide Notenzeilen; ohne Nummer bricht jede Zeile für sich.
+ * @returns {Array<{pitches:number[], down:boolean}>} Töne in Spielfolge
+ */
+function rollsOf(chords) {
+  const rolls = new Map();
+  for (const { tones, waves } of chords) for (const w of waves) {
+    if (!rolls.has(w.id)) rolls.set(w.id, { pitches: new Set(), down: false });
+    const roll = rolls.get(w.id);
+    for (const p of waves.length > 1 ? tones.filter((t) => t === w.midi) : tones) roll.pitches.add(p);
+    roll.down ||= w.down;
+  }
+  return [...rolls.values()].filter((r) => r.pitches.size > 1).map((r) => ({ pitches: [...r.pitches].sort((a, b) => (r.down ? b - a : a - b)), down: r.down }));
+}
+
+/**
  * Parse MusicXML text into the Score model (see docs/ARCHITECTURE.md).
  * Extra fields beyond the contract: `performanceMeasures` ([{ measureIndex, perfBeat }] for every
  * performed measure, also empty ones), `totalPerfBeats`, and per measure `repeat`/`ending` info.
@@ -288,6 +304,7 @@ export function parseMusicXML(text, opts = {}) {
       }
       let cursor = 0;      // in beats (quarter notes)
       let lastOnset = 0;
+      let chord = null;    // Töne des laufenden Akkords und die Wellenlinien an ihnen
       let touch = null;    // Artikulation der Note, zu der auch die folgenden Akkordtöne gehören
       let graces = [], before = []; // Vorschläge: noch ohne Hauptnote, vor der aktuellen Note
       let partMax = 0;
@@ -385,6 +402,8 @@ export function parseMusicXML(text, opts = {}) {
             if (!isChord) { lastOnset = cursor; cursor += dur; before = graces; graces = []; }
             const line = `${pi}/${numOf(el, 'staff', 1)}`;
             // die Artikulation eines Akkords steht an seinem ersten Ton
+            if (!isChord || !chord) chord = { tones: [], waves: [] };
+            for (const a of childrenOf(el, 'notations').flatMap((n) => childrenOf(n, 'arpeggiate'))) chord.waves.push({ midi: midiOf(el, st.transpose), id: a.attrs.number || line, down: a.attrs.direction === 'down' });
             const signs = childrenOf(el, 'notations').flatMap((n) => childrenOf(n, 'articulations')).flatMap((a) => a.children.map((x) => x.name));
             if (!isChord || signs.length) touch = touchOf(signs);
             for (const n of childrenOf(el, 'notations')) readDynamics(n, onset, numOf(el, 'staff', 0));
@@ -414,8 +433,9 @@ export function parseMusicXML(text, opts = {}) {
             }
             const key = Math.round(onset * BEAT_KEY);
             let g = onsets.get(key);
-            if (!g) { g = { beat: key / BEAT_KEY, pitches: new Set(), lens: new Map(), graces: [], lines: new Map(), touch: new Map() }; onsets.set(key, g); }
+            if (!g) { g = { beat: key / BEAT_KEY, pitches: new Set(), lens: new Map(), graces: [], lines: new Map(), touch: new Map(), chords: new Set() }; onsets.set(key, g); }
             g.pitches.add(midi);
+            chord.tones.push(midi); g.chords.add(chord);
             if (!g.lines.has(midi)) g.lines.set(midi, line);
             if (touch) g.touch.set(midi, touch);
             g.lens.set(midi, Math.max(g.lens.get(midi) || 0, dur));
@@ -502,6 +522,8 @@ export function parseMusicXML(text, opts = {}) {
       };
       if (g.graces.length) ev.graces = g.graces;
       ev.lines = pitches.map((p) => g.lines.get(p));
+      const rolls = rollsOf(g.chords);
+      if (rolls.length) ev.rolls = rolls;
       if (g.touch.size) ev.touch = pitches.map((p) => g.touch.get(p) || null);
       events.push(ev);
       sounding.push([ev, g]);

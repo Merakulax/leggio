@@ -41,6 +41,8 @@ export function makeRng(seed = 1) {
 const nowMs = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
 /** Länge eines Vorschlags */
 const GRACE_MS = 90;
+/** Abstand der Töne eines gebrochenen Akkords; gemessen, siehe docs/ARCHITECTURE.md */
+const ROLL_MS = 65;
 /** Streuung im Akkord; gemessen: die Hälfte aller Akkorde liegt binnen 14 ms */
 const FINGER_MS = 8;
 const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
@@ -58,7 +60,7 @@ const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
  * @property {number} [wrongNoteRate=0] Anteil Töne, die um 1–2 Halbtöne verfehlt werden
  * @property {number} [dropRate=0]      Anteil ausgelassener Töne
  * @property {number} [extraNoteRate=0] Wahrscheinlichkeit pro Anschlag für einen Zusatzton
- * @property {number} [chordSpreadMs=0] max. Streuung der Akkordtöne (gebrochen/arpeggiert)
+ * @property {number} [chordSpreadMs=0] max. Streuung der Akkordtöne (ungenau gegriffen; Wellenlinien der Noten klingen immer gebrochen)
  * @property {number} [timingJitterMs=0]
  * @property {number} [startPerfIndex=0]
  * @property {number} [endPerfIndex]    exklusiv
@@ -170,9 +172,13 @@ export class ScoreSimulator {
         return Math.max(40, full - (1 - legato) * Math.min(full, 60000 / baseBpm));
       };
       // Vorschläge kurz vor dem Schlag, höchstens über die halbe Zeit seit dem letzten Anschlag
-      const graces = audio ? [] : ev.graces || [], room = i > start ? (on - times[i - 1 - start]) / 2 : Infinity, step = Math.min(GRACE_MS, room / (graces.length || 1));
+      const graces = audio ? [] : ev.graces || [], room = i > start ? (on - times[i - 1 - start]) / 2 : Infinity;
+      // Gebrochene Akkorde beginnen vor dem Schlag, ihr letzter Ton trifft ihn; Vorschläge kommen noch davor
+      const rolls = ev.rolls || [], rolling = Math.max(0, ...rolls.map((r) => r.pitches.length - 1)) * ROLL_MS;
+      const squeeze = Math.min(1, room / (rolling + graces.length * GRACE_MS || 1)), step = GRACE_MS * squeeze, first = on - rolling * squeeze;
+      const early = new Map(rolls.flatMap((r) => r.pitches.map((p, k) => [p, (r.pitches.length - 1 - k) * ROLL_MS * squeeze])));
       graces.forEach((chord, g) => {
-        const time = on - step * (graces.length - g);
+        const time = first - step * (graces.length - g);
         for (const pitch of chord) {
           out.push({ type: 'on', pitch, velocity: clamp(Math.round(0.85 * strength(ev, ev.pitches.length - 1)), 1, 127), time, source, confidence: 1, sim: 'grace' });
           out.push({ type: 'off', pitch, velocity: 0, time: time + step, source, confidence: 1 });
@@ -192,8 +198,9 @@ export class ScoreSimulator {
         }
         if (audio && rnd() < 0.06) { p = p + (rnd() < 0.7 ? 12 : -12); tag = 'octave'; }
         p = clamp(p, 0, 127);
-        let time = on;
-        if (o.chordSpreadMs && sorted.length > 1) {
+        const lead = early.get(p0) || 0;
+        let time = on - lead;
+        if (o.chordSpreadMs && sorted.length > 1 && !early.has(p0)) {
           const k = spreadDir > 0 ? j : sorted.length - 1 - j;
           time += (k / (sorted.length - 1)) * o.chordSpreadMs * (0.6 + 0.4 * rnd());
         }
@@ -206,7 +213,7 @@ export class ScoreSimulator {
         const e = { type: 'on', pitch: p, velocity, time, source, confidence, perfIndex: i };
         if (tag) e.sim = tag;
         out.push(e);
-        out.push({ type: 'off', pitch: p, velocity: 0, time: time + dur, source, confidence: 1, perfIndex: i });
+        out.push({ type: 'off', pitch: p, velocity: 0, time: time + lead + dur, source, confidence: 1, perfIndex: i });
         // Audio: gelegentlich Oberton als Geisterton
         if (audio && rnd() < 0.05) {
           const g = p + (rnd() < 0.6 ? 12 : 19);
@@ -242,6 +249,9 @@ export class ScoreSimulator {
     this.stop();
     const t0 = this.now() + waitMs;
     this._queue = this.generate(t0);
+    // Beginnt das Stück mit einem gebrochenen Akkord oder Vorschlag, liegt dessen erster Ton vor dem Schlag
+    const late = t0 - (this._queue[0]?.time ?? t0);
+    if (late > 0) for (const e of this._queue) e.time += late;
     this._qi = 0;
     this.playing = true;
     this._tick();
@@ -269,8 +279,9 @@ export class ScoreSimulator {
     const last = this._queue.findLast((e, i) => i < this._qi && e.type === 'on')?.perfIndex ?? -1;
     const next = this._queue.find((e, i) => i >= this._qi && e.type === 'on' && e.perfIndex > last);
     if (!next) return; // der letzte Anschlag klingt nur noch aus
+    const first = this._queue.find((e, i) => i >= this._qi && e.type === 'on' && (e === next || e.sim === 'grace'));
     this.opts.startPerfIndex = next.perfIndex;
-    this.start(Math.max(50, (next.time - this.now()) * stretch));
+    this.start(Math.max(50, (first.time - this.now()) * stretch));
   }
 
   /** Laufende Wiedergabe an einer anderen Stelle fortsetzen. */

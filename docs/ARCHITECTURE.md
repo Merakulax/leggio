@@ -102,6 +102,7 @@ nur im Browser liegen, merkt sich der Papierkorb in `leggio.trash`. Das Tablet k
     { id, measureIndex, beatInMeasure, writtenBeat, pitches: [60, 64, 67],
       lens: [1, 1, 3],     // Länge je Ton in Vierteln, Haltebögen zusammengezählt; nur fürs Abspielen
       graces: [[61]],      // Vorschläge davor, je Eintrag ein Akkord; fehlt ohne Vorschlag
+      rolls: [{ pitches: [60, 64, 67], down: false }], // gebrochene Akkorde in Spielfolge; fehlt ohne Wellenlinie
       lines: ['0/1', …],   // je Ton Stimme/Notenzeile
       touch: [null, { accent, share }, …] } // je Ton Akzent und Staccato; fehlt ohne
   ],
@@ -139,6 +140,11 @@ im Stücktempo. Alles ist ein Verhältnis zum Stücktempo und hängt am notierte
 
 **Tonlängen und Vorschläge:** Der Simulator hält jeden Ton so lang wie notiert (`events[].lens`, Haltebögen zusammengezählt), auch wenn
 andere Stimmen weiterspielen. Vorschläge (`events[].graces`) klingen je 90 ms kurz vor dem Schlag. Der Follower wertet beides nicht aus.
+
+Gebrochene Akkorde (`events[].rolls`) beginnen vor dem Schlag, der letzte Ton trifft ihn, die Töne liegen 65 ms auseinander. Gemessen an
+1404 gebrochenen Akkorden aus 28 Stücken in (n)ASAP: Abstand im Mittel (Median) 68 ms, der letzte Ton liegt 15 ms neben dem Schlag, 88 % der
+Schritte gehen aufwärts. Reicht die Zeit seit dem letzten Anschlag nicht, rückt alles auf höchstens die Hälfte davon zusammen. Gleiche
+`number` in beiden Zeilen heißt eine Linie durch beide Hände; sonst bricht jede Zeile für sich. Der Follower wertet auch das nicht aus.
 
 Der Follower benutzt die Tempoerwartung bewusst nicht: Gemessen an 14 Trainingsstücken (rund 4185 simulierte Minuten je Spieler) brachte
 die Erwartung nichts Messbares; in einem härteren Test blätterte er für Spieler, die die Zeichen übergehen, ungenauer.

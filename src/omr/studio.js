@@ -36,6 +36,7 @@ import { pageTexts, readPageGlyphs } from './pdfglyphs.js';
 import { createPicker } from './picker.js';
 import { describePage, suggestStarts } from './pieces.js';
 import { readTempoSigns, writeTempoSigns } from './temposigns.js';
+import { readArpeggios, writeArpeggios } from './arpsigns.js';
 import { applyPrint, comparePrint, systemGlyphs } from './printcheck.js';
 import { readHeads, writeHeads } from './printhead.js';
 import { readPrint } from './printread.js';
@@ -1288,13 +1289,13 @@ function takePrintedTempo() {
   try { S.xmlText = writeTempo(S.xmlText, t); saveSoon({ beside: false }); } catch (e) { console.warn('Tempo:', e); }
 }
 
-/** Tempowörter, spätere Metronomangaben und Fermaten aus der PDF ergänzen. MusicXML, die Leggio nicht selbst gelesen hat, ändert Leggio nicht ungefragt. */
+/** Tempowörter, spätere Metronomangaben, Fermaten und Arpeggios aus der PDF ergänzen. MusicXML, die Leggio nicht selbst gelesen hat, ändert Leggio nicht ungefragt. */
 function takeTempoSigns() {
   if (!S.xmlText || S.busy || !(READ.includes(S.source) || /<software>[^<]*(audiveris|homr)/i.test(S.xmlText))) return;
   try {
-    const { xml, changed } = writeTempoSigns(S.xmlText, readTempoSigns(S.extracted, S.pages, S.placed));
-    if (changed) { S.xmlText = xml; saveSoon({ beside: false }); }
-  } catch (e) { console.warn('Tempozeichen:', e); }
+    const tempo = writeTempoSigns(S.xmlText, readTempoSigns(S.extracted, S.pages, S.placed)), { xml, changed } = writeArpeggios(tempo.xml, readArpeggios(S.extracted, S.pages, S.placed));
+    if (tempo.changed + changed) { S.xmlText = xml; saveSoon({ beside: false }); }
+  } catch (e) { console.warn('Zeichen aus der PDF:', e); }
 }
 
 function renderTempo() {
