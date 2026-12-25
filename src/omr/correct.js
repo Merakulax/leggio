@@ -21,7 +21,7 @@ import { applyEdits } from './edit.js';
 import { noteLabel } from './notes.js';
 
 const QUARTERS = { whole: 4, half: 2, quarter: 1, eighth: 0.5, '16th': 0.25, '32nd': 0.125, '64th': 0.0625 };
-const VALUE_NAME = marked({ whole: 'Ganze', half: 'Halbe', quarter: 'Viertel', eighth: 'Achtel', '16th': 'Sechzehntel', '32nd': 'Zweiunddreißigstel', '64th': 'Vierundsechzigstel' });
+export const VALUE_NAME = marked({ whole: 'Ganze', half: 'Halbe', quarter: 'Viertel', eighth: 'Achtel', '16th': 'Sechzehntel', '32nd': 'Zweiunddreißigstel', '64th': 'Vierundsechzigstel' });
 const SEMI = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
 
 /** „F#4“ → {step, alter, octave}; null bei „rest“. */

@@ -14,17 +14,17 @@ export const STYLE_HINTS = {
     'Never invent problems to seem useful; if everything matches, say so. Write all free-text fields in German, short and concrete, using German note names (c, cis, des, h, b) with octave marks like c\'\' when helpful.',
   ].join(' '),
   engraved: {
-    label: marked('Gestochener Notensatz (Verlag, Notensatzprogramm)'),
+    label: marked('Sauberer Druck'),
     audiverisFont: null, // Bravura (Standard)
     prompt: 'The image is cleanly engraved sheet music (publisher or notation software).',
   },
   scan: {
-    label: marked('Älterer Scan (IMSLP, Kopie, leicht schief/verrauscht)'),
+    label: marked('Scan oder Kopie'),
     audiverisFont: null,
     prompt: 'The image is a scan of printed music; expect noise, slightly bent staff lines, broken stems and faint dots. Do not report scan artefacts as musical errors.',
   },
   jazz: {
-    label: marked('Real-Book-/Handschrift-Stil (Lead Sheet, Jazz-Font)'),
+    label: marked('Handschrift, Real Book'),
     audiverisFont: 'FinaleJazz',
     prompt: 'The image is a jazz lead sheet in hand-written style (Real Book / Inkpen / Finale Jazz look): usually one treble staff with melody, chord symbols above the staff, rhythmic slashes, repeat signs, first/second endings, segno/coda. Hand-drawn noteheads may sit slightly off the line or space; judge by the intended position. Chord symbols matter: report missing or misread chord symbols as kind "chord_symbol".',
   },

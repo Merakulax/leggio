@@ -20,13 +20,23 @@ immer nur der Schritt, der dran ist**, das Wichtigste zuerst. Einzelheiten öffn
 | 1 PDF | PDF öffnen oder hineinziehen | |
 | 2 Erkennen | Was für Noten sind das? Dann erkennen | Erkennung einstellen (Audiveris-Schalter, Vorabscan), Andere Wege (eigene MusicXML oder MIDI, KI-Abschrift für Handschrift), Protokoll |
 | 3 Prüfen | Wie viele Stellen sind offen, und die nächste davon | Claude prüfen lassen, So wurde verglichen (Pixel-Abgleich), Ansicht und Tasten |
-| 4 Übernehmen | Stimmt die Spielreihenfolge? Dann in Leggio öffnen | Taktgerüst mit allen Eckdaten, Als Datei sichern (MusicXML, Prüfbericht) |
+| 4 Übernehmen | Stimmen Spielreihenfolge und Tempo? Dann in Leggio öffnen | Nein, ändern (Wiederholungen und Sprünge), Taktgerüst mit allen Eckdaten, Als Datei sichern (MusicXML, Prüfbericht) |
 
 Die Haupttaste bietet den nächsten sinnvollen Handgriff an. Beim Prüfen ist das, falls nicht schon von selbst geschehen, zuerst „… Takte nach der PDF
 korrigieren“ (kostenlos), dann die Übersicht der Vorschläge von Claude, dann eine offene Stelle nach der anderen und
 zuletzt „Weiter: Übernehmen“. Was sie wann anbietet, welcher Schritt offen steht und welcher einen Haken bekommt, regelt allein
 `src/omr/steps.js`. **Neue Funktion?** Sie gehört in den Schritt, in dem man sie braucht. Muss man sie dort nicht jedes
 Mal sehen, kommt sie rechts in eine Seite (`data-side` in `einlesen.html`).
+
+**Erklärtexte** stehen nur beim ersten Mal da (`data-once` in `einlesen.html`, `learned` in `studio.js`). Das Zahnrad holt sie
+mit „Erklärungen immer zeigen, nicht nur beim ersten Mal“ zurück.
+
+**Läuft etwas länger** (erkennen, prüfen, Vorschläge, Abschrift), steht in der Leiste groß, was gerade passiert und wie lange
+schon: `startRun`, `runPart` und `endRun` in `studio.js`. Die Ziffern kommen aus der Old Standard TT, dort sind alle gleich
+breit, und die Uhr hat eine feste Breite. So springt beim Zählen nichts.
+
+**Notenzeichen in Knöpfen** (♯ ♭ ♮ 𝄆 𝄇) sind SVG-Symbole (`#n-…` in `einlesen.html`), keine Buchstaben. Als Schrift
+sitzen sie in jedem Browser anders hoch.
 
 **Noch einmal erkennen.** Ist ein Stück schon eingelesen, öffnet sich der gespeicherte Stand. „Neu erkennen“ in Schritt 2
 liest die PDF von vorn, zum Beispiel mit anderen Schaltern. Stecken schon Korrekturen im Stück, fragt Leggio vorher. Der alte Stand
@@ -108,7 +118,8 @@ Abstände am besten zu den Taktbreiten der Quelle (`<measure width>`) passen.
   vorhanden/Konfidenz/Fundstelle (`/api/prescan`, `tools/prescan.mjs`). Eingeschaltet wird bei
   Konfidenz „mittel“ oder „hoch“; „unsicher“ steht nur als Hinweis da. Die Schalter stehen in
   Schritt 2 unter „Erkennung einstellen“, mit Herkunft (Claude / Standard / von Hand) und Begründung,
-  und lassen sich ankreuzen; Handänderungen und Ergebnis werden je PDF im Browser gemerkt.
+  und lassen sich ankreuzen; Handänderungen und Ergebnis werden je PDF im Browser gemerkt. War der
+  Vorabscan einmal da, klappt sein Kasten zu: Was er gefunden hat, zeigen dann die Häkchen.
   Übergeben werden alle verwalteten Schalter ausdrücklich:
   `-constant org.audiveris.omr.sheet.ProcessingSwitches.smallHeads=true` (geprüft am
   Audiveris-Quelltext: `ProcessingSwitch.java`/`ProcessingSwitches.java`; gilt nur für den Lauf).
@@ -175,8 +186,23 @@ und zwei Rezitativ-Takte bei Schumann). Von künstlich eingebauten Rhythmusfehle
 93 % (Notenwert doppelt 98 %, halb 92 %, Punkt dazu 99 %, Punkt weg 89 %, Note fehlt 89 %). Fehler,
 die sich im Takt ausgleichen (zwei Notenwerte vertauscht), findet sie nicht.
 
-**Taktgerüst** (`src/score/skeleton.js`): Schritt 4 fragt vor dem Übernehmen, ob die Spielreihenfolge
-mit dem Druck übereinstimmt. Unter „Taktgerüst“ stehen dazu alle Eckdaten: Zahl der Takte und Auftakt, Taktart- und Tonartwechsel, Wiederholungen, Volten,
+**Spielreihenfolge** (`playRuns` in `src/score/skeleton.js`): Schritt 4 fragt vor dem Übernehmen, ob die Spielreihenfolge
+mit dem Druck übereinstimmt. Sie steht dort in Worten („Takt 1 bis 20“, „noch einmal Takt 5 bis zum Schluss“), und über den
+Takten im Blatt hängen Schilder an jedem Wiederholungszeichen, jeder Klammer und jedem Sprung. „Nein, ändern“ (oder ein Klick auf
+ein Schild) öffnet rechts den Takt: Wiederholung beginnt oder endet hier, wie oft, 1. bis 3. Klammer, Segno, Coda, D.C., D.S.,
+Fine. Jede Änderung steht sofort in der MusicXML (`writeSigns` in `src/omr/signs.js`, in allen Stimmen) und lässt sich
+zurücknehmen. Fehlt einem Zeichen sein Gegenstück, etwa das Ende zu einer Wiederholung, sagt Leggio das (`looseSigns`).
+
+Sprünge stehen oft nur als Wort im Druck („D.C. al Fine“, „To Coda“, „(to Outro)“ und „(Outro)“) und fehlen nach dem Erkennen.
+Steht so ein Wort im Text der PDF und würde es die Reihenfolge ändern, nennt Schritt 4 die Stelle und baut den Sprung auf
+Wunsch ein (`printedJumps`). Ein „To Coda“ ohne D.C. und D.S. gilt beim letzten Mal in der Wiederholung, die es umschließt
+(`unfoldSteps` in `src/score/musicxml.js`): „Takt 1 bis 20“, „noch einmal Takt 5 bis 12“, „Coda: Takt 21 bis zum Schluss“.
+
+**Tempo** steht in Schritt 4 unter der Spielreihenfolge, mit Notenwert und Zahl. Es kommt aus der MusicXML oder, wenn dort nichts
+steht, aus dem Text der PDF („♩ = 120“, `tempoFromText` in `src/score/tempo.js`). Eine Änderung landet als Metronomangabe in der
+MusicXML und gilt danach auch beim Spielen.
+
+**Taktgerüst** (`src/score/skeleton.js`): Unter „Taktgerüst“ stehen alle Eckdaten: Zahl der Takte und Auftakt, Taktart- und Tonartwechsel, Wiederholungen, Volten,
 D.C./D.S./Fine/Coda, die daraus folgende Spielreihenfolge und welche Takte auf welchem System
 liegen; Takte ohne Platz im PDF unterbrechen ein System sichtbar. Ohne PDF-Zuordnung kommen die
 Systeme aus den Umbrüchen der MusicXML. Ein Klick auf einen Eintrag springt an die Stelle. „Ja, stimmt“ hält die
@@ -351,9 +377,9 @@ von selbst verbunden. Zusätzlich: MusicXML herunterladen, Prüfbericht als JSON
 
 | Stil | OMR | KI-Prüfung | Empfehlung |
 |---|---|---|---|
-| Gestochener Notensatz (Verlag, Notensatzprogramm) | Audiveris, Standard-Font Bravura | Standard-Prompt | Audiveris → Pixelprüfung → KI nur bei Auffälligkeiten |
-| Älterer Scan (IMSLP, Kopie) | Audiveris | Prompt ignoriert Scan-Artefakte | wie oben; sehr schiefe Scans vorher begradigen |
-| Real-Book-/Handschrift-Stil (Lead Sheet) | Audiveris mit Font *FinaleJazz* (geringe Erwartung) | Prompt kennt Akkordsymbole, Slashes, Volten | **KI-Abschrift** → Overlay → KI-Prüfung |
+| Sauberer Druck (Verlag, Notensatzprogramm) | Audiveris, Standard-Font Bravura | Standard-Prompt | Audiveris → Pixelprüfung → KI nur bei Auffälligkeiten |
+| Scan oder Kopie (IMSLP) | Audiveris | Prompt ignoriert Scan-Artefakte | wie oben; sehr schiefe Scans vorher begradigen |
+| Handschrift, Real Book (Lead Sheet) | Audiveris mit Font *FinaleJazz* (geringe Erwartung) | Prompt kennt Akkordsymbole, Slashes, Volten | **KI-Abschrift** → Overlay → KI-Prüfung |
 
 Zum Real Book: Audiveris unterstützt seit 5.3 die Notenfonts Finale Jazz und Jazz Perc; echte
 Handschrift kann es aber kaum. Die Forschung ist hier noch jung (ISMIR 2025, „Optical Music
@@ -455,8 +481,10 @@ mit. Wer sie weitergeben will, fragt AICoevolution vorher nach einer Lizenz (z. 
 | `tools/omr-batch.mjs` | viele PDFs auf einmal erkennen |
 | `tools/prescan.mjs`, `src/omr/prescan.js`, `tools/eval-prescan.mjs` | Vorabscan: Merkmale → Audiveris-Schalter, Seitenstreifen, Messstand |
 | `src/score/rhythmcheck.js` | Taktlängen-Prüfung |
-| `src/score/skeleton.js` | Taktgerüst (Eckdaten, Spielreihenfolge, Takte je System) |
+| `src/score/skeleton.js` | Taktgerüst (Eckdaten, Spielreihenfolge in Worten, Takte je System) |
+| `src/omr/signs.js` | Wiederholungen, Klammern, Sprünge und Tempo in der MusicXML ändern |
 | `src/score/compare.js`, `tools/pruefstand.mjs` | Vergleich mit Referenznoten, Prüfstand |
 | `test/pruefung.test.mjs` | Tests für Taktlängen, Taktgerüst und Vergleich |
+| `test/signs.test.mjs` | Tests für Wiederholungen, Klammern, Sprünge und Tempo |
 | `test/correct.test.mjs`, `test/takt.test.mjs` | Tests für Korrekturvorschläge und Takt-Lesung |
 | `test/midi-import.test.mjs`, `test/omr.test.mjs` | Tests (synthetische Notenseite, MIDI, Schreiber, Korrekturen) |

@@ -20,6 +20,16 @@
     <symbol id="i-undo" viewBox="0 0 24 24"><path d="M8.5 5L4.5 9l4 4M4.5 9h9.5a5 5 0 010 10H9"/></symbol>
     <symbol id="i-redo" viewBox="0 0 24 24"><path d="M15.5 5l4 4-4 4M19.5 9H10a5 5 0 000 10h5"/></symbol>
     <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5.5 12h13"/></symbol>
+    <symbol id="i-caret" viewBox="0 0 24 24"><path d="M6.5 9.5l5.5 5.5 5.5-5.5"/></symbol>
+    <symbol id="i-enter" viewBox="0 0 24 24"><path d="M18.5 6v7.5H6M10 9.5l-4 4 4 4"/></symbol>
+    <!-- Notenzeichen aus Noto Music als Umriss: als Schrift säßen sie in jedem Browser anders in der Taste -->
+    <symbol id="n-flat2" viewBox="0 0 800 800"><path d="M384 573Q376 585 359 602Q342 619 314 641Q258 684 216 735V65H246V455Q292 418 330 418Q362 418 384 438V65H416V455Q452 418 500 418Q532 418 558 440Q584 461 584 502Q584 534 564 561Q546 588 514 615L444 674Q406 708 384 735ZM416 668Q456 626 482 584Q510 543 510 510Q510 482 496 470Q484 457 468 457Q452 457 437 468Q422 480 416 500ZM246 668 286 621Q316 588 328 563Q340 538 340 510Q340 459 298 459Q282 459 267 470Q252 482 246 500Z"/></symbol>
+    <symbol id="n-flat" viewBox="0 0 800 800"><path d="M300 65H332V455Q368 418 416 418Q448 418 474 440Q500 461 500 502Q500 534 480 561Q462 588 430 615L360 674Q342 690 326 706Q312 721 300 735ZM332 668Q358 640 376 616Q394 593 404 575Q414 556 420 540Q426 524 426 510Q426 482 412 470Q400 457 384 457Q368 457 353 468Q338 480 332 500Z"/></symbol>
+    <symbol id="n-natural" viewBox="0 0 800 800"><path d="M488 216V754H457V542L312 578V46H345V254ZM459 448V320L343 350V476Z"/></symbol>
+    <symbol id="n-sharp" viewBox="0 0 800 800"><path d="M334 485V342L288 354V254L334 241V45H366V233L432 217V22H464V209L512 198V297L464 311V454L512 442V545L464 557V745H432V565L366 583V778H334V590L288 602V499ZM432 461V317L366 334V477Z"/></symbol>
+    <symbol id="n-sharp2" viewBox="110 110 580 580"><path d="M444 531V486Q444 467 432 456Q419 445 401 445Q382 445 369 456Q356 467 356 484V531H270V445H325Q339 445 348 431Q356 417 356 400Q356 384 346 370Q337 355 331 355H270V269H356V322Q356 336 369 346Q382 355 401 355Q416 355 430 346Q444 337 444 324V269H530V355H479Q466 355 455 370Q444 386 444 400Q444 417 454 431Q463 445 479 445H530V531Z"/></symbol>
+    <symbol id="n-repeat-start" viewBox="0 0 1040 1040"><path d="M440 1020H292V20H440ZM550 1020H514V20H550ZM684 325Q710 325 728 344Q748 363 748 389Q748 415 728 434Q710 452 684 452Q658 452 639 434Q620 415 620 389Q620 363 639 344Q658 325 684 325ZM684 588Q710 588 728 607Q748 626 748 652Q748 678 728 696Q710 715 684 715Q658 715 639 696Q620 678 620 652Q620 626 639 607Q658 588 684 588Z"/></symbol>
+    <symbol id="n-repeat-end" viewBox="0 0 1040 1040"><path d="M600 20H748V1020H600ZM490 20H526V1020H490ZM356 452Q330 452 312 434Q292 415 292 389Q292 363 312 344Q330 325 356 325Q382 325 401 344Q420 363 420 389Q420 415 401 434Q382 452 356 452ZM356 715Q330 715 312 696Q292 678 292 652Q292 626 312 607Q330 588 356 588Q382 588 401 607Q420 626 420 652Q420 678 401 696Q382 715 356 715Z"/></symbol>
   </svg>
 
   <!-- Leiste links wie das Pult der Spielansicht: oben das Stück, in der Mitte nur der jetzige Schritt,
@@ -33,6 +43,14 @@
 
     <div class="p-body">
       <p class="say warn-box" id="serverMissing" hidden>Der Leggio-Server antwortet nicht. Starte start.bat (mit Node.js), dann geht es hier von selbst weiter.</p>
+      <!-- Läuft gerade etwas, steht es hier: groß, an fester Stelle, in jedem Schritt -->
+      <section class="run" id="run" hidden>
+        <p class="what" id="runWhat" role="status"></p>
+        <p class="clock" id="runClock" role="timer" aria-live="off">0:00</p>
+        <div class="progress"><i id="runDone"></i><i class="now" id="runNow"></i></div>
+        <p class="part" id="runPart"></p>
+        <button class="key mid" id="btnOmrCancel" hidden title="Laufende Erkennung abbrechen">Abbrechen</button>
+      </section>
       <!-- 1 PDF -->
       <section class="at" data-at="1">
         <h2>PDF</h2>
@@ -52,7 +70,6 @@
         <p class="say warn-box" id="omrMissing" hidden>Audiveris ist nicht installiert oder wurde nicht gefunden.
           <a href="https://github.com/Audiveris/audiveris/releases" target="_blank" rel="noopener">Audiveris herunterladen</a>,
           installieren, dann hier neu laden – oder den Pfad unter „Einstellungen“ eintragen.</p>
-        <button class="key" id="btnOmrCancel" hidden title="Laufende Erkennung abbrechen">Abbrechen</button>
         <button class="key" id="btnOmr" hidden></button>
         <div class="stack">
           <button class="key two" data-open="switches"><span>Erkennung einstellen</span><small id="swSum"></small></button>
@@ -76,12 +93,15 @@
 
       <!-- 4 Übernehmen -->
       <section class="at" data-at="4">
-        <h2>Übernehmen</h2>
-        <p class="say" id="stillOpen" hidden></p>
         <div class="order" id="orderAsk"></div>
-        <div class="stack">
-          <button class="key two" data-open="skeleton"><span>Taktgerüst</span><small id="skSum"></small></button>
-          <button class="key two" data-open="files"><span>Als Datei sichern</span><small>MusicXML, Prüfbericht</small></button>
+        <div class="tempo">
+          <div class="line"><b>Tempo</b><span id="tempoFrom"></span></div>
+          <div class="line"><label class="unit"><span class="g" id="tempoUnit" aria-hidden="true"></span><svg class="i" aria-hidden="true"><use href="#i-caret"/></svg><select id="selTempoUnit" aria-label="Notenwert, auf den sich das Tempo bezieht"></select></label><span>=</span><input type="number" id="inpTempo" min="10" max="400" step="1" inputmode="decimal" aria-label="Schläge pro Minute"></div>
+        </div>
+        <p class="say" id="stillOpen" hidden></p>
+        <div class="split">
+          <button class="key mid grow" data-open="skeleton" title="Takte, Taktart, Tonart und Zeilen im Überblick">Taktgerüst</button>
+          <button class="key mid grow" data-open="files" title="MusicXML oder Prüfbericht herunterladen">Als Datei</button>
         </div>
         <div class="meta" id="saveMeta"></div>
       </section>
@@ -138,10 +158,10 @@
       </div>
       <div class="insp-actions" role="toolbar" aria-label="Auswahl bearbeiten">
         <div class="split note-only" role="group" aria-label="Note">
-          <button class="btn" data-edit="up" title="Eine Stufe höher (↑)" aria-label="Eine Stufe höher"><svg class="i" aria-hidden="true"><use href="#i-up"/></svg></button>
-          <button class="btn" data-edit="down" title="Eine Stufe tiefer (↓)" aria-label="Eine Stufe tiefer"><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></button>
-          <button class="btn" data-edit="sharp" title="Halbton höher (Umschalt+↑)" aria-label="Halbton höher">♯</button>
-          <button class="btn" data-edit="flat" title="Halbton tiefer (Umschalt+↓)" aria-label="Halbton tiefer">♭</button>
+          <button class="btn icon" data-edit="up" title="Eine Stufe höher (↑)" aria-label="Eine Stufe höher"><svg class="i" aria-hidden="true"><use href="#i-up"/></svg></button>
+          <button class="btn icon" data-edit="down" title="Eine Stufe tiefer (↓)" aria-label="Eine Stufe tiefer"><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></button>
+          <button class="btn" data-edit="sharp" title="Halbton höher (Umschalt+↑)" aria-label="Halbton höher"><svg class="n" aria-hidden="true"><use href="#n-sharp"/></svg></button>
+          <button class="btn" data-edit="flat" title="Halbton tiefer (Umschalt+↓)" aria-label="Halbton tiefer"><svg class="n" aria-hidden="true"><use href="#n-flat"/></svg></button>
           <button class="btn danger" data-edit="delete" title="Note entfernen (Entf)">Entfernen</button>
         </div>
         <details class="boxes">
@@ -150,7 +170,7 @@
           <button class="btn" data-box="merge" title="Diesen Kasten mit dem nächsten verbinden (falscher Taktstrich)">+ nächster</button>
         </details>
         <button class="btn" id="btnEditMeasure" title="Notenwerte, Pausen und Noten in diesem Takt ändern (E oder Doppelklick)">Bearbeiten <kbd>E</kbd></button>
-        <button class="btn confirm" data-edit="ok" title="Takt als geprüft markieren (Enter)">Passt <kbd>↵</kbd></button>
+        <button class="btn confirm" data-edit="ok" title="Takt als geprüft markieren (Enter)">Passt <kbd><svg class="i" aria-hidden="true"><use href="#i-enter"/></svg></kbd></button>
       </div>
       <div id="inspStrip"></div>
     </div>
@@ -173,14 +193,16 @@
     <section class="side" data-side="switches">
       <header><h2>Erkennung einstellen</h2><button class="btn icon" data-shut aria-label="Schließen"><svg class="i" aria-hidden="true"><use href="#i-close"/></svg></button></header>
       <div class="side-body">
-        <p class="say">Audiveris sucht manches nur, wenn es eingeschaltet ist – ab Werk z. B. keine Vorschlagsnoten und keinen Fingersatz. Claude schaut vorab auf einige Seiten und schlägt die Schalter vor; jedes Häkchen lässt sich von Hand ändern.</p>
+        <p class="say" data-once="switches">Audiveris sucht manches nur, wenn es eingeschaltet ist, ab Werk zum Beispiel keine Vorschlagsnoten und keinen Fingersatz. Setz ein Häkchen bei allem, was in deinen Noten vorkommt.</p>
         <ul class="sw-list" id="swList"></ul>
         <button class="btn" id="btnSwReset" hidden title="Alle Änderungen von Hand verwerfen">Handänderungen zurücksetzen</button>
-        <h3>Vorabscan mit Claude</h3>
-        <p class="say" id="swStatus">Noch nicht geprüft.</p>
-        <button class="btn" id="btnPrescan" disabled title="Claude schaut auf bis zu 4 Seiten und erkennt Merkmale">Vorab prüfen</button>
-        <label class="field">Modell für den Vorabscan <select class="sel" id="selPrescanModel"></select></label>
-        <label class="check"><input type="checkbox" id="chkAutoPrescan"> nach dem Laden einer PDF automatisch prüfen</label>
+        <details class="fold" id="swScan">
+          <summary>Häkchen von Claude vorschlagen lassen</summary>
+          <p class="say" id="swStatus">Noch nicht geprüft.</p>
+          <button class="btn" id="btnPrescan" disabled title="Claude schaut auf bis zu 4 Seiten und erkennt Merkmale">Claude schauen lassen</button>
+          <label class="field">Modell dafür <select class="sel" id="selPrescanModel"></select></label>
+          <label class="check"><input type="checkbox" id="chkAutoPrescan"> bei jeder neuen PDF von selbst</label>
+        </details>
       </div>
     </section>
 
@@ -204,7 +226,7 @@
     <section class="side" data-side="claude">
       <header><h2>Claude prüfen lassen</h2><button class="btn icon" data-shut aria-label="Schließen"><svg class="i" aria-hidden="true"><use href="#i-close"/></svg></button></header>
       <div class="side-body">
-        <p class="say">Claude vergleicht je System das Original mit den erkannten Noten und meldet Abweichungen. Zu fehlerhaften Takten schlägt Claude eine Korrektur vor; geändert wird erst, wenn du sie bestätigst.</p>
+        <p class="say" data-once="claude">Claude vergleicht je System das Original mit den erkannten Noten und meldet Abweichungen. Zu fehlerhaften Takten schlägt Claude eine Korrektur vor; geändert wird erst, wenn du sie bestätigst.</p>
         <p class="say warn-box" id="claudeMissing" hidden><span id="claudeWhy"></span> <a href="#" id="claudeSetup">Einrichten</a></p>
         <div class="split"><button class="btn primary" id="btnCheckAll" disabled>Alle Seiten</button><button class="btn" id="btnCheckPage" disabled>Diese Seite</button></div>
         <button class="btn" id="btnFixAll" disabled title="Claude liest alle Takte mit offenem Befund neu und schlägt je Takt eine Korrektur vor">Nur Korrekturen vorschlagen</button>
@@ -220,7 +242,7 @@
     <section class="side" data-side="align">
       <header><h2>So wurde verglichen</h2><button class="btn icon" data-shut aria-label="Schließen"><svg class="i" aria-hidden="true"><use href="#i-close"/></svg></button></header>
       <div class="side-body">
-        <p class="say">Leggio legt jede erkannte Note auf die PDF und prüft, ob dort ein Kopf steht. Jeder Takt wird auf seine Länge geprüft. Das kostet nichts, und was nicht passt, steht in der Prüfliste.</p>
+        <p class="say" data-once="align">Leggio legt jede erkannte Note auf die PDF und prüft, ob dort ein Kopf steht. Jeder Takt wird auf seine Länge geprüft. Das kostet nichts, und was nicht passt, steht in der Prüfliste.</p>
         <div class="meta" id="alignMeta"></div>
       </div>
     </section>
@@ -230,12 +252,30 @@
       <div class="side-body skeleton" id="skeleton"></div>
     </section>
 
+    <section class="side" data-side="order">
+      <header><h2>Reihenfolge ändern</h2><button class="btn icon" data-shut aria-label="Schließen"><svg class="i" aria-hidden="true"><use href="#i-close"/></svg></button></header>
+      <div class="side-body order-edit">
+        <p class="say" data-once="order">Klick in den Noten auf den Takt, an dem das Zeichen steht, und schalte es hier ein oder aus.</p>
+        <div class="split bar-pick" role="group" aria-label="Takt">
+          <button class="btn icon" data-bar="-1" aria-label="Vorheriger Takt"><svg class="i" aria-hidden="true"><use href="#i-back"/></svg></button>
+          <label class="cell"><span>Takt</span><input type="text" id="inpBar" inputmode="numeric" autocomplete="off"></label>
+          <button class="btn icon" data-bar="1" aria-label="Nächster Takt"><svg class="i" aria-hidden="true"><use href="#i-next"/></svg></button>
+        </div>
+        <div id="signPick"></div>
+        <h3>So wird dann gespielt</h3>
+        <div id="orderNew"></div>
+        <h3>Zeichen im Stück</h3>
+        <div id="signList"></div>
+      </div>
+      <footer><button class="btn" id="btnSignUndo" title="Rückgängig (Strg+Z)">Rückgängig</button><button class="btn primary" data-sk="confirm">Fertig, so stimmt es</button></footer>
+    </section>
+
     <section class="side" data-side="files">
       <header><h2>Als Datei sichern</h2><button class="btn icon" data-shut aria-label="Schließen"><svg class="i" aria-hidden="true"><use href="#i-close"/></svg></button></header>
       <div class="side-body">
-        <button class="btn" id="btnDownload" disabled title="MusicXML herunterladen">MusicXML ↓</button>
+        <button class="btn" id="btnDownload" disabled title="MusicXML herunterladen">MusicXML</button>
         <p class="say">Die Noten für MuseScore und andere Programme.</p>
-        <button class="btn" id="btnReport" disabled title="Prüfbericht (JSON) herunterladen">Prüfbericht ↓</button>
+        <button class="btn" id="btnReport" disabled title="Prüfbericht (JSON) herunterladen">Prüfbericht</button>
         <p class="say">Alle Befunde und Korrekturen dieses Stücks, zum Nachsehen oder Weitergeben.</p>
       </div>
     </section>
@@ -254,14 +294,14 @@
         <h3>Tasten</h3>
         <dl class="keys">
           <div><dt><kbd>N</kbd></dt><dd>nächste Stelle</dd></div>
-          <div><dt><kbd>↵</kbd></dt><dd>Takt passt, oder Vorschlag übernehmen</dd></div>
+          <div><dt><kbd><svg class="i" aria-hidden="true"><use href="#i-enter"/></svg></kbd></dt><dd>Takt passt, oder Vorschlag übernehmen</dd></div>
           <div><dt><kbd>E</kbd></dt><dd>Takt bearbeiten</dd></div>
-          <div><dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Note eine Stufe höher oder tiefer</dd></div>
+          <div><dt><kbd><svg class="i" aria-hidden="true"><use href="#i-up"/></svg></kbd> <kbd><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></kbd></dt><dd>Note eine Stufe höher oder tiefer</dd></div>
           <div><dt><kbd>Entf</kbd></dt><dd>Note weg</dd></div>
           <div><dt><kbd>Esc</kbd></dt><dd>Auswahl aufheben</dd></div>
           <div><dt><kbd>B</kbd></dt><dd>Original und Erkennung im Wechsel</dd></div>
-          <div><dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>Seite blättern</dd></div>
-          <div><dt><kbd>Bild ↓</kbd></dt><dd>weiterscrollen</dd></div>
+          <div><dt><kbd><svg class="i" aria-hidden="true"><use href="#i-back"/></svg></kbd> <kbd><svg class="i" aria-hidden="true"><use href="#i-next"/></svg></kbd></dt><dd>Seite blättern</dd></div>
+          <div><dt><kbd>Bild ab</kbd></dt><dd>weiterscrollen</dd></div>
           <div><dt><kbd>Strg</kbd>+Rad</dt><dd>Zoom</dd></div>
         </dl>
       </div>
@@ -282,6 +322,7 @@
           <input type="text" id="inpAudiveris" placeholder="z. B. C:\Program Files\Audiveris\Audiveris.exe (leer = automatisch suchen)">
         </label>
         <p class="hint" id="audiverisHint"></p>
+        <label class="check"><input type="checkbox" id="chkTeach"> Erklärungen immer zeigen, nicht nur beim ersten Mal</label>
         <div class="stack row"><button class="btn primary" id="btnSaveSettings">Speichern</button><button class="btn" id="btnClearKey" hidden>Gespeicherten Schlüssel entfernen</button></div>
       </div>
     </div>
@@ -317,7 +358,7 @@
             <span class="grp" data-for="insert"><button class="btn" data-value="auto" title="Wert der Nachbarnoten übernehmen">wie daneben</button><button class="btn" data-ed="newGrace" title="Kleine Note ohne eigene Zeit, vor der nächsten">Vorschlagsnote</button><button class="btn" data-ed="newRest">Pause</button></span>
           </div>
           <div class="ed-line" id="edTools2">
-            <span class="joined"><button class="btn" data-alter="-2" title="Doppel-b" aria-label="Doppel-b">♭♭</button><button class="btn" data-alter="-1" title="b" aria-label="b">♭</button><button class="btn" data-alter="0" title="Auflöser, ohne Vorzeichen" aria-label="Auflöser, ohne Vorzeichen">♮</button><button class="btn" data-alter="1" title="Kreuz" aria-label="Kreuz">♯</button><button class="btn" data-alter="2" title="Doppelkreuz" aria-label="Doppelkreuz">𝄪</button></span>
+            <span class="joined"><button class="btn" data-alter="-2" title="Doppel-b" aria-label="Doppel-b"><svg class="n" aria-hidden="true"><use href="#n-flat2"/></svg></button><button class="btn" data-alter="-1" title="b" aria-label="b"><svg class="n" aria-hidden="true"><use href="#n-flat"/></svg></button><button class="btn" data-alter="0" title="Auflöser, ohne Vorzeichen" aria-label="Auflöser, ohne Vorzeichen"><svg class="n" aria-hidden="true"><use href="#n-natural"/></svg></button><button class="btn" data-alter="1" title="Kreuz" aria-label="Kreuz"><svg class="n" aria-hidden="true"><use href="#n-sharp"/></svg></button><button class="btn" data-alter="2" title="Doppelkreuz" aria-label="Doppelkreuz"><svg class="n" aria-hidden="true"><use href="#n-sharp2"/></svg></button></span>
             <span class="joined"><button class="btn" data-ed="up" title="Eine Stufe höher (↑)" aria-label="Eine Stufe höher"><svg class="i" aria-hidden="true"><use href="#i-up"/></svg></button><button class="btn" data-ed="down" title="Eine Stufe tiefer (↓)" aria-label="Eine Stufe tiefer"><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></button></span><span class="joined"><button class="btn" data-ed="octUp" title="Eine Oktave höher (Umschalt+↑)" aria-label="Eine Oktave höher"><span>Oktave</span><svg class="i" aria-hidden="true"><use href="#i-up"/></svg></button><button class="btn" data-ed="octDown" title="Eine Oktave tiefer (Umschalt+↓)" aria-label="Eine Oktave tiefer"><span>Oktave</span><svg class="i" aria-hidden="true"><use href="#i-down"/></svg></button></span><span class="joined"><button class="btn" data-ottava="1" title="8va: Auswahl klingt eine Oktave höher als gedruckt. Noch einmal nimmt die Linie weg">8va</button><button class="btn" data-ottava="-1" title="8vb: Auswahl klingt eine Oktave tiefer als gedruckt. Noch einmal nimmt die Linie weg">8vb</button></span>
             <button class="btn" data-ed="rest" title="Durch eine Pause ersetzen, die Zeit bleibt (0)">Zu Pause</button><button class="btn danger" data-ed="delete" title="Entfernen, der Rest rückt nach (Entf)">Löschen</button>
             <span class="ed-menu"><button class="btn" data-menu="clef" aria-expanded="false">Schlüssel</button><span class="ed-pop" hidden><button class="btn" data-back title="Zurück zu den Werkzeugen" aria-label="Zurück"><svg class="i" aria-hidden="true"><use href="#i-back"/></svg></button><small>Lesen als</small><button class="btn" data-clef="G">Violinschlüssel</button><button class="btn" data-clef="F">Bassschlüssel</button><small>Die Köpfe bleiben, die Töne ändern sich.</small></span></span>

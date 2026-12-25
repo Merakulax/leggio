@@ -30,6 +30,39 @@ const ACC = { 1: '♯', 2: '𝄪', '-1': '♭', '-2': '𝄫', 0: '♮' };
  *          edited?:Set<string>, focusMeasure?:number|null, lengths?:Map<number,string>, hiddenChecks?:boolean,
  *          bows?:{absent?:Array, extra?:Set<string>, fresh?:Set<string>}}} opts   bows: Vergleich mit der anderen Fassung (compareBows)
  */
+/**
+ * Wiederholungen, Klammern und Sprünge als Schilder über den Takten, für die Frage nach der Spielreihenfolge.
+ * @param {Array<{pm:object, last?:object, side:'start'|'end'|'span', text:string}>} signs
+ *   pm: Takt mit Kasten; last: letzter Takt einer Klammer auf demselben System
+ * @param {number} [px]  Pixel der Zeichenfläche je Bildschirmpixel, damit die Schrift nie zu klein wird
+ * @returns {Array<{measureIndex:number, x0:number, y0:number, x1:number, y1:number}>} Flächen zum Anklicken
+ */
+export function drawSigns(ctx, signs, px = 1) {
+  const hits = [], rows = new Map();
+  ctx.save();
+  for (const { pm, last = pm, side, text } of signs) {
+    const s = Math.max(pm.staves[0]?.spacing || 10, 9 * px), h = s * 2.1;
+    ctx.font = `600 ${Math.round(s * 1.35)}px "Instrument Sans", system-ui, sans-serif`;
+    const w = ctx.measureText(text).width + s * 1.4;
+    // Mehrere Schilder an einem Takt stehen übereinander
+    const row = rows.get(pm.measureIndex) || 0;
+    rows.set(pm.measureIndex, row + 1);
+    const y = Math.max(2, pm.box.top - h * (row + 1) - s * 0.35 * (row + 1));
+    const x = Math.max(2, Math.min(ctx.canvas.width - w - 2, side === 'end' ? pm.box.x1 - w : pm.box.x0));
+    ctx.strokeStyle = ctx.fillStyle = 'rgb(196, 122, 10)';
+    ctx.lineWidth = Math.max(3, s * 0.3);
+    if (side === 'span') { ctx.beginPath(); ctx.moveTo(pm.box.x0, pm.box.top); ctx.lineTo(last.box.x1, pm.box.top); ctx.stroke(); }
+    else line(ctx, side === 'end' ? pm.box.x1 : pm.box.x0, y + h / 2, side === 'end' ? pm.box.x1 : pm.box.x0, pm.box.bottom);
+    ctx.fillStyle = 'rgb(242, 181, 75)';
+    roundRect(ctx, x, y, w, h, s * 0.35); ctx.fill();
+    ctx.fillStyle = '#15120d'; ctx.textBaseline = 'middle';
+    ctx.fillText(text, x + s * 0.7, y + h / 2 + s * 0.05);
+    hits.push({ measureIndex: pm.measureIndex, x0: x, y0: y, x1: x + w, y1: y + h });
+  }
+  ctx.restore();
+  return hits;
+}
+
 export function drawOverlay(ctx, placed, opts = {}) {
   const alpha = opts.opacity ?? 0.75;
   ctx.save();

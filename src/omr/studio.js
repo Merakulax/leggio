@@ -2,26 +2,28 @@
 // Welcher Schritt und welche Haupttaste dran sind, steht in steps.js; hier stehen Texte und Wirkung.
 
 import { lang, locale, marked, said, tr, translatePage } from '../i18n.js';
-import { hashBytes } from '../annot/storage.js';
-import { extractMxl, parseMusicXML } from '../score/musicxml.js';
+import { hashBytes, loadAnnotationDoc, saveAnnotationDoc } from '../annot/storage.js';
+import { extractMxl, parseMusicXML, unfoldMeasureOrder } from '../score/musicxml.js';
 import { checkRhythm, lengthMark } from '../score/rhythmcheck.js';
-import { buildSkeleton, changesText } from '../score/skeleton.js';
+import { buildSkeleton, changesText, runText } from '../score/skeleton.js';
+import { BEAT_UNITS, defaultTempo, metronomeFromXml, parseUnitKey, tempoFromText, unitGlyph, unitKey, unitName } from '../score/tempo.js';
 import { isMidi } from '../score/midifile.js';
 import { midiToMusicXML } from '../score/writer.js';
 import { analyzePage, toGray } from './staffdetect.js';
 import { extractNotes, measureToText, noteLabel, noteSign } from './notes.js';
 import { assignMeasures, layoutNotes, refineAssignment } from './geometry.js';
 import { assessMeasures } from './suspicion.js';
-import { drawOverlay, hitTest } from './overlay.js';
+import { drawOverlay, drawSigns, hitTest } from './overlay.js';
 import { applyEdits, shiftStep } from './edit.js';
 import { createEditor } from './editor.js';
 import { idsOf, tag } from './readingedit.js';
 import { compareBows, describeSlurs, slursOf, writeSlurs } from './bows.js';
 import { gatherFacts, readMarks } from './editfacts.js';
 import { writeClefs } from './clefmarks.js';
+import { JUMPS, looseSigns, printedJumps, signsOf, writeSigns, writeTempo } from './signs.js';
 import { proposalsHtml } from './proposalexport.js';
 import { rhythmStrip } from './rhythmstrip.js';
-import { applyCorrection, assess, changedNoteIds, completeTuplets, currentReading, describeDiff, diffReadings, fingerprint, onsets, trust } from './correct.js';
+import { applyCorrection, assess, changedNoteIds, completeTuplets, currentReading, describeDiff, diffReadings, fingerprint, onsets, trust, VALUE_NAME } from './correct.js';
 import { readingToText, validateReading } from '../score/takt.js';
 import { transcriptionToMusicXML } from './transcription.js';
 import { getEntry, putEntry } from './store.js';
@@ -61,6 +63,8 @@ const S = {
   readDiff: [],         // comparePrintReadings: je Takt { same, lines } oder null (nicht lesbar)
   rhythm: null,         // checkRhythm: Taktlängen je Takt
   suspicion: [],        // assessMeasures: Fehlerverdacht je Takt
+  score: null,          // parseMusicXML: Takte mit Wiederholungen und Sprüngen, Spielreihenfolge
+  tempoText: '',        // Text der ersten Notenseite, für eine gedruckte Metronomangabe (pages[].texts: Textstücke mit Lage)
   skeleton: null,       // buildSkeleton: Taktgerüst (Takte, Taktart, Tonart, Wiederholungen, Systeme)
   skeletonConfirmed: null, // { signature, at } – von Hand bestätigtes Gerüst
   issues: [],           // siehe makeIssue
@@ -134,13 +138,34 @@ function goStep(n) {
   // Zum Prüfen müssen die Köpfe zu erkennen sein: Seitenbreite, solange niemand selbst gezoomt hat
   if (n === 3 && from !== 3 && !S.zoomed && S.zoom === 1) S.zoom = 'width';
   if (n !== 3) { stopBlink(); S.selected = null; S.selIssue = null; }
+  // Übernehmen: Zur Frage nach der Reihenfolge gehört die Seite, auf der das erste Zeichen steht
+  if (n === 4 && from !== 4) {
+    takePrintedTempo();
+    renderTempo();
+    const first = S.placed.find((p) => p.measureIndex === S.skeleton?.marks[0]?.measureIndex);
+    if (first?.page && first.page !== S.page) showPage(first.page);
+    if (first) requestAnimationFrame(() => scrollToMeasure(first));
+  }
   renderSteps(); renderIssues(); updateInspector(); layoutPage(); draw();
 }
 
 /** Rechts etwas aufklappen oder (noch einmal gedrückt, Esc, Kreuz) wieder zu. */
 function openSide(name) {
+  const was = S.side;
   S.side = S.side === name ? '' : name;
+  if (S.side) learned(`side.${S.side}`);
+  if (S.side === 'order') openOrder(); else if (was === 'order') S.selected = null;
   renderSteps();
+  if (S.step === 4) draw();
+}
+
+/** Erklärungen stehen nur da, bis man etwas einmal benutzt hat; danach sind sie beim nächsten Öffnen weg. */
+const stored = (k, other) => { try { return JSON.parse(localStorage.getItem(k)) ?? other; } catch { return other; } };
+const knownBefore = new Set(stored('leggio.ws.seen', []));
+const isNew = (key) => stored('leggio.ws.teach', false) || !knownBefore.has(key);
+function learned(key) {
+  const all = new Set(stored('leggio.ws.seen', []));
+  if (!all.has(key)) localStorage.setItem('leggio.ws.seen', JSON.stringify([...all, key]));
 }
 
 /** Takte, die sich ohne KI nach der PDF korrigieren lassen. */
@@ -162,7 +187,7 @@ const MAIN = {
   toApply: () => [tr('Weiter: Übernehmen'), () => goStep(4)],
   finish: () => [tr('In Leggio öffnen'), finish, tr('Speichern und in Leggio öffnen')],
 };
-let runMain = null;
+let runMain = null, mainKey = '';
 
 function renderSteps() {
   const st = stand(), bars = printBars(), proposals = openProposals().length;
@@ -181,7 +206,7 @@ function renderSteps() {
   // Haupttaste
   const act = mainAction({ ...st, handwriting: $('#selStyle').value === 'jazz', printBars: bars, proposals });
   const [text, run, title = '', off = false, key = ''] = MAIN[act](act === 'printFix' ? bars : proposals);
-  runMain = run;
+  runMain = run; mainKey = act;
   $('#mainText').textContent = text; $('#mainKbd').textContent = key;
   $('#btnMain').title = title;
   $('#btnMain').disabled = S.busy || off;
@@ -191,7 +216,7 @@ function renderSteps() {
   $('#btnOmr').hidden = act === 'recognize';
   $('#btnOmr').textContent = st.score ? tr('Neu erkennen') : tr('Trotzdem mit Audiveris erkennen');
   $('#btnTranscribe').hidden = act === 'transcribe';
-  $('#srcSay').textContent = st.score && S.status && !S.status.audiveris.found ? tr('Audiveris nicht gefunden (siehe Einstellungen)') : st.score || S.recognizing ? '' : act === 'transcribe' ? tr('An Handschrift scheitert Audiveris oft. Claude liest jedes System als Bild, das kostet je Seite einige Cent.') : tr('Audiveris liest die Noten auf diesem Rechner. Das kostet nichts und dauert je Seite 10 bis 60 Sekunden.');
+  $('#srcSay').textContent = st.score && S.status && !S.status.audiveris.found ? tr('Audiveris nicht gefunden (siehe Einstellungen)') : st.score || S.recognizing || (act === 'recognize' && !isNew('recognize')) ? '' : act === 'transcribe' ? tr('An Handschrift scheitert Audiveris oft. Claude liest jedes System als Bild, das kostet je Seite einige Cent.') : tr('Audiveris liest die Noten auf diesem Rechner. Das kostet nichts und dauert je Seite 10 bis 60 Sekunden.');
   $('#btnOverview').hidden = !proposals || act === 'overview';
   $('#btnOverview').textContent = proposals === 1 ? tr('Vorschlag in der Übersicht') : tr`Alle ${proposals} Vorschläge ansehen`;
   // Prüfen: wie viel noch offen ist und was jetzt hilft
@@ -199,22 +224,52 @@ function renderSteps() {
   $('#todoText').textContent = st.open === 1 ? tr('Stelle offen') : tr('Stellen offen');
   const auto = new Set(S.corrections.filter((c) => c.how === 'von selbst').map((c) => c.measureIndex)).size;
   const byItself = !auto ? '' : `${auto === 1 ? tr('1 Takt ist schon nach der PDF berichtigt, ohne KI.') : tr`${auto} Takte sind schon nach der PDF berichtigt, ohne KI.`} `;
+  const teach = (text) => (isNew(act) ? text : ''); // was Leggio getan hat, steht immer da, die Anleitung nur beim ersten Mal
   $('#todoSay').textContent = {
-    printFix: tr('Am besten zuerst: Leggio liest diese Takte direkt aus der PDF. Kostenlos, ohne KI. Was du von Hand geändert hast, bleibt.'),
-    overview: tr('Claude hat Korrekturen vorgeschlagen. Geändert wird erst, was du bestätigst.'),
-    nextIssue: byItself + tr('Geh sie einzeln durch. Rechts steht, was auffällt, im Blatt ist der Takt umrandet.'),
+    printFix: teach(tr('Am besten zuerst: Leggio liest diese Takte direkt aus der PDF. Kostenlos, ohne KI. Was du von Hand geändert hast, bleibt.')),
+    overview: teach(tr('Claude hat Korrekturen vorgeschlagen. Geändert wird erst, was du bestätigst.')),
+    nextIssue: byItself + teach(tr('Geh sie einzeln durch. Rechts steht, was auffällt, im Blatt ist der Takt umrandet.')),
     toApply: byItself + tr('Nichts mehr offen. Du kannst übernehmen.'),
   }[act] || '';
+  $('#todoSay').hidden = !$('#todoSay').textContent;
+  for (const p of $$('[data-once]')) p.hidden = !isNew(`side.${p.dataset.once}`);
   // Übernehmen: offene Stellen halten niemanden auf, sollen aber nicht untergehen
   $('#stillOpen').hidden = !st.open;
   $('#stillOpen').innerHTML = `${st.open === 1 ? tr('1 Stelle ist noch offen.') : tr`${st.open} Stellen sind noch offen.`} <a href="#" data-go="3">${tr('Zurück zum Prüfen')}</a>`;
 }
 
-$('#btnMain').onclick = () => runMain?.();
+$('#btnMain').onclick = () => { learned(mainKey); runMain?.(); };
 $$('.go').forEach((b) => (b.onclick = () => goStep(+b.dataset.step)));
 $$('[data-open]').forEach((b) => (b.onclick = () => openSide(b.dataset.open)));
 $$('[data-shut]').forEach((b) => (b.onclick = () => openSide('')));
 $('#stillOpen').addEventListener('click', (e) => { if (e.target.closest('[data-go]')) { e.preventDefault(); goStep(3); } });
+
+// ---------------------------------------------------------------------------------------------
+// Laufanzeige: Was gerade läuft, steht groß oben in der Leiste. Die Uhr zählt selbst, sie hängt nicht an der Antwort vom Server.
+
+let runTimer = null, runSince = 0;
+function startRun(step, what) {
+  document.body.dataset.run = step;
+  $('#run').hidden = false;
+  $('#runWhat').textContent = what;
+  runPart('', 0, 1);
+  runSince = performance.now();
+  clearInterval(runTimer);
+  const tick = () => { const s = Math.floor((performance.now() - runSince) / 1000); $('#runClock').textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+  tick(); runTimer = setInterval(tick, 250);
+  $('.p-body').scrollTop = 0;
+}
+/** Wie weit: Text, fertiger Anteil und der Anteil, der gerade in Arbeit ist (0 bis 1). */
+function runPart(text, done, now = 0) {
+  $('#runPart').textContent = text;
+  $('#runDone').style.width = `${100 * done}%`;
+  $('#runNow').style.width = `${100 * Math.min(now, 1 - done)}%`;
+}
+function endRun() {
+  clearInterval(runTimer);
+  $('#run').hidden = true;
+  delete document.body.dataset.run;
+}
 
 function stem(name) { return String(name || tr('Noten')).replace(/\.[^.]+$/, ''); }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -262,7 +317,7 @@ async function refreshStatus() {
 }
 
 function fillSelects() {
-  const styles = S.status?.styles || { engraved: tr('Gestochener Notensatz'), scan: tr('Älterer Scan'), jazz: tr('Real-Book-/Handschrift-Stil') };
+  const styles = S.status?.styles || { engraved: 'Sauberer Druck', scan: 'Scan oder Kopie', jazz: 'Handschrift, Real Book' };
   const models = S.status?.models || { [DEFAULT_MODEL]: 'Sonnet 5.6' };
   const ss = $('#selStyle'), sm = $('#selModel');
   const keepS = ss.value || localStorage.getItem('leggio.ws.style') || 'engraved';
@@ -294,6 +349,8 @@ $('#selFixModel').addEventListener('change', (e) => localStorage.setItem('leggio
 $('#selEffort').addEventListener('change', (e) => localStorage.setItem('leggio.ws.effort', e.target.value));
 $('#chkAutoFix').addEventListener('change', (e) => localStorage.setItem('leggio.ws.autoFix', e.target.checked ? '1' : '0'));
 $('#selPrescanModel').addEventListener('change', (e) => localStorage.setItem('leggio.ws.prescanModel', e.target.value));
+$('#chkTeach').checked = stored('leggio.ws.teach', false);
+$('#chkTeach').addEventListener('change', (e) => { localStorage.setItem('leggio.ws.teach', JSON.stringify(e.target.checked)); renderSteps(); });
 $('#chkAutoPrescan').addEventListener('change', (e) => localStorage.setItem('leggio.ws.autoPrescan', e.target.checked ? '1' : '0'));
 $('#claudeSetup').onclick = (e) => { e.preventDefault(); $('#btnSettings').click(); };
 $('#btnSettings').onclick = () => {
@@ -385,6 +442,7 @@ function currentSwitches() {
   return Object.fromEntries(Object.entries(eff).map(([k, v]) => [k, v.value]));
 }
 
+let scanFold = '';
 function renderSwitches() {
   const catalog = S.status?.switches;
   const list = $('#swList');
@@ -408,6 +466,9 @@ function renderSwitches() {
   $('#btnSwReset').hidden = !Object.keys(S.prescan.overrides).length;
   const st = $('#swStatus');
   const p = S.prescan;
+  // Hat Claude schon geschaut, stehen die Vorschläge oben an den Häkchen; dann ist hier nichts mehr zu tun
+  if (scanFold !== p.state) { scanFold = p.state; $('#swScan').open = p.state !== 'done'; }
+  $('#btnPrescan').textContent = p.result ? tr('Noch einmal schauen lassen') : tr('Claude schauen lassen');
   if (p.state === 'running') st.textContent = $('#swSum').textContent = tr('Claude schaut auf die Seiten …');
   else if (p.state === 'error') st.innerHTML = `<span class="bad">${esc(p.error)}</span>`;
   else if (p.result) {
@@ -488,7 +549,7 @@ async function openPdf(file) {
     S.pdf = { name: file.name, hash: await hashBytes(bytes), bytes, doc };
     S.prescan = { state: 'idle', result: null, suggested: null, overrides: {}, error: '' }; // Schalter der vorigen PDF nicht stehen lassen
     renderSwitches();
-    S.pages = [];
+    S.pages = []; S.tempoText = '';
     $('#wsFile').textContent = stem(file.name); $('#wsFile').title = file.name;
     goStep(1); $('#pdfSay').hidden = true;
     document.body.dataset.stage = 'pdf';
@@ -506,10 +567,12 @@ async function openPdf(file) {
       const id = ctx.getImageData(0, 0, canvas.width, canvas.height);
       const gray = { data: toGray(id.data, canvas.width, canvas.height), width: canvas.width, height: canvas.height };
       const analysis = analyzePage(gray);
+      const texts = await textsOf(page, vp);
+      if (!S.tempoText && analysis.systems.length) S.tempoText = texts.map((t) => t.text + (t.eol ? '\n' : '')).join('') || ' ';
       // Nur das Graubild behalten (1 Byte/Pixel); die Anzeige wird bei Bedarf daraus gezeichnet.
       let glyphs = [];
       try { glyphs = await readPageGlyphs(page, vp, (await loadPdfjs()).OPS); } catch (e) { console.warn('Notenzeichen aus der PDF:', e); }
-      S.pages.push({ num: p, width: canvas.width, height: canvas.height, gray, analysis, glyphs });
+      S.pages.push({ num: p, width: canvas.width, height: canvas.height, gray, analysis, glyphs, texts });
       canvas.width = canvas.height = 0;
       page.cleanup();
       meta.querySelector('i').style.width = `${(100 * p) / doc.numPages}%`;
@@ -548,9 +611,20 @@ async function openPdf(file) {
   }
 }
 
+/** Textstücke einer Seite, x und y sind die Mitte in Pixeln der Seitenanalyse. */
+async function textsOf(page, vp) {
+  try {
+    const { items } = await page.getTextContent();
+    return items.filter((t) => t.str !== undefined).map((t) => {
+      const [x, y] = vp.convertToViewportPoint(t.transform[4] + t.width / 2, t.transform[5] + t.height / 2);
+      return { text: t.str, x, y, eol: t.hasEOL };
+    });
+  } catch (e) { console.warn('Text der PDF:', e); return []; }
+}
+
 function resetScore() {
   S.xmlText = null; S.extracted = null; S.assignment = null; S.placed = [];
-  S.print = null; S.reads = []; S.readDiff = []; S.rhythm = null; S.skeleton = null; S.skeletonConfirmed = null; S.skeletonError = ''; S.kiReviewed = new Set();
+  S.print = null; S.reads = []; S.readDiff = []; S.rhythm = null; S.skeleton = null; S.skeletonConfirmed = null; S.skeletonError = ''; S.score = null; S.kiReviewed = new Set();
   S.proposals = new Map(); S.fixNotes = new Map(); S.corrections = []; S.fixFailed = 0; evalCache.clear();
   S.issues = []; S.claudeIssues = []; S.issueState = new Map(); S.edited = new Set(); S.reviewed = new Set();
   S.boxEdits = { ignore: new Set(), merge: new Set() }; S.undo = []; S.selected = null; S.selIssue = null;
@@ -608,11 +682,12 @@ async function recognize() {
   S.busy = S.recognizing = true; updateButtons();
   const log = $('#omrLog');
   $('#btnLog').hidden = false; log.textContent = tr('Starte Audiveris …');
-  $('#srcMeta').innerHTML = tr('Audiveris läuft (ca. 10–60 s pro Seite) …');
+  $('#srcMeta').innerHTML = sourceLine();
+  startRun(2, tr('Audiveris liest die Noten'));
   try {
     const style = $('#selStyle').value;
     if (S.prescan.state === 'running') {
-      $('#srcMeta').textContent = tr('Warte auf den Vorabscan …');
+      runPart(tr('Vorher schaut Claude kurz auf die Seiten.'), 0, 1);
       while (S.prescan.state === 'running') await sleep(300);
     }
     const switches = S.status?.switches ? currentSwitches() : null;
@@ -620,20 +695,21 @@ async function recognize() {
     const { job } = await api(`/api/omr?${q}`, { method: 'POST', body: S.pdf.bytes });
     const cancel = $('#btnOmrCancel');
     cancel.hidden = false;
+    runPart(tr('Startet …'), 0, 1);
     cancel.onclick = () => { cancel.disabled = true; api(`/api/omr/${job}`, { method: 'DELETE' }).catch(() => {}); };
     for (;;) {
       await sleep(1500);
       let st;
       try { st = await api(`/api/omr/${job}`); } catch (e) {
         // Verbindung weg: Audiveris läuft vielleicht weiter, also dranbleiben, bis der Server antwortet oder jemand abbricht
-        if (e.offline && !cancel.disabled) { $('#srcMeta').textContent = tr('Keine Verbindung zum Leggio-Server. Die Erkennung läuft vielleicht noch, diese Seite fragt weiter nach.'); continue; }
+        if (e.offline && !cancel.disabled) { $('#runPart').textContent = tr('Keine Verbindung zum Leggio-Server. Die Erkennung läuft vielleicht noch, diese Seite fragt weiter nach.'); continue; }
         if (e.status === 404) throw new Error(S.extracted ? tr('Leggio wurde neu gestartet, die Erkennung ist dabei abgebrochen. Bitte noch einmal erkennen. Dein bisheriger Stand ist noch da.') : tr('Leggio wurde neu gestartet, die Erkennung ist dabei abgebrochen. Bitte noch einmal erkennen.'));
         throw e.offline ? new Error(tr('Abgebrochen')) : e;
       }
       log.textContent = st.log.map(said).join('\n');
       log.scrollTop = log.scrollHeight;
-      const seconds = Number(st.seconds) || 0;
-      $('#srcMeta').textContent = st.sheet ? tr`Audiveris läuft … ${seconds} s, Seite ${st.sheet} von ${S.pages.length}` : tr`Audiveris läuft … ${seconds} s`;
+      const n = Math.max(S.pages.length, st.sheet || 1);
+      if (st.sheet) runPart(tr`Seite ${st.sheet} von ${n}`, (st.sheet - 1) / n, 1 / n);
       if (st.state === 'done') { setXml(st.results[0].musicxml, 'audiveris', st.results[0].name); break; }
       if (st.state === 'error') throw new Error(st.error);
     }
@@ -642,7 +718,7 @@ async function recognize() {
     toast(said(e), { error: true, ms: 7000 });
   } finally {
     $('#btnOmrCancel').hidden = true; $('#btnOmrCancel').disabled = false;
-    S.recognizing = false; idle();
+    S.recognizing = false; endRun(); idle();
   }
 }
 
@@ -658,10 +734,11 @@ async function transcribe() {
   S.busy = S.recognizing = true; updateButtons();
   const results = [];
   let hints = {};
+  startRun(2, tr('Claude schreibt die Noten ab'));
   try {
     for (let k = 0; k < systems.length; k++) {
       const { page, sys } = systems[k];
-      $('#srcMeta').innerHTML = tr`KI schreibt ab … System ${k + 1} von ${systems.length}`;
+      runPart(tr`System ${k + 1} von ${systems.length}`, k / systems.length, 1 / systems.length);
       const crop = cropSystem(S.pages[page - 1], sys, { overlay: false });
       const r = await api('/api/transcribe', { method: 'POST', json: { image: crop.dataUrl, style: $('#selStyle').value, model, effort: $('#selEffort').value, hints } });
       addUsage(r);
@@ -677,7 +754,7 @@ async function transcribe() {
     showSourceError(e);
     toast(said(e), { error: true, ms: 7000 });
   } finally {
-    S.recognizing = false; idle();
+    S.recognizing = false; endRun(); idle();
   }
 }
 
@@ -685,7 +762,7 @@ function confirmCost(text) { return window.confirm(text); }
 /** Neue Noten ersetzen den ganzen Stand. Steckt schon Arbeit darin, vorher fragen. */
 function mayReplace() {
   const own = [...S.edited].some((id) => lastChange(+id.split(':')[0])?.how !== 'von selbst'); // was Leggio selbst berichtigt hat, kommt beim Erkennen wieder
-  const work = own || S.corrections.some((c) => c.how !== 'von selbst') || S.reviewed.size || S.issueState.size || S.boxEdits.ignore.size || S.boxEdits.merge.size;
+  const work = own || S.corrections.some((c) => c.how !== 'von selbst') || S.reviewed.size || S.issueState.size || S.boxEdits.ignore.size || S.boxEdits.merge.size || S.skeletonConfirmed;
   return !(S.extracted && work) || window.confirm(tr('Dieses Stück hast du schon geprüft oder korrigiert. Neue Noten ersetzen den alten Stand samt deinen Korrekturen, sobald sie fertig sind. Fortfahren?'));
 }
 
@@ -764,7 +841,7 @@ function recompute() {
   try { S.rhythm = checkRhythm(S.xmlText); } catch (e) { S.rhythm = null; console.warn('Taktlängen-Prüfung:', e); }
   readFromPrint();
   try { S.suspicion = assessMeasures(S.extracted, S.rhythm, S.adjPages, images, S.placed); } catch (e) { S.suspicion = []; console.warn('Fehlerverdacht:', e); }
-  try { S.skeleton = buildSkeleton(parseMusicXML(S.xmlText), S.extracted, S.assignment, { rhythm: S.rhythm }); S.skeletonError = ''; } catch (e) { S.skeleton = null; S.skeletonError = said(e); console.warn('Taktgerüst:', e); }
+  readSkeleton();
   const counts = { ok: 0, weak: 0, suspect: 0, missing: 0 };
   let notesOk = 0, notesAll = 0;
   for (const pm of S.placed) {
@@ -783,9 +860,13 @@ function recompute() {
     tr`Seitenzuordnung: ${esc(S.assignment.pageMap.map((p) => tr`S.${p.page} ab T.${S.extracted.measures[p.firstMeasureIndex]?.number ?? p.firstMeasureIndex + 1}`).join(', '))}`,
   ].map((l) => `<p>${l}</p>`).join('');
   rebuildIssues();
-  renderSkeleton();
+  renderSkeleton(); renderTempo();
   draw();
   console.debug(`Abgleich in ${Math.round(performance.now() - t0)} ms`);
+}
+
+function readSkeleton() {
+  try { S.score = parseMusicXML(S.xmlText); S.skeleton = buildSkeleton(S.score, S.extracted, S.assignment, { rhythm: S.rhythm }); S.skeletonError = ''; } catch (e) { S.score = S.skeleton = null; S.skeletonError = said(e); console.warn('Taktgerüst:', e); }
 }
 
 /** Abgleich mit den Notenzeichen der PDF; null bei Scans, unbekannter Notenschrift oder unpassender Partitur. */
@@ -849,7 +930,6 @@ function renderSkeleton() {
   if (!sk) {
     setHtml(el, S.xmlText ? `<p class="bad">${esc(S.skeletonError || tr('Unbekannter Fehler'))}</p>` : '');
     setHtml($('#orderAsk'), '');
-    $('#skSum').textContent = S.xmlText ? tr('nicht bestimmbar') : '';
     return;
   }
   const conf = S.skeletonConfirmed;
@@ -866,20 +946,51 @@ function renderSkeleton() {
     rows.push(li(`<details class="sk-sys"${S.skSystemsOpen ? ' open' : ''}><summary>${tr`Takte je System (${sk.systems.length} Systeme)`}</summary><ul class="sk-systems">${sk.systems.map((s) => `<li><a href="#" data-mi="${s.firstIndex}">${tr`S. ${s.page}, System ${s.system + 1}`}</a>: ${bars(s)} <span class="muted">(${s.count})</span></li>`).join('')}</ul></details>`));
   }
   if (sk.gaps.length) rows.push(li(`<span class="bad">${tr('Ohne Platz im PDF')}: ${sk.gaps.map((g) => `<a href="#" data-mi="${g.firstIndex}">${bars(g)}</a>`).join(', ')}</span>`));
-  const said3 = state === 'ok' ? `<span class="sk-ok">✓ ${tr('bestätigt')}</span>` : state === 'stale' ? `<span class="sk-stale">${tr('geändert – neu prüfen')}</span>` : '';
-  const reset = `<button class="btn quiet" data-sk="reset">${tr('Bestätigung zurücknehmen')}</button>`;
-  setHtml(el, `<p class="say">${tr('Mit dem Druck vergleichen: Taktzahl je System, Wiederholungszeichen, Volten, D.C./D.S. Davon hängt ab, wohin Leggio blättert.')}</p>
+  const said3 = state === 'ok' ? `<span class="sk-ok">${icon('check')} ${tr('bestätigt')}</span>` : state === 'stale' ? `<span class="sk-stale">${tr('geändert – neu prüfen')}</span>` : '';
+  setHtml(el, `<p class="say">${tr('Mit dem Druck vergleichen: Taktzahl je System, Wiederholungszeichen, Klammern, D.C./D.S. Davon hängt ab, wohin Leggio blättert.')}</p>
     <ul class="sk-list">${rows.join('')}</ul>
     ${said3 ? `<p>${said3}</p>` : ''}
-    ${state === 'ok' ? reset : `<button class="btn" data-sk="confirm">${tr('Stimmt mit dem Druck überein')}</button>`}
-    <p class="say">${tr('Wiederholungen lassen sich hier nicht ändern. Fehlt ein Zeichen, sichere die MusicXML, ergänze es zum Beispiel in MuseScore und lege die Datei über „Andere Wege“ wieder dazu.')}</p>`);
+    ${state === 'ok' ? `<button class="btn quiet" data-sk="reset">${tr('Bestätigung zurücknehmen')}</button>` : `<button class="btn" data-sk="confirm">${tr('Stimmt mit dem Druck überein')}</button>`}
+    <button class="btn" data-sk="change">${tr('Wiederholungen ändern')}</button>`);
   // Übrig bleibt im Schritt eine Frage: Spielt Leggio in der richtigen Reihenfolge?
-  $('#skSum').textContent = tr`${sk.measures} Takte, ${changesText(sk.timeSigs)}`;
   $('#orderAsk').classList.toggle('open', state !== 'ok');
-  setHtml($('#orderAsk'), `<p>${sk.marks.length ? tr('In dieser Reihenfolge blättert Leggio:') : tr('Leggio hat keine Wiederholungen gefunden und blättert einmal durch:')}</p>
-    <p class="bars">${esc(sk.order.text)}</p>
-    ${sk.marks.length ? `<ul class="marks">${sk.marks.map((m) => `<li><a href="#" data-mi="${m.measureIndex}">${esc(m.text)}</a></li>`).join('')}</ul>` : ''}
-    ${state === 'ok' ? `<p>${said3}</p>` : `<p><b>${tr('Stimmt das mit dem Druck überein?')}</b>${state === 'stale' ? `<br>${said3}` : ''}</p><button class="btn" data-sk="confirm">${tr('Ja, stimmt')}</button>`}`);
+  const words = state === 'ok' ? [] : missingJumps();
+  setHtml($('#orderAsk'), `<p class="ask">${tr('So wird gespielt')}</p>
+    ${sk.order.runs.length === 1 ? `<p>${tr`Einmal durch, Takt ${sk.order.runs[0].a} bis ${sk.order.runs[0].b}. Eine Wiederholung hat Leggio nicht gefunden.`}</p>` : runsHtml(sk.order.runs, 4)}
+    ${looseHtml()}
+    ${state === 'ok' ? `<div class="line">${said3}<button class="btn quiet" data-sk="change">${tr('Ändern')}</button></div>`
+    : words.length ? `<p>${tr('Im Druck steht auch:')} ${words.map((w) => `<a href="#" data-mi="${w.measureIndex}">${esc(tr`„${w.text}“ (Takt ${S.score.measures[w.measureIndex].number})`)}</a>`).join(', ')}. <b>${tr('Einbauen?')}</b></p>
+    <div class="split"><button class="btn" data-sk="words">${tr('Ja, einbauen')}</button><button class="btn" data-sk="change">${tr('Nein, ändern')}</button></div>`
+    : `<p class="ask">${tr('Stimmt das mit dem Druck?')}</p>
+    <div class="split"><button class="btn" data-sk="confirm">${tr('Ja, stimmt')}</button><button class="btn" data-sk="change">${tr('Nein, ändern')}</button></div>`}`);
+  if (S.side === 'order') renderOrder();
+}
+
+const icon = (name) => `<svg class="i" aria-hidden="true"><use href="#i-${name}"/></svg>`;
+const glyph = (name) => `<svg class="n" aria-hidden="true"><use href="#n-${name}"/></svg>`;
+
+/** Spielreihenfolge in Worten, ein Abschnitt je Zeile. Mehr als `most` Zeilen stehen nur auf der Seite „Reihenfolge ändern“. */
+function runsHtml(runs, most = Infinity) {
+  const shown = runs.length > most + 1 ? runs.slice(0, most) : runs, rest = runs.length - shown.length;
+  return `<ol class="runs">${shown.map((r) => `<li><a href="#" data-mi="${r.from}">${esc(runText(r))}</a></li>`).join('')}</ol>${rest ? `<a href="#" class="more" data-sk="change">${tr`und ${rest} weitere Abschnitte`}</a>` : ''}`;
+}
+
+/** Sprünge, die als Wort im Druck stehen, in den Noten aber fehlen. Ändern sie an der Reihenfolge nichts, zählen sie nicht. */
+function missingJumps() {
+  if (!S.score) return [];
+  const signs = signsOf(S.score), words = printedJumps(S.pages, S.placed).filter((w) => !signs[w.measureIndex][w.kind]);
+  if (!words.length) return [];
+  const trial = S.score.measures.map((m) => ({ ...m, jump: { ...m.jump } }));
+  for (const w of words) trial[w.measureIndex].jump[w.kind] = true;
+  return unfoldMeasureOrder(trial).join() === unfoldMeasureOrder(S.score.measures).join() ? [] : words;
+}
+
+/** Zeichen, denen das Gegenstück fehlt. */
+function looseHtml() {
+  if (!S.score) return '';
+  const n = (i) => S.score.measures[i].number;
+  const text = { noEnd: (i) => tr`Ab Takt ${n(i)} beginnt eine Wiederholung, ihr Ende fehlt noch.`, noEndingRepeat: (i) => tr`Zur Klammer in Takt ${n(i)} fehlt noch das Ende der Wiederholung.`, noSegno: () => tr('Für D.S. fehlt noch das Segno.'), noCoda: () => tr('Für „zur Coda“ fehlt noch die Coda.'), noReturn: () => tr('„Zur Coda“ gilt erst beim letzten Mal. Dafür fehlt noch eine Wiederholung, D.C. oder D.S.') };
+  return looseSigns(signsOf(S.score)).map((l) => `<p class="warn">${esc(text[l.kind](l.measureIndex))}</p>`).join('');
 }
 
 /** innerHTML nur ersetzen, wenn sich etwas ändert (Fokus und Scrollstand bleiben sonst erhalten). */
@@ -887,20 +998,173 @@ function setHtml(el, html) { if (el.dataset.html !== html) { el.innerHTML = html
 
 $('#skeleton').addEventListener('toggle', (e) => { if (e.target.matches?.('details.sk-sys')) S.skSystemsOpen = e.target.open; }, true);
 
-for (const id of ['#skeleton', '#orderAsk']) $(id).addEventListener('click', (e) => {
+for (const el of ['#skeleton', '#orderAsk', '.side[data-side="order"]']) $(el).addEventListener('click', (e) => {
   const a = e.target.closest('[data-mi]');
   if (a) {
     e.preventDefault();
     const mi = Number(a.dataset.mi);
     const pm = S.placed.find((p) => p.measureIndex === mi);
     showMeasure(mi, pm?.page);
+    if (S.side === 'order') renderOrder();
     return;
   }
   const act = e.target.closest('[data-sk]')?.dataset.sk;
-  if (act === 'confirm' && S.skeleton) S.skeletonConfirmed = { signature: S.skeleton.signature, at: new Date().toISOString() };
+  if (act === 'change') { e.preventDefault(); if (S.side !== 'order') openSide('order'); return; }
+  if (act === 'words') { const words = missingJumps(); changeSigns((signs) => { for (const w of words) signs[w.measureIndex][w.kind] = true; }); return; }
+  if (act === 'confirm' && S.skeleton) { S.skeletonConfirmed = { signature: S.skeleton.signature, at: new Date().toISOString() }; if (S.side === 'order') openSide(''); }
   if (act === 'reset') S.skeletonConfirmed = null;
   if (act) { renderSkeleton(); renderSteps(); saveSoon(); }
 });
+
+// ---------------------------------------------------------------------------------------------
+// Reihenfolge ändern: Takt wählen, Zeichen ein- oder ausschalten, das Ergebnis steht gleich darunter
+
+const SIGN = marked({ start: 'Wiederholung beginnt hier', end: 'Wiederholung endet hier', segno: 'Segno', coda: 'Coda', tocoda: 'zur Coda', fine: 'Fine', dacapo: 'D.C.', dalsegno: 'D.S.' });
+const SIGN_OF = { 'repeat-start': 'start', 'repeat-end': 'end' }; // Art im Taktgerüst → Feld in signs.js
+let orderFrom = 0, moreSigns = false; // Länge von S.undo beim Öffnen: „Rückgängig“ geht hier nicht weiter zurück
+
+function openOrder() {
+  orderFrom = S.undo.length;
+  // Gleich etwas Greifbares: der Takt mit dem ersten Zeichen, sonst der erste auf dieser Seite
+  if (!S.selected) S.selected = { measureIndex: S.skeleton?.marks[0]?.measureIndex ?? S.placed.find((p) => p.page === S.page && p.box)?.measureIndex ?? 0, noteId: null };
+  renderOrder();
+}
+
+function renderOrder() {
+  if (!S.score) return;
+  const mi = Math.min(S.selected?.measureIndex ?? 0, S.score.measures.length - 1), signs = signsOf(S.score), s = signs[mi];
+  if (document.activeElement !== $('#inpBar')) $('#inpBar').value = S.score.measures[mi].number;
+  $('#inpBar').style.width = `${Math.max(1, $('#inpBar').value.length)}ch`;
+  $('[data-bar="-1"]').disabled = mi < 1; $('[data-bar="1"]').disabled = mi >= signs.length - 1;
+  const key = (k, on, label, cls = '') => `<button class="btn ${cls}" data-sign="${k}" aria-pressed="${!!on}">${label}</button>`;
+  const numbers = Array.from({ length: Math.max(3, ...signs.flatMap((x) => x.ending || [])) }, (_, k) => k + 1);
+  moreSigns ||= JUMPS.some((k) => s[k]);
+  setHtml($('#signPick'), `<div class="stack">
+      ${key('start', s.start, `${glyph('repeat-start')}${tr(SIGN.start)}`, 'sign')}
+      ${key('end', s.end, `${glyph('repeat-end')}${tr(SIGN.end)}`, 'sign')}
+    </div>
+    ${s.end && !s.ending ? `<div class="line"><span>${tr('Insgesamt gespielt')}</span><div class="split">${[2, 3, 4].map((n) => key(`times.${n}`, s.times === n, `${n}×`)).join('')}</div></div>` : ''}
+    <div class="line"><span>${tr('Klammer')}</span><div class="split">${numbers.map((n) => key(`ending.${n}`, s.ending?.includes(n), `${n}.`)).join('')}</div></div>
+    <details class="fold" id="signMore"${moreSigns ? ' open' : ''}><summary>${tr('Segno, Coda, D.C., D.S., Fine')}</summary><div class="six">${JUMPS.map((k) => key(k, s[k], tr(SIGN[k]))).join('')}</div></details>`);
+  setHtml($('#orderNew'), S.skeleton ? runsHtml(S.skeleton.order.runs) + looseHtml() : '');
+  const marks = S.skeleton?.marks || [];
+  setHtml($('#signList'), marks.length ? `<ul class="signs">${marks.map((m, k) => `<li><a href="#" data-mi="${m.measureIndex}">${esc(m.text)}</a><button class="btn icon quiet" data-drop="${k}" title="${tr('Dieses Zeichen entfernen')}" aria-label="${esc(tr`Entfernen: ${m.text}`)}">${icon('close')}</button></li>`).join('')}</ul>` : `<p class="say">${tr('Noch keine.')}</p>`);
+  $('#btnSignUndo').disabled = S.undo.length <= orderFrom;
+}
+
+/** Zeichen ändern. Die Noten bleiben, wie sie sind, neu gerechnet wird nur, was von der Reihenfolge abhängt. */
+function changeSigns(edit) {
+  if (S.busy) { toast(tr('Bitte warten, bis die laufende Erkennung/Prüfung fertig ist.')); return; }
+  const signs = signsOf(S.score);
+  edit(signs);
+  let xml;
+  try { xml = writeSigns(S.xmlText, signs); } catch (e) { toast(said(e), { error: true }); return; }
+  pushUndo();
+  S.xmlText = xml;
+  try { S.rhythm = checkRhythm(xml); } catch (e) { S.rhythm = null; console.warn('Taktlängen-Prüfung:', e); }
+  readSkeleton();
+  rebuildIssues(); renderSkeleton(); draw();
+  saveSoon();
+}
+
+$('#signPick').addEventListener('toggle', (e) => { if (e.target.id === 'signMore') moreSigns = e.target.open; }, true);
+$('#signPick').addEventListener('click', (e) => {
+  const key = e.target.closest('[data-sign]')?.dataset.sign;
+  if (!key) return;
+  const mi = S.selected?.measureIndex ?? 0, [k, n] = key.split('.');
+  changeSigns((signs) => {
+    const s = signs[mi];
+    if (k === 'times') s.times = +n;
+    else if (k === 'ending') {
+      const set = new Set(s.ending || []);
+      if (!set.delete(+n)) set.add(+n);
+      s.ending = set.size ? [...set].sort((a, b) => a - b) : null;
+    } else s[k] = !s[k];
+  });
+  $(`[data-sign="${key}"]`)?.focus({ preventScroll: true });
+});
+$('#signList').addEventListener('click', (e) => {
+  const m = S.skeleton?.marks[e.target.closest('[data-drop]')?.dataset.drop];
+  if (!m) return;
+  changeSigns((signs) => { if (m.kind === 'ending') for (let i = m.measureIndex; i <= m.last; i++) signs[i].ending = null; else signs[m.measureIndex][SIGN_OF[m.kind] || m.kind] = false; });
+});
+/** Takt wählen; er wird im Blatt umrandet und, wenn nötig, hergeholt. */
+function pickBar(mi) {
+  if (!S.score?.measures[mi]) return;
+  showMeasure(mi, S.placed.find((p) => p.measureIndex === mi)?.page);
+  renderOrder();
+}
+$$('[data-bar]').forEach((b) => (b.onclick = () => pickBar((S.selected?.measureIndex ?? 0) + Number(b.dataset.bar))));
+$('#inpBar').addEventListener('input', (e) => { const mi = S.score?.measures.findIndex((m) => String(m.number) === e.target.value.trim()) ?? -1; if (mi >= 0) pickBar(mi); });
+$('#inpBar').addEventListener('focus', (e) => e.target.select());
+$('#inpBar').addEventListener('blur', () => renderOrder());
+$('#inpBar').addEventListener('keydown', (e) => { if (e.key === 'Enter') e.target.blur(); });
+$('#btnSignUndo').onclick = undo;
+
+/** Die Zeichen dieser Seite als Schilder für das Blatt. */
+function signTags() {
+  const at = new Map(S.placed.filter((p) => p.page === S.page && p.box).map((p) => [p.measureIndex, p])), runs = S.skeleton.order.runs;
+  const text = {
+    'repeat-start': () => tr('Wiederholung ab hier'),
+    'repeat-end': (m) => { const k = runs.findIndex((r, i) => r.to === m.measureIndex && runs[i + 1]?.how === 'again'); return k < 0 ? tr('Wiederholung bis hier') : tr`zurück zu Takt ${runs[k + 1].a}`; },
+    ending: (m) => tr`${m.detail.split(':')[0].replaceAll(',', './')}. Klammer`,
+  };
+  return S.skeleton.marks.filter((m) => at.has(m.measureIndex)).map((m) => {
+    const pm = at.get(m.measureIndex);
+    let last = pm;
+    for (let i = m.measureIndex + 1; i <= (m.last ?? 0) && at.get(i)?.system === pm.system; i++) last = at.get(i);
+    return { pm, last, side: m.kind === 'ending' ? 'span' : ['repeat-end', 'fine', 'tocoda', 'dacapo', 'dalsegno'].includes(m.kind) ? 'end' : 'start', text: (text[m.kind] || (() => tr(SIGN[m.kind])))(m) };
+  });
+}
+
+// ---------------------------------------------------------------------------------------------
+// Tempo: steht es im Druck, übernimmt Leggio es, sonst trägt man es hier ein
+
+$('#selTempoUnit').innerHTML = BEAT_UNITS.map((u) => `<option value="${unitKey(u.beatUnit, u.dots)}">${esc(unitName(u.beatUnit, u.dots))}</option>`).join('');
+
+/** Stücktempo und woher es kommt, in der Reihenfolge der Spielansicht: selbst eingestellt, Noten, sonst geschätzt. */
+function pieceTempo() {
+  const own = loadAnnotationDoc(S.pdf.hash).tempo;
+  if (own) return { ...own, from: 'hand' };
+  const score = metronomeFromXml(S.xmlText);
+  if (score) return { ...score, from: 'score' };
+  const printed = tempoFromText(S.tempoText, S.score?.measures[0]?.timeSig);
+  if (printed) return { ...printed, from: 'pdf' };
+  return { ...defaultTempo(S.score, S.xmlText), from: /<sound\b[^>]*\btempo=/.test(S.xmlText) ? 'score' : 'guess' };
+}
+
+/** Audiveris liest die Metronomangabe oft nicht mit. Steht sie als Text in der PDF, kommt sie mit in die Noten. */
+function takePrintedTempo() {
+  if (!S.xmlText || S.busy) return;
+  const t = pieceTempo();
+  if (t.from !== 'pdf') return;
+  try { S.xmlText = writeTempo(S.xmlText, t); saveSoon({ beside: false }); } catch (e) { console.warn('Tempo:', e); }
+}
+
+function renderTempo() {
+  if (!S.xmlText) return;
+  const t = pieceTempo();
+  $('#selTempoUnit').value = unitKey(t.beatUnit, t.dots);
+  $('#tempoUnit').textContent = unitGlyph(t.beatUnit, t.dots);
+  if (document.activeElement !== $('#inpTempo')) $('#inpTempo').value = t.bpm;
+  $('#tempoFrom').textContent = { hand: tr('von dir'), score: tr('aus den Noten'), pdf: tr('aus der PDF'), guess: tr('nur geschätzt') }[t.from];
+  $('#tempoFrom').title = t.from === 'guess' ? tr('In den Noten steht keine Metronomangabe. Trag das Tempo hier ein.') : '';
+  $('#tempoFrom').classList.toggle('warn', t.from === 'guess');
+}
+
+function setTempo() {
+  const bpm = Number($('#inpTempo').value);
+  if (!S.xmlText || S.busy || !(bpm >= 10 && bpm <= 400)) { renderTempo(); return; }
+  const t = { bpm: Math.round(bpm * 10) / 10, ...parseUnitKey($('#selTempoUnit').value) };
+  try { S.xmlText = writeTempo(S.xmlText, t); } catch (e) { toast(said(e), { error: true }); return; }
+  // In der Spielansicht gewinnt das am Stück gemerkte Tempo; beide sollen dasselbe sagen
+  const doc = loadAnnotationDoc(S.pdf.hash, S.pdf.name);
+  doc.tempo = t;
+  saveAnnotationDoc(doc);
+  renderTempo(); renderSteps(); saveSoon();
+}
+$('#selTempoUnit').onchange = $('#inpTempo').onchange = setTempo;
+$('#inpTempo').addEventListener('keydown', (e) => { if (e.key === 'Enter') e.target.blur(); });
 
 // ---------------------------------------------------------------------------------------------
 // Prüfliste
@@ -1302,6 +1566,7 @@ function layoutPage(anchor = null) {
   $('#btnZoomFit').classList.toggle('active', S.zoom === 1);
   $('#btnZoomWidth').classList.toggle('active', S.zoom === 'width');
   $('#zoomInfo').textContent = S.zoom === 1 ? tr('ganze Seite') : S.zoom === 'width' ? tr('Seitenbreite') : `${Math.round((w / f.page) * 100)} %`; // 100 % = ganze Seite
+  if (S.step === 4) draw(); // die Schilder bleiben bei jedem Zoom lesbar groß
   if (rel) {
     wrap.scrollLeft = box.offsetLeft + rel.fx * w - anchor.x;
     wrap.scrollTop = box.offsetTop + rel.fy * (w / f.aspect) - anchor.y;
@@ -1342,6 +1607,7 @@ function pageStep(dir) {
 
 new ResizeObserver(() => layoutPage()).observe($('#canvasWrap'));
 
+let signHits = []; // Flächen der Schilder auf dem Blatt
 function draw() {
   const ov = $('#cvOverlay');
   const ctx = ov.getContext('2d');
@@ -1359,6 +1625,7 @@ function draw() {
   if (S.step !== 3) {
     const pm = S.placed.find((p) => p.measureIndex === S.selected?.measureIndex && p.page === S.page);
     if (pm) drawOverlay(ctx, [{ ...pm, notes: [] }], { focusMeasure: pm.measureIndex });
+    signHits = S.step === 4 && S.skeleton ? drawSigns(ctx, signTags(), ov.width / ($('#pageBox').clientWidth || ov.width)) : [];
     return;
   }
   drawOverlay(ctx, S.placed.filter((p) => p.page === S.page), {
@@ -1437,6 +1704,15 @@ $('#cvOverlay').addEventListener('click', (e) => {
   const x = ((e.clientX - r.left) / r.width) * e.target.width;
   const y = ((e.clientY - r.top) / r.height) * e.target.height;
   const hit = hitTest(S.placed.filter((p) => p.page === S.page), x, y);
+  // Beim Ändern der Reihenfolge wählt ein Klick den Takt; auf ein Schild getippt, geht das Ändern auf
+  const sign = S.step === 4 && signHits.find((h) => x >= h.x0 && x <= h.x1 && y >= h.y0 && y <= h.y1);
+  if (sign || (S.step === 4 && S.side === 'order')) {
+    const mi = sign ? sign.measureIndex : hit?.measure.measureIndex;
+    if (mi === undefined) return;
+    S.selected = { measureIndex: mi, noteId: null };
+    if (S.side === 'order') { renderOrder(); draw(); } else openSide('order');
+    return;
+  }
   if (hit && S.step !== 3) goStep(3); // wer in die Noten tippt, will sie prüfen
   S.selected = hit ? { measureIndex: hit.measure.measureIndex, noteId: hit.note?.id || null } : null;
   S.selIssue = null;
@@ -1445,7 +1721,7 @@ $('#cvOverlay').addEventListener('click', (e) => {
   draw();
 });
 
-$('#cvOverlay').addEventListener('dblclick', () => { if (S.selected) editMeasure(S.selected.measureIndex); });
+$('#cvOverlay').addEventListener('dblclick', () => { if (S.selected && S.step === 3) editMeasure(S.selected.measureIndex); });
 
 function selectedNote() {
   if (!S.selected?.noteId) return null;
@@ -1477,7 +1753,7 @@ function updateInspector() {
   const pm = S.placed.find((p) => p.measureIndex === S.selected.measureIndex);
   $('#inspTitle').textContent = !n ? tr`Takt ${m?.number}` : lang() === 'de' ? `${noteLabel(n.note)} (${noteSign(n.note)})` : noteSign(n.note);
   const checkTxt = { ok: tr('Kopf gefunden'), weak: tr('unsicher'), offstep: tr('eine Stufe daneben?'), nohead: tr('kein Kopf gefunden') }[n?.check] || '';
-  $('#inspInfo').textContent = n ? `${tr`Takt ${m.number}, Zeile ${n.staff + 1}`}, ${n.note.type || ''}${checkTxt ? ' · ' + checkTxt : ''}` : S.reviewed.has(S.selected.measureIndex) ? tr('geprüft') : '';
+  $('#inspInfo').textContent = n ? `${tr`Takt ${m.number}, Zeile ${n.staff + 1}`}${VALUE_NAME[n.note.type] ? ', ' + tr(VALUE_NAME[n.note.type]) : ''}${checkTxt ? ' · ' + checkTxt : ''}` : S.reviewed.has(S.selected.measureIndex) ? tr('geprüft') : '';
   $('#inspInfo').title = m ? measureToText(m, null, tr) : '';
   // Längen nur, wo sie nicht aufgehen; sonst stehen sie im Takt-Editor
   $('#inspStrip').innerHTML = m && lengthBad(S.rhythm?.measures[S.selected.measureIndex]) ? measureStrip(S.selected.measureIndex) : '';
@@ -1597,12 +1873,13 @@ function undo() {
 function stepBack() {
   const u = S.undo.pop();
   if (!u) return;
+  const before = S.xmlText;
   if (u.auto) S.autoOff = true;
   S.xmlText = u.xml; S.edited = u.edited; S.reviewed = u.reviewed; S.boxEdits = u.boxEdits;
   S.issueState = u.issueState; S.claudeIssues = u.claudeIssues;
   // Vorschläge, die erst nach diesem Schritt kamen, behalten (sie haben Geld gekostet); veraltete fallen in recompute weg
   for (const [mi, p] of S.proposals) if (p.at > u.at && !p.applied) u.proposals.set(mi, p);
-  const filed = S.corrections.length !== u.corrections.length;
+  const filed = S.xmlText !== before || S.corrections.length !== u.corrections.length;
   S.proposals = u.proposals; S.corrections = u.corrections;
   recompute(); updateInspector();
   if (filed) saveSoon();
@@ -1643,7 +1920,7 @@ window.addEventListener('keydown', (e) => {
       break;
     }
     case 'Escape': if (S.side) { openSide(''); break; } S.selected = null; S.selIssue = null; updateInspector(); renderIssues(); draw(); break;
-    case 'e': case 'E': if (S.selected) { e.preventDefault(); editMeasure(S.selected.measureIndex); } else if (S.placed?.length) toast(tr('Erst einen Takt anklicken, dann E drücken.')); break;
+    case 'e': case 'E': if (S.step !== 3) break; if (S.selected) { e.preventDefault(); editMeasure(S.selected.measureIndex); } else if (S.placed?.length) toast(tr('Erst einen Takt anklicken, dann E drücken.')); break;
     case 'b': case 'B': toggleBlink(); break;
     case 'l': case 'L': $('#chkLabels').checked = !$('#chkLabels').checked; draw(); break;
     case '0': setZoom(1); break;
@@ -1728,10 +2005,10 @@ async function runCheck(pageNums) {
   S.busy = true; updateButtons();
   const total = jobs.length;
   const checked = new Set(jobs.flatMap((j) => j.placed.map((p) => p.measureIndex)));
-  const progress = document.createElement('div');
-  $('#checkMeta').append(progress);
   const staffNames = Array.from({ length: S.extracted.staffCount }, (_, k) => `Zeile ${k + 1}`);
   let done = 0, failed = 0;
+  const show = () => runPart(tr`${done} von ${total} Systemen fertig` + failedText(failed), done / total, 2 / total); // zwei Anfragen laufen nebeneinander
+  startRun(3, tr('Claude vergleicht mit dem Druck')); show();
   // vorhandene KI-Meldungen dieser Systeme ersetzen
   const sysKey = (j) => `${j.pn}:${j.si}`;
   const keys = new Set(jobs.map(sysKey));
@@ -1753,12 +2030,12 @@ async function runCheck(pageNums) {
         if (/Schlüssel|Zugang|401/.test(e.message)) { jobs.length = 0; }
       }
       done++;
-      progress.textContent = tr`Geprüft: ${done} von ${total}` + failedText(failed);
+      show();
       rebuildIssues(); draw();
     }
   };
   try { await Promise.all([worker(), worker()]); } finally {
-    idle();
+    endRun(); idle();
     addUsage({ usage: {}, model });
     const fin = document.createElement('div');
     fin.textContent = `${tr`Fertig: ${done} Systeme geprüft`}${failedText(failed)}.`;
@@ -1971,9 +2248,10 @@ async function runProposals(list) {
   if (list.length > 3 && !confirmCost(tr`Korrekturen für ${list.length} Takte mit ${model} vorschlagen: geschätzt ${euro(est)}. Geändert wird erst, wenn du einen Vorschlag bestätigst. Fortfahren?`)) return;
   S.side = '';
   S.busy = true; updateButtons();
-  const status = $('#fixMeta'), total = list.length, queue = list.slice();
+  const total = list.length, queue = list.slice();
   let done = 0, failed = 0;
-  const show = () => { status.textContent = `${tr`Claude liest neu: ${done} von ${total} Takten`}${failedText(failed)} …`; };
+  const show = () => runPart((total === 1 ? '' : tr`${done} von ${total} Takten fertig`) + failedText(failed), done / total, 3 / total); // drei Anfragen laufen nebeneinander
+  startRun(3, total === 1 ? tr('Claude liest den Takt neu') : tr('Claude liest die Takte neu'));
   show(); renderIssues();
   const worker = async () => {
     while (queue.length) {
@@ -1988,7 +2266,7 @@ async function runProposals(list) {
   };
   try { await Promise.all([worker(), worker(), worker()]); } finally {
     S.fixFailed = failed;
-    idle();
+    endRun(); idle();
   }
   const first = S.issues.find((i) => i.proposal && i.state === 'open' && list.includes(i.measureIndex));
   if (first) focusIssue(first);

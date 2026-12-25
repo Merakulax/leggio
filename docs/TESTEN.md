@@ -132,11 +132,11 @@ Falls nicht: dort den Pfad zur `Audiveris.exe` (meist `C:\Program Files\Audiveri
 Bitte **drei Sorten** PDF testen, je eins:
 1. sauberer Verlagsdruck oder Notensatzprogramm,
 2. Scan (IMSLP oder Kopie),
-3. Real-Book- bzw. Handschrift-Stil („Was für Noten sind das?“ auf Real-Book stellen, dann bietet die gelbe Taste „Von Claude abschreiben lassen“ an).
+3. Real-Book- bzw. Handschrift-Stil („Was für Noten sind das?“ auf „Handschrift, Real Book“ stellen, dann bietet die gelbe Taste „Von Claude abschreiben lassen“ an).
 
 Ablauf: immer der gelben Taste nach. „Noten erkennen“ (10–60 s pro Seite) → „… Takte nach der PDF korrigieren“, wenn
 Leggio das anbietet → Prüfliste mit **N** durchgehen (Blinken mit **B**, Zoom mit −/+ bzw. Tasten W und 0) →
-freiwillig „Claude prüfen lassen“, „Diese Seite“ → „Weiter: Übernehmen“ → Spielreihenfolge mit dem Druck vergleichen →
+freiwillig „Claude prüfen lassen“, „Diese Seite“ → „Weiter: Übernehmen“ → Spielreihenfolge mit dem Druck vergleichen (falsch? „Nein, ändern“) → Tempo ansehen →
 „In Leggio öffnen“ → spielen. Danach liegt `<name>.musicxml` neben der PDF im
 Noten-Ordner, und im Regal steht jetzt „mit Noten“. Nachbessern: Stück öffnen → „Prüfen“.
 Von vorn: in Schritt 2 „Neu erkennen“.
