@@ -28,11 +28,13 @@ import { rhythmStrip } from './rhythmstrip.js';
 import { applyCorrection, assess, changedNoteIds, findNote, completeTuplets, currentReading, describeChanges, describeDiff, diffReadings, fingerprint, onsets, trust, VALUE_NAME } from './correct.js';
 import { readingToText, validateReading } from '../score/takt.js';
 import { transcriptionToMusicXML } from './transcription.js';
-import { getEntry, putEntry } from './store.js';
+import { getEntry, listEntries, putEntry } from './store.js';
 import { buildMeasureLayout } from '../score/layout.js';
-import { fetchLibraryFile, saveScoreBeside, rememberRecent } from '../library.js';
+import { fetchLibraryFile, saveNewFile, saveScoreBeside, rememberRecent } from '../library.js';
 import { loadPdfjs, openPdfDocument } from '../view/pdfjs.js';
-import { fontNameOf, isMusicFont, readPageGlyphs } from './pdfglyphs.js';
+import { pageTexts, readPageGlyphs } from './pdfglyphs.js';
+import { createPicker } from './picker.js';
+import { describePage, suggestStarts } from './pieces.js';
 import { readTempoSigns, writeTempoSigns } from './temposigns.js';
 import { applyPrint, comparePrint, systemGlyphs } from './printcheck.js';
 import { readHeads, writeHeads } from './printhead.js';
@@ -53,6 +55,7 @@ const PRICES = { 'claude-opus-5-6': [4, 20], 'claude-sonnet-5-6': [2, 10], 'clau
 const S = {
   status: null,
   pdf: null,            // { name, hash, bytes, doc }
+  starts: [],           // vermutete Stückanfänge (pieces.js); mehrere heißt: vielleicht nur eins davon einlesen
   pages: [],            // { num, canvas, gray, analysis }
   page: 1,
   step: 1,              // jetziger Schritt (steps.js)
@@ -131,7 +134,8 @@ async function api(path, { method = 'GET', json, body, headers = {} } = {}) {
 
 const STEP_NAME = marked({ 1: 'PDF', 2: 'Erkennen', 3: 'Prüfen', 4: 'Übernehmen' });
 const orderOk = () => !!S.skeleton && S.skeletonConfirmed?.signature === S.skeleton.signature;
-const stand = () => ({ step: S.step, pdf: !!S.pages.length, score: !!S.extracted, open: openIssues().length, order: orderOk(), saved: !!S.xmlText && S.savedXml === S.xmlText });
+const stand = () => ({ step: S.step, picking: picking(), pdf: !!S.pages.length, score: !!S.extracted, open: openIssues().length, order: orderOk(), saved: !!S.xmlText && S.savedXml === S.xmlText });
+const picking = () => document.body.dataset.stage === 'pick'; // wählt gerade ein Stück aus einer großen PDF
 const openIssues = () => S.issues.filter((i) => i.state === 'open');
 
 function goStep(n) {
@@ -195,6 +199,7 @@ function reader() {
 /** Beschriftung und Wirkung der Haupttaste. Welche dran ist, entscheidet mainAction. */
 const MAIN = {
   openPdf: () => [tr('PDF öffnen …'), pickPdf],
+  takePiece: () => [picker.taken() ? tr('Geholtes Stück öffnen') : tr('Dieses Stück einlesen'), takePiece, tr('Leggio legt das Stück als eigene PDF an. Die große PDF bleibt, wie sie ist.'), !picker.ready()],
   toRecognize: () => [tr('Weiter: Erkennen'), () => goStep(2)],
   recognize: () => [tr('Noten erkennen'), recognize, omrTitle(), !reader()],
   transcribe: () => [tr('Von Claude abschreiben lassen'), transcribe, tr('Claude liest jedes System als Bild. Vorher siehst du, was es ungefähr kostet.'), !S.status?.claude.sdk],
@@ -209,7 +214,7 @@ let runMain = null, mainKey = '';
 
 function renderSteps() {
   const st = stand(), bars = printBars(), proposals = openProposals().length;
-  const side = S.side || (S.step === 3 ? 'issues' : '');
+  const side = S.side || (S.step === 3 ? 'issues' : st.picking ? 'pieces' : '');
   document.body.dataset.side = side;
   for (const b of $$('[data-open]')) b.setAttribute('aria-expanded', b.dataset.open === side);
   const note = { 1: st.pdf ? (S.pages.length === 1 ? tr('1 Seite') : tr`${S.pages.length} Seiten`) : '', 3: st.score && st.open ? tr`${st.open} offen` : '' };
@@ -229,8 +234,13 @@ function renderSteps() {
   $('#btnMain').title = title;
   $('#btnMain').disabled = S.busy || off;
   // Was die Haupttaste gerade nicht anbietet, steht als stille Taste im Schritt
-  $('#btnPdf').hidden = !st.pdf;
-  $('#pdfSay').hidden = st.pdf;
+  $('#btnPdf').hidden = !st.pdf && !st.picking;
+  $('#pdfSay').hidden = st.pdf || st.picking;
+  const from = S.pdf?.origin; // aus einer großen PDF geholt: zurück zu ihr, falls Leggio sie noch erreicht
+  $('#btnPiece').hidden = !st.pdf || (from ? picker.band?.hash !== from.hash && !from.libPath : S.pages.length < 2 && S.starts.length < 2);
+  $('#btnPiece').textContent = from ? tr`Noch ein Stück aus „${stem(from.name)}“ holen` : tr('Nur ein Stück daraus einlesen …');
+  $('#many').hidden = st.score || S.recognizing || !!from || S.starts.length < 2;
+  $('#manySay').textContent = tr`In dieser PDF stehen vermutlich ${S.starts.length} Stücke.`;
   $('#btnOmr').hidden = act === 'recognize';
   $('#btnOmr').textContent = st.score ? tr('Neu erkennen') : reader() === 'homr' ? tr('Trotzdem mit homr erkennen') : tr('Trotzdem mit Audiveris erkennen');
   $('#btnTranscribe').hidden = act === 'transcribe';
@@ -577,7 +587,14 @@ $('#btnPrescan').onclick = () => runPrescan();
 // ---------------------------------------------------------------------------------------------
 // PDF laden und analysieren
 
-async function openPdf(file) {
+const PICK_FROM = 13; // so lange PDFs sind meist ein Band: erst fragen, welches Stück
+
+/**
+ * @param {File} file
+ * @param {{whole?:boolean, libPath?:string, fromBand?:boolean}} [o]  whole: nicht nach dem Stück fragen; libPath: Pfad im
+ *   Noten-Ordner; fromBand: Stück aus der offenen großen PDF, sie bleibt für das nächste Stück bereit
+ */
+async function openPdf(file, { whole = false, libPath, fromBand = false } = {}) {
   const bytes = new Uint8Array(await file.arrayBuffer());
   if (!(bytes[0] === 0x25 && bytes[1] === 0x50)) { toast(tr('Das ist keine PDF-Datei.'), { error: true }); return; }
   await saving; // eine eben bestätigte Korrektur erst fertig speichern
@@ -585,9 +602,16 @@ async function openPdf(file) {
   S.busy = true; updateButtons();
   try {
     const doc = await openPdfDocument(bytes, { fontExtraProperties: true }); // Schriftnamen für die Notenzeichen
-    S.pdf = { name: file.name, hash: await hashBytes(bytes), bytes, doc };
+    const hash = await hashBytes(bytes), saved = await getEntry(hash);
+    if (!fromBand) picker.close();
+    if (!whole && !saved?.xml && doc.numPages >= PICK_FROM) {
+      doc.loadingTask.destroy();
+      await pickFrom({ name: file.name, hash, bytes, libPath });
+      return;
+    }
+    S.pdf = { name: file.name, hash, bytes, doc, libPath, origin: saved?.origin };
     S.prescan = { state: 'idle', result: null, suggested: null, overrides: {}, error: '' }; // Schalter der vorigen PDF nicht stehen lassen
-    S.pages = []; $('#selReader').value = ''; // die Wahl gilt für ein Stück
+    S.pages = []; S.starts = []; $('#selReader').value = ''; // die Wahl gilt für ein Stück
     renderSwitches();
     S.tempoText = '';
     $('#wsFile').textContent = stem(file.name); $('#wsFile').title = file.name;
@@ -607,7 +631,7 @@ async function openPdf(file) {
       const id = ctx.getImageData(0, 0, canvas.width, canvas.height);
       const gray = { data: toGray(id.data, canvas.width, canvas.height), width: canvas.width, height: canvas.height };
       const analysis = analyzePage(gray);
-      const texts = await textsOf(page, vp);
+      const texts = await pageTexts(page, vp);
       if (!S.tempoText && analysis.systems.length) S.tempoText = texts.map((t) => t.text + (t.eol ? '\n' : '')).join('') || ' ';
       // Nur das Graubild behalten (1 Byte/Pixel); die Anzeige wird bei Bedarf daraus gezeichnet.
       let glyphs = [];
@@ -618,6 +642,7 @@ async function openPdf(file) {
       meta.querySelector('i').style.width = `${(100 * p) / doc.numPages}%`;
       if (p === 1) showPage(1);
     }
+    S.starts = suggestStarts(S.pages.map((p) => describePage(p.gray, p.analysis, p.texts)));
     doc.loadingTask.destroy(); // alles Nötige steckt jetzt in S.pages
     const sys = S.pages.reduce((a, p) => a + p.analysis.systems.length, 0);
     const meas = S.pages.reduce((a, p) => a + p.analysis.systems.reduce((b, s) => b + s.measures.length, 0), 0);
@@ -628,7 +653,6 @@ async function openPdf(file) {
     if (!loadPrescan() && $('#chkAutoPrescan').checked && sys > 0 && !hasPrintedNotes() && reader() !== 'homr') runPrescan({ auto: true });
     renderSwitches();
     // Gibt es schon einen geprüften Stand zu genau dieser PDF?
-    const saved = await getEntry(S.pdf.hash);
     if (saved?.xml) {
       S.reviewed = new Set(saved.review?.reviewed || []);
       S.edited = new Set(saved.review?.edited || []);
@@ -651,17 +675,66 @@ async function openPdf(file) {
   }
 }
 
-/** Textstücke einer Seite, x und y sind die Mitte in Pixeln der Seitenanalyse, x0 und x1 die Ränder, size die Schrifthöhe. */
-async function textsOf(page, vp) {
-  try {
-    const { items } = await page.getTextContent();
-    return items.filter((t) => t.str !== undefined).map((t) => {
-      const [x, y] = vp.convertToViewportPoint(t.transform[4] + t.width / 2, t.transform[5] + t.height / 2);
-      const half = (t.width * vp.scale) / 2;
-      return { text: t.str, x, y, x0: x - half, x1: x + half, size: t.height * vp.scale, music: isMusicFont(fontNameOf(page, t.fontName)), eol: t.hasEOL };
-    });
-  } catch (e) { console.warn('Text der PDF:', e); return []; }
+// Ein Stück aus einer großen PDF
+
+const picker = createPicker({ onChange: () => { if (picking()) renderSteps(); } });
+
+/** Große PDF zeigen und fragen, welches Stück daraus. `band`: { name, hash, bytes, libPath? } */
+async function pickFrom(band) {
+  S.pdf = null; S.pages = []; S.starts = [];
+  $('#wsFile').textContent = stem(band.name); $('#wsFile').title = band.name;
+  $('#pdfMeta').innerHTML = '';
+  document.body.dataset.stage = 'pick';
+  goStep(1);
+  await picker.open(band);
+  picker.setTaken(await listEntries());
 }
+
+/** Das gewählte Stück als eigene PDF ablegen (Noten-Ordner und Browser) und öffnen. */
+async function takePiece() {
+  if (S.busy || !picker.ready()) return;
+  S.busy = true; updateButtons();
+  let file, libPath;
+  try {
+    const old = picker.taken(), entry = old && await getEntry(old.hash);
+    if (entry?.pdf && (!entry.libPath || await fetchLibraryFile(entry.libPath).catch(() => null))) {
+      file = new File([entry.pdf], entry.name); libPath = entry.libPath;
+    } else {
+      const { band } = picker, { bytes, origin } = await picker.cut();
+      let name = `${picker.title()}.pdf`;
+      try {
+        libPath = await saveNewFile((band.libPath || band.name).replace(/\.[^./]+$/, ''), name, bytes);
+        name = libPath.split('/').pop();
+        toast(tr`Als „${libPath}“ im Noten-Ordner abgelegt.`, { ms: 5000 });
+      } catch (e) { toast(tr`Nur im Browser gespeichert, nicht im Noten-Ordner: ${said(e)}`, { error: true, ms: 7000 }); }
+      const hash = await hashBytes(bytes);
+      file = new File([bytes], name);
+      await putEntry({ hash, name, pdf: new Blob([bytes], { type: 'application/pdf' }), libPath, origin });
+      rememberRecent({ name, hash, libPath, kind: 'pdf' });
+    }
+  } catch (e) {
+    console.error(e);
+    toast(tr`Das Stück ließ sich nicht herausholen: ${said(e)}`, { error: true, ms: 7000 });
+    return;
+  } finally { idle(); }
+  await openPdf(file, { whole: true, libPath, fromBand: true });
+}
+
+$('#btnWhole').onclick = () => { const { band } = picker; if (band && !S.busy) openPdf(new File([band.bytes], band.name), { whole: true, libPath: band.libPath }); };
+$('#btnPiece').onclick = $('#btnMany').onclick = async () => {
+  if (S.busy || !S.pdf) return;
+  await saving;
+  const { origin, name, hash, bytes, libPath } = S.pdf;
+  try {
+    let band = { name, hash, bytes, libPath };
+    if (origin && picker.band?.hash === origin.hash) band = picker.band;
+    else if (origin) { const b = new Uint8Array(await (await fetchLibraryFile(origin.libPath)).arrayBuffer()); band = { name: origin.name, libPath: origin.libPath, hash: await hashBytes(b), bytes: b }; }
+    resetScore();
+    await pickFrom(band);
+  } catch (e) { toast(tr`PDF konnte nicht geladen werden: ${said(e)}`, { error: true }); }
+};
+
+// ---------------------------------------------------------------------------------------------
 
 function resetScore() {
   S.xmlText = null; S.extracted = null; S.assignment = null; S.placed = [];
@@ -2058,6 +2131,7 @@ window.addEventListener('keydown', (e) => {
   if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); return; }
   if (e.ctrlKey || e.metaKey || e.altKey) return; // Browser-Kürzel nicht abfangen
   if ((e.key === 'Enter' || e.key === ' ') && e.target.closest('button, a, summary, details, [role="button"], [tabindex]')) return; // Enter/Leertaste gehören dem Element
+  if (picking()) return;
   const n = selectedNote();
   switch (e.key) {
     case 'ArrowUp': if (n) { e.preventDefault(); editSelected(e.shiftKey ? 'sharp' : 'up'); } break;
@@ -2878,23 +2952,19 @@ updateButtons();
   if (hash) {
     getEntry(hash).then(async (e) => {
       if (!e?.pdf) throw new Error(tr('nicht mehr im Browser gespeichert'));
-      await openPdf(new File([e.pdf], e.name));
       // Noten, die nur zur geöffneten PDF dazugelegt waren
       const beside = JSON.parse(sessionStorage.getItem('leggio.stueck.xml') || 'null');
+      await openPdf(new File([e.pdf], e.name), { whole: beside?.hash === hash, libPath: e.libPath });
       if (S.pdf && !S.xmlText && beside?.hash === hash) await openScoreFile(new File([beside.xml], beside.name));
     }).catch((e) => toast(tr`Die PDF konnte nicht geladen werden: ${said(e)}`, { error: true }));
   }
   if (libPath) {
     fetchLibraryFile(libPath)
       .then(async (file) => {
-        await openPdf(file);
-        if (!S.pdf) return;
-        S.pdf.libPath = libPath;
         // Kein gespeicherter Stand im Browser, aber eine MusicXML daneben im Ordner? Dann die laden (nachbessern).
-        if (!S.xmlText) {
-          const beside = await fetchLibraryFile(libPath.replace(/\.pdf$/i, '.musicxml')).catch(() => null);
-          if (beside) await openScoreFile(beside);
-        }
+        const beside = await fetchLibraryFile(libPath.replace(/\.pdf$/i, '.musicxml')).catch(() => null);
+        await openPdf(file, { whole: !!beside, libPath });
+        if (S.pdf && !S.xmlText && beside) await openScoreFile(beside);
       })
       .catch((e) => toast(tr`Konnte „${libPath}“ nicht laden: ${said(e)}`, { error: true }));
   }

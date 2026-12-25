@@ -1,4 +1,5 @@
 // Der rechnende Teil der Takt-Suche: läuft im Worker, notfalls im Hauptthread.
+import { describePage } from '../omr/pieces.js';
 import { analyzePage, toGray } from '../omr/staffdetect.js';
 import { assignMeasures } from '../omr/geometry.js';
 import { extractNotes } from '../omr/notes.js';
@@ -11,6 +12,11 @@ export function createAnalysis() {
     page(bitmap) {
       const { width, height } = bitmap;
       pages.push(analyzePage({ data: toGray(pixels(bitmap), width, height), width, height }));
+    },
+    /** Notenzeilen, Überschriften und Schnittstellen einer Seite, um Stücke in einer großen PDF zu finden */
+    describe(bitmap, texts) {
+      const { width, height } = bitmap, gray = { data: toGray(pixels(bitmap), width, height), width, height };
+      return describePage(gray, analyzePage(gray), texts);
     },
     /** Takte der MusicXML auf die gefundenen Kästen verteilen */
     layout(xmlText, scoreKey) {
