@@ -102,6 +102,11 @@ export function saveAnnotationDoc(doc) {
   }
 }
 
+/** Alle Eintragungen zu einer Datei samt Seitenzuordnung und Tempo löschen. */
+export function deleteAnnotationDoc(hash) {
+  for (const prefix of [ANNOT_PREFIX, LEGACY_ANNOT_PREFIX]) localStorage.removeItem(prefix + hash);
+}
+
 /** Prüft/ergänzt ein geladenes Dokument (Import oder localStorage). */
 export function normalizeDoc(doc, file) {
   if (!doc || typeof doc !== 'object') throw new Error('Keine gültige Annotationsdatei');

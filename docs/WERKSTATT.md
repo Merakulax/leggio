@@ -99,6 +99,9 @@ Abstände am besten zu den Taktbreiten der Quelle (`<measure width>`) passen.
   Hauptnote) und im Text für die KI-Prüfung als `Vorschlag(E5/16 F#5/16)`. Die Pixelprüfung meldet
   bei ihnen nur „gefunden“ oder „unsicher“, nie einen Fehler, und sie zählen nicht für den Taktstatus.
 - **Vorhandene MusicXML oder MIDI** zur PDF legen.
+
+Ganz löschen lässt sich ein Stück mit dem Papierkorb im Regal: Leggio vergisst dann Noten, Korrekturen, Eintragungen
+und Schalter dazu. Dateien im Noten-Ordner bleiben; eine MusicXML neben der PDF wird beim nächsten Öffnen wieder geladen.
 - **KI-Abschrift (experimentell)**: Claude liest jedes System als Bild und gibt Noten, Taktgrenzen
   und Akkordsymbole als JSON zurück (`/api/transcribe`), daraus wird MusicXML. Gedacht für
   Handschrift-Stil, bei dem klassische OMR scheitert.
