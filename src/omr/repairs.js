@@ -13,9 +13,12 @@
  *   pos: Map u → {x, y, check, small?}      Lage der gelesenen Note im Bild (small: kleiner Kopf da)
  *   printed: [{staff (0-basiert), x, y, k, score, clear}]  gefüllte Köpfe im Druck
  *   hollow:  [{staff, x, y, k, stem}]       hohle Köpfe im Druck
+ *   small:   [{staff, x, y, k}]             kleine Köpfe (Vorschlagsnoten) im Druck
  *   signs: Map u → {alter, p}               gedrucktes Vorzeichen links der Note
  *   signAt(staff, x, y) → {alter, p}        dasselbe für einen Kopf ohne Note
  *   arc(staff, a, b) → boolean              Bogen von Kopf a zu Kopf b (null = zum Taktende)
+ *   stem(a, b) → boolean                  Hals zwischen zwei Köpfen eines Akkords
+ *   exact(h) → boolean                    Stufe des Kopfs an den Linien daneben nachgemessen und bestätigt
  *   dashes: [{staff, dir, x0, x1}]          Strichlinien über (dir 1) oder unter (−1) der Zeile
  *   clefs: [{staff, x, sign}]               Schlüsselwechsel im Druck, die für Noten rechts davon gelten
  * }
@@ -52,7 +55,7 @@ export function makeContext(o) {
   const want = (o.timeSig[0] * 4) / o.timeSig[1];
   const voices = o.reading.staves.flatMap((s) => s.voices.map((v, voice) => ({ staff: s.staff, voice, v, sum: lone(v) ? want : sumOf(v), lone: lone(v) })));
   const pos = lineUp(o);
-  return { hollow: [], dashes: [], clefs: [], signs: new Map(), signAt: () => ({ alter: null, p: 0 }), arc: () => false, ...o, pos, want, voices, beat: (q) => String(Math.round((1 + (q * o.timeSig[1]) / 4) * 100) / 100).replace('.', ',') };
+  return { hollow: [], small: [], dashes: [], clefs: [], signs: new Map(), signAt: () => ({ alter: null, p: 0 }), arc: () => false, rests: () => 0, stem: () => true, exact: () => true, ...o, pos, want, voices, beat: (q) => String(Math.round((1 + (q * o.timeSig[1]) / 4) * 100) / 100).replace('.', ',') };
 }
 
 /**
@@ -256,8 +259,8 @@ export function valueRepairs(ctx) {
         let done = false;
         for (const e of evs) { if (!done && !e.grace && near(t, at)) { v.push(...fill); done = true; } v.push(...e.notes); t += e.q; }
         if (!done) v.push(...fill);
-        const end = near(at, x.sum);
-        add(E.tag(replaceVoice(ctx.reading, x.staff, x.voice, v)), { rank: end ? 58 : 56, title: end ? `Am Ende mit Pause auffüllen (${amount(diff)})` : `Pause (${amount(diff)}) auf Zählzeit ${ctx.beat(at)} einfügen`, why: `${where(ctx, x)} ist ${amount(diff)} zu kurz` });
+        const end = near(at, x.sum), printed = end && restPrinted(ctx, x, evs);
+        add(E.tag(replaceVoice(ctx.reading, x.staff, x.voice, v)), { rank: printed ? 97 : end ? 58 : 56, printed, title: end ? `Am Ende mit Pause auffüllen (${amount(diff)})` : `Pause (${amount(diff)}) auf Zählzeit ${ctx.beat(at)} einfügen`, why: `${where(ctx, x)} ist ${amount(diff)} zu kurz${printed ? ', hinter der letzten Note steht im Bild noch eine Pause' : ''}` });
       }
     }
     cands.sort((a, b) => a.conflicts - b.conflicts || b.rank - a.rank);
@@ -266,7 +269,43 @@ export function valueRepairs(ctx) {
     // Sicher nur, wenn genau eine Lösung zur Reihenfolge der Köpfe passt und die anderen nicht
     // Viele gleich gute Lösungen, keine davon vom Bild gestützt: nur geraten, hinten einreihen
     const guess = best.length > 2 && low >= now ? 15 : 0;
-    out.push(...best.slice(0, 2).map((c) => ({ ...c, rank: c.rank - guess, sure: !c.many && best.length === 1 && low === 0 && now > 0 })));
+    out.push(...best.slice(0, 2).map((c) => ({ ...c, rank: c.rank - (c.printed ? 0 : guess), sure: (c.printed && c.conflicts === 0 && fullBeside(ctx, x.staff)) || !c.many && best.length === 1 && low === 0 && now > 0 })));
+  }
+  return out;
+}
+
+/** Füllt eine andere Zeile den Takt? Sonst kann es ein Auftakt sein, oder die Taktart stimmt nicht. */
+const fullBeside = (ctx, staff) => ctx.voices.some((y) => y.staff !== staff && (y.lone || near(y.sum, ctx.want)));
+
+/** Stehen hinter der letzten Note mehr Zeichen in der Zeile, als dort Pausen gelesen sind, und kein weiterer Kopf? */
+function restPrinted(ctx, x, evs) {
+  if (ctx.voices.some((y) => y !== x && y.staff === x.staff)) return false;
+  const own = evs.filter((e) => !e.grace), last = own.findLastIndex((e) => !e.rest);
+  if (last < 0) return false;
+  const at = own[last].notes.map((n) => ctx.pos.get(n.u)).filter((p) => p?.check === 'ok').map((p) => p.x);
+  if (!at.length) return false;
+  const right = Math.max(...at), heads = [...ctx.printed.filter((h) => h.score >= 0.95 && h.clear), ...ctx.hollow];
+  if (heads.some((h) => h.staff === x.staff - 1 && h.x > right + 1.3 * ctx.s)) return false;
+  return ctx.rests(x.staff - 1, right + 1.9 * ctx.s) === own.length - 1 - last + 1;
+}
+
+/**
+ * Zwei zu kurze Stimmen einer Zeile, die hintereinander genau den Takt füllen, sind eine Stimme: Der hintere Teil
+ * wurde als zweite Stimme gelesen und begänne sonst am Taktanfang.
+ */
+export function joinRepairs(ctx) {
+  const out = [];
+  for (const st of ctx.reading.staves) {
+    const [a, b, more] = ctx.voices.filter((x) => x.staff === st.staff);
+    if (!b || more || a.lone || b.lone || a.sum < EPS || b.sum < EPS || !near(a.sum + b.sum, ctx.want)) continue;
+    const cols = printedColumns(ctx, st.staff - 1);
+    const both = [[a, b], [b, a]].map((o) => {
+      const v = o.flatMap((x) => x.v), evs = events(v).filter((e) => !e.rest && !e.grace).map((e) => ({ ks: e.notes.map((n) => E.stepOf(n.pitch, n.clef)) }));
+      return { v, hits: matchColumns(evs, cols).reduce((p, q) => p + q, 0) };
+    });
+    const best = both[1].hits > both[0].hits ? both[1] : both[0], reading = structuredClone(ctx.reading);
+    reading.staves.find((s) => s.staff === st.staff).voices = [structuredClone(best.v)];
+    out.push({ kind: 'join', staff: st.staff, reading, rank: 96, sure: fullBeside(ctx, st.staff), title: `Zeile ${st.staff}: beide Stimmen aneinanderhängen`, why: 'Jede für sich ist zu kurz, hintereinander füllen sie genau den Takt' });
   }
   return out;
 }
@@ -279,9 +318,21 @@ function claims(ctx) {
   for (const { n, staff } of notes) { const p = ctx.pos.get(n.u); for (const h of free) if (h.staff === staff - 1 && Math.abs(h.x - p.x) < (n.grace ? 2.2 : 1.7) * ctx.s && h.k === E.stepOf(n.pitch, n.clef)) pairs.push({ n, h, d: Math.abs(h.x - p.x) }); }
   pairs.sort((a, b) => a.d - b.d);
   for (const { n, h } of pairs) { if (!byNote.has(n.u)) byNote.set(n.u, h); free.delete(h); }
-  // Zwischen den Zeilen findet die Bildprüfung denselben Kopf für beide Zeilen
-  const taken = notes.map(({ n }) => ctx.pos.get(n.u)).filter((p) => p.check === 'ok');
-  return { byNote, free: [...free].filter((h) => !taken.some((p) => Math.abs(p.x - h.x) < 0.7 * ctx.s && Math.abs(p.y - h.y) < 0.5 * ctx.s)) };
+  // Zwischen den Zeilen findet die Bildprüfung denselben Kopf für beide Zeilen, und Hilfslinien liegen im Druck oft
+  // etwas weiter auseinander. Zwei Köpfe genau übereinander brauchen aber mindestens eine Terz (einen Linienabstand).
+  // Innerhalb der Zeile ist die Stufe sicher: Sitzt dort eine Note ohne eigenen Kopf daneben, ist sie falsch gelesen.
+  const taken = notes.map(({ n, staff }) => ({ ...ctx.pos.get(n.u), n, staff })).filter((p) => p.check === 'ok'), near = [];
+  const left = [...free].filter((h) => {
+    // Terzen übereinander laufen auf Scans zu einem Fleck zusammen; der „Kopf“ in der Mitte ist keiner
+    const beside = taken.filter((q) => q.staff === h.staff + 1 && Math.abs(q.x - h.x) < 0.7 * ctx.s).map((q) => E.stepOf(q.n.pitch, q.n.clef));
+    if (beside.includes(h.k - 1) && beside.includes(h.k + 1)) return false;
+    const p = taken.find((q) => Math.abs(q.x - h.x) < 0.7 * ctx.s && Math.abs(q.y - h.y) < 0.75 * ctx.s);
+    if (!p) return true;
+    const own = byNote.has(p.n.u), same = p.staff === h.staff + 1;
+    if (!own && same && !h.hollow && !BIG.has(p.n.duration) && Math.abs(E.stepOf(p.n.pitch, p.n.clef) - h.k) === 1) { if (h.k >= -1 && h.k <= 9) return true; near.push({ n: p.n, h }); }
+    return false;
+  });
+  return { byNote, free: left, near };
 }
 /** Gedruckte Köpfe, die keine gelesene Note trifft; ohne Reste von Vorzeichen (Bauch eines B). */
 export function freeHeads(ctx) {
@@ -299,7 +350,7 @@ export function clefAt(ctx, staff, x) {
 /** Tonhöhe eines gedruckten Kopfs aus Schlüssel, Vorzeichnung und Vorzeichen (am Kopf oder früher im Takt). */
 export function pitchOfHead(ctx, h) {
   const clef = clefAt(ctx, h.staff + 1, h.x), own = ctx.signAt(h.staff, h.x, h.y);
-  let alter = own.alter !== null && (own.p > 0.8 || own.alter === -2) ? own.alter : null;
+  let alter = own.alter !== null && (own.p > CLEAR || own.alter === -2) ? own.alter : null;
   if (alter === null) {
     let best = -Infinity;
     for (const { n, staff } of E.allNotes(ctx.reading)) {
@@ -332,6 +383,32 @@ export function takeHead(ctx, h, value = null) {
   }
   v ||= spot.like && BASE[spot.like.duration] < 2 ? spot.like : { duration: 'quarter', dots: 0 };
   return { reading: E.placeAt(ctx.reading, staff, spot.at, { pitch, clef, duration: v.duration, dots: v.dots || 0, tuplet: v.tuplet || 0 }, spot.full ? { insert: spot.voice } : {}), pitch, value: v, ...spot };
+}
+
+/**
+ * Ganze zweite Stimme übersehen: Die freien Köpfe einer Zeile, in der eine Stimme schon den Takt füllt, werden
+ * zusammen als eigene Stimme eingetragen. Jede Note klingt bis zur nächsten freien, die letzte bis zum Taktende.
+ */
+export function secondVoiceRepairs(ctx) {
+  const out = [], free = freeHeads(ctx);
+  for (const st of ctx.reading.staves) {
+    const [one, more] = ctx.voices.filter((x) => x.staff === st.staff), heads = free.filter((h) => h.staff === st.staff - 1);
+    if (!one || more || !heads.length || (!one.lone && !near(one.sum, ctx.want))) continue;
+    const at = new Map();
+    for (const h of heads) { const spot = onsetAt(ctx, st.staff, h.x), id = Math.round(spot.at * 960); if (!at.has(id)) at.set(id, { on: spot.at, heads: [] }); at.get(id).heads.push(h); }
+    const cols = [...at.values()].sort((a, b) => a.on - b.on), v = [];
+    if (cols.length < 2 && !cols[0].heads.some((h) => h.hollow)) continue; // ein einzelner gefüllter Kopf ist eher ein Akkordton
+    const values = cols.map((c, i) => VALUES.find((o) => near(o.q, (cols[i + 1]?.on ?? ctx.want) - c.on)));
+    if (values.some((o, i) => !o || (cols[i].heads.some((h) => h.hollow) ? o.q < 2 : o.q >= 2))) continue;
+    const clef = pitchOfHead(ctx, heads[0]).clef;
+    if (cols[0].on > EPS) v.push(...E.fillVoice({ staves: [{ staff: 1, voices: [[]] }] }, 1, 0, cols[0].on).staves[0].voices[0].map((n) => ({ ...n, clef })));
+    cols.forEach((c, i) => c.heads.map((h) => pitchOfHead(ctx, h)).forEach((p, j) => v.push({ pitch: p.pitch, clef: p.clef, duration: values[i].duration, dots: values[i].dots, tuplet: 0, tie: 'none', chord: j > 0, grace: false })));
+    const r = structuredClone(ctx.reading);
+    r.staves.find((s) => s.staff === st.staff).voices.push(v);
+    const names = [...new Set(v.filter((n) => !E.isRest(n)).map((n) => name(n.pitch)))];
+    out.push({ kind: 'second', staff: st.staff, reading: E.tag(r), rank: 79, sure: false, title: `Zeile ${st.staff}: zweite Stimme mit ${list(names)}`, why: `${plural(heads.length, 'Kopf', 'Köpfe')} ohne gelesene Note, zusammen füllen sie den Takt` });
+  }
+  return out;
 }
 
 /** Zeile ganz neu nach den gedruckten Köpfen: Rhythmus von der anderen Zeile oder gleichmäßig verteilt. */
@@ -368,9 +445,11 @@ export function rebuildRepairs(ctx) {
       return E.tag(r);
     };
     const wasClean = st.voices.length === 1 && near(mine[0].sum, ctx.want) && !now;
+    // Sind alle Zeilen gleich lang, nur nicht so lang wie die Taktart (Auftakt, freie Stelle), ist die Länge kein Beleg
+    const others = ctx.voices.filter((x) => x.staff !== st.staff), odd = others.length > 0 && !others.some((x) => near(x.sum, ctx.want));
     const push = (r, title, why, rank) => {
       const c = conflicts(r, ctx);
-      if (c <= now && !wasClean) out.push({ kind: 'rebuild', staff: st.staff, reading: r, conflicts: c, rank: rank - c * 4, sure: c === 0, title: `Zeile ${st.staff} neu: ${title}`, why });
+      if (c <= now && !wasClean) out.push({ kind: 'rebuild', staff: st.staff, reading: r, conflicts: c, rank: rank - c * 4 - (odd ? 20 : 0), sure: c === 0 && !odd, title: `Zeile ${st.staff} neu: ${title}`, why });
     };
     // Rhythmus der anderen Zeile: jede Spalte steht genau unter oder über einer Note dort
     const ref = ctx.voices.filter((x) => x.staff !== st.staff && near(x.sum, ctx.want) && !x.lone).map((x) => events(x.v).filter((e) => !e.grace));
@@ -384,7 +463,8 @@ export function rebuildRepairs(ctx) {
     if (done) continue;
     const gaps = cols.slice(1).map((c, i) => c.x - cols[i].x), even = Math.max(...gaps) < 1.6 * Math.min(...gaps);
     const hit = Object.entries(BASE).flatMap(([duration, q]) => [{ duration, tuplet: 0, q }, { duration, tuplet: 3, q: (q * 2) / 3 }]).find((v) => near(v.q * n, ctx.want));
-    if (even && hit) push(build(cols.map(() => ({ duration: hit.duration, tuplet: hit.tuplet }))), `${n} gleiche ${VALUE[hit.duration][1]}${hit.tuplet ? ' in Triolen' : ''}`, `${n} gedruckte Spalten in gleichen Abständen füllen genau den Takt`, 84);
+    // Gefüllte Köpfe sind höchstens Viertel
+    if (even && hit && !BIG.has(hit.duration)) push(build(cols.map(() => ({ duration: hit.duration, tuplet: hit.tuplet }))), `${n} gleiche ${VALUE[hit.duration][1]}${hit.tuplet ? ' in Triolen' : ''}`, `${n} gedruckte Spalten in gleichen Abständen füllen genau den Takt`, 84);
   }
   return out;
 }
@@ -392,6 +472,10 @@ export function rebuildRepairs(ctx) {
 // ---------------------------------------------------------------------------------------------
 // Tonhöhen
 
+/** Steht hier ein Schlüssel? Sein Bauch und sein Fuß sehen aus wie ein Vorzeichen und ein kleiner Kopf. */
+const inClef = (ctx, staff, x0, x1) => ctx.clefs.some((c) => c.staff === staff && c.x > x0 && c.x < x1);
+
+const CLEAR = 0.8, FAINT = 0.5; // ab hier ist ein gelesenes Zeichen sicher bzw. einen Hinweis wert
 /**
  * Vorzeichen: Welche Alteration verlangt der Druck? Ein gelesenes Zeichen gilt auf seiner Stufe bis zum
  * Taktende (Druckstelle, nicht Tonhöhe: unter 8va steht dieselbe Stufe eine Oktave höher).
@@ -402,24 +486,24 @@ export function accidentalRepairs(ctx) {
   const notes = E.allNotes(ctx.reading).filter((x) => !E.isRest(x.n) && !x.n.grace && !later.has(x.n.u) && ctx.pos.has(x.n.u) && ctx.pos.get(x.n.u).check !== 'nohead')
     .map((x) => ({ ...x, x: ctx.pos.get(x.n.u).x, k: E.stepOf(x.n.pitch, x.n.clef), p: parsePitch(x.n.pitch) })).sort((a, b) => a.x - b.x);
   // Bei Sekunden im Akkord liest das Netz dasselbe Zeichen für beide Köpfe; es gehört zum besser passenden
-  const own = (x) => { const g = ctx.signs.get(x.n.u); return g && !notes.some((o) => o !== x && o.staff === x.staff && Math.abs(o.x - x.x) < 1.6 * ctx.s && Math.abs(o.k - x.k) <= 2 && (ctx.signs.get(o.n.u)?.alter ?? null) !== null && (ctx.signs.get(o.n.u).p > g.p || ctx.signs.get(o.n.u).alter !== g.alter)) ? g : null; };
+  const own = (x) => { const g = ctx.signs.get(x.n.u); return g && !inClef(ctx, x.staff - 1, x.x - 3.2 * ctx.s, x.x) && !notes.some((o) => o !== x && o.staff === x.staff && Math.abs(o.x - x.x) < 1.6 * ctx.s && Math.abs(o.k - x.k) <= 2 && (ctx.signs.get(o.n.u)?.alter ?? null) !== null && (ctx.signs.get(o.n.u).p > g.p || ctx.signs.get(o.n.u).alter !== g.alter)) ? g : null; };
   for (const x of notes) {
     const key = `${x.staff}:${x.k}:${x.n.clef.sign}`, sign = own(x);
     // Undeutlich, ob hier ein neues Zeichen steht: Das frühere gilt dann nicht sicher weiter
-    if (state.has(key) && !(sign && (sign.alter === -2 || sign.p > (sign.alter === null ? 0.9 : 0.8)))) { state.delete(key); continue; }
+    if (state.has(key) && !(sign && (sign.alter === -2 || sign.p > (sign.alter === null ? 0.9 : CLEAR)))) { state.delete(key); continue; }
     // Überbundene Noten tragen kein Zeichen und erben den Ton davor
-    if (sign && sign.alter !== null && (sign.p > 0.8 || sign.alter === -2) && ctx.pos.get(x.n.u).check === 'ok') state.set(key, { alter: sign.alter, p: sign.p });
+    if (sign && sign.alter !== null && (sign.p > FAINT || sign.alter === -2) && ctx.pos.get(x.n.u).check === 'ok') state.set(key, { alter: sign.alter, p: sign.alter === -2 ? 1 : sign.p });
     const st = state.get(key);
     if (!st || st.alter === x.p.alter) continue;
-    const id = `${x.p.step}|${st.alter}`;
+    const id = `${x.p.step}|${st.alter}|${st.p > CLEAR}`;
     if (!change.has(id)) change.set(id, { step: x.p.step, alter: st.alter, p: 1, notes: [] });
     const c = change.get(id);
     c.notes.push(x); c.p = Math.min(c.p, st.p);
   }
   return [...change.values()].map((c) => {
     const n = c.notes.length, from = [...new Set(c.notes.map((x) => name(x.p.step + ({ '-2': 'bb', '-1': 'b', 1: '#', 2: '##' }[x.p.alter] || '') + '3')))];
-    const to = name(c.step + ({ '-2': 'bb', '-1': 'b', 1: '#', 2: '##' }[c.alter] || '') + '3'), sure = true;
-    return { kind: 'sign', key: `${c.step}${c.alter}`, reading: E.setAlter(ctx.reading, new Set(c.notes.map((x) => x.n.u)), c.alter), rank: sure ? 92 : 66, sure, title: `${n > 1 ? `${n} × ` : ''}${list(from)} wird ${to} (${SIGN[c.alter]})`, why: `${SIGN[c.alter]} im Bild gelesen${n > 1 ? ', gilt auf dieser Stufe bis zum Taktende' : ''}` };
+    const to = name(c.step + ({ '-2': 'bb', '-1': 'b', 1: '#', 2: '##' }[c.alter] || '') + '3'), sure = c.p > CLEAR;
+    return { kind: 'sign', key: `${c.step}${c.alter}${sure ? '' : '?'}`, reading: E.setAlter(ctx.reading, new Set(c.notes.map((x) => x.n.u)), c.alter), rank: sure ? 92 : 66, sure, title: `${n > 1 ? `${n} × ` : ''}${list(from)} wird ${to} (${SIGN[c.alter]})`, why: `${SIGN[c.alter]} im Bild ${sure ? '' : 'vielleicht '}gelesen${n > 1 ? ', gilt auf dieser Stufe bis zum Taktende' : ''}` };
   });
 }
 
@@ -456,67 +540,151 @@ export function clefRepairs(ctx) {
   const out = [];
   for (const staff of [...new Set(ctx.clefs.map((c) => c.staff))]) {
     const marks = ctx.clefs.filter((c) => c.staff === staff).sort((a, b) => a.x - b.x);
-    const wrong = E.allNotes(ctx.reading).filter((x) => x.staff === staff + 1 && !E.isRest(x.n) && ctx.pos.has(x.n.u)).filter((x) => {
-      const m = marks.filter((c) => c.x < ctx.pos.get(x.n.u).x).pop();
-      return m && m.sign !== x.n.clef.sign && m.sign === marks[0].sign;
+    const rows = E.allNotes(ctx.reading).filter((x) => x.staff === staff + 1 && !E.isRest(x.n) && ctx.pos.has(x.n.u)).map((x) => ({ ...x, x: ctx.pos.get(x.n.u).x })).sort((a, b) => a.x - b.x);
+    // Folgt die Lesung einem Schlüssel und wechselt erst später, steht dort ein weiterer, den die Bildsuche nicht fand
+    const kept = new Set(marks.filter((c) => rows.find((x) => x.x > c.x)?.n.clef.sign === c.sign));
+    const off = rows.filter((x) => {
+      const m = marks.filter((c) => c.x < x.x).pop();
+      return m && !kept.has(m) && m.sign !== x.n.clef.sign;
     });
-    if (!wrong.length) continue;
-    const total = E.allNotes(ctx.reading).filter((x) => x.staff === staff + 1 && !E.isRest(x.n)).length, sign = marks[0].sign;
-    const clef = { sign, line: E.lineClef({ sign }), octaveChange: 0 }, ids = new Set(wrong.map((x) => x.n.u));
-    // Hat das Notenlesen nur den Schlüssel vergessen (Köpfe stimmen, Töne falsch) oder schon richtig umgerechnet?
-    const hits = (f) => wrong.filter((x) => headAt(ctx, staff + 1, ctx.pos.get(x.n.u).x, f(x.n))).length;
-    const stay = hits((n) => E.stepOf(n.pitch, n.clef)), same = hits((n) => E.stepOf(n.pitch, { ...clef, octaveChange: n.clef.octaveChange || 0 }));
-    const which = `Zeile ${staff + 1}${wrong.length < total ? `, ${wrong.length === 1 ? 'letzte Note' : `letzte ${wrong.length} Noten`}` : ''}`, by = (n) => ({ ...clef, octaveChange: n.clef.octaveChange || 0 });
-    out.push(same > stay
-      ? { kind: 'clef', staff: staff + 1, notes: [...ids], reading: E.setClef(ctx.reading, ids, by), rank: 95, sure: same > wrong.length / 2, title: `${which}: ${CLEF_NAME[sign]} setzen`, why: `${CLEF_NAME[sign]} im Bild gefunden. Die Töne stimmen schon, mit ihm sitzen sie auf den Köpfen` }
-      : { kind: 'clef', staff: staff + 1, notes: [...ids], reading: E.readWithClef(ctx.reading, ids, by, ctx.fifths), rank: 95, sure: stay > same, title: `${which} im ${CLEF_NAME[sign]} lesen`, why: `${CLEF_NAME[sign]} im Bild gefunden. Die Köpfe bleiben, wo sie sind, die Töne ändern sich` });
+    for (const sign of new Set(off.map((x) => (x.n.clef.sign === 'G' ? 'F' : 'G')))) {
+      const wrong = off.filter((x) => x.n.clef.sign !== sign);
+      const total = E.allNotes(ctx.reading).filter((x) => x.staff === staff + 1 && !E.isRest(x.n)).length;
+      const clef = { sign, line: E.lineClef({ sign }), octaveChange: 0 }, ids = new Set(wrong.map((x) => x.n.u));
+      // Hat das Notenlesen nur den Schlüssel vergessen (Köpfe stimmen, Töne falsch) oder schon richtig umgerechnet?
+      const hits = (f) => wrong.filter((x) => headAt(ctx, staff + 1, ctx.pos.get(x.n.u).x, f(x.n))).length;
+      const stay = hits((n) => E.stepOf(n.pitch, n.clef)), same = hits((n) => E.stepOf(n.pitch, { ...clef, octaveChange: n.clef.octaveChange || 0 }));
+      const which = `Zeile ${staff + 1}${wrong.length < total ? `, ${wrong.length === 1 ? 'letzte Note' : `letzte ${wrong.length} Noten`}` : ''}`, by = (n) => ({ ...clef, octaveChange: n.clef.octaveChange || 0 });
+      out.push(same > stay
+        ? { kind: 'clef', staff: staff + 1, notes: [...ids], reading: E.setClef(ctx.reading, ids, by), rank: 95, sure: same > wrong.length / 2, title: `${which}: ${CLEF_NAME[sign]} setzen`, why: `${CLEF_NAME[sign]} im Bild gefunden. Die Töne stimmen schon, mit ihm sitzen sie auf den Köpfen` }
+        : { kind: 'clef', staff: staff + 1, notes: [...ids], reading: E.readWithClef(ctx.reading, ids, by, ctx.fifths), rank: 95, sure: stay > same, title: `${which} im ${CLEF_NAME[sign]} lesen`, why: `${CLEF_NAME[sign]} im Bild gefunden. Die Köpfe bleiben, wo sie sind, die Töne ändern sich` });
+    }
   }
   return out;
 }
 
-/** Mehrere Noten nebeneinander sitzen alle um dieselbe Oktave neben den Köpfen. */
+/** Gedruckte Spalten einer Zeile (0-basiert), von links nach rechts: [{x, ks:Set}] */
+function printedColumns(ctx, staff) {
+  const out = [];
+  for (const h of [...ctx.printed.filter((o) => o.score >= 0.95 && o.clear), ...ctx.hollow].filter((o) => o.staff === staff).sort((a, b) => a.x - b.x)) {
+    const c = out[out.length - 1];
+    if (c && h.x - c.x < 1.1 * ctx.s) c.ks.add(h.k); else out.push({ x: h.x, ks: new Set([h.k]) });
+  }
+  return out;
+}
+/**
+ * Gelesene Anschläge einer Zeile nur nach Reihenfolge und Stufe auf die gedruckten Spalten legen.
+ * @param {Array<{ks:number[]}>} evs @returns {Array<number>} je Anschlag, wie viele seiner Töne einen eigenen Kopf haben
+ */
+function matchColumns(evs, cols) {
+  const N = evs.length, C = cols.length, hit = (i, j) => evs[i].ks.filter((k) => cols[j].ks.has(k)).length;
+  const dp = Array.from({ length: N + 1 }, () => new Float64Array(C + 1));
+  for (let i = 1; i <= N; i++) for (let j = 1; j <= C; j++) { const h = hit(i - 1, j - 1); dp[i][j] = Math.max(dp[i - 1][j], dp[i][j - 1], h ? dp[i - 1][j - 1] + h - 0.1 * (cols[j - 1].ks.size - h) : 0); }
+  const out = evs.map(() => 0);
+  for (let i = N, j = C; i && j;) { if (dp[i][j] === dp[i - 1][j]) i--; else if (dp[i][j] === dp[i][j - 1]) j--; else { i--; j--; out[i] = hit(i, j); } }
+  return out;
+}
+
+/** Mehrere Anschläge nebeneinander sitzen alle um dieselbe Oktave neben den Köpfen. */
 export function octaveRepairs(ctx) {
   const out = [];
   for (const st of ctx.reading.staves) {
-    const rows = E.allNotes(ctx.reading).filter((x) => x.staff === st.staff && !E.isRest(x.n) && !x.n.grace && ctx.pos.has(x.n.u)).map((x) => ({ ...x, x: ctx.pos.get(x.n.u).x, k: E.stepOf(x.n.pitch, x.n.clef) })).sort((a, b) => a.x - b.x);
-    for (const by of [1, -1]) {
-      const off = rows.filter((x) => !headAt(ctx, x.staff, x.x, x.k) && headAt(ctx, x.staff, x.x, x.k - 7 * by));
-      if (off.length < 2 || off.length < 0.3 * rows.filter((x) => !headAt(ctx, x.staff, x.x, x.k)).length) continue;
-      out.push({ kind: 'octave', staff: st.staff, reading: E.moveOctave(ctx.reading, new Set(off.map((x) => x.n.u)), by), rank: 86, sure: off.length > 2, title: `${off.length === rows.length ? `Zeile ${st.staff}` : `${off.length} Noten ab ${name(off[0].n.pitch)}`} eine Oktave ${by > 0 ? 'höher' : 'tiefer'}`, why: 'Dann sitzen sie auf den gedruckten Köpfen' });
+    const at = new Map();
+    for (const x of ctx.voices.filter((o) => o.staff === st.staff)) for (const e of events(x.v)) {
+      if (e.rest || e.grace) continue;
+      const id = Math.round(e.on * 960);
+      if (!at.has(id)) at.set(id, { on: e.on, notes: [] });
+      at.get(id).notes.push(...e.notes);
     }
+    const evs = [...at.values()].sort((a, b) => a.on - b.on).map((e) => ({ ...e, ks: [...new Set(e.notes.map((n) => E.stepOf(n.pitch, n.clef)))] })), cols = printedColumns(ctx, st.staff - 1);
+    const total = (a) => a.reduce((p, q) => p + q, 0), was = matchColumns(evs, cols), before = total(was);
+    let best = null;
+    for (const by of [1, -1]) for (let i = 0; i < evs.length; i++) for (let j = i; j < evs.length; j++) {
+      const list = evs.map((e, q) => (q >= i && q <= j ? { ks: e.ks.map((k) => k - 7 * by) } : e)), hits = matchColumns(list, cols), all = total(hits);
+      const mine = total(hits.slice(i, j + 1)), size = total(evs.slice(i, j + 1).map((e) => e.ks.length));
+      // Am besten passt der Bereich, der die meisten Köpfe trifft; bei Gleichstand der längere, damit nichts dazwischen übrig bleibt
+      if (all - before >= 2 && (!best || all > best.all || (all === best.all && size > best.size))) best = { by, i, j, all, mine, size, gain: all - before };
+    }
+    if (!best || best.mine < 0.6 * best.size) continue;
+    const part = evs.slice(best.i, best.j + 1), ids = new Set(part.flatMap((e) => e.notes.map((n) => n.u))), notes = part.flatMap((e) => e.notes), whole = best.i === 0 && best.j === evs.length - 1;
+    // Am Rand des Bereichs muss jeder Anschlag selbst sitzen, sonst ist unklar, wo er endet
+    const hits = matchColumns(evs.map((e, q) => (q >= best.i && q <= best.j ? { ks: e.ks.map((k) => k - 7 * best.by) } : e)), cols), edge = (hits[best.i] || !best.i) && (hits[best.j] || best.j === evs.length - 1);
+    const rest = total(evs.map((e, q) => (q >= best.i && q <= best.j ? 0 : e.ks.length))) - total(hits.map((h, q) => (q >= best.i && q <= best.j ? 0 : h)));
+    out.push({ kind: 'octave', staff: st.staff, reading: E.moveOctave(ctx.reading, ids, best.by), rank: 86, sure: !!edge && best.gain > 2 && best.mine >= 0.8 * best.size && rest <= 1 && best.gain >= 0.6 * best.size, title: `${whole ? `Zeile ${st.staff}` : `${notes.length} Noten ab ${name(notes[0].pitch)}`} eine Oktave ${best.by > 0 ? 'höher' : 'tiefer'}`, why: 'Dann sitzen sie auf den gedruckten Köpfen' });
   }
   return out;
 }
 
 /** Einzelne Köpfe: verrückt, fehlend, zu viel. */
 export function headRepairs(ctx) {
-  const out = [], { byNote } = claims(ctx), free = freeHeads(ctx), used = new Set();
+  const out = [], { byNote, near: beside } = claims(ctx), free = freeHeads(ctx), used = new Set();
   const notes = E.allNotes(ctx.reading).filter((x) => !E.isRest(x.n) && ctx.pos.has(x.n.u));
-  const lost = notes.filter((x) => !x.n.grace && !byNote.has(x.n.u) && ['nohead', 'offstep'].includes(ctx.pos.get(x.n.u).check));
+  const lost = notes.filter((x) => !x.n.grace && !byNote.has(x.n.u) && (['nohead', 'offstep'].includes(ctx.pos.get(x.n.u).check)
+    || (!BIG.has(x.n.duration) && free.some((h) => !h.hollow && h.staff === x.staff - 1 && h.k >= -1 && h.k <= 9 && Math.abs(h.x - ctx.pos.get(x.n.u).x) < 1.6 * ctx.s && Math.abs(h.k - E.stepOf(x.n.pitch, x.n.clef)) === 1))));
   for (const x of lost) {
     const p = ctx.pos.get(x.n.u), k = E.stepOf(x.n.pitch, x.n.clef);
     const h = free.filter((o) => !used.has(o) && !o.hollow && o.staff === x.staff - 1 && Math.abs(o.x - p.x) < 1.6 * ctx.s && Math.abs(o.k - k) <= 4).sort((a, b) => Math.abs(a.k - k) - Math.abs(b.k - k))[0];
     if (h) {
       used.add(h); x.moved = true;
       const pitch = pitchOfHead(ctx, h).pitch, d = Math.abs(h.k - k);
-      out.push({ kind: 'move', staff: x.staff, reading: E.mapNotes(ctx.reading, new Set([x.n.u]), () => ({ pitch })), rank: 80, sure: d <= 2, title: `${name(x.n.pitch)} auf ${name(pitch)} rücken`, why: `Der gedruckte Kopf sitzt ${d === 1 ? 'eine Stufe' : `${d} Stufen`} ${h.k < k ? 'höher' : 'tiefer'}` });
+      out.push({ kind: 'move', staff: x.staff, reading: E.mapNotes(ctx.reading, new Set([x.n.u]), () => ({ pitch })), rank: 80, sure: d <= 2 && h.k >= -1 && h.k <= 9 && ctx.exact(h), title: `${name(x.n.pitch)} auf ${name(pitch)} rücken`, why: `Der gedruckte Kopf sitzt ${d === 1 ? 'eine Stufe' : `${d} Stufen`} ${h.k < k ? 'höher' : 'tiefer'}` });
     }
   }
-  const gone = lost.filter((x) => !x.moved && ctx.pos.get(x.n.u).check === 'nohead' && !BIG.has(x.n.duration));
-  for (const x of gone.slice(0, 3)) out.push({ kind: 'delete', staff: x.staff, reading: E.removeNotes(ctx.reading, new Set([x.n.u])), rank: 62, sure: false, title: `${name(x.n.pitch)} löschen`, why: `${where(ctx, x)}: Hier ist kein Kopf gedruckt` });
+  // Außerhalb der Zeile ist eine Stufe Unterschied nicht sicher zu sehen
+  for (const { n, h } of beside) { const pitch = pitchOfHead(ctx, h).pitch; out.push({ kind: 'move', staff: h.staff + 1, reading: E.mapNotes(ctx.reading, new Set([n.u]), () => ({ pitch })), rank: 58, sure: false, title: `${name(n.pitch)} auf ${name(pitch)} rücken`, why: `Der gedruckte Kopf sitzt vielleicht eine Stufe ${h.k < E.stepOf(n.pitch, n.clef) ? 'höher' : 'tiefer'}` }); }
   // Akkordton ohne eigenen Kopf, obwohl seine Nachbarn im Akkord gefunden sind
-  for (const x of notes.filter((o) => !lost.includes(o) && !o.n.grace && !byNote.has(o.n.u) && !BIG.has(o.n.duration) && ctx.pos.get(o.n.u).check !== 'ok')) {
-    const mates = E.groups(ctx.reading.staves.find((s) => s.staff === x.staff).voices[x.voice]).find((g) => g.notes.includes(x.n)).notes.filter((n) => n !== x.n), k = E.stepOf(x.n.pitch, x.n.clef);
-    if (mates.length && mates.every((n) => byNote.has(n.u) && Math.abs(E.stepOf(n.pitch, n.clef) - k) > 1)) out.push({ kind: 'delete', staff: x.staff, reading: E.removeNotes(ctx.reading, new Set([x.n.u])), rank: 65, sure: false, title: `${name(x.n.pitch)} aus dem Akkord löschen`, why: 'Die anderen Köpfe des Akkords sind gedruckt, dieser nicht' });
+  const solo = new Set();
+  for (const x of notes.filter((o) => !o.n.grace && !o.moved && !byNote.has(o.n.u) && !BIG.has(o.n.duration))) {
+    const mates = E.groups(ctx.reading.staves.find((s) => s.staff === x.staff).voices[x.voice]).find((g) => g.notes.includes(x.n)).notes.filter((n) => n !== x.n), k = E.stepOf(x.n.pitch, x.n.clef), check = ctx.pos.get(x.n.u).check;
+    if (!mates.length || !mates.every((n) => byNote.has(n.u) && Math.abs(E.stepOf(n.pitch, n.clef) - k) > 1) || beside.some((o) => o.n === x.n)) continue;
+    solo.add(x);
+    out.push({ kind: 'delete', staff: x.staff, reading: E.removeNotes(ctx.reading, new Set([x.n.u])), rank: check === 'ok' ? 54 : 79, sure: check !== 'ok', vague: check === 'ok', title: `${name(x.n.pitch)} aus dem Akkord löschen`, why: 'Die anderen Köpfe des Akkords sind gedruckt, dieser nicht' });
   }
+  // Fehlen gleich mehrere, findet die Bildsuche hier schlecht (Scan); dann sagt keiner davon etwas
+  if (out.filter((o) => o.vague).length > 1) for (let i = out.length - 1; i >= 0; i--) if (out[i].vague) out.splice(i, 1);
+  const gone = lost.filter((x) => !x.moved && !solo.has(x) && ctx.pos.get(x.n.u).check === 'nohead' && !BIG.has(x.n.duration));
+  for (const x of gone.slice(0, 3)) out.push({ kind: 'delete', staff: x.staff, reading: E.removeNotes(ctx.reading, new Set([x.n.u])), rank: 62, sure: false, title: `${name(x.n.pitch)} löschen`, why: `${where(ctx, x)}: Hier ist kein Kopf gedruckt` });
   // Solange der Rhythmus nicht aufgeht, ist die Zählzeit des Kopfs unsicher
   const steady = !conflicts(ctx.reading, ctx) && ctx.voices.every((x) => x.sum <= ctx.want + EPS);
   for (const h of free.filter((o) => !used.has(o)).slice(0, 4)) {
     const t = takeHead(ctx, h), value = valueName({ dots: 0, ...t.value });
-    out.push({ kind: 'add', staff: h.staff + 1, head: h, reading: t.reading, rank: h.hollow ? 71 : steady ? 78 : 64, sure: steady && t.column && t.same && !h.hollow, title: `${name(t.pitch)} ergänzen`, why: `Kopf ohne gelesene Note, ${t.column && t.same && !h.hollow ? 'im Akkord' : `als ${value}`} auf Zählzeit ${ctx.beat(t.at)}` });
+    // Gehört er in den Akkord, hängt er am selben Hals
+    const mates = notes.filter((x) => x.staff === h.staff + 1 && !x.n.grace && ctx.pos.get(x.n.u).check === 'ok' && Math.abs(ctx.pos.get(x.n.u).x - h.x) < 1.5 * ctx.s).map((x) => ctx.pos.get(x.n.u)).sort((a, b) => Math.abs(a.y - h.y) - Math.abs(b.y - h.y));
+    const tied = mates.length > 0 && ctx.stem(mates[0], h);
+    out.push({ kind: 'add', staff: h.staff + 1, head: h, reading: t.reading, rank: h.hollow ? 71 : steady ? 78 : 64, sure: steady && t.column && t.same && tied && !h.hollow && (h.ledger ?? 2) > 1 && ctx.exact(h), title: `${name(t.pitch)} ergänzen`, why: `Kopf ohne gelesene Note, ${t.column && t.same && !h.hollow ? 'im Akkord' : `als ${value}`} auf Zählzeit ${ctx.beat(t.at)}` });
   }
-  const graces = notes.filter((x) => x.n.grace && !ctx.pos.get(x.n.u).small);
-  if (graces.length) out.push({ kind: 'grace', reading: E.removeNotes(ctx.reading, new Set(graces.map((x) => x.n.u))), rank: 82, sure: true, title: `${graces.length > 1 ? `${graces.length} Vorschlagsnoten` : `Vorschlagsnote ${name(graces[0].n.pitch)}`} löschen`, why: 'Kein kleiner Kopf an dieser Stelle zu erkennen' });
+  return out;
+}
+
+/** Vorschlagsnoten: gedruckte kleine Köpfe ohne gelesene Note und umgekehrt. */
+export function graceRepairs(ctx) {
+  // Kleine Köpfe an einer gelesenen gewöhnlichen Note sind deren Kopf, dünn gedruckt
+  const read = E.allNotes(ctx.reading).filter((o) => !o.n.grace && !E.isRest(o.n) && ctx.pos.has(o.n.u)).map((o) => ctx.pos.get(o.n.u));
+  const out = [], free = ctx.small.filter((h) => !inClef(ctx, h.staff, h.x - 1.8 * ctx.s, h.x + 1.8 * ctx.s) && !read.some((p) => Math.abs(p.x - h.x) < 1.1 * ctx.s && Math.abs(p.y - h.y) < 0.8 * ctx.s)), extra = [];
+  for (const x of E.allNotes(ctx.reading).filter((o) => o.n.grace && !E.isRest(o.n) && ctx.pos.has(o.n.u))) {
+    const p = ctx.pos.get(x.n.u), k = E.stepOf(x.n.pitch, x.n.clef);
+    const i = free.map((h, j) => ({ h, j })).filter(({ h }) => h.staff === x.staff - 1 && (Math.abs(h.x - p.x) < 4 * ctx.s || (h.k === k && Math.abs(h.x - p.x) < 8 * ctx.s)) && Math.abs(h.k - k) <= 1).sort((a, b) => Math.abs(a.h.k - k) - Math.abs(b.h.k - k) || Math.abs(a.h.x - p.x) - Math.abs(b.h.x - p.x))[0]?.j;
+    if (i !== undefined) free.splice(i, 1); else extra.push(x);
+  }
+  const none = extra.filter((x) => !ctx.pos.get(x.n.u).small), title = (l) => `${l.length > 1 ? `${l.length} Vorschlagsnoten` : `Vorschlagsnote ${name(l[0].n.pitch)}`} löschen`;
+  const drop = (l) => E.removeNotes(ctx.reading, new Set(l.map((x) => x.n.u)));
+  if (none.length) out.push({ kind: 'grace', reading: drop(none), rank: 82, sure: true, title: title(none), why: 'Kein kleiner Kopf an dieser Stelle zu erkennen' });
+  if (extra.length > none.length) out.push({ kind: 'grace', reading: drop(extra), rank: 57, sure: false, title: title(extra), why: 'Kein kleiner Kopf deutlich zu erkennen' });
+  // Fehlende: aufeinanderfolgende kleine Köpfe gehören zur selben Hauptnote
+  const runs = [];
+  for (const h of free.sort((a, b) => a.staff - b.staff || a.x - b.x)) { const r = runs[runs.length - 1], l = r?.[r.length - 1]; if (l && l.staff === h.staff && h.x - l.x < 3 * ctx.s) r.push(h); else runs.push([h]); }
+  for (const run of runs) {
+    const staff = run[0].staff + 1, right = run[run.length - 1].x;
+    const main = ctx.voices.filter((o) => o.staff === staff).flatMap((o) => events(o.v).filter((e) => !e.rest && !e.grace).map((e) => ({ ...o, e, x: median(e.notes.map((n) => ctx.pos.get(n.u)?.x).filter((v) => v !== undefined)) })))
+      .filter((o) => o.x !== null && o.x > right + 0.4 * ctx.s && o.x < right + 4.5 * ctx.s).sort((a, b) => a.x - b.x)[0];
+    if (!main) continue;
+    const cols = [];
+    for (const h of run) { const c = cols[cols.length - 1]; if (c && h.x - c[0].x < 0.6 * ctx.s) c.push(h); else cols.push([h]); }
+    const duration = cols.length > 2 ? '32nd' : cols.length > 1 ? '16th' : 'eighth';
+    const add = cols.flatMap((c) => c.map((h, j) => { const p = pitchOfHead(ctx, h); return { pitch: p.pitch, clef: p.clef, duration, dots: 0, chord: j > 0, grace: true, tuplet: 0, tie: 'none' }; }));
+    const v = main.v.slice(); v.splice(v.indexOf(main.e.notes[0]), 0, ...add);
+    out.push({ kind: 'grace', staff, reading: E.tag(replaceVoice(ctx.reading, staff, main.voice, v)), rank: 81, sure: true, title: `${add.length > 1 ? `${add.length} Vorschlagsnoten` : `Vorschlagsnote ${name(add[0].pitch)}`} vor ${name(main.e.notes[0].pitch)} ergänzen`, why: `Kleine${add.length > 1 ? ' Köpfe' : 'r Kopf'} im Druck: ${list(add.map((n) => name(n.pitch)))}` });
+  }
   return out;
 }
 const BIG = new Set(['half', 'whole']); // hohle Köpfe findet die Pixelprüfung nicht sicher
@@ -524,6 +692,8 @@ const BIG = new Set(['half', 'whole']); // hohle Köpfe findet die Pixelprüfung
 /** Stimme, die nichts Eigenes enthält. */
 export function voiceRepairs(ctx) {
   const out = [], { free } = claims(ctx);
+  // Lange Note, wo ein gefüllter Kopf gedruckt ist
+  const filled = (n) => BIG.has(n.duration) && ctx.printed.some((h) => h.score >= 0.97 && h.clear && h.k === E.stepOf(n.pitch, n.clef) && Math.abs(h.x - ctx.pos.get(n.u).x) < 0.8 * ctx.s);
   for (const x of ctx.voices) {
     const st = ctx.reading.staves.find((s) => s.staff === x.staff);
     if (st.voices.length < 2) continue;
@@ -536,7 +706,7 @@ export function voiceRepairs(ctx) {
     const broken = !near(x.sum, ctx.want) && others.some((y) => near(y.sum, ctx.want));
     if (!rest && twice.length + none.length < mine.length) continue;
     if (!rest && !broken && twice.length) continue; // zwei volle Stimmen dürfen sich einen Kopf teilen
-    out.push({ kind: 'voice', reading: E.removeVoice(ctx.reading, x.staff, x.voice), rank: rest ? 68 : 85, sure: rest || broken, title: `Zeile ${x.staff}: Stimme ${x.voice + 1} löschen`, why: rest ? 'Sie enthält nur Pausen' : `${list(mine.map((n) => name(n.pitch)))} auf Zählzeit ${ctx.beat(on[x.v.indexOf(mine[0])])}: ${twice.length ? 'schon in der anderen Stimme' : 'kein Kopf gedruckt'}` });
+    out.push({ kind: 'voice', reading: E.removeVoice(ctx.reading, x.staff, x.voice), rank: rest ? 55 : 85, sure: !rest && broken && (none.length > 0 || twice.every(filled)), title: `Zeile ${x.staff}: Stimme ${x.voice + 1} löschen`, why: rest ? 'Sie enthält nur Pausen' : `${list(mine.map((n) => name(n.pitch)))} auf Zählzeit ${ctx.beat(on[x.v.indexOf(mine[0])])}: ${twice.length ? 'schon in der anderen Stimme' : 'kein Kopf gedruckt'}` });
   }
   return out;
 }
@@ -581,9 +751,9 @@ export function settle(repair, facts) {
 /** Alle Vorschläge, der am besten belegte zuerst. Vorschläge, die zum selben Ergebnis führen, nur einmal. */
 export function findRepairs(input) {
   const ctx = makeContext(input), all = [];
-  for (const f of [clefRepairs, accidentalRepairs, ottavaRepairs, tupletRepairs, rebuildRepairs, octaveRepairs, voiceRepairs, headRepairs, valueRepairs, tieRepairs]) all.push(...f(ctx));
+  for (const f of [clefRepairs, accidentalRepairs, ottavaRepairs, joinRepairs, tupletRepairs, rebuildRepairs, octaveRepairs, voiceRepairs, secondVoiceRepairs, headRepairs, graceRepairs, valueRepairs, tieRepairs]) all.push(...f(ctx));
   // Liegt eine ganze Zeile daneben, sind fehlende und überzählige Einzelköpfe nur Folgen davon
-  const big = new Set(all.filter((r) => r.sure && ['ottava', 'octave', 'clef', 'rebuild'].includes(r.kind)).map((r) => r.staff));
+  const big = new Set(all.filter((r) => r.sure && ['ottava', 'octave', 'clef', 'rebuild', 'join'].includes(r.kind)).map((r) => r.staff));
   for (let i = all.length - 1; i >= 0; i--) if (['add', 'delete', 'move'].includes(all[i].kind) && big.has(all[i].staff)) all.splice(i, 1);
   const same = JSON.stringify(plain(ctx.reading)), seen = new Set([same]), out = [];
   for (const r of all.sort((a, b) => (b.sure ? 100 : 0) + b.rank - (a.sure ? 100 : 0) - a.rank)) {
