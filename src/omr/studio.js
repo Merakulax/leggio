@@ -195,6 +195,12 @@ $('#btnSaveSettings').onclick = async () => {
   } catch (e) { toast(said(e), { error: true }); }
 };
 
+/** Arbeit beendet: Die Prüfliste wurde womöglich währenddessen gezeichnet, dann fehlen ihre Sammelknöpfe und „Übernehmen“ ist gesperrt. */
+function idle() {
+  S.busy = false;
+  renderIssues(); updateButtons();
+}
+
 function updateButtons() {
   const hasPdf = !!S.pages.length;
   const hasXml = !!S.extracted;
@@ -409,7 +415,7 @@ async function openPdf(file) {
     console.error(e);
     toast(tr`PDF konnte nicht geladen werden: ${said(e)}`, { error: true });
   } finally {
-    S.busy = false; updateButtons();
+    idle();
   }
 }
 
@@ -499,7 +505,7 @@ $('#btnOmr').onclick = async () => {
     toast(said(e), { error: true, ms: 7000 });
   } finally {
     $('#btnOmrCancel').hidden = true; $('#btnOmrCancel').disabled = false;
-    S.busy = false; updateButtons();
+    idle();
   }
 };
 
@@ -533,7 +539,7 @@ $('#btnTranscribe').onclick = async () => {
     $('#srcMeta').innerHTML = `<span class="bad">${esc(said(e))}</span>`;
     toast(said(e), { error: true, ms: 7000 });
   } finally {
-    S.busy = false; updateButtons();
+    idle();
   }
 };
 
@@ -1456,7 +1462,7 @@ async function runCheck(pageNums) {
     }
   };
   try { await Promise.all([worker(), worker()]); } finally {
-    S.busy = false; updateButtons();
+    idle();
     addUsage({ usage: {}, model });
     const fin = document.createElement('div');
     fin.textContent = `${tr`Fertig: ${done} Systeme geprüft`}${failedText(failed)}.`;
@@ -1650,7 +1656,7 @@ function evaluateProposal(mi, p) {
 function renderFixMeta() {
   if (S.busy) return;
   const fixes = printFixes();
-  $('#btnPrintFix').hidden = !fixes.length;
+  $('#btnPrintFix').hidden = $('#printFixHint').hidden = !fixes.length;
   $('#btnPrintFix').textContent = fixes.length === 1 ? tr('1 Note nach der PDF korrigieren') : tr`${fixes.length} Noten nach der PDF korrigieren`;
   const open = S.issues.filter((i) => i.proposal && i.state === 'open').length;
   $('#btnOverview').hidden = !open;
@@ -1684,9 +1690,8 @@ async function runProposals(list) {
     }
   };
   try { await Promise.all([worker(), worker(), worker()]); } finally {
-    S.busy = false;
     S.fixFailed = failed;
-    renderIssues(); updateButtons();
+    idle();
   }
   const first = S.issues.find((i) => i.proposal && i.state === 'open' && list.includes(i.measureIndex));
   if (first) focusIssue(first);

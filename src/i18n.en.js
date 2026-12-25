@@ -697,6 +697,7 @@ export const EN = {
   'Filter': 'Filter',
   'offen': 'open',
   'alle': 'all',
+  'Am besten zuerst: Die PDF sagt genau, welche Vorzeichen und Schlüssel dort stehen. Kostenlos, ohne KI.': 'Best done first: the PDF states exactly which accidentals and clefs are printed. Free, no AI.',
   'Alle Vorschläge auf einen Blick': 'All suggestions at a glance',
   'Noch nichts zu prüfen.': 'Nothing to check yet.',
   'Einstellungen: Noten einlesen': 'Settings: Recognize notes',

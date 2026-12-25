@@ -507,6 +507,7 @@ body[data-stage="empty"] .ws-foot { display: none; }
 /* ---------- Übersicht aller Vorschläge ---------- */
 .ov-open { margin: 8px 12px; }
 .ov-open[hidden] { display: none; }
+.ov-hint { margin: -2px 14px 8px; font-size: 12.5px; }
 .modal-card.wide { width: min(1500px, 96vw); max-width: none; max-height: 94vh; overflow: auto; }
 .modal-card.wide .panel-head { position: sticky; top: 0; z-index: 2; background: var(--paper); }
 .modal-card.wide .panel-head h2 { margin: 0; }
