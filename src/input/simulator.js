@@ -17,6 +17,7 @@
  */
 
 import { NEUTRAL, dynamicsOf } from '../score/dynamics.js';
+import { expressionOf } from '../score/expression.js';
 import { normalizeSwing, swingWarp } from '../score/swing.js';
 import { tempoWarp } from '../score/tempomap.js';
 
@@ -40,6 +41,8 @@ export function makeRng(seed = 1) {
 const nowMs = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
 /** Länge eines Vorschlags */
 const GRACE_MS = 90;
+/** Streuung im Akkord; gemessen: die Hälfte aller Akkorde liegt binnen 14 ms */
+const FINGER_MS = 8;
 const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
 
 /**
@@ -47,6 +50,7 @@ const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
  * @property {number} [tempoBpm]        Standard: score.tempoBpm || 100
  * @property {{style?:string, ratio?:number}} [swing]  Spielweise statt der gedruckten, siehe score/swing.js
  * @property {boolean} [flat=false]     p, f, Akzente, Staccato und Pedal der Partitur auslassen
+ * @property {boolean} [lively=false]   Oberstimme hervorheben, Töne nicht maschinengenau anschlagen (score/expression.js)
  * @property {boolean} [steady=false]   Tempowechsel und Fermaten der Partitur auslassen
  * @property {number} [tempoDrift=0]    relative Zufallsdrift des Tempos pro Schlag (z.B. 0.02)
  * @property {number} [rubato=0]        Amplitude einer langsamen Tempowelle (z.B. 0.15 = ±15 %)
@@ -109,6 +113,10 @@ export class ScoreSimulator {
     const legato = o.legato ?? 0.9;
     const vel0 = o.velocity ?? 80;
     const touch = o.flat ? null : dynamicsOf(sc);
+    const lively = o.lively ? expressionOf(sc) : null, hand = makeRng((o.seed ?? 1) + 7919); // eigene Zufallsfolge: Spielfehler bleiben dieselben
+    const spread = touch || lively ? 4 : 8;
+    /** Anschlagstärke von Ton i: Zeichen der Noten, dazu die kleinen Zugaben */
+    const strength = (ev, i) => vel0 + (touch ? touch.velocity(ev, i) - NEUTRAL : 0) + (lively ? lively(ev, i) : 0);
     const out = [];
     if (end <= start) return out;
 
@@ -166,7 +174,7 @@ export class ScoreSimulator {
       graces.forEach((chord, g) => {
         const time = on - step * (graces.length - g);
         for (const pitch of chord) {
-          out.push({ type: 'on', pitch, velocity: clamp(Math.round(0.85 * (touch ? vel0 - NEUTRAL + touch.velocity(ev, 0) : vel0)), 1, 127), time, source, confidence: 1, sim: 'grace' });
+          out.push({ type: 'on', pitch, velocity: clamp(Math.round(0.85 * strength(ev, ev.pitches.length - 1)), 1, 127), time, source, confidence: 1, sim: 'grace' });
           out.push({ type: 'off', pitch, velocity: 0, time: time + step, source, confidence: 1 });
         }
       });
@@ -189,9 +197,11 @@ export class ScoreSimulator {
           const k = spreadDir > 0 ? j : sorted.length - 1 - j;
           time += (k / (sorted.length - 1)) * o.chordSpreadMs * (0.6 + 0.4 * rnd());
         }
+        // Finger treffen einen Akkord nie ganz gleichzeitig; bei schnellen Noten weniger
+        if (lively) time += clamp(hand.normal() * FINGER_MS, -1.5 * FINGER_MS, 1.5 * FINGER_MS) * Math.min(1, room / 100);
         if (o.timingJitterMs) time += rnd.normal() * o.timingJitterMs;
         if (audio) time += (o.latencyMs || 0) + rnd.normal() * 12;
-        const velocity = clamp(Math.round(touch ? vel0 - NEUTRAL + touch.velocity(ev, ev.pitches.indexOf(p0)) + rnd.normal() * 4 : vel0 + rnd.normal() * 8), 1, 127);
+        const velocity = clamp(Math.round(strength(ev, ev.pitches.indexOf(p0)) + rnd.normal() * spread), 1, 127);
         const confidence = audio ? Math.round((0.35 + 0.55 * rnd()) * 100) / 100 : 1;
         const e = { type: 'on', pitch: p, velocity, time, source, confidence, perfIndex: i };
         if (tag) e.sim = tag;
@@ -246,8 +256,10 @@ export class ScoreSimulator {
     this._replan({ tempoBpm: bpm, steady, swing: swing && { ...swing } }, old / bpm);
   }
 
-  /** Laut und leise mitspielen (false) oder alles gleich (true). */
-  setFlat(flat) { if (!!flat !== !!this.opts.flat) this._replan({ flat }, 1); }
+  /** Zeichen der Noten auslassen (`flat`) oder lebendig spielen (`lively`), auch mitten im Spiel. */
+  setStyle({ flat = this.opts.flat, lively = this.opts.lively }) {
+    if (!!flat !== !!this.opts.flat || !!lively !== !!this.opts.lively) this._replan({ flat, lively }, 1);
+  }
 
   /** Rest neu planen; der Weg bis zum nächsten Anschlag wird mit `stretch` gestreckt. */
   _replan(opts, stretch) {

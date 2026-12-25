@@ -1333,6 +1333,7 @@ async function createInput(kind) {
       steady: !!S.doc?.steadyTempo,
       swing: S.doc?.swing,
       flat: !settings.simDynamics,
+      lively: settings.simLively,
       tempoDrift: 0.01,
       seed: (Date.now() & 0xffff) + 1,
       onEnd: () => {
@@ -2209,7 +2210,9 @@ $('#chkSimSound').onchange = (e) => {
   else synthMod?.resumeSynth().catch(() => {}); // Klick = Nutzergeste: Audio darf jetzt starten
 };
 $('#chkSimDynamics').checked = settings.simDynamics;
-$('#chkSimDynamics').onchange = (e) => { settings.simDynamics = e.target.checked; persistSettings(); e.target.blur(); S.input?.sim?.setFlat(!settings.simDynamics); };
+$('#chkSimDynamics').onchange = (e) => { settings.simDynamics = e.target.checked; persistSettings(); e.target.blur(); S.input?.sim?.setStyle({ flat: !settings.simDynamics }); };
+$('#chkSimLively').checked = settings.simLively;
+$('#chkSimLively').onchange = (e) => { settings.simLively = e.target.checked; persistSettings(); e.target.blur(); S.input?.sim?.setStyle({ lively: settings.simLively }); };
 synthMod?.setSound(settings.sound);
 $('#selSound').value = settings.sound;
 $('#selSound').onchange = (e) => { settings.sound = e.target.value; persistSettings(); e.target.blur(); synthMod?.setSound(settings.sound); };

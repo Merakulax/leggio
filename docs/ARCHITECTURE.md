@@ -25,6 +25,7 @@ Follower kennt nur `NoteEvent`s und weiß über `source`/`confidence`, wie sehr 
 | `src/input/detector.js` | `AudioNoteDetector`, rein rechnend, in Node testbar | Pipeline |
 | `src/input/simulator.js` | spielt ein Score-Modell als NoteEvents ab (Tempo, Fehler) | Pipeline |
 | `src/score/dynamics.js` | Laut und leise, Akzente, Staccato, Pedal für den Simulator | Following |
+| `src/score/expression.js` | Lebendig spielen: kleine Zugaben, wo nichts gedruckt ist | Following |
 | `src/score/swing.js` | Swing: Angaben lesen, Zeitachse für den Simulator | Following |
 | `src/score/tempomap.js` | Tempowechsel und Fermaten → Zeitachse für den Simulator | Following |
 | `src/score/passes.js` | Durchgänge eines Takts, Ablauf ohne Wiederholungen | Following |
@@ -136,6 +137,23 @@ die Erwartung nichts Messbares; in einem härteren Test blätterte er für Spiel
 | zwei Notenzeilen | ein Zeichen gilt für beide, zwei an derselben Stelle je für ihre |
 
 Anschlagzeiten ändern sich nicht, der Follower merkt also nichts davon. `flat: true` schaltet alles ab.
+
+### Lebendig spielen (`src/score/expression.js`)
+
+`expressionOf(score)(ev, i)` ist eine kleine Zugabe zur Anschlagstärke aus `dynamics.js`, höchstens +10 und -4. Dazu streut der Simulator
+die Töne um wenige Millisekunden (`FINGER_MS`), aus einer eigenen Zufallsfolge, damit Spielfehler gleich bleiben.
+
+| Ton | Zugabe |
+|---|---|
+| Oberstimme | +6, dazu bis ±4, je nachdem wie hoch sie gegen ihre Umgebung liegt |
+| zweite Stimme unter einem gehaltenen Ton, innere Töne | 0, -2 |
+| tiefster Ton der übrigen Zeilen, andere Töne dort | -4, -2 |
+| nur eine Zeile; oben fast immer derselbe Ton und unten Bewegung | nichts, die Melodie ist nicht sicher |
+
+Gemessen an (n)ASAP (Klavieraufnahmen, Note für Note der Partitur zugeordnet; nicht im Repo, CC BY-NC-SA), 104 Stücke mit 179 Einspielungen,
+fast nur Klassik: Der oberste Ton ist im Mittel 11 Stufen lauter als die linke Hand und 8 lauter als die übrige rechte. In 83 % der Takte
+ist die obere Linie die lautere. Die Zahlen oben stammen aus der einen Hälfte der Stücke. An der anderen steigt der Zusammenhang mit der
+gespielten Lautstärke von 0,36 (nur gedruckte Zeichen) auf 0,47. Betonte Taktanfänge ließen sich nicht nachweisen und fehlen deshalb.
 
 ### Swing (`src/score/swing.js`)
 
