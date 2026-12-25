@@ -5,7 +5,7 @@
 
 import { idsOf } from './readingedit.js';
 import { printedHeads } from './inkcheck.js';
-import { clefMarks, clefTemplates, dashedLines, hollowHeads, signAt, smallHead, tieArc } from './printmarks.js';
+import { clefMarks, clefTemplates, dashedLines, exactStep, hollowHeads, ledgered, signAt, smallHead, stemBetween, tieArc } from './printmarks.js';
 import { staffAt } from './staffdetect.js';
 
 const DARK = 128;
@@ -35,6 +35,7 @@ export function readMarks({ pm, img, pg, starts }) {
   const sys = pg.systems[pm.system], s = sys.spacing, box = pm.box, first = Math.abs(box.x0 - sys.x0) < 2 * s, tpl = pageTemplates(img, pg, starts);
   const staves = sys.staffIdx.map((k, i) => ({ ...pg.staves[k], ledger: pm.staves[i].ledger }));
   const out = { s, staves, hollow: [], clefs: [], cues: [], dashes: [], far: [], beams: new Set() };
+  const bare = (h) => (h.k < -1 || h.k > 9) && !(h.ledger = ledgered(img, staves[h.staff], h.k, h.x));
   const from = pm.printed?.length ? Math.min(...pm.printed.map((h) => h.x)) - 2 * s : box.x0;
   staves.forEach((st, staff) => {
     out.hollow.push(...hollowHeads(img, st, Math.max(box.x0 + 0.4 * s, first ? from : 0), box.x1 - 0.3 * s).map((h) => ({ ...h, staff })));
@@ -46,7 +47,8 @@ export function readMarks({ pm, img, pg, starts }) {
       (cue ? out.cues : out.clefs).push({ ...c, staff });
     }
   });
-  for (const h of [...(pm.printed || []), ...out.far]) if (onBeamEnd(img, s, h.x, h.y)) out.beams.add(`${Math.round(h.x)}:${Math.round(h.y)}`);
+  out.hollow = out.hollow.filter((h) => !bare(h));
+  for (const h of [...(pm.printed || []), ...out.far]) if (onBeamEnd(img, s, h.x, h.y) || bare(h)) out.beams.add(`${Math.round(h.x)}:${Math.round(h.y)}`);
   const mid = staves.map((st) => staffAt(st, (box.x0 + box.x1) / 2));
   for (const d of dashedLines(img, box.x0 - 2 * s, box.x1 + 2 * s, sys.top - 10 * s, sys.bottom + 8 * s, s)) {
     if (mid.some((m) => d.y > m.top - 0.6 * s && d.y < m.bottom + 0.6 * s)) continue;
@@ -70,6 +72,8 @@ export function gatherFacts({ reading, timeSig, fifths, pm, measure, img, marks 
   return {
     reading, timeSig, fifths, s: marks.s, pos, signs, printed, hollow: marks.hollow, clefs: marks.clefs, dashes: marks.dashes,
     arc: (staff, a, b) => tieArc(img, marks.staves[staff], a.x, b ? b.x : pm.box.x1, a.y, { open: !b }),
+    exact: (h) => { const e = exactStep(img, marks.staves[h.staff], h); return e.k === h.k && Math.abs(e.off) < 0.3; },
+    stem: (a, b) => stemBetween(img, marks.s, a, b),
     signAt: (staff, x, y) => signAt(img, marks.staves[staff], x, y, [...heads, ...printed.filter((h) => h.clear)].filter((h) => h.x !== x || h.y !== y)),
   };
 }

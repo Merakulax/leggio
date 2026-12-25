@@ -37,7 +37,7 @@ import { gatherFacts, readMarks } from '../src/omr/editfacts.js';
 import * as E from '../src/omr/readingedit.js';
 import * as R from '../src/omr/repairs.js';
 
-const SELF = fileURLToPath(import.meta.url), VERSION = 5, PAGES = 2, SHOWN = 50; // SHOWN wie MIN_RANK im Editor
+const SELF = fileURLToPath(import.meta.url), VERSION = 6, PAGES = 2, SHOWN = 50; // SHOWN wie MIN_RANK im Editor
 
 // ---------------------------------------------------------------------------------------------
 // Stück vorbereiten: rendern, Takte zuordnen, je Takt eine kleine MusicXML
@@ -85,8 +85,12 @@ function headMatch(pm) {
   if (!pm?.box || !pm.printed) return null;
   const s = pm.staves[0].spacing, mine = pm.notes.filter((n) => !n.rest && !n.grace && !['half', 'whole', 'breve'].includes(n.note.type));
   const free = pm.printed.filter((h) => h.score >= 0.95 && h.clear), all = free.length;
+  const found = new Set();
   let hit = 0;
-  for (const n of mine) { const i = free.findIndex((h) => h.staff === n.staff && h.k === stepBelowTop(n.note, n.note.clef) && Math.abs(h.x - n.x) < 1.5 * s); if (i >= 0) { free.splice(i, 1); hit++; } }
+  for (const n of mine) { const i = free.findIndex((h) => h.staff === n.staff && h.k === stepBelowTop(n.note, n.note.clef) && Math.abs(h.x - n.x) < 1.5 * s); if (i >= 0) { free.splice(i, 1); found.add(n); hit++; } }
+  // Eine Zeile ganz ohne Treffer: In der MusicXML steht dort etwas anderes als im Druck (z. B. fehlender Schlüssel)
+  const rows = pm.staves.map((_, k) => mine.filter((n) => n.staff === k)).filter((l) => l.length), lost = rows.some((l) => !l.some((n) => found.has(n)));
+  if (lost) return { n: mine.length, f1: 0 };
   return { n: mine.length, f1: mine.length + all ? (2 * hit) / (mine.length + all) : 1 };
 }
 
@@ -259,12 +263,12 @@ export const FAULTS = {
 };
 
 /** Fester Zufall je Stück und Fehlerart, damit jeder Lauf dieselben Stellen nimmt. */
-function random(text) {
+export function random(text) {
   let h = 2166136261;
   for (const c of text) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
   return () => { h = Math.imul(h ^ (h >>> 15), 2246822507); h = Math.imul(h ^ (h >>> 13), 3266489909); h ^= h >>> 16; return (h >>> 0) / 4294967296; };
 }
-const shuffled = (list, rnd) => list.map((x) => [rnd(), x]).sort((a, b) => a[0] - b[0]).map((x) => x[1]);
+export const shuffled = (list, rnd) => list.map((x) => [rnd(), x]).sort((a, b) => a[0] - b[0]).map((x) => x[1]);
 
 function measurePiece(piece, o) {
   const alarms = [], hits = [], open = new Map(), t0 = Date.now();

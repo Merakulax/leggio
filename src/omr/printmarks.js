@@ -59,22 +59,36 @@ export function signAt(img, st, x, y, others) {
 
 /**
  * Gestrichelte waagerechte Linien ober- oder unterhalb der Notenzeilen (8va). Ziffer und Haken gehören nicht dazu.
- * @returns {Array<{x0:number,x1:number,y:number}>}
+ * Verlangt werden gleich lange, gleich dünne Striche in gleichen Abständen mit freiem Raum darüber und darunter:
+ * Gesangstext, Pedalzeichen und zerfallene Notenlinien haben auch viele kurze Stücke auf einer Höhe.
+ * @returns {Array<{x0:number,x1:number,y:number,n:number}>}
  */
 export function dashedLines(img, x0, x1, y0, y1, s) {
-  const found = [];
+  const found = [], mid = (a) => a.slice().sort((p, q) => p - q)[a.length >> 1];
+  /** Dicke und Mitte eines Strichs in Spalte x. */
+  const at = (x, y) => { let u = y, v = y; while (y - u < s && dark(img, x, u - 1)) u--; while (v - y < s && dark(img, x, v + 1)) v++; return { h: v - u + 1, y: (u + v) / 2 }; };
+  const regular = (run) => {
+    // Die Ränder dürfen angeschnitten sein
+    const len = run.map(([a, b]) => b - a + 1), gap = run.slice(1).map((r, i) => r[0] - run[i][1] - 1), L = mid(len), G = mid(gap);
+    if (len.slice(1, -1).some((l) => Math.abs(l - L) > Math.max(2.1, 0.22 * L)) || gap.some((g) => Math.abs(g - G) > Math.max(2.1, 0.3 * G))) return false;
+    if (len[0] > L * 1.3 + 2 || len[len.length - 1] > L * 1.3 + 2) return false;
+    const mids = run.map(([a, b]) => at((a + b) >> 1, run.y)), H = mid(mids.map((m) => m.h));
+    if (H > 0.3 * s || mids.some((m) => Math.abs(m.h - H) > 1.6 || Math.abs(m.y - mids[0].y) > 2.1)) return false;
+    let ink = 0, all = 0;
+    for (let x = run[0][0]; x <= run[run.length - 1][1]; x++) for (const d of [-0.55, -0.4, 0.4, 0.55]) { all++; if (dark(img, x, Math.round(run.y + d * s))) ink++; }
+    return ink < 0.08 * all;
+  };
   for (let y = Math.max(0, Math.round(y0)); y <= Math.min(img.height - 1, y1); y++) {
     let run = [], start = -1;
-    const flush = () => { if (run.length >= 5) found.push({ x0: run[0][0], x1: run[run.length - 1][1], y, n: run.length }); run = []; };
+    const flush = () => { run.y = y; if (run.length >= 5 && regular(run)) found.push({ x0: run[0][0], x1: run[run.length - 1][1], y, n: run.length }); run = []; };
     for (let x = Math.max(0, Math.round(x0)); x <= x1 + 1; x++) {
       const on = x <= x1 && dark(img, x, y);
       if (on && start < 0) start = x;
       if (on || start < 0) continue;
       const seg = [start, x - 1], w = (x - start) / s;
       start = -1;
-      const mid = (seg[0] + seg[1]) >> 1, thin = !dark(img, mid, Math.round(y - 0.3 * s)) && !dark(img, mid, Math.round(y + 0.3 * s));
       const last = run[run.length - 1], gap = last ? (seg[0] - last[1]) / s : 0, w0 = last ? (last[1] - last[0] + 1) / s : w;
-      if (w < 0.25 || w > 1.6 || !thin) { flush(); continue; }
+      if (w < 0.25 || w > 1.6) { flush(); continue; }
       if (last && (gap < 0.12 || gap > 1.3 || Math.abs(w - w0) > 0.35)) flush();
       run.push(seg);
     }
@@ -162,6 +176,86 @@ export function clefMarks(img, st, x0, x1, templates, min = 0.78) {
 // --- Köpfe -------------------------------------------------------------------------------------
 
 const offset = (k, st) => { const u = k / 2, f = st.ledger || 1; return (u > 4 ? 4 + (u - 4) * f : u < 0 ? u * f : u) * st.spacing; };
+/**
+ * Genaue Höhe eines gefüllten Kopfs, gemessen an den Linien direkt neben ihm: Auf Scans sind Zeilen wellig, und
+ * Hilfslinien stehen weiter auseinander als gerechnet. printedHeads liegt dann leicht eine Stufe daneben.
+ * @returns {{k:number, off:number}} Stufe und Rest in Stufen (−0,5..0,5); |off| nahe 0,5 = unentschieden
+ */
+export function exactStep(img, st, h) {
+  const s = st.spacing, here = staffAt(st, h.x), th = Math.max(1, Math.round(st.lineThickness || 1));
+  const row = (y, a, b) => { let n = 0, all = 0; for (let x = Math.round(a); x <= b; x++) { all++; if (dark(img, x, y)) n++; } return n / all; };
+  /** Mitte der waagerechten Linie nahe y; `score` je Zeile */
+  const settleLine = (y, reach, score) => {
+    let best = 0; const list = [];
+    for (let q = Math.round(y - reach); q <= y + reach; q++) { const v = score(q); best = Math.max(best, v); list.push([q, v]); }
+    if (best < 0.55) return null;
+    const on = list.filter((o) => o[1] >= best - 0.12);
+    return on.reduce((a, o) => a + o[0], 0) / on.length;
+  };
+  // Alle fünf Linien gemeinsam verschieben
+  let shift = 0, top = -1;
+  for (let d = -Math.round(0.35 * s); d <= 0.35 * s; d++) {
+    let v = 0;
+    for (let l = 0; l < 5; l++) v += row(Math.round(here.top + l * s) + d, h.x - 2.6 * s, h.x - 0.9 * s) + row(Math.round(here.top + l * s) + d, h.x + 0.9 * s, h.x + 2.6 * s);
+    v -= 0.004 * Math.abs(d);
+    if (v > top) { top = v; shift = d; }
+  }
+  const lines = [0, 1, 2, 3, 4].map((l) => { const y = here.top + l * s + shift; return settleLine(y, 0.16 * s, (q) => Math.max(row(q, h.x - 2.4 * s, h.x - 0.8 * s), row(q, h.x + 0.8 * s, h.x + 2.4 * s))) ?? y; });
+  // Hilfslinien eine nach der anderen suchen
+  const grid = lines.map((y, l) => [l * 2, y]);
+  for (const dir of h.k < -1 ? [-1] : h.k > 9 ? [1] : []) {
+    let y = dir < 0 ? lines[0] : lines[4], gap = s;
+    for (let l = dir < 0 ? -2 : 10; dir < 0 ? l >= h.k - 2 : l <= h.k + 2; l += 2 * dir) {
+      const q = settleLine(y + dir * gap * 1.08, 0.22 * s, (yy) => Math.min(row(yy, h.x - 0.85 * s, h.x - 0.68 * s), row(yy, h.x + 0.68 * s, h.x + 0.85 * s)));
+      const next = q ?? y + dir * gap; gap = Math.max(0.95 * s, Math.min(1.3 * s, Math.abs(next - y)));
+      y = next; grid.push([l, y]);
+    }
+  }
+  // Mitte des Kopfs: Ellipse voll, Rand darum herum leer
+  let best = -Infinity, cy = h.y;
+  for (let y = Math.round(h.y - 0.3 * s); y <= h.y + 0.3 * s; y++) for (let x = Math.round(h.x - 0.2 * s); x <= h.x + 0.2 * s; x += 2) {
+    let on = 0, all = 0, out = 0, ring = 0;
+    for (let dy = -Math.round(0.72 * s); dy <= 0.72 * s; dy++) {
+      if (grid.some(([, g]) => Math.abs(g - y - dy) <= th / 2 + 1)) continue;
+      for (let dx = -Math.round(0.5 * s); dx <= 0.5 * s; dx += 2) {
+        const r = (dx / (0.62 * s)) ** 2 + (dy / (0.46 * s)) ** 2;
+        if (r <= 0.9) { all++; if (dark(img, x + dx, y + dy)) on++; } else if (r > 1.25) { ring++; if (dark(img, x + dx, y + dy)) out++; }
+      }
+    }
+    const v = on / Math.max(1, all) - 0.7 * (out / Math.max(1, ring)) - 0.002 * Math.abs(y - h.y);
+    if (v > best) { best = v; cy = y; }
+  }
+  // Lage zwischen den gemessenen Linien
+  grid.sort((a, b) => a[1] - b[1]);
+  let i = grid.findIndex((g) => g[1] > cy);
+  i = i < 0 ? grid.length - 1 : Math.max(1, i);
+  const [k0, y0] = grid[i - 1], [k1, y1] = grid[i], pos = k0 + ((cy - y0) / (y1 - y0)) * (k1 - k0), k = Math.round(pos);
+  return { k, off: pos - k };
+}
+
+/**
+ * Hat ein Kopf außerhalb der Zeile seine Hilfslinien? Sie stehen links und rechts über den Kopf hinaus. Ohne sie ist
+ * es die Note einer Tempoangabe, ein Buchstabe oder ein Kopf der Nachbarzeile.
+ * @returns {number} auf wie vielen Seiten (0..2) jede Hilfslinie zu sehen ist
+ */
+export function ledgered(img, st, k, x) {
+  const top = staffAt(st, x).top, s = st.spacing;
+  let least = 2;
+  for (let l = k < 0 ? -2 : 10; k < 0 ? l >= k : l <= k; l += k < 0 ? -2 : 2) {
+    const y = Math.round(top + offset(l, st)), reach = Math.max(2, Math.round(0.22 * s));
+    const side = ([a, b]) => {
+      for (let yy = y - reach; yy <= y + reach; yy++) {
+        let n = 0, all = 0;
+        for (let xx = Math.round(x + a * s); xx <= x + b * s; xx++) { all++; if (dark(img, xx, yy) || dark(img, xx, yy + 1)) n++; }
+        if (n === all) return true;
+      }
+      return false;
+    };
+    least = Math.min(least, side([-0.8, -0.64]) + side([0.64, 0.8]));
+  }
+  return least;
+}
+
 /** Köpfe, die im selben Bereich mehrfach gefunden wurden, auf den besten zusammenfassen. */
 function thin(found, dx) {
   found.sort((a, b) => b.score - a.score);
@@ -264,6 +358,18 @@ export function tieArc(img, st, xa, xb, y, { open = false } = {}) {
       if (hit < (open ? 0.72 : 0.8) * runs.length || miss > 0.4 * s) continue;
       if (top - d0 > (open ? 0.08 : 0.14) && (open || top - end > 0.14) && d0 < 1.8 && (open || end < 1.8)) return true;
     }
+  }
+  return false;
+}
+
+/** Verbindet ein senkrechter Strich die Köpfe a und b (Hals eines Akkords)? */
+export function stemBetween(img, s, a, b) {
+  const [u, v] = a.y < b.y ? [a, b] : [b, a], y0 = Math.round(u.y), y1 = Math.round(v.y), lo = Math.min(a.x, b.x), hi = Math.max(a.x, b.x);
+  for (let x = Math.round(lo - 0.85 * s); x <= hi + 0.85 * s; x++) {
+    // Auf Scans ist der Hals nicht ganz gerade und hat Löcher
+    let n = 0;
+    for (let y = y0; y <= y1; y++) if (dark(img, x, y) || dark(img, x + 1, y)) n++;
+    if (n >= 0.95 * (y1 - y0 + 1)) return true;
   }
   return false;
 }
