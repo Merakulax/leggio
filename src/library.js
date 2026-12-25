@@ -30,6 +30,11 @@ export function rememberRecent(entry) {
   try { localStorage.setItem(RECENT_KEY, JSON.stringify(list.slice(0, RECENT_MAX))); } catch { /* voll */ }
 }
 
+/** Aus „zuletzt geöffnet“ nehmen. */
+export function forgetRecent(hash) {
+  try { localStorage.setItem(RECENT_KEY, JSON.stringify(loadRecent().filter((e) => e.hash !== hash))); } catch { /* voll */ }
+}
+
 export async function fetchLibrary() {
   try {
     const r = await api('/api/library');
@@ -87,13 +92,13 @@ export function listPieces(files, stored, recent) {
     const s = r?.hash && stored.find((x) => x.hash === r.hash);
     return {
       key: `${f.path}|${f.mtime}`, name: stem(f.name), path: f.path, score: f.score, kind: f.kind, at: r?.at || 0,
-      notes: f.kind !== 'pdf' || !!f.score || s?.xmlSize > 0, open: s?.review?.open || 0, hash: r?.hash,
+      notes: f.kind !== 'pdf' || !!f.score || s?.xmlSize > 0, open: s?.review?.open || 0, hash: r?.hash, saved: s?.xmlSize > 0,
     };
   });
   for (const s of stored) {
     const r = recent.find((x) => x.hash === s.hash);
     if (!s.hasPdf || r?.demo || out.some((p) => p.hash === s.hash)) continue;
-    out.push({ key: s.hash, name: stem(s.name), stored: s.hash, kind: 'pdf', at: r?.at || s.updated, notes: s.xmlSize > 0, open: s.review?.open || 0 });
+    out.push({ key: s.hash, name: stem(s.name), stored: s.hash, kind: 'pdf', at: r?.at || s.updated, notes: s.xmlSize > 0, open: s.review?.open || 0, hash: s.hash, saved: s.xmlSize > 0 });
   }
   for (const d of DEMOS) out.push({ ...d, name: tr(d.name), at: recent.find((x) => x.demo === d.demo)?.at || 0, notes: true, open: 0 });
   return out.sort((a, b) => b.at - a.at || !!a.demo - !!b.demo || a.name.localeCompare(b.name, 'de'));
@@ -125,6 +130,8 @@ let shown = '';
  * @param {(piece:object) => void} h.read             zu „Noten einlesen“
  * @param {() => Promise<object[]>} [h.listStored]    im Browser gespeicherte Stücke
  * @param {(hash:string) => Promise<object>} [h.getStored]
+ * @param {(piece:object) => void} [h.remove]         Stück löschen (nur, wenn im Browser etwas dazu liegt)
+ * @param {(piece:object) => boolean} [h.removable]
  * @param {HTMLElement} h.drop                        Karte zum Hineinziehen
  * @param {HTMLElement} h.info                        Zeile unter den Tasten des Pults
  */
@@ -134,7 +141,7 @@ export async function renderLibrary(host, h) {
   const n = pieces.filter((p) => p.path).length;
   h.info.textContent = !lib ? '' : n ? (n === 1 ? tr('Ein Stück im Noten-Ordner') : tr`${n} Stücke im Noten-Ordner, zuletzt geöffnete vorn`) : tr('Dein Noten-Ordner ist noch leer.');
   h.info.title = lib?.dir || '';
-  const state = JSON.stringify([lang(), pieces]);
+  const state = JSON.stringify([lang(), pieces, pieces.map((p) => !!h.removable?.(p))]);
   if (state === shown) return; // beim Zurückkommen ins Fenster hat sich meist nichts getan
   shown = state;
   watch.disconnect();
@@ -166,6 +173,14 @@ function card(p, h, hero) {
   } else if (!p.notes) board.append(key(tr('Einlesen'), 'lift', () => h.read(p)));
   else if (p.open) board.append(key(tr('Prüfen'), 'lift', () => h.read(p)));
   else board.append(key(tr('Öffnen'), 'lift', () => h.open(p)));
+  if (h.removable?.(p)) {
+    const del = el('button', 'del');
+    del.title = tr`„${p.name}“ löschen …`;
+    del.setAttribute('aria-label', del.title);
+    del.append(icon('trash'));
+    del.onclick = () => h.remove(p);
+    a.append(del);
+  }
   a.append(cover, board);
   return a;
 }

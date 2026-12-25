@@ -671,6 +671,10 @@ body:not([data-view="empty"]) .shelf { display: none; }
 .hero h2 { font-size: 32px; line-height: 36px; white-space: normal; }
 .hero .acts { display: flex; gap: 2px; }
 .hero .key { min-height: 48px; padding: 4px 24px; font-size: 16px; }
+.shelf article.piece { position: relative; }
+.shelf .del { position: absolute; z-index: 1; top: 8px; right: 8px; width: 44px; height: 44px; display: grid; place-items: center; border-radius: 6px; background: rgb(20 17 13 / 0.72); color: #efe9dc; opacity: 0.75; }
+.shelf .del:hover, .shelf .del:focus-visible { opacity: 1; background: #14110d; }
+.shelf .del .i { width: 22px; height: 22px; }
 .drop { background: #070606; border-radius: 0 0 6px 6px; box-shadow: inset 0 0 0 1px #26231f; }
 .drop-text { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 4px; padding: 12px 20px; }
 .drop h2 { font: 400 20px/26px var(--serif); }
