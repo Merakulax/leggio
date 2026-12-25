@@ -4,6 +4,7 @@
  */
 
 import { performanceFrom, unfoldSteps } from './musicxml.js';
+import { tr } from '../i18n.js';
 
 /** Ablauf der Partitur neu setzen (ändert `score` an Ort und Stelle); true, wenn sich etwas geändert hat. */
 export function applyPlayOrder(score, { skipRepeats = false } = {}) {
@@ -37,7 +38,7 @@ export function passesOf(score, measureIndex, beat = 0) {
     while (i + 1 < end && perf[i + 1].perfBeat - m.perfBeat <= beat + 0.05) i++;
     out.push({
       perfIndex: Math.min(i, perf.length - 1),
-      label: m.after === 'dacapo' ? 'Nach D.C.' : m.after === 'dalsegno' ? 'Nach D.S.' : `${++n}. Durchgang`,
+      label: m.after === 'dacapo' ? tr('Nach D.C.') : m.after === 'dalsegno' ? tr('Nach D.S.') : tr`${++n}. Durchgang`,
     });
   });
   return out;

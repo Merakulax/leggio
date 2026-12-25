@@ -27,7 +27,7 @@ function play(f, score, from, to, t0, msPerBeat = 500) {
 
 test('state has the contract shape; note-offs and empty scores are harmless', () => {
   const f = new ScoreFollower(minuet);
-  assert.deepEqual(Object.keys(f.state).sort(), ['confidence', 'eventId', 'lost', 'measureIndex', 'perfBeat', 'perfIndex', 'tempoBpm', 'timeMs']);
+  assert.deepEqual(Object.keys(f.state).sort(), ['confidence', 'eventId', 'lost', 'measureIndex', 'perfBeat', 'perfIndex', 'suggestion', 'tempoBpm', 'timeMs']);
   assert.equal(f.state.perfIndex, 0);
   assert.equal(f.state.confidence, 0);
   assert.equal(f.state.lost, false);
@@ -248,6 +248,56 @@ test('reset, jumpTo and onPosition', () => {
   assert.deepEqual(f.expectedPitches(0), pitchesAt(minuet, 2));
 });
 
+test('mode "hier": a far place out of sight is suggested, not taken; yes and no work', () => {
+  const at = perfIndexOfMeasureOrdinal(rondo, 6);
+  const goal = perfIndexOfMeasureOrdinal(rondo, 26); // C section, occurs once
+  const mi = (i) => rondo.performance[i].measureIndex;
+  const start = (mode) => {
+    const f = new ScoreFollower(rondo);
+    f.setMode(mode);
+    f.setView(0, mi(perfIndexOfMeasureOrdinal(rondo, 15)));
+    const t = play(f, rondo, 0, at, 1000);
+    return [f, play(f, rondo, goal, goal + 14, t + 1500)];
+  };
+  assert.equal(start('ueben')[0].state.perfIndex, goal + 13, 'goes there by itself');
+  const [f] = start('hier');
+  assert.ok(f.state.measureIndex <= mi(at) + 1, `stays: ${f.state.measureIndex}`);
+  assert.ok(Math.abs(mi(f.suggestion) - mi(goal + 13)) <= 1, `suggests ${f.suggestion}`);
+  f.jumpTo(f.suggestion);
+  assert.equal(f.suggestion, -1);
+  const [g, t] = start('hier');
+  g.refuseSuggestion();
+  play(g, rondo, goal + 14, goal + 20, t + 500);
+  assert.equal(g.suggestion, -1, 'not asked again about the same place');
+  // the player turns the page: now the place is in sight
+  const [h, t2] = start('hier');
+  h.setView(mi(perfIndexOfMeasureOrdinal(rondo, 16)), mi(perfIndexOfMeasureOrdinal(rondo, 35)), true);
+  play(h, rondo, goal + 14, goal + 20, t2 + 500);
+  assert.equal(h.state.perfIndex, goal + 19);
+});
+
+test('practice range: nothing outside is reported, restarts inside are found, null lifts it', () => {
+  const a = perfIndexOfMeasureOrdinal(rondo, 24);
+  const b = perfIndexOfMeasureOrdinal(rondo, 32);
+  const mi = (i) => rondo.performance[i].measureIndex;
+  const f = new ScoreFollower(rondo);
+  f.setRange(mi(a), mi(b - 1));
+  assert.equal(f.state.perfIndex, a, 'moves to the beginning of the range');
+  f.onPosition((s) => assert.ok(s.measureIndex >= mi(a) && s.measureIndex <= mi(b - 1), `outside: ${s.measureIndex}`));
+  let t = 1000;
+  for (let k = 0; k < 4; k++) t = play(f, rondo, a, b, t) + 1200;
+  assert.equal(f.state.perfIndex, b - 1);
+  t = play(f, rondo, a, a + 4, t);
+  assert.equal(f.state.perfIndex, a + 3, 'back at the beginning within four groups');
+  play(f, rondo, 0, 30, t + 1000); // something from elsewhere: the listener above checks
+  const g = new ScoreFollower(rondo);
+  g.setRange(mi(a), mi(b - 1));
+  g.setRange(null);
+  t = play(g, rondo, a, b + 4, 1000);
+  assert.equal(g.state.perfIndex, b + 3);
+  assert.ok(Math.abs(g.distribution().reduce((x, y) => x + y, 0) - 1) < 0.01);
+});
+
 test('efficient enough for long scores', () => {
   // 10× the rondo back to back: 4050 groups with 40 identical themes
   const big = { title: 'big', measures: [], events: [], performance: [], performanceMeasures: [], tempoBpm: 120 };
@@ -267,4 +317,86 @@ test('efficient enough for long scores', () => {
   assert.ok(r.within1 >= 99.5, `within ±1 measure ${r.within1}`);
   assert.equal(r.falseForward, 0);
   assert.ok(perNote < 10, `${perNote.toFixed(2)} ms per note`);
+});
+
+test('mode "hier": listeners hear about a suggestion with the note that causes it', () => {
+  const at = perfIndexOfMeasureOrdinal(rondo, 6);
+  const goal = perfIndexOfMeasureOrdinal(rondo, 26);
+  const f = new ScoreFollower(rondo);
+  f.setMode('hier');
+  f.setView(0, rondo.performance[perfIndexOfMeasureOrdinal(rondo, 15)].measureIndex);
+  let heard = -1;
+  f.onPosition((s) => { heard = s.suggestion; });
+  let t = play(f, rondo, 0, at, 1000) + 1500;
+  let changes = 0;
+  for (let i = goal; i < goal + 14; i++, t += 500) {
+    for (const p of pitchesAt(rondo, i)) {
+      const before = f.suggestion;
+      f.onNote(on(p, t));
+      if (f.suggestion !== before) changes++;
+      assert.equal(heard, f.suggestion);
+    }
+  }
+  assert.ok(changes > 0 && heard >= 0);
+  // nothing but the suggestion changes: still reported
+  f._ask = -1;
+  f._publish(f.lastTime);
+  assert.equal(heard, -1);
+});
+
+test('pruning keeps places that tie at the limit and leaves a distribution that sums to 1', () => {
+  const f = new ScoreFollower(rondo, { maxActive: 12 });
+  let t = 1000;
+  let full = 0;
+  for (let i = 0; i < 60; i++, t += 400) {
+    for (const p of pitchesAt(rondo, i)) {
+      f.onNote(on(p, t));
+      assert.ok(f.active.length <= 12);
+      if (f.active.length === 12) full++;
+      const sum = f.active.reduce((s, j) => s + f.cur.a[j] + f.cur.u[j], 0);
+      assert.ok(Math.abs(sum - 1) < 1e-9, `sum ${sum}`);
+    }
+  }
+  assert.ok(full > 30, `limit used fully (${full})`);
+});
+
+test('another pass of a repeat has to outweigh the current one', () => {
+  const r = minuet.performance.findIndex((p, i) => i > 8 && minuet.performance.some((q, j) => j > i + 30 && q.eventId === p.eventId));
+  const far = minuet.performance.findIndex((q, j) => j > r + 30 && q.eventId === minuet.performance[r].eventId);
+  const decide = (here, there) => {
+    const f = new ScoreFollower(minuet);
+    f.jumpTo(r);
+    f.cur.a[r] = here; f.cur.a[far] = there;
+    f.cur.run[far] = 5; f.cur.lm[r] = f.cur.lm[far] = 1; f.cur.onset[r] = f.cur.onset[far] = 1000;
+    f.active = [r, far];
+    f.setView(minuet.performance[r].measureIndex, minuet.performance[r].measureIndex + 3);
+    f._decide(far, 1000, f.pm);
+    return f.r;
+  };
+  assert.equal(decide(0.45, 0.55), r, 'nearly even: stays');
+  assert.equal(decide(0.02, 0.98), far, 'clear: goes there');
+});
+
+test('back from nonsense: the note that is played again is what is remembered, not the old one', () => {
+  const f = new ScoreFollower(rondo);
+  f.jumpTo(10);
+  f.cur.a[10] = 0; f.cur.u[10] = 1; f.cur.onset[10] = 500; f.cur.mask[10] = 0;
+  f.onNote(on(pitchesAt(rondo, 10)[0], 4000, { source: 'audio', confidence: 0.5 }));
+  assert.equal(f.cur.onset[10], 4000);
+  assert.equal(f.cur.run[10], 1);
+  assert.equal(f.cur.mask[10], 1);
+});
+
+test('setRange around the current place: sums to 1, an open suggestion is gone', () => {
+  const at = perfIndexOfMeasureOrdinal(rondo, 6);
+  const goal = perfIndexOfMeasureOrdinal(rondo, 26);
+  const mi = (i) => rondo.performance[i].measureIndex;
+  const f = new ScoreFollower(rondo);
+  f.setMode('hier');
+  f.setView(0, mi(perfIndexOfMeasureOrdinal(rondo, 15)));
+  play(f, rondo, goal, goal + 14, play(f, rondo, 0, at, 1000) + 1500);
+  assert.ok(f.suggestion >= 0);
+  f.setRange(0, mi(perfIndexOfMeasureOrdinal(rondo, 10)));
+  assert.equal(f.suggestion, -1);
+  assert.ok(Math.abs(f.distribution().reduce((x, y) => x + y, 0) - 1) < 1e-9);
 });

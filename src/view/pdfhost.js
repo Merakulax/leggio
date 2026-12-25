@@ -5,6 +5,7 @@
 // Hauptthread und blockieren ihn auf einem Tablet pro Seite fast eine Sekunde. Kann der Browser das nicht
 // (kein OffscreenCanvas im Worker), übernimmt dieselbe Logik den Hauptthread.
 
+import { marked } from '../i18n.js';
 import { PdfPages } from './pdfpages.js';
 
 class RemotePages {
@@ -19,7 +20,7 @@ class RemotePages {
       this.waiting.delete(e.data.id);
       if (e.data.error) w?.reject(new Error(e.data.error)); else if (w) w.resolve(e.data.result); else e.data.result?.close?.();
     };
-    worker.onerror = (e) => this._fail(e.message || 'PDF-Worker abgestürzt');
+    worker.onerror = (e) => this._fail(e.message || marked('PDF-Worker abgestürzt'));
   }
   render(page, scale) { return this._ask({ page, scale }); }
   getData() { return this._ask({ bytes: true }); }

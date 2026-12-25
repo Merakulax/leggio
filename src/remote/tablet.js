@@ -6,6 +6,7 @@
 import { Link, randomId } from './link.js';
 import { DocSync, TABLET_FIELDS } from './docsync.js';
 import { keepAwake } from './awake.js';
+import { said, tr } from '../i18n.js';
 
 /** Hat der Server diese Seite fürs Tablet ausgeliefert (tools/tablet.mjs)? */
 export const isTablet = () => document.querySelector('meta[name="leggio-role"]')?.content === 'tablet';
@@ -97,12 +98,12 @@ export function createTablet(app) {
     ready = false; jump = null; waiting = []; lateDoc = null; lastState = firstState || null;
     const load = async (part) => {
       const r = await fetch(`/tablet/file/${p.id}/${part}`, { cache: 'no-store' });
-      if (!r.ok) throw new Error(`Datei vom Laptop: HTTP ${r.status}`);
+      if (!r.ok) throw new Error(tr`Datei vom Laptop: HTTP ${r.status}`);
       return new Uint8Array(await r.arrayBuffer());
     };
     try { await app.openPiece(p, load); } catch (e) {
       // Stück bleibt „nicht offen“, damit die nächste Verbindung es erneut versucht
-      if (piece === mine) { piece = null; app.toast(`Stück konnte nicht geladen werden: ${e.message}`, { error: true, ms: 6000 }); }
+      if (piece === mine) { piece = null; app.toast(tr`Stück konnte nicht geladen werden: ${said(e)}`, { error: true, ms: 6000 }); }
       return;
     }
     if (piece !== mine) return; // inzwischen ein anderes Stück
@@ -139,6 +140,10 @@ export function createTablet(app) {
     listen(on) { return connected && link.send({ t: 'listen', on }); },
     /** perfIndex gilt nur für denselben Ablauf, daher `skip` (ohne Wiederholungen) dazu */
     jump(perfIndex, skip) { return !!piece && connected && link.send({ t: 'jump', piece: piece.id, perfIndex, skip: !!skip }); },
+    /** Mithören einstellen: { mode } | { range } | { refuse } */
+    follow(m) { return !!piece && connected && link.send({ t: 'follow', piece: piece.id, ...m }); },
+    /** Welche Takte hier gerade zu sehen sind; der Laptop sucht dort zuerst. */
+    view(range, byHand) { if (piece && connected) link.send({ t: 'view', piece: piece.id, range, byHand }); },
     close() { link.close(); keepAwake(false); },
     get debug() { return { piece, ready, connected, outbox: sync.outbox.length }; },
   };

@@ -19,6 +19,8 @@
  *   systems:LayoutSystem[], measures:LayoutMeasure[], log?:string[]}} MeasureLayout
  */
 
+import { tr } from '../i18n.js';
+
 export const LAYOUT_VERSION = 1;
 
 const r5 = (v) => Math.round(v * 1e5) / 1e5;
@@ -248,9 +250,9 @@ export function flowRows(layout, pageSize, rowWidth) {
 
 /** Kurzer Text für Fehlersuche/Statuszeile. */
 export function describeLayout(layout) {
-  if (!layout) return 'kein Takt-Layout';
+  if (!layout) return tr('kein Takt-Layout');
   const found = layout.measures.filter(Boolean).length;
-  return `${found}/${layout.measures.length} Takte im Bild, ${layout.systems.length} Systeme (${layout.source})`;
+  return tr`${found}/${layout.measures.length} Takte im Bild, ${layout.systems.length} Systeme (${layout.source})`;
 }
 
 /**

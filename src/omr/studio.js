@@ -1,13 +1,14 @@
 // Leggio – Werkstatt: PDF → Noten erkennen → Overlay + Pixelprüfung → KI-Prüfung → korrigieren → übernehmen.
 
+import { lang, locale, marked, said, tr, translatePage } from '../i18n.js';
 import { hashBytes } from '../annot/storage.js';
 import { extractMxl, parseMusicXML } from '../score/musicxml.js';
 import { checkRhythm, lengthMark } from '../score/rhythmcheck.js';
-import { buildSkeleton } from '../score/skeleton.js';
+import { buildSkeleton, changesText } from '../score/skeleton.js';
 import { isMidi } from '../score/midifile.js';
 import { midiToMusicXML } from '../score/writer.js';
 import { analyzePage, toGray } from './staffdetect.js';
-import { extractNotes, measureToText, noteLabel } from './notes.js';
+import { extractNotes, measureToText, noteLabel, noteSign } from './notes.js';
 import { assignMeasures, layoutNotes, refineAssignment } from './geometry.js';
 import { assessMeasures } from './suspicion.js';
 import { drawOverlay, hitTest } from './overlay.js';
@@ -22,6 +23,8 @@ import { buildMeasureLayout } from '../score/layout.js';
 import { fetchLibraryFile, saveScoreBeside, rememberRecent } from '../library.js';
 import { openPdfDocument } from '../view/pdfjs.js';
 import { pickPages, planBands, limitBands, effectiveSwitches } from './prescan.js';
+
+translatePage();
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
@@ -78,21 +81,22 @@ function toast(msg, { error = false, ms = 3600 } = {}) {
 
 async function api(path, { method = 'GET', json, body, headers = {} } = {}) {
   const opts = { method, headers: { 'X-Leggio': '1', ...headers } };
-  if (json !== undefined) { opts.body = JSON.stringify(json); opts.headers['Content-Type'] = 'application/json'; }
+  // lang: Claude antwortet in der Sprache der Oberfläche
+  if (json !== undefined) { opts.body = JSON.stringify({ lang: lang(), ...json }); opts.headers['Content-Type'] = 'application/json'; }
   else if (body !== undefined) { opts.body = body; opts.headers['Content-Type'] = 'application/octet-stream'; }
   let res;
-  try { res = await fetch(path, opts); } catch { throw new Error('Der lokale Leggio-Server antwortet nicht. Mit start.bat (Node.js) starten.'); }
+  try { res = await fetch(path, opts); } catch { throw new Error(tr('Der lokale Leggio-Server antwortet nicht. Mit start.bat (Node.js) starten.')); }
   let data = null;
   try { data = await res.json(); } catch { /* kein JSON */ }
   if (!res.ok) {
-    if (res.status === 404 && !data) throw new Error('„Noten einlesen“ braucht den Node-Server (start.bat mit Node.js), nicht den Python-Notbehelf.');
+    if (res.status === 404 && !data) throw new Error(tr('„Noten einlesen“ braucht den Node-Server (start.bat mit Node.js), nicht den Python-Notbehelf.'));
     throw new Error(data?.error || `HTTP ${res.status}`);
   }
   return data;
 }
 
 function setStep(n, state) { $(`#step${n}`).dataset.state = state; }
-function stem(name) { return String(name || 'Noten').replace(/\.[^.]+$/, ''); }
+function stem(name) { return String(name || tr('Noten')).replace(/\.[^.]+$/, ''); }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 function esc(s) { return String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
 function euro(usd) { return usd < 0.01 ? '< 1 ct' : usd < 1 ? `≈ ${Math.round(usd * 100)} ct` : `≈ ${usd.toFixed(2)} $`; }
@@ -105,33 +109,33 @@ async function refreshStatus() {
     S.status = await api('/api/status');
   } catch (e) {
     S.status = null;
-    $('#pillAudiveris').className = 'pill off'; $('#pillAudiveris').textContent = 'Server fehlt';
-    $('#pillClaude').className = 'pill off'; $('#pillClaude').textContent = 'Server fehlt';
-    $('#pillAudiveris').title = e.message;
+    $('#pillAudiveris').className = 'pill off'; $('#pillAudiveris').textContent = tr('Server fehlt');
+    $('#pillClaude').className = 'pill off'; $('#pillClaude').textContent = tr('Server fehlt');
+    $('#pillAudiveris').title = said(e);
     fillSelects();
     updateButtons();
     return;
   }
   const st = S.status;
   $('#pillAudiveris').className = 'pill ' + (st.audiveris.found ? 'on' : 'off');
-  $('#pillAudiveris').textContent = st.audiveris.found ? 'Audiveris bereit' : 'Audiveris fehlt';
-  $('#pillAudiveris').title = st.audiveris.path || 'Nicht gefunden – Pfad in den Einstellungen eintragen';
+  $('#pillAudiveris').textContent = st.audiveris.found ? tr('Audiveris bereit') : tr('Audiveris fehlt');
+  $('#pillAudiveris').title = st.audiveris.path || tr('Nicht gefunden – Pfad in den Einstellungen eintragen');
   $('#pillClaude').className = 'pill ' + (st.claude.configured && st.claude.sdk ? 'on' : 'off');
-  $('#pillClaude').textContent = !st.claude.sdk ? 'Claude: npm install fehlt' : st.claude.configured ? 'Claude bereit' : 'Claude: Schlüssel fehlt';
-  $('#pillClaude').title = st.claude.source ? `Zugang über ${st.claude.source}` : 'API-Schlüssel in den Einstellungen eintragen';
-  $('#audiverisHint').textContent = st.audiveris.found ? `Gefunden: ${st.audiveris.path}` : 'Nicht gefunden. Audiveris 5.x installieren (github.com/Audiveris/audiveris/releases) oder den Pfad zur Audiveris.exe eintragen.';
+  $('#pillClaude').textContent = !st.claude.sdk ? tr('Claude: npm install fehlt') : st.claude.configured ? tr('Claude bereit') : tr('Claude: Schlüssel fehlt');
+  $('#pillClaude').title = st.claude.source ? tr`Zugang über ${said(st.claude.source)}` : tr('API-Schlüssel in den Einstellungen eintragen');
+  $('#audiverisHint').textContent = st.audiveris.found ? tr`Gefunden: ${st.audiveris.path}` : tr('Nicht gefunden. Audiveris 5.x installieren (github.com/Audiveris/audiveris/releases) oder den Pfad zur Audiveris.exe eintragen.');
   fillSelects();
   updateButtons();
 }
 
 function fillSelects() {
-  const styles = S.status?.styles || { engraved: 'Gestochener Notensatz', scan: 'Älterer Scan', jazz: 'Real-Book-/Handschrift-Stil' };
+  const styles = S.status?.styles || { engraved: tr('Gestochener Notensatz'), scan: tr('Älterer Scan'), jazz: tr('Real-Book-/Handschrift-Stil') };
   const models = S.status?.models || { [DEFAULT_MODEL]: 'Sonnet 5.6' };
   const ss = $('#selStyle'), sm = $('#selModel');
   const keepS = ss.value || localStorage.getItem('leggio.ws.style') || 'engraved';
   const keepM = sm.value || localStorage.getItem('leggio.ws.model') || S.status?.claude.model || DEFAULT_MODEL;
-  ss.innerHTML = Object.entries(styles).map(([k, v]) => `<option value="${esc(k)}">${esc(v)}</option>`).join('');
-  sm.innerHTML = Object.entries(models).map(([k, v]) => `<option value="${esc(k)}">${esc(v)}</option>`).join('');
+  ss.innerHTML = Object.entries(styles).map(([k, v]) => `<option value="${esc(k)}">${esc(said(v))}</option>`).join('');
+  sm.innerHTML = Object.entries(models).map(([k, v]) => `<option value="${esc(k)}">${esc(said(v))}</option>`).join('');
   ss.value = Object.hasOwn(styles, keepS) ? keepS : 'engraved';
   sm.value = Object.hasOwn(models, keepM) ? keepM : DEFAULT_MODEL;
   const sf = $('#selFixModel');
@@ -140,12 +144,12 @@ function fillSelects() {
   sf.value = Object.hasOwn(models, keepF) ? keepF : DEFAULT_FIX_MODEL;
   const se = $('#selEffort'), efforts = S.status?.efforts || { medium: 'mittel (Standard)' };
   const keepE = se.value || localStorage.getItem('leggio.ws.effort') || 'medium';
-  se.innerHTML = Object.entries(efforts).map(([k, v]) => `<option value="${esc(k)}">${esc(v)}</option>`).join('');
+  se.innerHTML = Object.entries(efforts).map(([k, v]) => `<option value="${esc(k)}">${esc(said(v))}</option>`).join('');
   se.value = Object.hasOwn(efforts, keepE) ? keepE : 'medium';
   $('#chkAutoFix').checked = localStorage.getItem('leggio.ws.autoFix') !== '0';
   const sp = $('#selPrescanModel');
   const keepP = sp.value || localStorage.getItem('leggio.ws.prescanModel') || S.status?.claude.prescanModel || 'claude-haiku-5-5';
-  sp.innerHTML = Object.entries(models).map(([k, v]) => `<option value="${esc(k)}">${esc(v)}</option>`).join('');
+  sp.innerHTML = Object.entries(models).map(([k, v]) => `<option value="${esc(k)}">${esc(said(v))}</option>`).join('');
   sp.value = Object.hasOwn(models, keepP) ? keepP : Object.keys(models)[0];
   $('#chkAutoPrescan').checked = localStorage.getItem('leggio.ws.autoPrescan') !== '0';
   renderSwitches();
@@ -166,10 +170,10 @@ $('#btnSettings').onclick = () => {
 $('#btnClearKey').onclick = async () => {
   try {
     await api('/api/config', { method: 'POST', json: { clearApiKey: true } });
-    toast('Gespeicherter API-Schlüssel entfernt.');
+    toast(tr('Gespeicherter API-Schlüssel entfernt.'));
     $('#dlgSettings').hidden = true;
     refreshStatus();
-  } catch (e) { toast(e.message, { error: true }); }
+  } catch (e) { toast(said(e), { error: true }); }
 };
 $$('[data-close]').forEach((b) => (b.onclick = () => (b.closest('.modal').hidden = true)));
 $('#dlgSettings').addEventListener('click', (e) => { if (e.target.id === 'dlgSettings') e.target.hidden = true; });
@@ -183,9 +187,9 @@ $('#btnSaveSettings').onclick = async () => {
     await api('/api/config', { method: 'POST', json: body });
     $('#inpKey').value = '';
     $('#dlgSettings').hidden = true;
-    toast('Gespeichert.');
+    toast(tr('Gespeichert.'));
     refreshStatus();
-  } catch (e) { toast(e.message, { error: true }); }
+  } catch (e) { toast(said(e), { error: true }); }
 };
 
 function updateButtons() {
@@ -194,7 +198,7 @@ function updateButtons() {
   const busy = S.busy;
   $('#btnOmr').disabled = !hasPdf || busy || !S.status?.audiveris.found;
   $('#omrMissing').hidden = !S.status || !!S.status.audiveris.found;
-  $('#btnOmr').title = !S.status?.audiveris.found ? 'Audiveris nicht gefunden (siehe Einstellungen)' : 'PDF mit Audiveris in MusicXML umwandeln';
+  $('#btnOmr').title = !S.status?.audiveris.found ? tr('Audiveris nicht gefunden (siehe Einstellungen)') : tr('PDF mit Audiveris in MusicXML umwandeln');
   $('#btnLoadXml').disabled = !hasPdf || busy;
   const claudeOk = !!(S.status?.claude.sdk);
   $('#btnTranscribe').disabled = !hasPdf || busy || !claudeOk;
@@ -246,32 +250,33 @@ function currentSwitches() {
 function renderSwitches() {
   const catalog = S.status?.switches;
   const list = $('#swList');
-  if (!catalog) { list.innerHTML = '<li class="hint">Schalterliste kommt vom Leggio-Server (start.bat).</li>'; $('#swSum').textContent = ''; return; }
+  if (!catalog) { list.innerHTML = `<li class="hint">${tr('Schalterliste kommt vom Leggio-Server (start.bat).')}</li>`; $('#swSum').textContent = ''; return; }
   const eff = effectiveSwitches(catalog, S.prescan.suggested, S.prescan.overrides);
   const reasons = S.prescan.result?.reasons || {};
   const item = ([k, c]) => {
     const e = eff[k];
-    const tag = e.source === 'hand' ? 'von Hand' : e.source === 'claude' ? 'Claude' : (c.audiveris ? 'Standard an' : 'Standard aus');
-    const why = e.source === 'hand' ? (S.prescan.suggested ? `Claude-Vorschlag: ${S.prescan.suggested[k] ? 'an' : 'aus'}` : '') : (reasons[k] || '');
-    return `<li data-source="${e.source}"><label><input type="checkbox" data-sw="${esc(k)}"${e.value ? ' checked' : ''}> ${esc(c.label)} <span class="tag">${esc(tag)}</span></label>${why ? `<span class="why">${esc(why)}</span>` : ''}</li>`;
+    const tag = e.source === 'hand' ? tr('von Hand') : e.source === 'claude' ? 'Claude' : (c.audiveris ? tr('Standard an') : tr('Standard aus'));
+    const why = e.source === 'hand' ? (!S.prescan.suggested ? '' : S.prescan.suggested[k] ? tr('Claude-Vorschlag: an') : tr('Claude-Vorschlag: aus')) : said(reasons[k]);
+    return `<li data-source="${e.source}"><label><input type="checkbox" data-sw="${esc(k)}"${e.value ? ' checked' : ''}> ${esc(said(c.label))} <span class="tag">${esc(tag)}</span></label>${why ? `<span class="why">${esc(why)}</span>` : ''}</li>`;
   };
   // Für Klaviernoten Wichtiges oben; Tabulatur, Schlagzeug usw. nur, wenn abweichend, sonst unter „Weitere“
   const main = Object.entries(catalog).filter(([k]) => SW_MAIN.includes(k) || eff[k].source !== 'standard');
   const more = Object.entries(catalog).filter(([k]) => !SW_MAIN.includes(k) && eff[k].source === 'standard');
   const wasOpen = list.querySelector('details')?.open;
-  list.innerHTML = main.map(item).join('') + (more.length ? `<li class="sw-more"><details${wasOpen ? ' open' : ''}><summary>Weitere (${more.length})</summary><ul class="sw-list">${more.map(item).join('')}</ul></details></li>` : '');
-  const on = Object.entries(eff).filter(([k, v]) => v.value !== catalog[k].audiveris).map(([k]) => catalog[k].label.replace(/ \(.*\)$/, ''));
-  $('#swSum').textContent = on.length ? `· ${on.length} abweichend vom Standard` : '· Audiveris-Standard';
+  list.innerHTML = main.map(item).join('') + (more.length ? `<li class="sw-more"><details${wasOpen ? ' open' : ''}><summary>${tr`Weitere (${more.length})`}</summary><ul class="sw-list">${more.map(item).join('')}</ul></details></li>` : '');
+  const on = Object.entries(eff).filter(([k, v]) => v.value !== catalog[k].audiveris).map(([k]) => said(catalog[k].label).replace(/ \(.*\)$/, ''));
+  $('#swSum').textContent = on.length ? tr`· ${on.length} abweichend vom Standard` : tr('· Audiveris-Standard');
   $('#swSum').title = on.join(', ');
   $('#btnSwReset').hidden = !Object.keys(S.prescan.overrides).length;
   const st = $('#swStatus');
   const p = S.prescan;
-  if (p.state === 'running') st.textContent = 'Claude schaut auf die Seiten …';
+  if (p.state === 'running') st.textContent = tr('Claude schaut auf die Seiten …');
   else if (p.state === 'error') st.innerHTML = `<span class="bad">${esc(p.error)}</span>`;
   else if (p.result) {
     const found = Object.entries(p.result.features || {}).filter(([, f]) => f.present).length;
-    st.textContent = `Geprüft mit ${p.result.model || '?'} (${p.result.images} Ausschnitte, ${p.result.cost != null ? euro(p.result.cost) : '?'}): ${found ? `${found} Merkmal${found === 1 ? '' : 'e'} gefunden` : 'nichts Besonderes gefunden'}.${p.result.notes ? ' ' + p.result.notes : ''}`;
-  } else st.textContent = S.status?.claude?.sdk ? 'Noch nicht geprüft.' : 'Ohne Claude-Zugang gelten die Audiveris-Standardwerte (von Hand änderbar).';
+    const result = !found ? tr('nichts Besonderes gefunden') : found === 1 ? tr('1 Merkmal gefunden') : tr`${found} Merkmale gefunden`;
+    st.textContent = `${tr`Geprüft mit ${p.result.model || '?'} (${p.result.images} Ausschnitte, ${p.result.cost != null ? euro(p.result.cost) : '?'}): ${result}.`} ${p.result.notes || ''}`.trim();
+  } else st.textContent = S.status?.claude?.sdk ? tr('Noch nicht geprüft.') : tr('Ohne Claude-Zugang gelten die Audiveris-Standardwerte (von Hand änderbar).');
 }
 
 $('#swList').addEventListener('change', (e) => {
@@ -326,7 +331,7 @@ async function runPrescan({ auto = false } = {}) {
     if (changed.length) $('#swBox').open = true;
   } catch (e) {
     if (stale()) return;
-    S.prescan.state = 'error'; S.prescan.error = `Vorabscan fehlgeschlagen: ${e.message}`;
+    S.prescan.state = 'error'; S.prescan.error = tr`Vorabscan fehlgeschlagen: ${said(e)}`;
   } finally {
     if (!stale()) { renderSwitches(); updateButtons(); }
   }
@@ -338,7 +343,7 @@ $('#btnPrescan').onclick = () => runPrescan();
 
 async function openPdf(file) {
   const bytes = new Uint8Array(await file.arrayBuffer());
-  if (!(bytes[0] === 0x25 && bytes[1] === 0x50)) { toast('Das ist keine PDF-Datei.', { error: true }); return; }
+  if (!(bytes[0] === 0x25 && bytes[1] === 0x50)) { toast(tr('Das ist keine PDF-Datei.'), { error: true }); return; }
   await saving; // eine eben bestätigte Korrektur erst fertig speichern
   resetScore();
   S.busy = true; updateButtons();
@@ -374,7 +379,7 @@ async function openPdf(file) {
     doc.loadingTask.destroy(); // alles Nötige steckt jetzt in S.pages
     const sys = S.pages.reduce((a, p) => a + p.analysis.systems.length, 0);
     const meas = S.pages.reduce((a, p) => a + p.analysis.systems.reduce((b, s) => b + s.measures.length, 0), 0);
-    meta.innerHTML = `<b>${S.pages.length}</b> Seiten, <b>${sys}</b> Systeme, <b>${meas}</b> Taktkästen gefunden.` + (sys === 0 ? '<br><span class="bad">Keine Notenlinien gefunden – ist das ein Notenblatt? Sehr schiefe Scans erst begradigen.</span>' : '');
+    meta.innerHTML = tr`<b>${S.pages.length}</b> Seiten, <b>${sys}</b> Systeme, <b>${meas}</b> Taktkästen gefunden.` + (sys === 0 ? `<br><span class="bad">${tr('Keine Notenlinien gefunden – ist das ein Notenblatt? Sehr schiefe Scans erst begradigen.')}</span>` : '');
     setStep(1, 'done'); setStep(2, 'active');
     showPage(1);
     // Erkennungs-Schalter: gespeicherten Stand nehmen, sonst (falls gewünscht) Claude vorab schauen lassen
@@ -393,11 +398,11 @@ async function openPdf(file) {
       S.corrections = saved.review?.corrections || [];
       for (const [k, v] of saved.review?.issueState || []) S.issueState.set(k, v);
       setXml(saved.xml, saved.source || 'gespeichert', saved.sourceName || '', { keepReview: true });
-      toast(`Gespeicherter Stand vom ${new Date(saved.updated).toLocaleString('de-DE')} geladen.`, { ms: 5000 });
+      toast(tr`Gespeicherter Stand vom ${new Date(saved.updated).toLocaleString(locale())} geladen.`, { ms: 5000 });
     }
   } catch (e) {
     console.error(e);
-    toast(`PDF konnte nicht geladen werden: ${e.message}`, { error: true });
+    toast(tr`PDF konnte nicht geladen werden: ${said(e)}`, { error: true });
   } finally {
     S.busy = false; updateButtons();
   }
@@ -421,7 +426,7 @@ function resetScore() {
 // Noten beschaffen
 
 $('#btnPdf').onclick = () => {
-  if (S.busy) { toast('Bitte warten, bis die laufende Erkennung/Prüfung fertig ist.'); return; }
+  if (S.busy) { toast(tr('Bitte warten, bis die laufende Erkennung/Prüfung fertig ist.')); return; }
   $('#filePdf').value = ''; $('#filePdf').click();
 };
 $('#filePdf').onchange = (e) => e.target.files[0] && openPdf(e.target.files[0]);
@@ -436,10 +441,10 @@ async function openScoreFile(file) {
     else if (bytes[0] === 0x50 && bytes[1] === 0x4b) { text = await extractMxl(bytes); source = 'datei'; }
     else { text = new TextDecoder().decode(bytes); source = 'datei'; }
     setXml(text, source, file.name);
-    if (source === 'midi') toast('MIDI umgewandelt (quantisiert). Rhythmen und Schreibweise sind geschätzt – die Tonhöhen-Prüfung ist aussagekräftig, die Rhythmen weniger.', { ms: 7000 });
+    if (source === 'midi') toast(tr('MIDI umgewandelt (quantisiert). Rhythmen und Schreibweise sind geschätzt – die Tonhöhen-Prüfung ist aussagekräftig, die Rhythmen weniger.'), { ms: 7000 });
     warnIfMismatch(source);
   } catch (e) {
-    toast(`Datei konnte nicht gelesen werden: ${e.message}`, { error: true });
+    toast(tr`Datei konnte nicht gelesen werden: ${said(e)}`, { error: true });
   }
 }
 
@@ -448,11 +453,11 @@ function warnIfMismatch(source) {
   const M = S.extracted?.measures?.length || 0;
   const boxes = S.pages.reduce((a, p) => a + p.analysis.systems.reduce((b, s) => b + s.measures.length, 0), 0);
   const flagged = new Set(S.issues.filter((i) => i.measureIndex != null).map((i) => i.measureIndex)).size;
-  const what = source === 'midi' ? 'Diese MIDI' : 'Diese Datei';
+  const what = source === 'midi' ? tr('Diese MIDI') : tr('Diese Datei');
   if (M && boxes && Math.abs(M - boxes) > Math.max(3, 0.15 * boxes)) {
-    toast(`${what} hat ${M} Takte, in der PDF wurden ${boxes} Taktkästen gefunden. Vermutlich eine andere Fassung (z. B. Wiederholungen ausgeschrieben). Besser „Noten erkennen (Audiveris)“ nutzen.`, { error: true, ms: 12000 });
+    toast(tr`${what} hat ${M} Takte, in der PDF wurden ${boxes} Taktkästen gefunden. Vermutlich eine andere Fassung (z. B. Wiederholungen ausgeschrieben). Besser „Noten erkennen (Audiveris)“ nutzen.`, { error: true, ms: 12000 });
   } else if (M && flagged > 0.4 * M) {
-    toast(`${what} passt in ${flagged} von ${M} Takten nicht zur PDF. Vermutlich eine andere Ausgabe – besser „Noten erkennen (Audiveris)“ nutzen.`, { error: true, ms: 12000 });
+    toast(tr`${what} passt in ${flagged} von ${M} Takten nicht zur PDF. Vermutlich eine andere Ausgabe – besser „Noten erkennen (Audiveris)“ nutzen.`, { error: true, ms: 12000 });
   }
 }
 
@@ -460,12 +465,12 @@ $('#btnOmr').onclick = async () => {
   if (!S.pdf) return;
   S.busy = true; updateButtons();
   const log = $('#omrLog');
-  log.hidden = false; log.textContent = 'Starte Audiveris …';
-  $('#srcMeta').innerHTML = 'Audiveris läuft (ca. 10–60 s pro Seite) …';
+  log.hidden = false; log.textContent = tr('Starte Audiveris …');
+  $('#srcMeta').innerHTML = tr('Audiveris läuft (ca. 10–60 s pro Seite) …');
   try {
     const style = $('#selStyle').value;
     if (S.prescan.state === 'running') {
-      $('#srcMeta').textContent = 'Warte auf den Vorabscan …';
+      $('#srcMeta').textContent = tr('Warte auf den Vorabscan …');
       while (S.prescan.state === 'running') await sleep(300);
     }
     const switches = S.status?.switches ? currentSwitches() : null;
@@ -477,15 +482,16 @@ $('#btnOmr').onclick = async () => {
     for (;;) {
       await sleep(1500);
       const st = await api(`/api/omr/${job}`);
-      log.textContent = st.log.join('\n');
+      log.textContent = st.log.map(said).join('\n');
       log.scrollTop = log.scrollHeight;
-      $('#srcMeta').textContent = `Audiveris läuft … ${Number(st.seconds) || 0} s${st.sheet ? `, Seite ${st.sheet} von ${S.pages.length}` : ''}`;
+      const seconds = Number(st.seconds) || 0;
+      $('#srcMeta').textContent = st.sheet ? tr`Audiveris läuft … ${seconds} s, Seite ${st.sheet} von ${S.pages.length}` : tr`Audiveris läuft … ${seconds} s`;
       if (st.state === 'done') { setXml(st.results[0].musicxml, 'audiveris', st.results[0].name); break; }
       if (st.state === 'error') throw new Error(st.error);
     }
   } catch (e) {
-    $('#srcMeta').innerHTML = `<span class="bad">${esc(e.message)}</span>`;
-    toast(e.message, { error: true, ms: 7000 });
+    $('#srcMeta').innerHTML = `<span class="bad">${esc(said(e))}</span>`;
+    toast(said(e), { error: true, ms: 7000 });
   } finally {
     $('#btnOmrCancel').hidden = true; $('#btnOmrCancel').disabled = false;
     S.busy = false; updateButtons();
@@ -496,17 +502,17 @@ $('#btnTranscribe').onclick = async () => {
   if (!S.pages.length) return;
   const systems = [];
   S.pages.forEach((p, pi) => p.analysis.systems.forEach((sys, si) => systems.push({ page: pi + 1, si, sys })));
-  if (!systems.length) { toast('Keine Systeme gefunden – nichts zum Abschreiben.', { error: true }); return; }
+  if (!systems.length) { toast(tr('Keine Systeme gefunden – nichts zum Abschreiben.'), { error: true }); return; }
   const model = $('#selModel').value;
   const est = systems.length * estimate(model, 1800, 2500);
-  if (!confirmCost(`KI-Abschrift von ${systems.length} Systemen mit ${model}: geschätzt ${euro(est)}. Fortfahren?`)) return;
+  if (!confirmCost(tr`KI-Abschrift von ${systems.length} Systemen mit ${model}: geschätzt ${euro(est)}. Fortfahren?`)) return;
   S.busy = true; updateButtons();
   const results = [];
   let hints = {};
   try {
     for (let k = 0; k < systems.length; k++) {
       const { page, sys } = systems[k];
-      $('#srcMeta').innerHTML = `KI schreibt ab … System ${k + 1} von ${systems.length}`;
+      $('#srcMeta').innerHTML = tr`KI schreibt ab … System ${k + 1} von ${systems.length}`;
       const crop = cropSystem(S.pages[page - 1], sys, { overlay: false });
       const r = await api('/api/transcribe', { method: 'POST', json: { image: crop.dataUrl, style: $('#selStyle').value, model, effort: $('#selEffort').value, hints } });
       addUsage(r);
@@ -514,13 +520,13 @@ $('#btnTranscribe').onclick = async () => {
       hints = { clefs: r.data.clefs, keyFifths: r.data.keyFifths, time: `${r.data.timeNum}/${r.data.timeDen}` };
     }
     const out = transcriptionToMusicXML(results, { title: stem(S.pdf.name) });
-    setXml(out.xml, 'ki', 'KI-Abschrift');
-    S.claudeIssues = out.uncertain.map((u, i) => ({ key: `ki:${i}`, source: 'claude', kind: 'unsicher', severity: 'medium', title: 'KI unsicher', description: u, page: null, measureIndex: null }));
+    setXml(out.xml, 'ki', tr('KI-Abschrift'));
+    S.claudeIssues = out.uncertain.map((u, i) => ({ key: `ki:${i}`, source: 'claude', kind: tr('unsicher'), severity: 'medium', title: tr('KI unsicher'), description: u, page: null, measureIndex: null }));
     rebuildIssues();
-    toast(`Abgeschrieben: ${out.measureCount} Takte. Bitte mit dem Overlay prüfen – die KI irrt sich vor allem bei Rhythmen.`, { ms: 6000 });
+    toast(tr`Abgeschrieben: ${out.measureCount} Takte. Bitte mit dem Overlay prüfen – die KI irrt sich vor allem bei Rhythmen.`, { ms: 6000 });
   } catch (e) {
-    $('#srcMeta').innerHTML = `<span class="bad">${esc(e.message)}</span>`;
-    toast(e.message, { error: true, ms: 7000 });
+    $('#srcMeta').innerHTML = `<span class="bad">${esc(said(e))}</span>`;
+    toast(said(e), { error: true, ms: 7000 });
   } finally {
     S.busy = false; updateButtons();
   }
@@ -535,7 +541,7 @@ function setXml(text, source, name = '', { keepReview = false } = {}) {
   try {
     extractNotes(text); // früh scheitern, bevor der alte Stand verloren geht
   } catch (e) {
-    toast(`MusicXML unbrauchbar: ${e.message}`, { error: true });
+    toast(tr`MusicXML unbrauchbar: ${said(e)}`, { error: true });
     return;
   }
   S.xmlText = text; S.source = source; S.sourceName = name;
@@ -545,8 +551,8 @@ function setXml(text, source, name = '', { keepReview = false } = {}) {
     S.proposals = new Map(); S.fixNotes = new Map(); S.corrections = []; S.fixFailed = 0; evalCache.clear();
     if (source !== 'ki') S.claudeIssues = [];
   }
-  const label = { audiveris: 'Audiveris', midi: 'MIDI-Import', datei: 'MusicXML-Datei', ki: 'KI-Abschrift', gespeichert: 'gespeicherter Stand' }[source] || source;
-  $('#srcMeta').innerHTML = `Quelle: <b>${esc(label)}</b>${name ? ` (${esc(name)})` : ''}`;
+  const label = { audiveris: 'Audiveris', midi: tr('MIDI-Import'), datei: tr('MusicXML-Datei'), ki: tr('KI-Abschrift'), gespeichert: tr('gespeicherter Stand') }[source] || source;
+  $('#srcMeta').innerHTML = tr`Quelle: <b>${esc(label)}</b>` + (name ? ` (${esc(name)})` : '');
   setStep(2, 'done'); setStep(3, 'done'); setStep(4, 'active'); setStep(5, 'active');
   recompute();
   updateButtons();
@@ -583,7 +589,7 @@ function recompute() {
   S.placed = layoutNotes(S.extracted, S.adjPages, images, S.assignment);
   try { S.rhythm = checkRhythm(S.xmlText); } catch (e) { S.rhythm = null; console.warn('Taktlängen-Prüfung:', e); }
   try { S.suspicion = assessMeasures(S.extracted, S.rhythm, S.adjPages, images, S.placed); } catch (e) { S.suspicion = []; console.warn('Fehlerverdacht:', e); }
-  try { S.skeleton = buildSkeleton(parseMusicXML(S.xmlText), S.extracted, S.assignment, { rhythm: S.rhythm }); S.skeletonError = ''; } catch (e) { S.skeleton = null; S.skeletonError = e.message || String(e); console.warn('Taktgerüst:', e); }
+  try { S.skeleton = buildSkeleton(parseMusicXML(S.xmlText), S.extracted, S.assignment, { rhythm: S.rhythm }); S.skeletonError = ''; } catch (e) { S.skeleton = null; S.skeletonError = said(e); console.warn('Taktgerüst:', e); }
   const counts = { ok: 0, weak: 0, suspect: 0, missing: 0 };
   let notesOk = 0, notesAll = 0;
   for (const pm of S.placed) {
@@ -592,12 +598,12 @@ function recompute() {
   }
   const M = S.extracted.measures.length;
   $('#alignMeta').innerHTML = [
-    `<b>${M}</b> Takte, <b>${notesAll}</b> Noten in der Partitur.`,
-    `Pixelprüfung: <b>${notesAll ? Math.round((100 * notesOk) / notesAll) : 0} %</b> der Köpfe gefunden; ${counts.suspect || 0} Takte verdächtig, ${counts.weak || 0} unsicher${counts.missing ? `, <span class="bad">${counts.missing} ohne Platz auf der Seite</span>` : ''}.`,
+    tr`<b>${M}</b> Takte, <b>${notesAll}</b> Noten in der Partitur.`,
+    `${tr`Pixelprüfung: <b>${notesAll ? Math.round((100 * notesOk) / notesAll) : 0} %</b> der Köpfe gefunden; ${counts.suspect || 0} Takte verdächtig, ${counts.weak || 0} unsicher`}${counts.missing ? `, <span class="bad">${tr`${counts.missing} ohne Platz auf der Seite`}</span>` : ''}.`,
     rhythmLine(),
-    `Fehlerverdacht: <b>${S.suspicion.filter((m) => m.level).length}</b> von ${M} Takten, davon ${S.suspicion.filter((m) => m.level === 'high').length} dringend.`,
-    ...S.assignment.log.map((l) => `<span class="warn">${esc(l)}</span>`),
-    `Seitenzuordnung: ${esc(S.assignment.pageMap.map((p) => `S.${p.page} ab T.${S.extracted.measures[p.firstMeasureIndex]?.number ?? p.firstMeasureIndex + 1}`).join(', '))}`,
+    tr`Fehlerverdacht: <b>${S.suspicion.filter((m) => m.level).length}</b> von ${M} Takten, davon ${S.suspicion.filter((m) => m.level === 'high').length} dringend.`,
+    ...S.assignment.log.map((l) => `<span class="warn">${esc(said(l))}</span>`),
+    tr`Seitenzuordnung: ${esc(S.assignment.pageMap.map((p) => tr`S.${p.page} ab T.${S.extracted.measures[p.firstMeasureIndex]?.number ?? p.firstMeasureIndex + 1}`).join(', '))}`,
   ].join('<br>');
   rebuildIssues();
   renderSkeleton();
@@ -606,15 +612,16 @@ function recompute() {
 }
 
 function rhythmLine() {
-  if (!S.rhythm) return '<span class="warn">Taktlängen konnten nicht geprüft werden.</span>';
+  if (!S.rhythm) return `<span class="warn">${tr('Taktlängen konnten nicht geprüft werden.')}</span>`;
   const { over, short, voice, explained } = S.rhythm.summary;
   const bad = over + short + voice;
   const parts = [];
-  if (over) parts.push(`${over} zu lang`);
-  if (short) parts.push(`${short} zu kurz`);
-  if (voice) parts.push(`${voice} mit zu kurzer Stimme`);
-  const txt = bad ? parts.join(', ') : 'alle Takte gehen auf';
-  return `Taktlängen: ${bad ? `<span class="bad">${txt}</span>` : `<b>${txt}</b>`}${explained ? ` (${explained} Teiltakt${explained > 1 ? 'e' : ''} erklärt: Auftakt, Wiederholung, Schluss)` : ''}.`;
+  if (over) parts.push(tr`${over} zu lang`);
+  if (short) parts.push(tr`${short} zu kurz`);
+  if (voice) parts.push(tr`${voice} mit zu kurzer Stimme`);
+  const txt = bad ? parts.join(', ') : tr('alle Takte gehen auf');
+  const why = explained > 1 ? tr`${explained} Teiltakte erklärt: Auftakt, Wiederholung, Schluss` : tr('1 Teiltakt erklärt: Auftakt, Wiederholung, Schluss');
+  return `${tr('Taktlängen')}: ${bad ? `<span class="bad">${txt}</span>` : `<b>${txt}</b>`}${explained ? ` (${why})` : ''}.`;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -626,7 +633,7 @@ function renderSkeleton() {
   if (!sk) {
     if (!S.xmlText) { setHtml(el, ''); return; }
     setStep(3, 'active');
-    setHtml(el, `<div class="sk-head"><b>Taktgerüst</b> <span class="sk-stale">nicht bestimmbar</span></div><p class="hint bad">${esc(S.skeletonError || 'Unbekannter Fehler')}</p>`);
+    setHtml(el, `<div class="sk-head"><b>${tr('Taktgerüst')}</b> <span class="sk-stale">${tr('nicht bestimmbar')}</span></div><p class="hint bad">${esc(S.skeletonError || tr('Unbekannter Fehler'))}</p>`);
     return;
   }
   const conf = S.skeletonConfirmed;
@@ -634,21 +641,22 @@ function renderSkeleton() {
   // Schritt 3 bleibt offen, bis das Gerüst bestätigt ist
   setStep(3, state === 'ok' ? 'done' : 'active');
   const li = (t) => `<li>${t}</li>`;
+  const bars = (r) => tr`T. ${esc(r.from === r.to ? r.from : `${r.from}–${r.to}`)}`;
   const rows = [];
-  rows.push(li(`<b>${sk.measures}</b> Takte${sk.pickup ? ', mit Auftakt' : ''}${sk.unplaced ? ` – <span class="bad">${sk.unplaced} ohne Platz im PDF</span>` : ''}`));
-  rows.push(li(`Taktart: ${sk.timeSigs.map((t, k) => esc(k ? `${t.label} ab T. ${t.number}` : t.label)).join(', ')}`));
-  if (sk.keys.length) rows.push(li(`Tonart: ${sk.keys.map((t, k) => esc(k ? `${t.label} ab T. ${t.number}` : t.label)).join(', ')}`));
-  rows.push(li(sk.marks.length ? `Wiederholungen/Sprünge:<ul>${sk.marks.map((m) => `<li><a href="#" data-mi="${m.measureIndex}">${esc(m.text)}</a></li>`).join('')}</ul>` : 'Keine Wiederholungen oder Sprünge. <span class="muted">Stimmt das mit dem Druck überein?</span>'));
-  rows.push(li(`Spielreihenfolge (${sk.order.performed} Takte): <span class="sk-order">${esc(sk.order.text)}</span>`));
+  rows.push(li(`${sk.pickup ? tr`<b>${sk.measures}</b> Takte, mit Auftakt` : tr`<b>${sk.measures}</b> Takte`}${sk.unplaced ? ` – <span class="bad">${tr`${sk.unplaced} ohne Platz im PDF`}</span>` : ''}`));
+  rows.push(li(`${tr('Taktart')}: ${esc(changesText(sk.timeSigs))}`));
+  if (sk.keys.length) rows.push(li(`${tr('Tonart')}: ${esc(changesText(sk.keys))}`));
+  rows.push(li(sk.marks.length ? `${tr('Wiederholungen/Sprünge')}:<ul>${sk.marks.map((m) => `<li><a href="#" data-mi="${m.measureIndex}">${esc(m.text)}</a></li>`).join('')}</ul>` : `${tr('Keine Wiederholungen oder Sprünge.')} <span class="muted">${tr('Stimmt das mit dem Druck überein?')}</span>`));
+  rows.push(li(`${tr`Spielreihenfolge (${sk.order.performed} Takte)`}: <span class="sk-order">${esc(sk.order.text)}</span>`));
   if (sk.systems) {
-    rows.push(li(`<details class="sk-sys"${S.skSystemsOpen ? ' open' : ''}><summary>Takte je System (${sk.systems.length} Systeme)</summary><ul class="sk-systems">${sk.systems.map((s) => `<li><a href="#" data-mi="${s.firstIndex}">S. ${s.page}, System ${s.system + 1}</a>: T. ${esc(s.from)}${s.to !== s.from ? `–${esc(s.to)}` : ''} <span class="muted">(${s.count})</span></li>`).join('')}</ul></details>`));
+    rows.push(li(`<details class="sk-sys"${S.skSystemsOpen ? ' open' : ''}><summary>${tr`Takte je System (${sk.systems.length} Systeme)`}</summary><ul class="sk-systems">${sk.systems.map((s) => `<li><a href="#" data-mi="${s.firstIndex}">${tr`S. ${s.page}, System ${s.system + 1}`}</a>: ${bars(s)} <span class="muted">(${s.count})</span></li>`).join('')}</ul></details>`));
   }
-  if (sk.gaps.length) rows.push(li(`<span class="bad">Ohne Platz im PDF: ${sk.gaps.map((g) => `<a href="#" data-mi="${g.firstIndex}">T. ${esc(g.from)}${g.to !== g.from ? `–${esc(g.to)}` : ''}</a>`).join(', ')}</span>`));
-  setHtml(el, `<div class="sk-head"><b>Taktgerüst</b> ${state === 'ok' ? `<span class="sk-ok">bestätigt</span>` : state === 'stale' ? '<span class="sk-stale">geändert – neu prüfen</span>' : '<span class="sk-open">noch nicht bestätigt</span>'}</div>
+  if (sk.gaps.length) rows.push(li(`<span class="bad">${tr('Ohne Platz im PDF')}: ${sk.gaps.map((g) => `<a href="#" data-mi="${g.firstIndex}">${bars(g)}</a>`).join(', ')}</span>`));
+  setHtml(el, `<div class="sk-head"><b>${tr('Taktgerüst')}</b> ${state === 'ok' ? `<span class="sk-ok">${tr('bestätigt')}</span>` : state === 'stale' ? `<span class="sk-stale">${tr('geändert – neu prüfen')}</span>` : `<span class="sk-open">${tr('noch nicht bestätigt')}</span>`}</div>
     <ul class="sk-list">${rows.join('')}</ul>
     ${state === 'ok'
-    ? '<button class="btn quiet" data-sk="reset">Bestätigung zurücknehmen</button>'
-    : '<p class="hint">Mit dem Druck vergleichen: Taktzahl je System, Wiederholungszeichen, Volten, D.C./D.S. Davon hängt ab, wohin Leggio blättert.</p><button class="btn" data-sk="confirm">Stimmt mit dem Druck überein</button>'}`);
+    ? `<button class="btn quiet" data-sk="reset">${tr('Bestätigung zurücknehmen')}</button>`
+    : `<p class="hint">${tr('Mit dem Druck vergleichen: Taktzahl je System, Wiederholungszeichen, Volten, D.C./D.S. Davon hängt ab, wohin Leggio blättert.')}</p><button class="btn" data-sk="confirm">${tr('Stimmt mit dem Druck überein')}</button>`}`);
 }
 
 /** innerHTML nur ersetzen, wenn sich etwas ändert (Fokus und Scrollstand bleiben sonst erhalten). */
@@ -695,22 +703,22 @@ function rebuildIssues() {
     const fifthsOf = (mi) => S.extracted.measures[mi]?.keyFifths || 0;
     for (const pm of S.placed) {
       if (pm.status === 'missing') {
-        list.push(makeIssue({ key: `align:${pm.measureIndex}`, source: 'abgleich', kind: 'Zuordnung', severity: 'high', measureIndex: pm.measureIndex, number: S.extracted.measures[pm.measureIndex].number, page: null, title: `Takt ${S.extracted.measures[pm.measureIndex].number}: kein Platz auf der Seite`, description: 'Für diesen Takt wurde kein Taktkasten gefunden (mehr Takte in der Partitur als auf den Seiten erkannt). Überzählige Kästen ignorieren oder getrennte verbinden.' }));
+        list.push(makeIssue({ key: `align:${pm.measureIndex}`, source: 'abgleich', kind: tr('Zuordnung'), severity: 'high', measureIndex: pm.measureIndex, number: S.extracted.measures[pm.measureIndex].number, page: null, title: tr`Takt ${S.extracted.measures[pm.measureIndex].number}: kein Platz auf der Seite`, description: tr('Für diesen Takt wurde kein Taktkasten gefunden (mehr Takte in der Partitur als auf den Seiten erkannt). Überzählige Kästen ignorieren oder getrennte verbinden.') }));
         continue;
       }
       if (pm.status === 'staves') {
-        list.push(makeIssue({ key: `staves:${pm.measureIndex}`, source: 'abgleich', kind: 'Systeme', severity: 'medium', measureIndex: pm.measureIndex, number: pm.number, page: pm.page, title: `Takt ${pm.number}: Zahl der Notenzeilen passt nicht`, description: `Partitur hat ${S.extracted.staffCount} Notenzeilen, im Bild wurden ${pm.staves.length} gefunden. Höhen können daneben liegen.` }));
+        list.push(makeIssue({ key: `staves:${pm.measureIndex}`, source: 'abgleich', kind: tr('Systeme'), severity: 'medium', measureIndex: pm.measureIndex, number: pm.number, page: pm.page, title: tr`Takt ${pm.number}: Zahl der Notenzeilen passt nicht`, description: tr`Partitur hat ${S.extracted.staffCount} Notenzeilen, im Bild wurden ${pm.staves.length} gefunden. Höhen können daneben liegen.` }));
       }
       for (const n of pm.notes) {
         if (n.check !== 'offstep' && n.check !== 'nohead') continue;
         const sug = n.suggest ? pitchObj(n.suggest, fifthsOf(pm.measureIndex)) : null;
         const sugNote = sug ? { ...n.note, ...sug } : null;
         list.push(makeIssue({
-          key: `px:${n.id}:${n.note.step}${n.note.alter}${n.note.octave}`, source: 'pixel', kind: n.check === 'offstep' ? 'Tonhöhe' : 'Kein Kopf',
+          key: `px:${n.id}:${n.note.step}${n.note.alter}${n.note.octave}`, source: 'pixel', kind: n.check === 'offstep' ? tr('Tonhöhe') : tr('Kein Kopf'),
           severity: n.check === 'offstep' ? 'high' : 'medium', measureIndex: pm.measureIndex, number: pm.number, page: pm.page, noteId: n.id, x: n.x, y: n.y,
-          title: `Takt ${pm.number}, Zeile ${n.staff + 1}: ${noteLabel(n.note)}`,
-          description: n.check === 'offstep' ? `Der gedruckte Kopf sitzt eher eine Stufe ${sug && sug.octave * 7 + 'CDEFGAB'.indexOf(sug.step) > n.note.octave * 7 + 'CDEFGAB'.indexOf(n.note.step) ? 'höher' : 'tiefer'}.` : 'An der erwarteten Stelle ist kein Notenkopf zu sehen (falsche Tonhöhe, Oktave oder Stelle?).',
-          fix: sugNote ? `Vorschlag: ${noteLabel(sugNote)}` : '', suggest: sug,
+          title: `${tr`Takt ${pm.number}, Zeile ${n.staff + 1}`}: ${noteLabel(n.note)}`,
+          description: n.check === 'offstep' ? (sug && sug.octave * 7 + 'CDEFGAB'.indexOf(sug.step) > n.note.octave * 7 + 'CDEFGAB'.indexOf(n.note.step) ? tr('Der gedruckte Kopf sitzt eher eine Stufe höher.') : tr('Der gedruckte Kopf sitzt eher eine Stufe tiefer.')) : tr('An der erwarteten Stelle ist kein Notenkopf zu sehen (falsche Tonhöhe, Oktave oder Stelle?).'),
+          fix: sugNote ? tr`Vorschlag: ${noteLabel(sugNote)}` : '', suggest: sug,
         }));
       }
     }
@@ -724,10 +732,10 @@ function rebuildIssues() {
       const sug = o && h.printed !== null ? { step: o.note.step, octave: o.note.octave, alter: h.printed } : null;
       list.push(makeIssue({
         key: o ? `acc:${o.id}:${o.note.step}${o.note.alter}${o.note.octave}` : h.code === 'unclaimed' ? `head:${mi}:${h.staff}:${Math.round(h.x)}:${Math.round(h.y)}` : `${h.code}:${mi}:${k}`,
-        source: 'pixel', kind: { unclaimed: 'Note fehlt?', accidental: 'Vorzeichen', tie: 'Haltebogen', clash: 'Vorzeichen' }[h.code],
+        source: 'pixel', kind: { unclaimed: tr('Note fehlt?'), accidental: tr('Vorzeichen'), tie: tr('Haltebogen'), clash: tr('Vorzeichen') }[h.code],
         severity: m.level, measureIndex: mi, number: pm.number, page: pm.page, noteId: h.noteId, x: h.x, y: h.y,
-        title: `Takt ${pm.number}${h.staff !== undefined ? `, Zeile ${h.staff + 1}` : ''}${o ? `: ${noteLabel(o.note)}` : ''}`,
-        description: h.text, fix: sug ? `Vorschlag: ${noteLabel({ ...o.note, ...sug })}` : '', suggest: sug,
+        title: (h.staff === undefined ? tr`Takt ${pm.number}` : tr`Takt ${pm.number}, Zeile ${h.staff + 1}`) + (o ? `: ${noteLabel(o.note)}` : ''),
+        description: h.text, fix: sug ? tr`Vorschlag: ${noteLabel({ ...o.note, ...sug })}` : '', suggest: sug,
       }));
     });
   });
@@ -744,8 +752,8 @@ function rebuildIssues() {
     if (!m.level || named.has(mi)) return;
     const pm = S.placed[mi];
     list.push(makeIssue({
-      key: `sus:${mi}`, source: 'pixel', kind: 'Takt auffällig', severity: m.level, measureIndex: mi, number: pm?.number ?? mi + 1, page: pm?.page ?? null,
-      title: `Takt ${pm?.number ?? mi + 1}`, description: 'Mehrere schwache Hinweise zusammen, keine einzelne Stelle. Bitte mit dem Druck vergleichen.',
+      key: `sus:${mi}`, source: 'pixel', kind: tr('Takt auffällig'), severity: m.level, measureIndex: mi, number: pm?.number ?? mi + 1, page: pm?.page ?? null,
+      title: tr`Takt ${pm?.number ?? mi + 1}`, description: tr('Mehrere schwache Hinweise zusammen, keine einzelne Stelle. Bitte mit dem Druck vergleichen.'),
     }));
   });
   // KI-Meldungen zur selben Note wie eine Pixel-Meldung zusammenführen (zwei Quellen, ein Eintrag)
@@ -753,7 +761,7 @@ function rebuildIssues() {
     const twin = ci.noteId && list.find((i) => i.source === 'pixel' && i.noteId === ci.noteId);
     if (twin) {
       twin.confirmed = true;
-      twin.description = `${twin.description} KI bestätigt: ${ci.description}`;
+      twin.description = `${twin.description} ${tr`KI bestätigt: ${ci.description}`}`;
       if (!twin.suggest && ci.suggest) { twin.suggest = ci.suggest; twin.fix = ci.fix; }
       continue;
     }
@@ -782,13 +790,13 @@ function renderIssues() {
   $('#cntAll').textContent = S.issues.length;
   const shown = S.filter === 'open' ? open : S.issues;
   $('#issuesEmpty').hidden = shown.length > 0;
-  $('#issuesEmpty').textContent = !S.extracted ? 'Noch nichts zu prüfen.' : S.issues.length ? 'Alles erledigt.' : 'Keine Auffälligkeiten. Trotzdem stichprobenartig mit „Blinken“ vergleichen – Pixel- und Taktlängen-Prüfung sehen z. B. keine vertauschten Notenwerte, die sich im Takt ausgleichen.';
+  $('#issuesEmpty').textContent = !S.extracted ? tr('Noch nichts zu prüfen.') : S.issues.length ? tr('Alles erledigt.') : tr('Keine Auffälligkeiten. Trotzdem stichprobenartig mit „Blinken“ vergleichen – Pixel- und Taktlängen-Prüfung sehen z. B. keine vertauschten Notenwerte, die sich im Takt ausgleichen.');
   let lastPage = undefined;
   const html = [];
   for (const it of shown) {
-    if (it.page !== lastPage) { html.push(`<li class="issue-group">${it.page ? `Seite ${esc(it.page)}` : 'Allgemein'}</li>`); lastPage = it.page; }
+    if (it.page !== lastPage) { html.push(`<li class="issue-group">${it.page ? tr`Seite ${esc(it.page)}` : tr('Allgemein')}</li>`); lastPage = it.page; }
     const cls = esc(['issue', it.severity, `src-${it.source}`, `state-${it.state}`, S.selIssue === it.key ? 'sel' : ''].join(' '));
-    const srcLabel = it.confirmed ? 'Pixel + KI' : { pixel: 'Pixel', claude: 'KI', abgleich: 'Abgleich', regel: 'Regel' }[it.source] || it.source;
+    const srcLabel = it.confirmed ? tr('Pixel + KI') : { pixel: tr('Pixel'), claude: tr('KI'), abgleich: tr('Abgleich'), regel: tr('Regel') }[it.source] || it.source;
     if (it.proposal && it.state === 'open') { html.push(proposalCard(it, cls)); continue; }
     const canApply = it.suggest && it.noteId && it.state === 'open';
     const note = it.state === 'open' && fixNote(it.measureIndex);
@@ -798,7 +806,7 @@ function renderIssues() {
       ${it.description ? `<p class="idesc">${esc(it.description)}</p>` : ''}
       ${it.fix ? `<div class="ifix">${esc(it.fix)}</div>` : ''}
       ${note ? `<p class="idesc">${esc(note)}</p>` : ''}
-      ${it.state === 'open' ? `<div class="iact">${canApply ? '<button class="btn" data-act="apply">Übernehmen</button>' : ''}${canAsk ? `<button class="btn" data-act="propose"${S.busy || !S.status?.claude.sdk ? ' disabled' : ''} title="Claude liest diesen Takt neu und schlägt eine Korrektur vor. Geändert wird erst, wenn du bestätigst.">Korrektur vorschlagen</button>` : ''}<button class="btn" data-act="done">Erledigt</button><button class="btn" data-act="ignore">Kein Fehler</button></div>` : `<div class="iact"><button class="btn" data-act="reopen"${it.proposal?.applied ? ' hidden' : ''}>wieder öffnen</button></div>`}
+      ${it.state === 'open' ? `<div class="iact">${canApply ? `<button class="btn" data-act="apply">${tr('Übernehmen')}</button>` : ''}${canAsk ? `<button class="btn" data-act="propose"${S.busy || !S.status?.claude.sdk ? ' disabled' : ''} title="${tr('Claude liest diesen Takt neu und schlägt eine Korrektur vor. Geändert wird erst, wenn du bestätigst.')}">${tr('Korrektur vorschlagen')}</button>` : ''}<button class="btn" data-act="done">${tr('Erledigt')}</button><button class="btn" data-act="ignore">${tr('Kein Fehler')}</button></div>` : `<div class="iact"><button class="btn" data-act="reopen"${it.proposal?.applied ? ' hidden' : ''}>${tr('wieder öffnen')}</button></div>`}
     </li>`);
   }
   ul.innerHTML = html.join('');
@@ -874,7 +882,7 @@ function showPage(n) {
   cv.width = ov.width = pg.width;
   cv.height = ov.height = pg.height;
   cv.getContext('2d').drawImage(pageCanvas(pg), 0, 0);
-  $('#pageInfo').textContent = `Seite ${S.page} / ${S.pages.length}`;
+  $('#pageInfo').textContent = tr`Seite ${S.page} / ${S.pages.length}`;
   layoutPage();
   draw();
 }
@@ -1070,9 +1078,9 @@ function updateInspector() {
   const m = S.extracted.measures[S.selected.measureIndex];
   const n = selectedNote();
   const pm = S.placed.find((p) => p.measureIndex === S.selected.measureIndex);
-  $('#inspTitle').textContent = n ? `${noteLabel(n.note)} (${n.note.step}${n.note.alter > 0 ? '♯'.repeat(n.note.alter) : '♭'.repeat(-n.note.alter || 0)}${n.note.octave})` : `Takt ${m?.number}`;
-  const checkTxt = { ok: 'Kopf gefunden', weak: 'unsicher', offstep: 'eine Stufe daneben?', nohead: 'kein Kopf gefunden' }[n?.check] || '';
-  $('#inspInfo').textContent = n ? `Takt ${m.number}, Zeile ${n.staff + 1}, ${n.note.type || ''}${checkTxt ? ' · ' + checkTxt : ''}` : `${measureToText(m)}${S.reviewed.has(S.selected.measureIndex) ? ' · geprüft' : ''}`;
+  $('#inspTitle').textContent = !n ? tr`Takt ${m?.number}` : lang() === 'de' ? `${noteLabel(n.note)} (${noteSign(n.note)})` : noteSign(n.note);
+  const checkTxt = { ok: tr('Kopf gefunden'), weak: tr('unsicher'), offstep: tr('eine Stufe daneben?'), nohead: tr('kein Kopf gefunden') }[n?.check] || '';
+  $('#inspInfo').textContent = n ? `${tr`Takt ${m.number}, Zeile ${n.staff + 1}`}, ${n.note.type || ''}${checkTxt ? ' · ' + checkTxt : ''}` : measureToText(m, null, tr) + (S.reviewed.has(S.selected.measureIndex) ? ` · ${tr('geprüft')}` : '');
   $('#inspStrip').innerHTML = m ? measureStrip(S.selected.measureIndex) : '';
   for (const b of $$('[data-edit]')) b.disabled = b.dataset.edit !== 'ok' && !n;
   for (const b of $$('[data-box]')) b.disabled = !pm?.box;
@@ -1128,7 +1136,7 @@ function applyPitch(noteId, p) {
     S.xmlText = applyEdits(S.xmlText, [{ id: noteId, op: 'pitch', step: p.step, alter: p.alter, octave: p.octave }]);
     S.edited.add(noteId);
     recompute(); updateInspector();
-  } catch (e) { toast(e.message, { error: true }); }
+  } catch (e) { toast(said(e), { error: true }); }
 }
 
 function editSelected(kind) {
@@ -1176,11 +1184,11 @@ $$('[data-box]').forEach((b) => (b.onclick = () => {
   if (b.dataset.box === 'ignore') for (const k of box.keys) S.boxEdits.ignore.add(k);
   else S.boxEdits.merge.add(box.keys[box.keys.length - 1]);
   recompute(); updateInspector();
-  toast(b.dataset.box === 'ignore' ? 'Kasten wird übersprungen – Takte rücken nach.' : 'Kästen verbunden.');
+  toast(b.dataset.box === 'ignore' ? tr('Kasten wird übersprungen – Takte rücken nach.') : tr('Kästen verbunden.'));
 }));
 $('#btnUndo').onclick = undo;
 function undo() {
-  if (S.busy) { toast('Bitte warten, bis die laufende Erkennung/Prüfung fertig ist.'); return; }
+  if (S.busy) { toast(tr('Bitte warten, bis die laufende Erkennung/Prüfung fertig ist.')); return; }
   const u = S.undo.pop();
   if (!u) return;
   S.xmlText = u.xml; S.edited = u.edited; S.reviewed = u.reviewed; S.boxEdits = u.boxEdits;
@@ -1223,7 +1231,7 @@ window.addEventListener('keydown', (e) => {
       let ok = false;
       if (pr) try { ok = evaluateProposal(pr.measureIndex, pr.proposal).ok; } catch { /* lässt sich nicht einsetzen: steht auf der Karte */ }
       if (ok) acceptProposal(pr.measureIndex);
-      else if (pr) toast('Dieser Vorschlag hat Warnungen. Bitte rechts mit dem Knopf entscheiden.');
+      else if (pr) toast(tr('Dieser Vorschlag hat Warnungen. Bitte rechts mit dem Knopf entscheiden.'));
       else if (S.selected) editSelected('ok');
       break;
     }
@@ -1284,11 +1292,13 @@ function addUsage(r) {
   S.usage.in += u.input_tokens || 0;
   S.usage.out += u.output_tokens || 0;
   S.usage.cost += ((u.input_tokens || 0) * pi + (u.output_tokens || 0) * po) / 1e6;
-  $('#checkMeta').innerHTML = `Bisher: ${S.usage.in.toLocaleString('de-DE')} Token rein, ${S.usage.out.toLocaleString('de-DE')} raus, ${euro(S.usage.cost)}.`;
+  $('#checkMeta').innerHTML = tr`Bisher: ${S.usage.in.toLocaleString(locale())} Token rein, ${S.usage.out.toLocaleString(locale())} raus, ${euro(S.usage.cost)}.`;
 }
 
 $('#btnCheckPage').onclick = () => runCheck([S.page]);
 $('#btnCheckAll').onclick = () => runCheck(S.pages.map((p) => p.num));
+
+const failedText = (n) => (n ? tr`, ${n} fehlgeschlagen` : '');
 
 async function runCheck(pageNums) {
   if (!S.extracted) return;
@@ -1304,10 +1314,10 @@ async function runCheck(pageNums) {
       jobs.push({ pn, pg, sys, si, placed });
     });
   }
-  if (!jobs.length) { toast('Nichts zu prüfen.'); return; }
+  if (!jobs.length) { toast(tr('Nichts zu prüfen.')); return; }
   const model = $('#selModel').value;
   const est = jobs.length * estimate(model, 2600, 1800);
-  if (jobs.length > 3 && !confirmCost(`${jobs.length} Systeme mit ${model} prüfen: geschätzt ${euro(est)}. Fortfahren?`)) return;
+  if (jobs.length > 3 && !confirmCost(tr`${jobs.length} Systeme mit ${model} prüfen: geschätzt ${euro(est)}. Fortfahren?`)) return;
   S.busy = true; updateButtons();
   const total = jobs.length;
   const checked = new Set(jobs.flatMap((j) => j.placed.map((p) => p.measureIndex)));
@@ -1331,11 +1341,11 @@ async function runCheck(pageNums) {
         ingestClaude(j, orig, r.data);
       } catch (e) {
         failed++;
-        toast(`Seite ${j.pn}, System ${j.si + 1}: ${e.message}`, { error: true, ms: 6000 });
+        toast(`${tr`Seite ${j.pn}, System ${j.si + 1}`}: ${said(e)}`, { error: true, ms: 6000 });
         if (/Schlüssel|Zugang|401/.test(e.message)) { jobs.length = 0; }
       }
       done++;
-      progress.textContent = `Geprüft: ${done} von ${total}${failed ? `, ${failed} fehlgeschlagen` : ''}`;
+      progress.textContent = tr`Geprüft: ${done} von ${total}` + failedText(failed);
       rebuildIssues(); draw();
     }
   };
@@ -1343,7 +1353,7 @@ async function runCheck(pageNums) {
     S.busy = false; updateButtons();
     addUsage({ usage: {}, model });
     const fin = document.createElement('div');
-    fin.textContent = `Fertig: ${done} Systeme geprüft${failed ? `, ${failed} fehlgeschlagen` : ''}.`;
+    fin.textContent = `${tr`Fertig: ${done} Systeme geprüft`}${failedText(failed)}.`;
     $('#checkMeta').append(fin);
   }
   // Gleich weiter: zu den betroffenen Takten Korrekturen vorschlagen lassen
@@ -1371,14 +1381,14 @@ function ingestClaude(job, crop, data) {
       const exp = pitchObj(iss.expected, 0, { explicit: true }); // Claude schreibt das klingende Vorzeichen aus
       if (exp && noteId) suggest = exp;
     }
-    const kindDe = { pitch: 'Tonhöhe', accidental: 'Vorzeichen', octave: 'Oktave', rhythm: 'Rhythmus', missing_note: 'fehlt', extra_note: 'zu viel', rest: 'Pause', tie: 'Bindung', clef: 'Schlüssel', key: 'Tonart', time: 'Taktart', barline: 'Taktstrich', measure_alignment: 'Zuordnung', chord_symbol: 'Akkord', other: 'Sonstiges' }[iss.kind] || iss.kind;
+    const kind = { pitch: tr('Tonhöhe'), accidental: tr('Vorzeichen'), octave: tr('Oktave'), rhythm: tr('Rhythmus'), missing_note: tr('fehlt'), extra_note: tr('zu viel'), rest: tr('Pause'), tie: tr('Bindung'), clef: tr('Schlüssel'), key: tr('Tonart'), time: tr('Taktart'), barline: tr('Taktstrich'), measure_alignment: tr('Zuordnung'), chord_symbol: tr('Akkord'), other: tr('Sonstiges') }[iss.kind] || iss.kind;
     S.claudeIssues.push({
-      key: `ai:${base}:${iss.measure}:${iss.kind}:${k}:${iss.found}`, sysKey: base, source: 'claude', kind: kindDe, rawKind: iss.kind,
+      key: `ai:${base}:${iss.measure}:${iss.kind}:${k}:${iss.found}`, sysKey: base, source: 'claude', kind, rawKind: iss.kind,
       measureIndex: pm ? pm.measureIndex : null, number: iss.measure, page: job.pn, x, y, noteId, suggest,
       severity: ['low', 'medium', 'high'].includes(iss.severity) ? iss.severity : 'medium',
-      title: `Takt ${iss.measure}${iss.staff ? `, Zeile ${iss.staff}` : ''}`,
+      title: iss.staff ? tr`Takt ${iss.measure}, Zeile ${iss.staff}` : tr`Takt ${iss.measure}`,
       description: iss.description,
-      fix: [iss.found && `erkannt: ${iss.found}`, iss.expected && `im Bild: ${iss.expected}`].filter(Boolean).join(' · '),
+      fix: [iss.found && tr`erkannt: ${iss.found}`, iss.expected && tr`im Bild: ${iss.expected}`].filter(Boolean).join(' · '),
     });
   });
   if ((!data.issues || !data.issues.length) && data.overall === 'ok') {
@@ -1391,7 +1401,8 @@ function ingestClaude(job, crop, data) {
 
 /** Befunde, die ein neu gelesener Takt beheben kann (Schlüssel, Taktstriche, Akkordsymbole nicht). */
 const NOTE_KINDS = new Set(['pitch', 'accidental', 'octave', 'rhythm', 'missing_note', 'extra_note', 'rest', 'tie']);
-const NOTE_KINDS_DE = new Set(['Tonhöhe', 'Vorzeichen', 'Oktave', 'Rhythmus', 'fehlt', 'zu viel', 'Pause', 'Bindung']); // gespeicherte Stände ohne rawKind
+const NOTE_KINDS_DE = new Set(['Tonhöhe', 'Vorzeichen', 'Oktave', 'Rhythmus', 'fehlt', 'zu viel', 'Pause', 'Bindung']); // gespeicherte Stände ohne rawKind, immer deutsch
+const isClef = (it) => (it.rawKind ? it.rawKind === 'clef' : it.kind === 'Schlüssel');
 function canPropose(it) {
   if (it.proposal || it.measureIndex === null || it.measureIndex === undefined || !S.assignment?.boxes[it.measureIndex]) return false;
   return it.source === 'pixel' || it.source === 'regel' || (it.source === 'claude' && (it.rawKind ? NOTE_KINDS.has(it.rawKind) : NOTE_KINDS_DE.has(it.kind)));
@@ -1409,6 +1420,8 @@ function fixNote(mi) {
   return f && S.extracted?.measures[mi] && f.print === measurePrint(mi) ? f.text : '';
 }
 
+/** Überschrift eines Befunds ohne die Taktnummer; Befunde bleiben in der Sprache, in der sie entstanden sind. */
+const withoutBar = (title) => title.replace(/^(Takt|Bar) [^,:]*[,:]?\s*/, '');
 const measurePrint = (mi) => fingerprint(S.extracted.measures[mi], S.assignment.boxes[mi]);
 
 /** Nur diesen Takt einer Fassung auf die Seite legen (mit Pixelprüfung). */
@@ -1457,14 +1470,14 @@ function cropMeasure(pm, { header = false, overlay = null, edited = null, select
 /** Claude nach einem Takt fragen und die Antwort lokal prüfen. Ändert die Partitur nicht. */
 async function requestProposal(mi, model, effort) {
   const pm = S.placed.find((p) => p.measureIndex === mi);
-  if (!pm?.box) throw new Error('kein Taktkasten auf der Seite');
+  if (!pm?.box) throw new Error(tr('kein Taktkasten auf der Seite'));
   const m = S.extracted.measures[mi], print = measurePrint(mi), hash = S.pdf.hash;
   const findings = S.issues.filter((i) => i.measureIndex === mi && i.state === 'open' && !i.proposal);
   const old = S.issues.find((i) => i.proposal && i.measureIndex === mi);
-  const befunde = [...findings, ...(old?.absorbed || [])].map((i) => [i.title.replace(/^Takt [^,:]*[,:]?\s*/, ''), i.description, i.fix].filter(Boolean).join(' – '));
+  const befunde = [...findings, ...(old?.absorbed || [])].map((i) => [withoutBar(i.title), i.description, i.fix].filter(Boolean).join(' – '));
   // Ein übersehener Schlüsselwechsel gilt weiter: offene Schlüsselbefunde der letzten Takte mitgeben
   for (const i of S.issues) {
-    if (i.kind === 'Schlüssel' && i.state === 'open' && !i.proposal && Number.isInteger(i.measureIndex) && i.measureIndex < mi && i.measureIndex >= mi - 3) {
+    if (isClef(i) && i.state === 'open' && !i.proposal && Number.isInteger(i.measureIndex) && i.measureIndex < mi && i.measureIndex >= mi - 3) {
       befunde.push(`Clef finding in measure ${S.extracted.measures[i.measureIndex].number}, ${mi - i.measureIndex} measure(s) earlier; it still applies here unless a later clef cancels it: ${[i.description, i.fix].filter(Boolean).join(' – ')}`);
     }
   }
@@ -1482,14 +1495,14 @@ async function requestProposal(mi, model, effort) {
   S.fixNotes.delete(mi);
   const say = (text) => S.fixNotes.set(mi, { text, print });
   let after;
-  try { after = validateReading(d.reading); } catch (e) { say(`Claudes Vorschlag war nicht verwendbar: ${e.message}`); return; }
+  try { after = validateReading(d.reading); } catch (e) { say(tr`Claudes Vorschlag war nicht verwendbar: ${said(e)}`); return; }
   const done = completeTuplets(after, m.timeSig);
   const base = { reading: done.reading, filled: done.filled, match: d.measure_match, confidence: d.confidence, note: d.note, model: r.model || model, effort, print, at: Date.now() };
   let v;
-  try { v = evaluateProposal(mi, base); } catch (e) { say(`Claudes Vorschlag passt nicht zur Partitur: ${e.message}`); return; }
+  try { v = evaluateProposal(mi, base); } catch (e) { say(tr`Claudes Vorschlag passt nicht zur Partitur: ${said(e)}`); return; }
   if (!v.lines.length) {
     S.proposals.delete(mi);
-    say(d.measure_match === 'other' ? `Claude meint, der Bildausschnitt zeigt einen anderen Takt. Bitte den Taktkasten prüfen. ${d.note}` : `Claude hat den Takt neu gelesen und würde nichts ändern. ${d.note}`);
+    say(`${d.measure_match === 'other' ? tr('Claude meint, der Bildausschnitt zeigt einen anderen Takt. Bitte den Taktkasten prüfen.') : tr('Claude hat den Takt neu gelesen und würde nichts ändern.')} ${d.note}`);
     return;
   }
   S.proposals.set(mi, base);
@@ -1530,11 +1543,11 @@ function renderFixMeta() {
   if (S.busy) return;
   const open = S.issues.filter((i) => i.proposal && i.state === 'open').length;
   $('#btnOverview').hidden = !open;
-  $('#btnOverview').textContent = `Alle ${open} Vorschläge auf einen Blick`;
-  if (open === 1) $('#btnOverview').textContent = 'Vorschlag in der Übersicht';
+  $('#btnOverview').textContent = tr`Alle ${open} Vorschläge auf einen Blick`;
+  if (open === 1) $('#btnOverview').textContent = tr('Vorschlag in der Übersicht');
   $('#fixMeta').textContent = [
-    open ? `${open} Vorschl${open === 1 ? 'ag wartet' : 'äge warten'} rechts auf deine Bestätigung.` : S.proposals.size ? 'Alle Vorschläge sind entschieden.' : '',
-    S.fixFailed ? `${S.fixFailed} Takt${S.fixFailed === 1 ? '' : 'e'} ohne Vorschlag, weil die Anfrage fehlschlug.` : '',
+    open === 1 ? tr('1 Vorschlag wartet rechts auf deine Bestätigung.') : open ? tr`${open} Vorschläge warten rechts auf deine Bestätigung.` : S.proposals.size ? tr('Alle Vorschläge sind entschieden.') : '',
+    S.fixFailed === 1 ? tr('1 Takt ohne Vorschlag, weil die Anfrage fehlschlug.') : S.fixFailed ? tr`${S.fixFailed} Takte ohne Vorschlag, weil die Anfrage fehlschlug.` : '',
   ].filter(Boolean).join(' ');
 }
 
@@ -1542,18 +1555,18 @@ async function runProposals(list) {
   if (S.busy || !S.extracted || !list.length) return;
   const model = $('#selFixModel').value, effort = $('#selEffort').value;
   const est = list.length * estimate(model, 5000, 2000);
-  if (list.length > 3 && !confirmCost(`Korrekturen für ${list.length} Takte mit ${model} vorschlagen: geschätzt ${euro(est)}. Geändert wird erst, wenn du einen Vorschlag bestätigst. Fortfahren?`)) return;
+  if (list.length > 3 && !confirmCost(tr`Korrekturen für ${list.length} Takte mit ${model} vorschlagen: geschätzt ${euro(est)}. Geändert wird erst, wenn du einen Vorschlag bestätigst. Fortfahren?`)) return;
   S.busy = true; updateButtons();
   const status = $('#fixMeta'), total = list.length, queue = list.slice();
   let done = 0, failed = 0;
-  const show = () => { status.textContent = `Claude liest neu: ${done} von ${total} Takten${failed ? `, ${failed} fehlgeschlagen` : ''} …`; };
+  const show = () => { status.textContent = `${tr`Claude liest neu: ${done} von ${total} Takten`}${failedText(failed)} …`; };
   show(); renderIssues();
   const worker = async () => {
     while (queue.length) {
       const mi = queue.shift();
       try { await requestProposal(mi, model, effort); } catch (e) {
         failed++;
-        toast(`Takt ${S.extracted?.measures[mi]?.number ?? mi + 1}: ${e.message}`, { error: true, ms: 6000 });
+        toast(`${tr`Takt ${S.extracted?.measures[mi]?.number ?? mi + 1}`}: ${said(e)}`, { error: true, ms: 6000 });
         if (/Schlüssel|Zugang|401/.test(e.message)) queue.length = 0;
       }
       done++; show(); rebuildIssues(); draw();
@@ -1577,8 +1590,8 @@ function addProposals(list) {
     if (!p.applied && measurePrint(mi) !== p.print) { S.proposals.delete(mi); S.issueState.delete(`fix:${mi}`); continue; }
     const m = S.extracted.measures[mi];
     list.push(makeIssue({
-      key: `fix:${mi}`, source: 'claude', kind: 'Korrektur', severity: 'high', proposal: p, measureIndex: mi, number: m.number, page: S.assignment.boxes[mi]?.page ?? null,
-      x: undefined, title: `Takt ${m.number}: ${p.applied ? 'Korrektur übernommen' : 'Korrekturvorschlag'}`, description: p.note || '', fix: '',
+      key: `fix:${mi}`, source: 'claude', kind: tr('Korrektur'), severity: 'high', proposal: p, measureIndex: mi, number: m.number, page: S.assignment.boxes[mi]?.page ?? null,
+      x: undefined, title: p.applied ? tr`Takt ${m.number}: Korrektur übernommen` : tr`Takt ${m.number}: Korrekturvorschlag`, description: p.note || '', fix: '',
     }));
   }
 }
@@ -1591,31 +1604,31 @@ function absorbFindings(list) {
   }
 }
 
-const TRUST_DE = { sure: 'Sicher', look: 'Kurz ansehen', critical: 'Kritisch' };
+const TRUST_NAME = marked({ sure: 'Sicher', look: 'Kurz ansehen', critical: 'Kritisch' });
 const pct = (p) => (p === undefined || p === null ? '?' : p < 0.01 ? '< 1 %' : `${Math.round(p * 100)} %`);
 /** Einstufung mit Begründung. Die Prozentzahl ist der Fehlerverdacht des Takts (docs/VERDACHT.md), keine Trefferquote. */
 function trustBadge(v) {
   const extra = v.trust.reasons.filter((r) => !v.checks.some((c) => c.text === r)); // Widersprüche stehen schon bei den Prüfungen
-  return `<div class="ptrust ${v.trust.level}"><b>${TRUST_DE[v.trust.level]}</b><span title="Geschätzt aus Taktlänge, Notenköpfen und Vorzeichen im Bild. Übersieht einen Teil der Fehler.">Fehlerverdacht im Takt: ${pct(v.suspicion[0])} → ${pct(v.suspicion[1])}</span></div>
+  return `<div class="ptrust ${v.trust.level}"><b>${tr(TRUST_NAME[v.trust.level])}</b><span title="${tr('Geschätzt aus Taktlänge, Notenköpfen und Vorzeichen im Bild. Übersieht einen Teil der Fehler.')}">${tr('Fehlerverdacht im Takt')}: ${pct(v.suspicion[0])} → ${pct(v.suspicion[1])}</span></div>
     ${extra.length ? `<ul class="pwhy">${extra.map((r) => `<li>${esc(r)}</li>`).join('')}</ul>` : ''}`;
 }
 
 function proposalCard(it, cls) {
   let v;
   try { v = evaluateProposal(it.measureIndex, it.proposal); } catch (e) {
-    return `<li class="${cls} proposal" data-key="${esc(it.key)}"><div class="ihead"><b>${esc(it.title)}</b></div><p class="idesc">Lässt sich nicht einsetzen: ${esc(e.message)}</p><div class="iact"><button class="btn" data-act="ignore">Verwerfen</button></div></li>`;
+    return `<li class="${cls} proposal" data-key="${esc(it.key)}"><div class="ihead"><b>${esc(it.title)}</b></div><p class="idesc">${tr`Lässt sich nicht einsetzen: ${esc(said(e))}`}</p><div class="iact"><button class="btn" data-act="ignore">${tr('Verwerfen')}</button></div></li>`;
   }
-  const figs = v.images ? [['orig', 'Original'], ['now', 'Jetzt in der Partitur'], ['then', 'Nach der Korrektur']].map(([k, t]) => `<figure><figcaption>${t}</figcaption><img src="${v.images[k]}" alt="${t}, Takt ${esc(it.number)}">${v.strips[k] || ''}</figure>`).join('') : '';
+  const figs = v.images ? [['orig', tr('Original')], ['now', tr('Jetzt in der Partitur')], ['then', tr('Nach der Korrektur')]].map(([k, t]) => `<figure><figcaption>${t}</figcaption><img src="${v.images[k]}" alt="${t}, ${tr`Takt ${esc(it.number)}`}">${v.strips[k] || ''}</figure>`).join('') : '';
   const dis = S.busy ? ' disabled' : '';
   return `<li class="${cls} proposal${v.ok ? '' : ' warn'}" data-key="${esc(it.key)}">
-      <div class="ihead"><b>${esc(it.title)}</b><span class="src">KI · Korrektur</span></div>
+      <div class="ihead"><b>${esc(it.title)}</b><span class="src">${tr('KI')} · ${tr('Korrektur')}</span></div>
       ${trustBadge(v)}
       ${it.description ? `<p class="idesc">${esc(it.description)}</p>` : ''}
       <ul class="pdiff">${v.lines.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>
       <div class="pfigs">${figs}</div>
       <ul class="pchecks">${v.checks.map((c) => `<li class="${c.ok ? 'ok' : 'bad'}">${esc(c.text)}</li>`).join('')}</ul>
-      ${it.absorbed?.length ? `<details class="pfind"><summary>${it.absorbed.length} Befund${it.absorbed.length > 1 ? 'e' : ''} in diesem Takt</summary><ul>${it.absorbed.map((i) => `<li>${esc([i.title.replace(/^Takt [^,:]*[,:]?\s*/, ''), i.description, i.fix].filter(Boolean).join(' · '))}</li>`).join('')}</ul></details>` : ''}
-      <div class="iact"><button class="btn" data-act="accept"${dis}>${v.ok ? 'Übernehmen' : 'Trotzdem übernehmen'}</button><button class="btn" data-act="edit"${dis}>Bearbeiten</button><button class="btn" data-act="ignore">Ablehnen</button><button class="btn" data-act="again"${dis} title="Claude liest den Takt noch einmal">Neu fragen</button></div>
+      ${it.absorbed?.length ? `<details class="pfind"><summary>${it.absorbed.length > 1 ? tr`${it.absorbed.length} Befunde in diesem Takt` : tr('1 Befund in diesem Takt')}</summary><ul>${it.absorbed.map((i) => `<li>${esc([withoutBar(i.title), i.description, i.fix].filter(Boolean).join(' · '))}</li>`).join('')}</ul></details>` : ''}
+      <div class="iact"><button class="btn" data-act="accept"${dis}>${v.ok ? tr('Übernehmen') : tr('Trotzdem übernehmen')}</button><button class="btn" data-act="edit"${dis}>${tr('Bearbeiten')}</button><button class="btn" data-act="ignore">${tr('Ablehnen')}</button><button class="btn" data-act="again"${dis} title="${tr('Claude liest den Takt noch einmal')}">${tr('Neu fragen')}</button></div>
     </li>`;
 }
 
@@ -1658,11 +1671,11 @@ function acceptProposal(mi, { stay = false } = {}) {
     try { writeProposal(mi, p, v, 'einzeln'); } catch (e) { S.undo.pop(); throw e; }
     recompute(); updateInspector();
     saveSoon();
-    toast(`Takt ${number} korrigiert. Strg+Z nimmt es zurück.`);
+    toast(tr`Takt ${number} korrigiert. Strg+Z nimmt es zurück.`);
     if (stay) return;
     const next = openProposals().find((i) => i.measureIndex > mi) || openProposals()[0];
     if (next) focusIssue(next);
-  } catch (e) { toast(e.message, { error: true }); }
+  } catch (e) { toast(said(e), { error: true }); }
 }
 
 /** Alle als sicher eingestuften Vorschläge in einem Schritt übernehmen (ein Strg+Z nimmt alle zurück). */
@@ -1680,12 +1693,12 @@ function acceptSure() {
   } catch (e) {
     S.extracted = old.ex;
     undo();
-    toast(`Nichts übernommen: ${e.message}`, { error: true });
+    toast(tr`Nichts übernommen: ${said(e)}`, { error: true });
     return;
   }
   recompute(); updateInspector();
   saveSoon();
-  toast(`${list.length} Takt${list.length === 1 ? '' : 'e'} korrigiert. Ein Strg+Z nimmt alle zurück.`);
+  toast(list.length === 1 ? tr('1 Takt korrigiert. Strg+Z nimmt es zurück.') : tr`${list.length} Takte korrigiert. Ein Strg+Z nimmt alle zurück.`);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1693,7 +1706,7 @@ function acceptSure() {
 
 function proposalViews() {
   return openProposals().map((it) => {
-    try { return { it, v: evaluateProposal(it.measureIndex, it.proposal) }; } catch (e) { return { it, v: null, error: e.message }; }
+    try { return { it, v: evaluateProposal(it.measureIndex, it.proposal) }; } catch (e) { return { it, v: null, error: said(e) }; }
   });
 }
 
@@ -1702,23 +1715,23 @@ function renderOverview() {
   const all = proposalViews();
   const of = (l) => all.filter((x) => (x.v ? x.v.trust.level : 'critical') === l);
   const sure = of('sure').length;
-  $('#ovCount').textContent = all.length ? `${all.length} offen: ${of('critical').length} kritisch, ${of('look').length} kurz ansehen, ${sure} sicher` : '';
+  $('#ovCount').textContent = all.length ? tr`${all.length} offen: ${of('critical').length} kritisch, ${of('look').length} kurz ansehen, ${sure} sicher` : '';
   $('#ovSure').hidden = !sure;
   $('#ovSure').disabled = S.busy;
-  $('#ovSure').textContent = sure === 1 ? 'Den sicheren übernehmen' : `Alle ${sure} sicheren übernehmen`;
-  $('#ovBody').innerHTML = all.length ? `<div class="ov-grid">${['critical', 'look', 'sure'].flatMap(of).map(ovCard).join('')}</div>` : '<p class="ov-empty">Alle Vorschläge sind entschieden.</p>';
+  $('#ovSure').textContent = sure === 1 ? tr('Den sicheren übernehmen') : tr`Alle ${sure} sicheren übernehmen`;
+  $('#ovBody').innerHTML = all.length ? `<div class="ov-grid">${['critical', 'look', 'sure'].flatMap(of).map(ovCard).join('')}</div>` : `<p class="ov-empty">${tr('Alle Vorschläge sind entschieden.')}</p>`;
 }
 function ovCard({ it, v, error }) {
   const dis = S.busy ? ' disabled' : '', level = v ? v.trust.level : 'critical';
-  const head = `<div class="ihead"><b>Takt ${esc(it.number)}</b><span class="src">Seite ${esc(it.page ?? '–')}</span><span class="ptrust ${level}"><b>${TRUST_DE[level]}</b></span></div>`;
-  if (!v) return `<article class="ov-card ${level}" data-mi="${it.measureIndex}">${head}<p class="idesc">Lässt sich nicht einsetzen: ${esc(error)}</p><div class="iact"><button class="btn" data-ov="ignore">Verwerfen</button></div></article>`;
-  const why = v.trust.reasons;
+  const head = `<div class="ihead"><b>${tr`Takt ${esc(it.number)}`}</b><span class="src">${tr`Seite ${esc(it.page ?? '–')}`}</span><span class="ptrust ${level}"><b>${tr(TRUST_NAME[level])}</b></span></div>`;
+  if (!v) return `<article class="ov-card ${level}" data-mi="${it.measureIndex}">${head}<p class="idesc">${tr`Lässt sich nicht einsetzen: ${esc(error)}`}</p><div class="iact"><button class="btn" data-ov="ignore">${tr('Verwerfen')}</button></div></article>`;
+  const why = v.trust.reasons, bar = tr`Takt ${esc(it.number)}`;
   return `<article class="ov-card ${level}" data-mi="${it.measureIndex}">${head}
-      <ul class="pdiff">${v.lines.slice(0, 4).map((l) => `<li>${esc(l)}</li>`).join('')}${v.lines.length > 4 ? `<li class="muted">und ${v.lines.length - 4} weitere</li>` : ''}</ul>
-      ${v.images ? `<button class="ov-img" data-ov="show" title="Im Blatt und mit allen Bildern zeigen"><img src="${v.images.orig}" alt="Original, Takt ${esc(it.number)}"><img src="${v.images.then}" alt="Nach der Korrektur, Takt ${esc(it.number)}"></button><div class="ov-cap"><span>Original</span><span>Nach der Korrektur</span></div>` : ''}
+      <ul class="pdiff">${v.lines.slice(0, 4).map((l) => `<li>${esc(l)}</li>`).join('')}${v.lines.length > 4 ? `<li class="muted">${tr`und ${v.lines.length - 4} weitere`}</li>` : ''}</ul>
+      ${v.images ? `<button class="ov-img" data-ov="show" title="${tr('Im Blatt und mit allen Bildern zeigen')}"><img src="${v.images.orig}" alt="${tr('Original')}, ${bar}"><img src="${v.images.then}" alt="${tr('Nach der Korrektur')}, ${bar}"></button><div class="ov-cap"><span>${tr('Original')}</span><span>${tr('Nach der Korrektur')}</span></div>` : ''}
       ${why.length ? `<ul class="pwhy">${why.map((r) => `<li>${esc(r)}</li>`).join('')}</ul>` : ''}
-      <p class="ov-num">Fehlerverdacht: ${pct(v.suspicion[0])} → ${pct(v.suspicion[1])}</p>
-      <div class="iact"><button class="btn" data-ov="accept"${dis}>${v.ok ? 'Übernehmen' : 'Trotzdem übernehmen'}</button><button class="btn" data-ov="edit"${dis}>Bearbeiten</button><button class="btn" data-ov="ignore">Ablehnen</button></div>
+      <p class="ov-num">${tr('Fehlerverdacht')}: ${pct(v.suspicion[0])} → ${pct(v.suspicion[1])}</p>
+      <div class="iact"><button class="btn" data-ov="accept"${dis}>${v.ok ? tr('Übernehmen') : tr('Trotzdem übernehmen')}</button><button class="btn" data-ov="edit"${dis}>${tr('Bearbeiten')}</button><button class="btn" data-ov="ignore">${tr('Ablehnen')}</button></div>
     </article>`;
 }
 $('#dlgOverview').addEventListener('click', (e) => {
@@ -1760,7 +1773,7 @@ const editor = createEditor({
     return { canvas: crop.canvas, toPage: crop.toPage, pm, measure: extracted.measures[mi], lines: describeDiff(diff, { timeSig: m.timeSig, staffCount: S.extracted.staffCount }) };
   },
   onAccept({ mi, reading, fromProposal, changed }) {
-    if (S.busy) { toast('Bitte warten, bis die laufende Erkennung/Prüfung fertig ist.'); return false; }
+    if (S.busy) { toast(tr('Bitte warten, bis die laufende Erkennung/Prüfung fertig ist.')); return false; }
     if (fromProposal && !changed) { acceptProposal(mi, { stay: !$('#dlgOverview').hidden }); refreshOverview(); return true; }
     try {
       const before = currentReading(S.xmlText, S.extracted, mi), diff = diffReadings(before, reading), m = S.extracted.measures[mi];
@@ -1771,18 +1784,18 @@ const editor = createEditor({
         { source: 'hand', how: fromProposal ? 'Vorschlag bearbeitet' : 'von Hand', ...(fromProposal ? { model: p?.model, effort: p?.effort } : {}) });
       if (p && !p.applied) { S.proposals.set(mi, { ...p, applied: true }); S.issueState.set(`fix:${mi}`, 'done'); }
       recompute(); updateInspector(); saveSoon(); refreshOverview();
-      toast(`Takt ${m.number} geändert. Strg+Z nimmt es zurück.`);
+      toast(tr`Takt ${m.number} geändert. Strg+Z nimmt es zurück.`);
       return true;
-    } catch (e) { toast(e.message, { error: true }); return false; }
+    } catch (e) { toast(said(e), { error: true }); return false; }
   },
 });
 const refreshOverview = () => { if (!$('#dlgOverview').hidden) renderOverview(); };
 
 function editMeasure(mi, proposal = null) {
-  if (S.busy) { toast('Bitte warten, bis die laufende Erkennung/Prüfung fertig ist.'); return; }
+  if (S.busy) { toast(tr('Bitte warten, bis die laufende Erkennung/Prüfung fertig ist.')); return; }
   const pm = S.placed.find((p) => p.measureIndex === mi), m = S.extracted?.measures[mi];
   if (!m) return;
-  if (!pm?.box) { toast('Dieser Takt hat keinen Platz auf der Seite. Erst die Taktkästen richten.'); return; }
+  if (!pm?.box) { toast(tr('Dieser Takt hat keinen Platz auf der Seite. Erst die Taktkästen richten.')); return; }
   editor.open({ mi, number: m.number, timeSig: m.timeSig, fifths: m.keyFifths || 0, fromProposal: !!proposal, reading: proposal ? proposal.reading : currentReading(S.xmlText, S.extracted, mi) });
 }
 $('#btnEditMeasure').onclick = () => { if (S.selected) editMeasure(S.selected.measureIndex); };
@@ -1798,8 +1811,9 @@ function saveSoon() {
   saving = saving.then(async () => {
     try {
       const path = await save({ quiet: true });
-      $('#saveMeta').textContent = `Gespeichert um ${new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}${path ? ` in ${path}` : ' im Browser'}.`;
-    } catch (e) { toast(`Speichern fehlgeschlagen: ${e.message}`, { error: true }); }
+      const time = new Date().toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' });
+      $('#saveMeta').textContent = path ? tr`Gespeichert um ${time} in ${path}.` : tr`Gespeichert um ${time} im Browser.`;
+    } catch (e) { toast(tr`Speichern fehlgeschlagen: ${said(e)}`, { error: true }); }
   });
 }
 
@@ -1829,14 +1843,14 @@ async function save({ quiet = false } = {}) {
   try {
     await putEntry(entry);
   } catch (e) {
-    if (e?.name === 'QuotaExceededError') throw new Error('Browser-Speicher voll. Ältere eingelesene Stände löschen (Browser-Einstellungen → Websitedaten für localhost) oder die MusicXML herunterladen.');
+    if (e?.name === 'QuotaExceededError') throw new Error(tr('Browser-Speicher voll. Ältere eingelesene Stände löschen (Browser-Einstellungen → Websitedaten für localhost) oder die MusicXML herunterladen.'));
     throw e;
   }
   rememberRecent({ name: S.pdf.name, hash: S.pdf.hash, libPath: S.pdf.libPath || undefined, kind: 'pdf' });
   // PDF stammt aus dem Noten-Ordner: MusicXML daneben ablegen, damit alles an einem Ort liegt
   if (S.pdf.libPath) {
-    try { const p = await saveScoreBeside(S.pdf.libPath, S.xmlText); if (quiet) return p; toast(`Gespeichert, auch als ${p} im Noten-Ordner.`, { ms: 4000 }); }
-    catch (e) { toast(`Im Browser gespeichert, aber nicht im Noten-Ordner: ${e.message}`, { error: true }); }
+    try { const p = await saveScoreBeside(S.pdf.libPath, S.xmlText); if (quiet) return p; toast(tr`Gespeichert, auch als ${p} im Noten-Ordner.`, { ms: 4000 }); }
+    catch (e) { toast(tr`Im Browser gespeichert, aber nicht im Noten-Ordner: ${said(e)}`, { error: true }); }
   }
 }
 
@@ -1844,7 +1858,7 @@ $('#btnOpenLeggio').onclick = async () => {
   try {
     await save();
     location.href = `index.html?werkstatt=${encodeURIComponent(S.pdf.hash)}`;
-  } catch (e) { toast(`Speichern fehlgeschlagen: ${e.message}`, { error: true }); }
+  } catch (e) { toast(tr`Speichern fehlgeschlagen: ${said(e)}`, { error: true }); }
 };
 $('#btnDownload').onclick = async () => {
   try { await save(); } catch { /* Download geht trotzdem */ }
@@ -1880,7 +1894,7 @@ window.addEventListener('dragleave', (e) => { if (!hasFiles(e)) return; dragDept
 window.addEventListener('drop', async (e) => {
   if (!hasFiles(e)) return;
   e.preventDefault(); dragDepth = 0; $('#dropOverlay').hidden = true;
-  if (S.busy) { toast('Bitte warten, bis die laufende Erkennung/Prüfung fertig ist.'); return; }
+  if (S.busy) { toast(tr('Bitte warten, bis die laufende Erkennung/Prüfung fertig ist.')); return; }
   const files = [...e.dataTransfer.files];
   const pdf = files.find((f) => /\.pdf$/i.test(f.name) || f.type === 'application/pdf');
   const other = files.find((f) => f !== pdf);
@@ -1891,9 +1905,19 @@ window.addEventListener('drop', async (e) => {
 refreshStatus();
 updateButtons();
 
-// Von der Startseite: einlesen.html?lib=<Pfad im Noten-Ordner>
+// Aus dem Regal oder aus geöffneten Noten: einlesen.html?lib=<Pfad im Noten-Ordner> oder ?stueck=<Hash der PDF>
 {
-  const libPath = new URLSearchParams(location.search).get('lib');
+  const params = new URLSearchParams(location.search);
+  const libPath = params.get('lib'), hash = params.get('stueck');
+  if (hash) {
+    getEntry(hash).then(async (e) => {
+      if (!e?.pdf) throw new Error(tr('nicht mehr im Browser gespeichert'));
+      await openPdf(new File([e.pdf], e.name));
+      // Noten, die nur zur geöffneten PDF dazugelegt waren
+      const beside = JSON.parse(sessionStorage.getItem('leggio.stueck.xml') || 'null');
+      if (S.pdf && !S.xmlText && beside?.hash === hash) await openScoreFile(new File([beside.xml], beside.name));
+    }).catch((e) => toast(tr`Die PDF konnte nicht geladen werden: ${said(e)}`, { error: true }));
+  }
   if (libPath) {
     fetchLibraryFile(libPath)
       .then(async (file) => {
@@ -1906,6 +1930,6 @@ updateButtons();
           if (beside) await openScoreFile(beside);
         }
       })
-      .catch((e) => toast(`Konnte „${libPath}“ nicht laden: ${e.message}`, { error: true }));
+      .catch((e) => toast(tr`Konnte „${libPath}“ nicht laden: ${said(e)}`, { error: true }));
   }
 }

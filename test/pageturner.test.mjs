@@ -242,3 +242,14 @@ test('works with a score that only has the contract fields; lineTurnTarget', () 
   assert.equal(lineTurnTarget(rondo, lines, stateAt(rondo, 200), 1).line, 3);
   assert.equal(lineTurnTarget(rondo, [], stateAt(rondo, 0)), null);
 });
+
+test('practice range: no turning beyond it, turning inside it still works', () => {
+  const first = startOf(rondo, 12); // page 2 starts here
+  const t = new PageTurner(rondo, rondoPages, { range: [6, 11] });
+  assert.equal(t.update(stateAt(rondo, first - 1)), null, 'the passage ends with the page');
+  t.setRange([6, 14]);
+  assert.equal(t.update(stateAt(rondo, first - 1))?.page, 2);
+  const u = new PageTurner(rondo, rondoPages, { range: [6, 11] });
+  u.setRange(null);
+  assert.equal(u.update(stateAt(rondo, first - 1))?.page, 2);
+});

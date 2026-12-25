@@ -1,6 +1,145 @@
-/* Leggio – Werkstatt (Erkennen & Prüfen). Baut auf styles.css auf (Farben, Knöpfe, Dialoge).
+/* Leggio – Werkstatt (Erkennen & Prüfen).
    Aufbau: links der Ablauf (schmal, eingeklappt), in der Mitte die Seite mit einer Werkzeugleiste
-   oben und dem Notenwerkzeug unten, rechts die Prüfliste. */
+   oben und dem Notenwerkzeug unten, rechts die Prüfliste.
+   Eigene Grundlage (Farben, Knöpfe, Dialoge), damit die Spielansicht (styles.css) anders aussehen darf. */
+
+/* ---------- Grundlage ---------- */
+:root {
+  --font: "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+  --bg: #eceae6;
+  --paper: #ffffff;
+  --ink: #1f2328;
+  --muted: #6b6f76;
+  --line: rgba(0, 0, 0, 0.12);
+  --bar: rgba(250, 249, 247, 0.97);
+  --accent: #2f6f73;
+  --accent-ink: #ffffff;
+  --accent-soft: rgba(47, 111, 115, 0.12);
+  --ok: #2e7d4f;
+  --warn: #b7791f;
+  --bad: #b42318;
+  --shadow: 0 6px 24px rgba(0, 0, 0, 0.14);
+  color-scheme: light;
+}
+body[data-theme="sepia"] {
+  --bg: #e6dcc8;
+  --paper: #f6edd9;
+  --ink: #3b2f22;
+  --muted: #7a6a55;
+  --bar: rgba(244, 235, 215, 0.97);
+  --accent: #8a5a2b;
+  --accent-soft: rgba(138, 90, 43, 0.14);
+}
+body[data-theme="dark"] {
+  --bg: #15171a;
+  --paper: #1d2024;
+  --ink: #e6e6e6;
+  --muted: #9aa0a6;
+  --line: rgba(255, 255, 255, 0.12);
+  --bar: rgba(30, 33, 37, 0.97);
+  --accent: #5fb3b3;
+  --accent-ink: #0d1b1c;
+  --accent-soft: rgba(95, 179, 179, 0.16);
+  --shadow: 0 6px 24px rgba(0, 0, 0, 0.5);
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none; }
+body {
+  font-family: var(--font);
+  font-size: 15px;
+  background: var(--bg);
+  color: var(--ink);
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+button, .btn, select { touch-action: manipulation; }
+button, select, input { font: inherit; color: inherit; }
+[hidden] { display: none !important; }
+kbd {
+  display: inline-block; min-width: 1.6em; padding: 1px 6px; border-radius: 5px;
+  border: 1px solid var(--line); border-bottom-width: 2px; background: var(--paper);
+  font-family: inherit; font-size: 0.85em; text-align: center;
+}
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  min-height: 38px; padding: 0 14px;
+  border: 1px solid var(--line); border-radius: 8px;
+  background: transparent; cursor: pointer;
+  transition: background 0.15s, border-color 0.15s;
+  white-space: nowrap;
+}
+.btn:hover { background: var(--accent-soft); }
+.btn:focus-visible, .sel:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.btn.primary { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
+.btn.primary:hover { filter: brightness(1.08); }
+.btn.big { min-height: 48px; padding: 0 22px; font-size: 16px; }
+.btn.icon { width: 40px; padding: 0; }
+.btn.icon svg { width: 22px; height: 22px; fill: currentColor; }
+.btn.seg { border-color: transparent; }
+.btn.seg.active { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 45%, transparent); color: var(--accent); font-weight: 600; }
+body[data-theme="dark"] .btn.seg.active { color: var(--accent); }
+.btn:disabled { opacity: 0.45; cursor: default; }
+.sel {
+  min-height: 38px; padding: 0 8px; border-radius: 8px;
+  border: 1px solid var(--line); background: var(--paper);
+  max-width: 220px;
+}
+.dropzone {
+  width: min(640px, 92vw);
+  padding: 44px 36px 34px;
+  text-align: center;
+  border: 2px dashed color-mix(in srgb, var(--accent) 40%, var(--line));
+  border-radius: 18px;
+  background: color-mix(in srgb, var(--paper) 80%, transparent);
+}
+.dropzone h1 { margin: 8px 0 4px; font-size: 30px; font-weight: 650; letter-spacing: 0.2px; }
+.lead { margin: 0 0 18px; font-size: 17px; color: var(--muted); }
+.hint { color: var(--muted); line-height: 1.5; }
+.hint.small { font-size: 13px; }
+.drop-overlay {
+  position: fixed; inset: 0; z-index: 60; display: grid; place-items: center;
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  border: 4px dashed var(--accent);
+  font-size: 22px; font-weight: 600; color: var(--accent);
+  pointer-events: none;
+}
+.drop-overlay > div { background: var(--paper); padding: 16px 28px; border-radius: 12px; box-shadow: var(--shadow); }
+.panel-head { display: flex; align-items: center; justify-content: space-between; padding: 8px 8px 8px 16px; border-bottom: 1px solid var(--line); }
+.panel-head h2 { margin: 0; font-size: 17px; font-weight: 650; }
+.panel-body { padding: 8px 16px 16px; overflow: auto; }
+.check { display: flex; align-items: center; gap: 10px; min-height: 36px; cursor: pointer; }
+.check input { width: 20px; height: 20px; accent-color: var(--accent); }
+.range { display: block; margin: 6px 0 12px; }
+.range input { display: block; width: 100%; margin-top: 6px; accent-color: var(--accent); height: 26px; }
+.modal { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; background: rgba(0,0,0,0.28); }
+.modal-card {
+  width: min(680px, 94vw); max-height: 90vh; overflow: auto;
+  background: var(--paper); color: var(--ink); border-radius: 14px; box-shadow: var(--shadow);
+}
+.toasts { position: fixed; left: 50%; top: 66px; transform: translateX(-50%); z-index: 70; display: flex; flex-direction: column; gap: 8px; align-items: center; pointer-events: none; }
+.toast {
+  padding: 10px 18px; border-radius: 10px; background: var(--ink); color: var(--paper);
+  box-shadow: var(--shadow); font-size: 14px; max-width: 80vw;
+  animation: toast-in 0.2s ease;
+}
+.toast.error { background: var(--bad); color: #fff; }
+@keyframes toast-in { from { opacity: 0; transform: translateY(-6px); } }
+.btn.small { min-height: 28px; padding: 0 10px; font-size: 12.5px; }
+.btn.active { border-color: var(--accent); color: var(--accent); }
+@media (max-width: 1280px) { .sel { max-width: 150px; } }
+/* Finger brauchen größere Ziele als die Maus */
+@media (pointer: coarse) {
+  .btn, .sel, .check { min-height: 44px; }
+  .btn.icon { width: 44px; }
+  .range input { height: 36px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; animation: none !important; }
+}
+
+/* ---------- Werkstatt ---------- */
 
 body.ws {
   overflow: hidden; user-select: none; display: flex; flex-direction: column; height: 100vh;
