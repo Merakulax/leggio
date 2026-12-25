@@ -148,7 +148,7 @@ function grandNote(c, out, samples, pitch, velocity, t) {
   const src = c.createBufferSource(), gain = c.createGain(), tone = c.createBiquadFilter();
   src.buffer = buffer;
   src.playbackRate.value = Math.pow(2, (pitch - near) / 12);
-  gain.gain.value = GRAND_GAIN * loudness(velocity);
+  gain.gain.value = GRAND_GAIN * loudness(80) * Math.pow(velocity / 80, 2.4); // p zu f: rund 13 dB
   // Leise angeschlagen klingt ein Flügel dunkler
   tone.type = 'lowpass'; tone.Q.value = 0;
   tone.frequency.value = Math.min(20000, 1500 * Math.pow(2, velocity / 24));
