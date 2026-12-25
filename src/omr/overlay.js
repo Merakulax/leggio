@@ -26,7 +26,7 @@ const ACC = { 1: '♯', 2: '𝄪', '-1': '♭', '-2': '𝄫', 0: '♮' };
  * @param {CanvasRenderingContext2D} ctx
  * @param {Array} placed      layoutNotes(...) – nur Takte dieser Seite
  * @param {{opacity?:number, labels?:boolean, boxes?:boolean, selected?:string|null, flagged?:Map<number,string>,
- *          edited?:Set<string>, focusMeasure?:number|null, hiddenChecks?:boolean}} opts
+ *          edited?:Set<string>, focusMeasure?:number|null, lengths?:Map<number,string>, hiddenChecks?:boolean}} opts
  */
 export function drawOverlay(ctx, placed, opts = {}) {
   const alpha = opts.opacity ?? 0.75;
@@ -52,6 +52,16 @@ export function drawOverlay(ctx, placed, opts = {}) {
       ctx.fillStyle = rgba(st, Math.min(1, alpha + 0.2));
       ctx.textBaseline = 'bottom';
       ctx.fillText(String(pm.number ?? pm.measureIndex + 1), pm.box.x0 + s * 0.3, pm.box.top - s * 0.15);
+      // Taktlänge geht nicht auf: wie viel fehlt oder zu viel ist, oben rechts am Kasten
+      const len = opts.lengths?.get(pm.measureIndex);
+      if (len) {
+        ctx.font = `700 ${Math.round(s * 1.15)}px system-ui, sans-serif`;
+        const w = ctx.measureText(len).width + s * 0.8, h = s * 1.55, x = pm.box.x1 - w, y = pm.box.top - h - s * 0.1;
+        roundRect(ctx, x, y, w, h, s * 0.35);
+        ctx.fillStyle = rgba(COLORS.offstep, 0.95); ctx.fill();
+        ctx.fillStyle = '#fff'; ctx.textBaseline = 'middle';
+        ctx.fillText(len, x + s * 0.4, y + h / 2);
+      }
     }
     for (const n of pm.notes) {
       const staff = pm.staves[n.staff];
