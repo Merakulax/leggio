@@ -287,7 +287,7 @@ async function loadScore({ pdf, xml, xmlKeep = false, pageMapDefault = null, dem
 
     let savedEntry = null;
     if (pdf) {
-      const view = new PdfView(stage, { onRendered: onViewRendered, onDrawn: (page) => chords.pageDrawn(page), onPageChange: onPageChanged, onUserTurn });
+      const view = new PdfView(stage, { findCut: (lay) => findRowCut(view, lay), onRendered: onViewRendered, onDrawn: (page) => chords.pageDrawn(page), onPageChange: onPageChanged, onUserTurn });
       view.labelFor = (mi) => measureLabel(mi);
       view.setLayout({ fit: settings.fit, spread: settings.spread, zoom: settings.fit === 'rows' ? settings.rowZoom || 1 : settings.pdfZoom || 1 });
       S.view = view; S.kind = 'pdf';
@@ -754,6 +754,21 @@ async function resolveLayout(token, saved) {
     scheduleSave();
   }
   applyLayout(lay);
+}
+
+/** Ansicht „Zeilen“: wo die gedruckten Zeilenköpfe enden. Einmal je Stück, danach steht es im Layout. */
+async function findRowCut(view, lay) {
+  if (view.cutFor === lay || !S.xmlText) return;
+  view.cutFor = lay;
+  const stale = () => S.view !== view || S.layout !== lay;
+  try {
+    const mod = await import('./view/pageanalysis.js');
+    const cut = await mod.analyzeRowCut(view.doc, S.xmlText, lay, { isCancelled: stale, beforePage: () => view.whenIdle() });
+    if (!cut || stale()) return;
+    lay.cut = cut;
+    if (S.doc.layout === lay) scheduleSave();
+    view.refreshCut();
+  } catch (e) { console.warn('Zeilen schneiden:', e); } // dann bleiben die alten Köpfe stehen
 }
 
 function applyLayout(lay) {

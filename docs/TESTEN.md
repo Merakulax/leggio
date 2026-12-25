@@ -95,6 +95,9 @@ Takte im Notenbild gesucht (dauert pro Seite etwa eine Sekunde, danach gespeiche
   nebeneinander), **Ganze Breite** (scrollt beim Spielen mit), **Zeilen** (Takte neu
   umbrochen, so viele wie in die Breite passen; Notengröße mit + und −). Mit dem Simulator abspielen
   und schauen, ob die Ansicht rechtzeitig mitkommt.
+- **Zeilen**, vergrößert, bis zwei oder drei Takte in eine Zeile passen (am besten am Handy): Schlüssel stehen nur am
+  Zeilenanfang, außer wo sie wirklich wechseln. Haltebögen enden am Zeilenende und beginnen in der nächsten Zeile neu.
+  Bei Scans können alte Schlüssel stehen bleiben.
 - Tempo im Pult: Bezugsnote wählen (♪, ♪., ♩, ♩. …) und Zahl eintippen (Pfeiltasten ±1, Umschalt ±5).
   Wird pro Stück gespeichert.
 - **Notiz** (unter „Eintragen“): die Art wählen (Text, p/mf/f…, Ped./✱, ’, Kreis, ♯♭♮,

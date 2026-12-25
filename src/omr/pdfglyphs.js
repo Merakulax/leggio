@@ -72,7 +72,7 @@ function classifyPath(data, m, dashed) {
   if (/^02(1?21?)?$/.test(kinds)) {
     // Haltebögen und Bindebögen: einfach gezogen oder als gefüllte Sichel; Finale zieht die Sichel mit einer Linie zu
     const e = ends(pts[0], pts[3]), top = Math.min(...pts.map((p) => p[1])), bottom = Math.max(...pts.map((p) => p[1]));
-    return { type: 'curve', ...e, up: Math.min(e.y, e.y1) - top > bottom - Math.max(e.y, e.y1) };
+    return { type: 'curve', ...e, up: Math.min(e.y, e.y1) - top > bottom - Math.max(e.y, e.y1), path: ops.map((op) => [op, ...pts.splice(0, PATH_ARGS[op] / 2).flat()]) };
   }
   if (kinds === '0111' || kinds === '01111') {
     const c = pts.slice(0, 4).sort((a, b) => a[0] - b[0]);
@@ -93,12 +93,12 @@ const mul = (a, b) => [
  * @param {object} OPS  pdfjs.OPS
  * @param {number[]} viewport  Umrechnung PDF → Pixel (viewport.transform)
  * @param {(id:string)=>string} fontName
- * @returns {Array<{type:string, x:number, y:number}>} Zeichen mit w und size: x = linker Rand, y = Bezugshöhe; Linien, Balken und Bögen von (x|y) nach (x1|y1), Wellenstücke eines Arpeggios von y nach y1
+ * @returns {Array<{type:string, x:number, y:number}>} Zeichen mit w und size: x = linker Rand, y = Bezugshöhe; Linien, Balken und Bögen von (x|y) nach (x1|y1), Wellenstücke eines Arpeggios von y nach y1; Bögen auch mit Pfad, Strichstärke (0 = gefüllt) und Nummer des Zeichenbefehls
  */
 export function glyphsFromOperators(list, OPS, viewport, fontName) {
   const out = [];
   let ctm = viewport, tm = [1, 0, 0, 1, 0, 0], line = tm;
-  let g = { font: '', size: 0, charSpace: 0, wordSpace: 0, scale: 1, rise: 0, leading: 0, visible: true, dashed: false };
+  let g = { font: '', size: 0, charSpace: 0, wordSpace: 0, scale: 1, rise: 0, leading: 0, visible: true, dashed: false, lineWidth: 1 };
   const stack = [];
   const names = new Map();
   const nameOf = (id) => { if (!names.has(id)) names.set(id, fontName(id)); return names.get(id); };
@@ -137,9 +137,11 @@ export function glyphsFromOperators(list, OPS, viewport, fontName) {
       case OPS.setHScale: g.scale = a[0] / 100; break;
       case OPS.setTextRise: g.rise = a[0]; break;
       case OPS.setTextRenderingMode: g.visible = a[0] !== 3 && a[0] !== 7; break;
+      case OPS.setLineWidth: g.lineWidth = a[0]; break;
       case OPS.setDash: g.dashed = (a[0]?.length || 0) > 0; break;
       case OPS.constructPath: {
         const d = a[1]?.[0], mark = d?.length && a[0] !== OPS.endPath ? classifyPath(d, ctm, g.dashed) : null;
+        if (mark?.type === 'curve') Object.assign(mark, { op: i, stroke: a[0] === OPS.fill || a[0] === OPS.eoFill ? 0 : g.lineWidth * Math.hypot(ctm[0], ctm[1]) });
         if (mark) out.push(mark);
         break;
       }
