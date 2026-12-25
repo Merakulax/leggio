@@ -12,7 +12,7 @@ const SMUFL = new Map([
   [0xe050, 'G'], [0xe052, 'G-8'], [0xe053, 'G+8'], [0xe07a, 'G'],
   [0xe4e3, 'rest:whole'], [0xe4f4, 'rest:whole'], [0xe4e4, 'rest:half'], [0xe4f5, 'rest:half'], [0xe4e5, 'rest:quarter'], [0xe4e6, 'rest:eighth'], [0xe4e7, 'rest:16th'], [0xe4e8, 'rest:32nd'], [0xe4e9, 'rest:64th'],
   [0xe240, 'flag:1'], [0xe241, 'flag:1'], [0xe242, 'flag:2'], [0xe243, 'flag:2'], [0xe244, 'flag:3'], [0xe245, 'flag:3'], [0xe1e7, 'dot'],
-  [0xe510, 'ottava:1'], [0xe511, 'ottava:1'], [0xe512, 'ottava:1'], [0xe51c, 'ottava:-1'], [0xe514, 'ottava:2'], [0xe515, 'ottava:2'],
+  [0xe510, 'ottava:1'], [0xe511, 'ottava:1'], [0xe512, 'ottava:1'], [0xe4c0, 'fermata:1'], [0xe4c1, 'fermata:-1'], [0xe4c4, 'fermata:1'], [0xe4c5, 'fermata:-1'], [0xe4c6, 'fermata:1'], [0xe4c7, 'fermata:-1'], [0xe51c, 'ottava:-1'], [0xe514, 'ottava:2'], [0xe515, 'ottava:2'],
   [0xe062, 'F'], [0xe064, 'F-8'], [0xe065, 'F+8'], [0xe07c, 'F'], [0xe05c, 'C'], [0xe07b, 'C'],
 ]);
 /** Belegung von Sonata, die Opus (Sibelius), Maestro (Finale) und Petrucci übernommen haben: als Unicode und als Mac-Zeichencode. */
@@ -21,7 +21,7 @@ const SONATA = new Map([
   [0x62, 'flat'], [0x6e, 'natural'], [0x23, 'sharp'], [0x2039, 'dsharp'], [0xdc, 'dsharp'], [0x222b, 'dflat'], [0xba, 'dflat'],
   [0x2211, 'rest:whole'], [0xb7, 'rest:whole'], [0xd3, 'rest:half'], [0xee, 'rest:half'], [0x152, 'rest:quarter'], [0xce, 'rest:quarter'], [0x2030, 'rest:eighth'], [0xe4, 'rest:eighth'],
   [0x2248, 'rest:16th'], [0xc5, 'rest:16th'], [0xae, 'rest:32nd'], [0xa8, 'rest:32nd'],
-  [0x6a, 'flag:1'], [0x4a, 'flag:1'], [0x72, 'flag:2'], [0x52, 'flag:2'], [0x2e, 'dot'],
+  [0x6a, 'flag:1'], [0x4a, 'flag:1'], [0x72, 'flag:2'], [0x52, 'flag:2'], [0x2e, 'dot'], [0x55, 'fermata:1'], [0x75, 'fermata:-1'],
   [0x26, 'G'], [0x56, 'G-8'], [0x3f, 'F'], [0x42, 'C'],
 ]);
 const SONATA_FONT = /^(opus|maestro|petrucci|sonata|engraver)(std)?([-,].*)?$/i;
@@ -30,9 +30,13 @@ const OPUS_SPECIAL = new Map([[0x2122, 'dot'], [0xaa, 'dot'], [0x201c, 'ottava:1
 const ALTER = { dflat: -2, flat: -1, natural: 0, sharp: 1, dsharp: 2 };
 const LINE = { G: 2, F: 4, C: 3 };
 
-/** Zeichen einordnen: { type:'head'|'accidental'|'clef'|'rest'|'flag'|'dot'|'digit'|'ottava', … } oder null. */
+/** Notenschrift mit Buchstaben-Belegung: Ihr Text besteht aus Köpfen und Pausen, nicht aus Wörtern. */
+export const isMusicFont = (fontName) => /^opusspecial/i.test(bare(fontName)) || SONATA_FONT.test(bare(fontName));
+const bare = (fontName) => String(fontName || '').replace(/^[A-Z]{6}\+/, '');
+
+/** Zeichen einordnen: { type:'head'|'accidental'|'clef'|'rest'|'flag'|'dot'|'digit'|'ottava'|'fermata', … } oder null. */
 export function classifyGlyph(fontName, code) {
-  const name = String(fontName || '').replace(/^[A-Z]{6}\+/, '');
+  const name = bare(fontName);
   let k = SMUFL.get(code);
   if (!k && code >= 0xf000 && code <= 0xf0ff && SONATA_FONT.test(name)) code -= 0xf000; // Symbolschrift unter Windows
   if (!k && SONATA_FONT.test(name)) k = SONATA.get(code);
@@ -145,8 +149,10 @@ export function glyphsFromOperators(list, OPS, viewport, fontName) {
 /** Notenzeichen einer Seite, [] bei Scans oder unbekannter Notenschrift. */
 export async function readPageGlyphs(page, viewport, OPS) {
   const list = await page.getOperatorList();
-  const fontName = (id) => {
-    try { return (id.startsWith('g_') ? page.commonObjs : page.objs).get(id)?.name || ''; } catch { return ''; }
-  };
-  return glyphsFromOperators(list, OPS, viewport.transform, fontName);
+  return glyphsFromOperators(list, OPS, viewport.transform, (id) => fontNameOf(page, id));
+}
+
+/** Name einer Schrift; erst bekannt, wenn die Seite gezeichnet oder ihre Zeichenbefehle geladen sind. */
+export function fontNameOf(page, id) {
+  try { return (id.startsWith('g_') ? page.commonObjs : page.objs).get(id)?.name || ''; } catch { return ''; }
 }
