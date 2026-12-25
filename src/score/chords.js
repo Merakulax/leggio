@@ -137,28 +137,26 @@ export function voicing(chord) {
 }
 
 /**
- * Griff mit beiden Händen: Bass links, der Akkord rechts um das eingestrichene c in der gewünschten Umkehrung.
+ * Enger Griff um das eingestrichene c. Ganz unten liegt der Ton, der die Umkehrung ausmacht: Grundton, Terz, Quinte …
  * @param {number} [turn]  0 = Grundstellung, 1 = erste Umkehrung …
- * @returns {{midi:number, role:string}[]}  Bass zuerst, dann aufsteigend
+ * @param {boolean} [bass]  Die linke Hand spielt den Bass dazu. Dann klingt der Akkord nach dessen Ton, umgekehrt ist nur
+ *   die rechte Hand. Ein Bass, der nicht zum Akkord gehört (C/D), ist immer dabei, sonst fehlte er.
+ * @returns {{midi:number, role:string}[]}  aufsteigend
  */
-export function gripOf(chord, turn = 0) {
+export function gripOf(chord, turn = 0, bass = false) {
   const notes = chordNotes(chord), tones = notes.filter((n) => n.role !== 'bass');
   if (!tones.length) return [];
-  const low = notes.find((n) => n.pc === pitchClass(chord.bass || chord.root));
-  const out = [{ midi: low.pc + (low.pc < 4 ? 48 : 36), role: low.role }];
-  // aufsteigend nach dem Klang, damit die None neben dem Grundton liegt statt eine Oktave darüber
-  const order = tones.map((t) => ({ ...t, up: mod(t.pc - tones[0].pc, 12) })).sort((a, b) => a.up - b.up);
-  let last = -1;
-  order.forEach((_, i) => {
-    const t = order[(i + turn) % order.length];
-    let midi = 60 + t.pc;
-    if (!i && midi > 66) midi -= 12;
-    if (i) { midi = t.pc; while (midi <= last) midi += 12; }
-    out.push({ midi, role: t.role });
-    last = midi;
-  });
-  return out;
+  const low = tones[turn % tones.length], out = [];
+  if (bass || strangeBass(chord)) {
+    const b = notes.find((n) => n.pc === pitchClass(chord.bass || chord.root));
+    out.push({ midi: b.pc + (b.pc < 4 ? 48 : 36), role: b.role });
+  }
+  const from = (low.pc > 6 ? 48 : 60) + low.pc;
+  const right = tones.map((t) => ({ midi: from + mod(t.pc - low.pc, 12), role: t.role }));
+  return [...out, ...right.sort((p, q) => p.midi - q.midi)];
 }
+/** Der Bass gehört nicht zum Akkord, etwa D in C/D. */
+export const strangeBass = (chord) => !!chord.bass && !chordTones(chord).includes(pitchClass(chord.bass));
 /** So viele Umkehrungen hat der Akkord (mit der Grundstellung). */
 export const turnsOf = (chord) => new Set(chordTones(chord)).size;
 

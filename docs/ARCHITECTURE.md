@@ -363,9 +363,13 @@ doc.chords = { model, off, bars: [[kennung, [beat, name], …] | null] }  // Cla
   Noten des Takts: Ändert sich eine, gilt für diesen Takt wieder die Rechnung, und der Knopf erscheint erneut.
 - **`sure`** heißt bei der Rechnung: Alle vier Gewichtssätze nennen denselben Grundton. Bei Claude: Die Rechnung nennt denselben.
 - **`chordLines()`** ist der Vertrag mit den Ansichten (`Line` in `src/view/chordband.js`): Jede nennt ihre Zeilen, die Takte
-  darin und mit `hit()`, wo schon etwas gedruckt ist. Danach wählt `placeNames` je Zeile eine gemeinsame Höhe. Wo zwischen zwei
-  Nachbarn kein Platz ist, bleibt ein Strich, der beim Zeigen oder Antippen seinen Namen nennt.
-- **Die Griffkarte** (`createChordCard`) kennt weder Noten noch Ansicht und lässt sich auf anderen Seiten verwenden.
+  darin und mit `hit()`, wo schon etwas gedruckt ist. Danach sucht `laneFor` je Zeile
+  eine Höhe für alle Namen und Linien, möglichst frei von Noten. Einzelne Namen rücken nie. Wird es eng, schreibt das Band
+  schmaler; wo auch das nicht passt, bleibt ein Strich, der beim Zeigen oder Antippen seinen Namen nennt.
+- **Bunt** (`chordTint`, ab Werk aus): je Grundton ein Farbton (`hueOf`), Moll dunkler. Sicher oder unsicher zeigt nie die Farbe.
+- **Die Griffkarte** (`createChordCard`) kennt weder Noten noch Ansicht und lässt sich auf anderen Seiten verwenden. Bei einer
+  Umkehrung liegt deren Ton ganz unten (`gripOf`); mit „Linke Hand spielt … dazu“ kommt der Bass dazu, dann ist nur die rechte
+  Hand umgekehrt. „Anhören“ spielt erst gebrochen, dann zusammen.
 
 Gemessen im Dezember 2026, Anteil der Zeit mit richtigem Grundton:
 
