@@ -1464,7 +1464,7 @@ async function requestProposal(mi, model, effort) {
   const befunde = [...findings, ...(old?.absorbed || [])].map((i) => [i.title.replace(/^Takt [^,:]*[,:]?\s*/, ''), i.description, i.fix].filter(Boolean).join(' – '));
   // Ein übersehener Schlüsselwechsel gilt weiter: offene Schlüsselbefunde der letzten Takte mitgeben
   for (const i of S.issues) {
-    if (i.kind === 'Schlüssel' && i.state === 'open' && !i.proposal && i.measureIndex < mi && i.measureIndex >= mi - 3) {
+    if (i.kind === 'Schlüssel' && i.state === 'open' && !i.proposal && Number.isInteger(i.measureIndex) && i.measureIndex < mi && i.measureIndex >= mi - 3) {
       befunde.push(`Clef finding in measure ${S.extracted.measures[i.measureIndex].number}, ${mi - i.measureIndex} measure(s) earlier; it still applies here unless a later clef cancels it: ${[i.description, i.fix].filter(Boolean).join(' – ')}`);
     }
   }

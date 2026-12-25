@@ -13,7 +13,7 @@
  * Läuft ohne DOM (Node und Browser).
  */
 
-import { applyReading, readingFromMeasure, restsForQuarters, validateReading } from '../score/takt.js';
+import { applyReading, readingFromMeasure, tupletRests, validateReading } from '../score/takt.js';
 import { checkRhythm } from '../score/rhythmcheck.js';
 import { applyEdits } from './edit.js';
 import { noteLabel } from './notes.js';
@@ -226,8 +226,10 @@ export function completeTuplets(reading, timeSig) {
     const across = all.some((y) => y.staff !== x.staff && near(y.sum, want)
       && y.v.some((n, k) => n.pitch !== 'rest' && !n.grace && n.tuplet === group.tuplet && y.on[k] >= x.sum - 1e-6));
     if (!across) continue;
-    x.v.push(...restsForQuarters(want - x.sum));
-    filled.push(x.staff);
+    const rests = tupletRests(want - x.sum, group.tuplet);
+    if (!rests.length) continue; // geht in dieser N-tole nicht genau auf
+    x.v.push(...rests);
+    if (!filled.includes(x.staff)) filled.push(x.staff);
   }
   return { reading: filled.length ? out : reading, filled };
 }

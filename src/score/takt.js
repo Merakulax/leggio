@@ -639,10 +639,25 @@ export function readingFromMeasure(xmlText, measureIndex, { partIndex = 0 } = {}
   return readMeasure(measures, measureIndex);
 }
 
-/** Pausen (Form der Lesung) für eine Lücke in Vierteln, z. B. 0,6 → punktierte Achtel in der Quintole. */
-export function restsForQuarters(q) {
-  const den = 64 * 9 * 5 * 7; // fasst 64stel, Triolen (auch verschachtelt), Quintolen und Septolen
-  return restsFor(F(Math.round(q * den), den));
+/**
+ * Pausen (Form der Lesung) in der angegebenen N-tole für eine Lücke in Vierteln, z. B. 0,6 in der Quintole →
+ * punktierte Achtel. So bleibt die Klammer ganz. Leer, wenn die Lücke in dieser N-tole nicht genau aufgeht.
+ */
+export function tupletRests(q, tuplet) {
+  const den = 64 * 9 * 5 * 7 * 11 * 13; // fasst 64stel und N-tolen bis 13
+  let left = F(Math.round(q * den), den);
+  const out = [];
+  while (left.n > 0) {
+    let pick = null;
+    for (const duration of DURATIONS) for (const dots of [0, 1]) {
+      const v = quartersOf(duration, dots, tuplet);
+      if (fCmp(v, left) <= 0 && (!pick || fCmp(v, pick.v) > 0) && (!dots || fCmp(v, left) === 0)) pick = { duration, dots, v };
+    }
+    if (!pick) return [];
+    out.push({ pitch: 'rest', duration: pick.duration, dots: pick.dots, chord: false, grace: false, tuplet, tie: 'none' });
+    left = fSub(left, pick.v);
+  }
+  return out;
 }
 
 /**
@@ -722,11 +737,13 @@ function matchNotes(a, b) {
 
 /**
  * Zeit in der neuen Fassung für ein Element, das zwischen zwei Noten seiner Zeile stand. Passt seine alte
- * Zeit noch zwischen dieselben Noten, bleibt sie (null); sonst der Einsatz der Note, vor der es stand.
+ * Zeit noch zwischen dieselben Noten, bleibt sie (null); sonst der Einsatz der Note, vor der es stand,
+ * oder das Ende der Zeile, wenn danach keine Note mehr kommt.
  * @param {{t, staff, index}} item  @param {Array} notes alte Noten  @param {Array} entries neue Noten
- * @param {(t) => object} landing Zeit, an der das Element ohne Eingriff landen würde
+ * @param {object|null} landing Zeit, an der das Element ohne Eingriff in seiner Zeile landen würde
+ * @param {object} end Ende der Zeile in der neuen Fassung
  */
-function anchorTime(item, notes, entries, landing) {
+function anchorTime(item, notes, entries, landing, end) {
   const staff = item.staff || 1;
   const old = notes.filter((n) => n.staff === staff && !n.rest && !n.grace && !n.chord).sort((x, y) => fCmp(x.onset, y.onset) || x.index - y.index);
   const now = entries.filter((e) => e.staff === staff && !e.n.rest && !e.n.grace && !e.n.chord).sort((x, y) => fCmp(x.onset, y.onset))
@@ -737,7 +754,7 @@ function anchorTime(item, notes, entries, landing) {
   const lo = map.get(before)?.onset, hi = map.get(after)?.onset;
   if (landing && (!lo || fCmp(landing, lo) > 0) && (!hi || fCmp(landing, hi) <= 0)) return null;
   if (hi) return hi;
-  return lo ? now.find((n) => fCmp(n.onset, lo) > 0)?.onset || null : null;
+  return lo ? (after && now.find((n) => fCmp(n.onset, lo) > 0)?.onset) || end : null;
 }
 
 /** <offset>/<duration> in kopierten Elementen (direction, harmony, figured-bass) auf neue divisions umrechnen. */
@@ -946,9 +963,15 @@ export function applyReading(xmlText, measureIndex, reading, { partIndex = 0, mi
       off = b ? fSub(m.t, b.t) : m.t;
     }
     if (bindsToNotes(m.node)) {
-      const t = anchorTime(m, orig.notes, entries, b?.t);
-      const at = t && bounds.find((x) => x.staff === (m.staff || 1) && fCmp(x.t, t) === 0);
-      if (at) { b = at; off = ZERO; }
+      // Sie wirken in Dokumentreihenfolge und müssen deshalb im Strom ihrer eigenen Zeile stehen
+      const staff = m.staff || 1, own = bounds.filter((x) => x.staff === staff);
+      if (own.length) {
+        const latest = (list) => list.reduce((a, x) => (!a || fCmp(x.t, a.t) > 0 ? x : a), null);
+        const here = b?.staff === staff ? b : null;
+        const t = anchorTime(m, orig.notes, entries, here?.t, latest(own).t);
+        const at = t ? own.find((x) => fCmp(x.t, t) === 0) : here ? null : latest(own.filter((x) => fCmp(x.t, m.t) <= 0)) || own[0];
+        if (at) { b = at; off = ZERO; }
+      }
     }
     if (off.n > 0) addOffset(m.node, (off.n * D) / off.d);
     const at = b ? b.at : 0;
