@@ -17,7 +17,7 @@ immer nur der Schritt, der dran ist**, das Wichtigste zuerst. Einzelheiten öffn
 
 | Schritt | Was man dort wissen und tun muss | Einen Klick weiter |
 |---|---|---|
-| 1 PDF | PDF öffnen oder hineinziehen | |
+| 1 PDF | PDF öffnen oder hineinziehen; bei langen PDFs: Welches Stück? | Nur ein Stück daraus einlesen |
 | 2 Erkennen | Was für Noten sind das? Dann erkennen | Erkennung einstellen (Leser, Audiveris-Schalter, Vorabscan), Andere Wege (eigene MusicXML oder MIDI, KI-Abschrift für Handschrift), Protokoll |
 | 3 Prüfen | Wie viele Stellen sind offen, und die nächste davon | Claude prüfen lassen, So wurde verglichen (Pixel-Abgleich), Ansicht und Tasten |
 | 4 Übernehmen | Stimmen Spielreihenfolge und Tempo? Dann in Leggio öffnen | Nein, ändern (Wiederholungen und Sprünge), Taktgerüst mit allen Eckdaten, Als Datei sichern (MusicXML, Prüfbericht) |
@@ -37,6 +37,24 @@ breit, und die Uhr hat eine feste Breite. So springt beim Zählen nichts.
 
 **Notenzeichen in Knöpfen** (♯ ♭ ♮ 𝄆 𝄇) sind SVG-Symbole (`#n-…` in `einlesen.html`), keine Buchstaben. Als Schrift
 sitzen sie in jedem Browser anders hoch.
+
+### Ein Stück aus einer großen PDF
+
+Ab 13 Seiten fragt Leggio zuerst, welches Stück gemeint ist (`PICK_FROM` in `studio.js`). Bei kürzeren PDFs steht die Auswahl
+als Taste bereit, und Schritt 2 weist darauf hin, wenn mehrere Stücke darin zu stehen scheinen. Man klickt die erste und die
+letzte Zeile an, nimmt einen Vorschlag aus der Liste rechts oder gibt Seitenzahlen ein (`src/omr/picker.js`).
+
+- **Ergebnis ist eine eigene kleine PDF**, nicht ein Verweis auf Seiten der großen. Eintragungen, Noten, Regal und Tablet
+  hängen an „eine PDF, ein Stück“. Sie liegt als `Band/Titel.pdf` neben `Band.pdf` im Noten-Ordner, überschrieben wird nie. Der
+  Eintrag im Browser merkt sich unter `origin`, woher sie kommt. Dasselbe Stück noch einmal gewählt öffnet das schon geholte.
+- **Mitten auf der Seite** bekommt die Seite eine CropBox (`src/omr/cutpdf.js`). Der Rest der Seite steckt weiter in der
+  Datei, ist aber unsichtbar; `pdfglyphs.js` überliest Zeichen außerhalb. pdf.js kopiert die Seiten (`extractPages`), die CropBox
+  ergänzt Leggio selbst und verlässt sich dabei auf die Schreibweise von pdf.js. Nach einem Update zeigt `test/pieces.test.mjs`,
+  ob das noch passt.
+- **Vorschläge** (`src/omr/pieces.js`) kommen ohne KI aus Überschriften, eingerückten ersten Zeilen und den Lesezeichen der PDF.
+  Gemessen: 60 von 60 Anfängen in einem selbst gesetzten Album (39 Seiten, viele mitten auf der Seite, 12 s), 10 von 10 in
+  einer künstlich verrauschten Scan-Fassung davon, 9 von 9 in 35 Seiten echter Joplin-Scans, jeweils ohne Fehltreffer.
+  Scans haben keinen Text, dort fehlt der Titel. Nicht gefunden werden Anfänge im Scan ohne Einrückung.
 
 **Noch einmal erkennen.** Ist ein Stück schon eingelesen, öffnet sich der gespeicherte Stand. „Neu erkennen“ in Schritt 2
 liest die PDF von vorn, zum Beispiel mit anderen Schaltern. Stecken schon Korrekturen im Stück, fragt Leggio vorher. Der alte Stand

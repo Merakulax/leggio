@@ -1752,7 +1752,6 @@ export const EN = {
   'Ein Anfang gefunden': 'One beginning found',
   '{0} Anfänge gefunden': '{0} beginnings found',
   'Keine Notenzeilen gefunden. Gib die Seiten von Hand an.': 'No staves found. Enter the pages by hand.',
-  'ohne Titel': 'untitled',
   'schon geholt': 'already taken',
   '{0} S. {1}': '{0} p. {1}',
   '{0} S. {1}–{2}': '{0} pp. {1}–{2}',

@@ -230,7 +230,7 @@ body:not([data-stage="pick"]) :is(.pick-side, .pick-grid), body[data-stage="pick
 .pick-list .key span { overflow-wrap: anywhere; }
 .many { display: flex; flex-direction: column; gap: 6px; }
 .many .say { padding-inline: 10px; }
-.pick-grid { flex: 1; min-height: 0; overflow: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 18px; align-content: start; align-items: start; padding: 14px 18px 40px; scrollbar-color: #5a5348 transparent; }
+.pick-grid { flex: 1; min-height: 0; overflow: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 18px; align-content: start; align-items: start; padding: 14px 18px 40px; scrollbar-color: #5a5348 transparent; }
 .pick-page { margin: 0; scroll-margin: 14px; }
 .pick-page figcaption { padding-top: 5px; font-size: 13.5px; text-align: center; color: var(--muted); }
 .sheet { position: relative; aspect-ratio: 210 / 297; background: #fff; }

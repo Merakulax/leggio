@@ -142,7 +142,8 @@ export function createPicker({ onChange }) {
     $('#pickList').replaceChildren(...starts.map((s) => {
       const li = el('li'), b = el('button', 'key two');
       const got = band.taken.some((t) => same(exact(t.origin.from), s));
-      b.append(el('span', '', s.title || tr('ohne Titel')), el('small', '', (s.system ? tr`Seite ${s.page}, Zeile ${s.system + 1}` : tr`Seite ${s.page}`) + (got ? ` · ${tr('schon geholt')}` : '')));
+      const place = s.system ? tr`Seite ${s.page}, Zeile ${s.system + 1}` : tr`Seite ${s.page}`;
+      b.append(el('span', '', s.title || place), el('small', '', [s.title && place, got && tr('schon geholt')].filter(Boolean).join(' · ')));
       b.setAttribute('aria-pressed', String(!!sel && same(sel.from, s)));
       b.onclick = () => chooseStart(s);
       li.append(b);

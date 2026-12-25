@@ -99,8 +99,10 @@ function textLines(texts) {
 export function suggestStarts(pages, outline = []) {
   const all = pages.flatMap((p, i) => (p?.systems || []).map((s, k) => ({ ...s, page: i + 1, k })));
   if (!all.length) return [];
-  const leftOf = pages.map((p) => ((p?.systems.length || 0) >= 3 ? median(p.systems.map((s) => s.x)) : null));
-  const left = median(all.map((s) => s.x)), gaps = median(all.filter((s) => s.k).map((s) => s.gap)), tops = median(all.filter((s) => !s.k).map((s) => s.gap));
+  // Linker Rand der normalen Zeilen: auf Seiten mit vielen kurzen Stücken ist fast jede zweite eingerückt, darum nicht der Median
+  const margin = (systems) => systems.map((s) => s.x).sort((a, b) => a - b)[Math.floor((systems.length - 1) / 4)];
+  const leftOf = pages.map((p) => ((p?.systems.length || 0) >= 3 ? margin(p.systems) : null));
+  const left = margin(all), gaps = median(all.filter((s) => s.k).map((s) => s.gap)), tops = median(all.filter((s) => !s.k).map((s) => s.gap));
   // Kopfzeilen, die auf vielen Seiten in gleicher Höhe wiederkehren (Titel des Bands), sind keine Überschrift
   const same = (l) => `${l.text.toLowerCase().replace(/\d+/g, '')}|${Math.round(l.y * 50)}`;
   const heads = new Map();
