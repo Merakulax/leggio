@@ -57,6 +57,17 @@
         <h2>PDF</h2>
         <p class="say" id="pdfSay">Öffne die PDF oder zieh sie ins Fenster.</p>
         <div class="meta" id="pdfMeta"></div>
+        <div class="pick-side">
+          <p class="say" id="pickSay" aria-live="polite"></p>
+          <label class="field"><span>Titel</span><input type="text" id="pickTitle" maxlength="90" autocomplete="off"></label>
+          <div class="pick-range">
+            <label class="field"><span>von Seite</span><input type="number" id="pickFrom" min="1" inputmode="numeric"></label>
+            <label class="field"><span>bis Seite</span><input type="number" id="pickTo" min="1" inputmode="numeric"></label>
+          </div>
+          <div class="meta" id="pickMeta"></div>
+          <button class="key" id="btnWhole">Ganze PDF einlesen</button>
+        </div>
+        <button class="key" id="btnPiece" hidden></button>
         <button class="key" id="btnPdf" hidden>Andere PDF öffnen …</button>
       </section>
 
@@ -71,6 +82,7 @@
         <p class="say warn-box" id="omrMissing" hidden>Audiveris ist nicht installiert oder wurde nicht gefunden.
           <a href="https://github.com/Audiveris/audiveris/releases" target="_blank" rel="noopener">Audiveris herunterladen</a>,
           installieren, dann hier neu laden – oder den Pfad unter „Einstellungen“ eintragen.</p>
+        <div class="many" id="many" hidden><p class="say" id="manySay"></p><button class="key" id="btnMany">Nur eins davon einlesen …</button></div>
         <button class="key" id="btnOmr" hidden></button>
         <div class="stack">
           <button class="key two" data-open="switches"><span>Erkennung einstellen</span><small id="swSum"></small></button>
@@ -139,6 +151,7 @@
 
   <!-- Das Blatt mit Overlay, darunter das Werkzeug für die gewählte Stelle -->
   <main class="ws-view" aria-label="Seite">
+    <div class="pick-grid" id="pickGrid" role="group" aria-label="Alle Seiten der PDF"></div>
     <div class="ws-canvaswrap" id="canvasWrap">
       <div class="ws-page" id="pageBox">
         <canvas id="cvPage"></canvas>
@@ -190,6 +203,14 @@
       </header>
       <ul class="issues" id="issueList"></ul>
       <p class="say issues-empty" id="issuesEmpty">Noch nichts zu prüfen.</p>
+    </section>
+
+    <section class="side" data-side="pieces">
+      <header><h2>Stücke in dieser PDF</h2></header>
+      <div class="side-body">
+        <div class="meta" id="pickFound" role="status"></div>
+        <ul class="pick-list" id="pickList"></ul>
+      </div>
     </section>
 
     <section class="side" data-side="switches">

@@ -13,6 +13,7 @@
  *   GET  /api/library           Noten-Ordner auflisten (tools/library.mjs)
  *   GET  /api/library/file?path Datei aus dem Noten-Ordner
  *   POST /api/library/score?pdf MusicXML als <name>.musicxml neben die PDF legen
+ *   POST /api/library/file?ordner&name  neue Datei (PDF, MusicXML, MIDI) hineinlegen, überschreibt nie → { path }
  *   POST /api/library/reveal    Noten-Ordner im Explorer öffnen
  *   …    /api/tablet…           Freigabe fürs Tablet (tools/tablet.mjs, eigener Port im Heimnetz)
  *
@@ -34,7 +35,7 @@ import { randomUUID } from 'node:crypto';
 import { findAudiveris as findAud, runAudiveris as runAud, collectOutput, checkAudiverisPath } from './audiveris.mjs';
 import { homrCommand, mergePages, runHomr } from './homr.mjs';
 import { configDir, loadConfig as readConfig, saveConfig } from './config.mjs';
-import { defaultLibraryDir, listLibrary, readLibraryFile, writeScoreBeside, revealLibrary, validLibraryDir } from './library.mjs';
+import { defaultLibraryDir, listLibrary, readLibraryFile, writeScoreBeside, revealLibrary, validLibraryDir, writeNewFile } from './library.mjs';
 import { VALIDATE_SCHEMA, CORRECT_SCHEMA, CORRECT_SYSTEM, TRANSCRIBE_SCHEMA, validatePrompt, correctPrompt, transcribePrompt, inLanguage, STYLE_HINTS } from './prompts.mjs';
 import { marked, tr } from '../src/i18n.js';
 import { PRESCAN_SCHEMA, PRESCAN_SYSTEM, prescanPrompt, switchesFromFeatures, sanitizeSwitches, SWITCHES } from './prescan.mjs';
@@ -362,6 +363,14 @@ export function createApi(root, { cfgDir = configDir(), tablet = null, anthropic
         if (!/<score-(partwise|timewise)/.test(text)) throw httpError(400, 'Keine MusicXML');
         const path = await writeScoreBeside(libDir, url.searchParams.get('pdf'), text);
         if (!path) throw httpError(404, 'PDF nicht im Noten-Ordner');
+        return sendJson(res, 200, { path });
+      }
+      if (req.method === 'POST' && p === '/api/library/file') {
+        const bytes = await readBody(req, 200e6);
+        const name = url.searchParams.get('name') || '';
+        if (/\.pdf$/i.test(name) && bytes.subarray(0, 4).toString('latin1') !== '%PDF') throw httpError(400, 'Keine PDF-Datei');
+        const path = await writeNewFile(libDir, url.searchParams.get('ordner'), name, bytes);
+        if (!path) throw httpError(400, 'Ungültiger Ordner oder Name');
         return sendJson(res, 200, { path });
       }
       if (req.method === 'POST' && p === '/api/library/reveal') { await revealLibrary(libDir); return sendJson(res, 200, { ok: true }); }

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, readFile, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { listLibrary, readLibraryFile, writeScoreBeside, resolveInLibrary, validLibraryDir } from '../tools/library.mjs';
+import { listLibrary, readLibraryFile, writeNewFile, writeScoreBeside, resolveInLibrary, validLibraryDir } from '../tools/library.mjs';
 import { readdir, realpath } from 'node:fs/promises';
 import { parse, relative } from 'node:path';
 
@@ -69,4 +69,25 @@ test('Noten-Ordner: .musicxml vor .mxl/.xml, Links werden nie beschrieben, Pfadp
   assert.ok(!validLibraryDir('Noten', 'win32'));
   assert.ok(validLibraryDir('/home/x/Noten', 'linux'));
   assert.ok(!validLibraryDir('Noten', 'linux'));
+});
+
+test('Noten-Ordner: neue Datei in einen Unterordner, überschreibt nie, bleibt im Ordner', async () => {
+  const base = await mkdtemp(join(tmpdir(), 'leggio-lib3-'));
+  const dir = join(base, 'Noten'); // gibt es noch nicht
+  const put = (folder, name) => writeNewFile(dir, folder, name, Buffer.from(`%PDF ${name}`));
+  assert.equal(await put('Album', 'Im Regen.pdf'), 'Album/Im Regen.pdf');
+  assert.equal(await put('Album', 'im regen.PDF'), 'Album/im regen (2).pdf');
+  assert.equal(await readFile(join(dir, 'Album', 'Im Regen.pdf'), 'utf8'), '%PDF Im Regen.pdf');
+  assert.equal(await put('', 'Prélude Nr. 4: "Largo"/?.pdf'), 'Prélude Nr. 4 Largo.pdf');
+  assert.equal(await put('', 'CON.pdf'), '_CON.pdf');
+  assert.equal(await put('a/b/c/d', 'x.pdf'), 'a/b/c/x.pdf'); // tiefer schaut das Regal nicht
+  // Eine fremde MusicXML darf nicht zur neuen PDF gehören; zu einer PDF legen darf man sie
+  await writeFile(join(dir, 'Lied.musicxml'), '<score-partwise/>');
+  assert.equal(await put('', 'Lied.pdf'), 'Lied (2).pdf');
+  assert.equal(await put('Album', 'Im Regen.musicxml'), 'Album/Im Regen.musicxml');
+  for (const [folder, name] of [['..', 'x.pdf'], ['a/../..', 'x.pdf'], ['', 'x.exe'], ['', 'x'], ['', '.pdf'], ['', '???.pdf'], ['', null]]) assert.equal(await put(folder, name), null, `${folder}/${name}`);
+  await mkdir(join(base, 'draussen'));
+  await symlink(join(base, 'draussen'), join(dir, 'Link'));
+  assert.equal(await put('Link', 'x.pdf'), null);
+  assert.deepEqual(await readdir(join(base, 'draussen')), []);
 });

@@ -5,7 +5,8 @@
  * Die Startseite listet ihn auf; „Noten einlesen“ legt die geprüfte MusicXML als
  * `<name>.musicxml` neben die PDF. So liegt alles an einem Ort und ist auch ohne Leggio lesbar.
  *
- * Sicherheit: Es werden nur Dateien mit Noten-Endungen gelesen und nur `.musicxml` geschrieben,
+ * Sicherheit: Es werden nur Dateien mit Noten-Endungen gelesen und nur `.musicxml` und neue
+ * Noten-Dateien geschrieben,
  * jeweils nur innerhalb des Ordners (kein `..`, keine versteckten Teile, Symlinks dürfen nicht hinaus).
  */
 
@@ -111,6 +112,51 @@ export async function writeScoreBeside(dir, pdfRel, xmlText) {
   try { await fh.writeFile(xmlText, 'utf8'); } finally { await fh.close(); }
   try { await rename(tmp, target); } catch (e) { await rm(tmp, { force: true }); throw e; }
   return relative(await realpath(dir), target).split(sep).join('/');
+}
+
+/** Text → Name für Datei oder Ordner, den auch Windows annimmt; leer, wenn nichts übrig bleibt. */
+function safeName(text) {
+  const s = String(text ?? '').normalize('NFC').replace(/[<>:"/\\|?*\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').slice(0, 90).replace(/^[. ]+|[. ]+$/g, '');
+  return /^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(s) ? `_${s}` : s;
+}
+
+/**
+ * Legt eine neue Noten-Datei in den Noten-Ordner, auf Wunsch in einen Unterordner (wird angelegt). Überschreibt nie: Gibt
+ * es den Namen schon, heißt sie „Name (2).pdf“. Bei einer PDF zählt auch eine gleichnamige MusicXML, sonst gehörte die
+ * plötzlich zur neuen PDF.
+ * @param {string} dir
+ * @param {string} folder  Unterordner, Teile mit „/“ getrennt; '' = oberste Ebene. Tiefer, als das Regal schaut, geht es nicht
+ * @param {string} name  mit Endung, erlaubt sind die aus KINDS
+ * @returns {Promise<string|null>} Pfad im Noten-Ordner, null bei ungültigem Ordner oder Namen
+ */
+export async function writeNewFile(dir, folder, name, bytes) {
+  const ext = extname(String(name ?? '')).toLowerCase();
+  if (!Object.hasOwn(KINDS, ext)) return null;
+  const stem = safeName(String(name).slice(0, -ext.length));
+  const taken = ext === '.pdf' ? ['.pdf', '.musicxml', '.mxl', '.xml'] : [ext];
+  const raw = String(folder ?? '').split(/[\\/]+/).filter(Boolean);
+  if (!stem || raw.some((s) => /^\.+$/.test(s))) return null;
+  await mkdir(dir, { recursive: true });
+  const root = await realpath(dir);
+  let at = root;
+  for (const seg of raw.map(safeName).filter(Boolean).slice(0, MAX_DEPTH)) {
+    // Stück für Stück, damit kein Link nach draußen führt
+    await mkdir(join(at, seg)).catch((e) => { if (e.code !== 'EEXIST') throw e; });
+    at = await realpath(join(at, seg));
+    if (!inside(root, at)) return null;
+  }
+  const there = new Set((await readdir(at)).map((f) => f.toLowerCase()));
+  for (let n = 1; n < 1000; n++) {
+    const base = n === 1 ? stem : `${stem} (${n})`;
+    if (taken.some((e) => there.has((base + e).toLowerCase()))) continue;
+    const target = join(at, base + ext);
+    let fh;
+    try { fh = await open(target, 'wx', 0o644); } catch (e) { if (e.code === 'EEXIST') continue; throw e; }
+    try { await fh.writeFile(bytes); } catch (e) { await fh.close(); await rm(target, { force: true }); throw e; }
+    await fh.close();
+    return relative(root, target).split(sep).join('/');
+  }
+  return null;
 }
 
 /** Öffnet den Ordner im Explorer/Finder (nur der Ordner selbst, keine Argumente vom Browser). */

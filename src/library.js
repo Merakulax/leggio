@@ -58,6 +58,14 @@ export async function saveScoreBeside(pdfPath, xmlText) {
   return data.path;
 }
 
+/** Neue Datei in den Noten-Ordner legen, vorhandene bleiben. @returns {Promise<string>} Pfad, unter dem sie jetzt liegt */
+export async function saveNewFile(folder, name, bytes) {
+  const r = await api(`/api/library/file?ordner=${encodeURIComponent(folder)}&name=${encodeURIComponent(name)}`, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: bytes });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`);
+  return data.path;
+}
+
 export function revealLibrary() { return api('/api/library/reveal', { method: 'POST' }); }
 
 export async function setLibraryDir(dir) {
