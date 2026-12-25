@@ -1,0 +1,279 @@
+/**
+ * Leggio – Zeichen im gedruckten Takt, die inkcheck.js nicht liest, für Reparaturvorschläge im Takt-Editor:
+ *  - Vorzeichen mit Doppel-b (`signAt`): das Netz in accnet.js kennt nur Kreuz, Auflöser und B
+ *  - gestrichelte 8va-Linien (`dashedLines`)
+ *  - Schlüsselwechsel (`clefMarks`), verglichen mit dem Schlüssel am Zeilenanfang derselben Seite
+ *  - hohle Köpfe (`hollowHeads`); printedHeads findet nur gefüllte
+ * Kleine Köpfe (Vorschlagsnoten) fehlen: Sie sind von Resten anderer Zeichen nicht sicher zu unterscheiden.
+ * Alles Hinweise, keine Gewissheit. Pixel des Analysebildes wie in geometry.js, läuft ohne DOM.
+ */
+
+import { readAccidental } from './accnet.js';
+import { accidentalPatch } from './inkcheck.js';
+import { staffAt } from './staffdetect.js';
+
+const DARK = 128;
+const dark = (img, x, y) => x >= 0 && y >= 0 && x < img.width && y < img.height && img.data[y * img.width + x] < DARK;
+
+/** Gerader dünner Strich in Spalte cx über Höhe y? Die Schlangenlinie eines Arpeggios pendelt hin und her. */
+function straight(img, s, cx, y) {
+  const mid = [];
+  for (let yy = Math.round(y - 1.8 * s); yy <= y - 0.7 * s; yy++) {
+    const c = [0, -1, 1, -2, 2].map((d) => cx + d).find((q) => dark(img, q, yy));
+    if (c === undefined) continue;
+    let a = c, b = c;
+    while (c - a < s && dark(img, a - 1, yy)) a--;
+    while (b - c < s && dark(img, b + 1, yy)) b++;
+    if (b - a < 0.6 * s) mid.push((a + b) / 2); // breiter ist es eine Notenlinie
+  }
+  return mid.length > 0.5 * s && Math.max(...mid) - Math.min(...mid) <= 0.12 * s;
+}
+
+/** Senkrechte Striche links vom Kopf, die wie der Hals eines B aussehen: Abstand zum Kopf in Linienabständen. */
+function flatStems(img, s, x, y) {
+  const out = [], y0 = Math.round(y - 0.9 * s);
+  for (let cx = Math.round(x - 3.6 * s); cx <= x - 1.2 * s; cx++) {
+    if (!dark(img, cx, y0)) continue;
+    let u = y0, v = y0;
+    while (y0 - u < 5 * s && dark(img, cx, u - 1)) u--;
+    while (v - y0 < 5 * s && dark(img, cx, v + 1)) v++;
+    const l = (v - u + 1) / s, last = out[out.length - 1];
+    if (last && cx - last.b <= 2) { last.b = cx; last.l = Math.max(last.l, l); last.end = Math.max(last.end, (v - y) / s); } else out.push({ a: cx, b: cx, l, end: (v - y) / s });
+  }
+  // Ein B ist gut zwei Linienabstände hoch und endet knapp unter der Kopfmitte; Hälse und Taktstriche sind länger
+  return out.filter((o) => o.l > 1.7 && o.l < 3.2 && o.end > 0.2 && o.end < 1.1 && (o.b - o.a) / s < 0.45 && straight(img, s, Math.round((o.a + o.b) / 2), y)).map((o) => ((o.a + o.b) / 2 - x) / s);
+}
+
+/**
+ * Gedrucktes Vorzeichen direkt links vom Kopf.
+ * @param {Array<{x:number,y:number}>} others Lage der übrigen Köpfe
+ * @returns {{alter:null|number, p:number}} alter null = keins; p = Sicherheit 0..1
+ */
+export function signAt(img, st, x, y, others) {
+  const p = readAccidental(accidentalPatch(img, st, x, y, others)), top = p.indexOf(Math.max(...p));
+  const stems = flatStems(img, st.spacing, x, y);
+  const pair = stems.some((a) => stems.some((b) => b - a > 0.55 && b - a < 1.15 && b < -1.5));
+  if (pair && p[0] < 0.6 && p[1] < 0.5) return { alter: -2, p: Math.min(1, p[3] + p[2] + 0.4) };
+  return { alter: [null, 1, 0, -1][top], p: p[top] };
+}
+
+/**
+ * Gestrichelte waagerechte Linien ober- oder unterhalb der Notenzeilen (8va). Ziffer und Haken gehören nicht dazu.
+ * @returns {Array<{x0:number,x1:number,y:number}>}
+ */
+export function dashedLines(img, x0, x1, y0, y1, s) {
+  const found = [];
+  for (let y = Math.max(0, Math.round(y0)); y <= Math.min(img.height - 1, y1); y++) {
+    let run = [], start = -1;
+    const flush = () => { if (run.length >= 5) found.push({ x0: run[0][0], x1: run[run.length - 1][1], y, n: run.length }); run = []; };
+    for (let x = Math.max(0, Math.round(x0)); x <= x1 + 1; x++) {
+      const on = x <= x1 && dark(img, x, y);
+      if (on && start < 0) start = x;
+      if (on || start < 0) continue;
+      const seg = [start, x - 1], w = (x - start) / s;
+      start = -1;
+      const mid = (seg[0] + seg[1]) >> 1, thin = !dark(img, mid, Math.round(y - 0.3 * s)) && !dark(img, mid, Math.round(y + 0.3 * s));
+      const last = run[run.length - 1], gap = last ? (seg[0] - last[1]) / s : 0, w0 = last ? (last[1] - last[0] + 1) / s : w;
+      if (w < 0.25 || w > 1.6 || !thin) { flush(); continue; }
+      if (last && (gap < 0.12 || gap > 1.3 || Math.abs(w - w0) > 0.35)) flush();
+      run.push(seg);
+    }
+    flush();
+  }
+  found.sort((a, b) => b.n - a.n);
+  const out = [];
+  for (const f of found) if (!out.some((o) => Math.abs(o.y - f.y) < 0.6 * s && f.x0 < o.x1 + s && f.x1 > o.x0 - s)) out.push(f);
+  return out;
+}
+
+// --- Schlüssel ---------------------------------------------------------------------------------
+
+const CELL = 0.25; // Rasterzelle in Linienabständen
+/** Raster ohne Notenlinien: Schwärzung in Zellen um die Bezugslinie des Schlüssels. */
+function glyph(img, st, x, ref, scale, w, up, down) {
+  const s = st.spacing * scale, here = staffAt(st, x), yRef = here.bottom - (ref - 1) * st.spacing;
+  const half = Math.max(1, Math.ceil((st.lineThickness || 1) / 2)), cols = Math.round(w / CELL), rows = Math.round((up + down) / CELL);
+  const out = new Float32Array(cols * rows);
+  const ink = (px, py) => {
+    if (!dark(img, px, py)) return false;
+    for (let l = 0; l < 5; l++) {
+      const ly = here.bottom - l * st.spacing;
+      if (Math.abs(py - ly) <= half + 1) { const g = half + 2; return dark(img, px, Math.round(ly - g)) && dark(img, px, Math.round(ly + g)); }
+    }
+    return true;
+  };
+  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+    let n = 0;
+    for (const a of [0.17, 0.5, 0.83]) for (const b of [0.17, 0.5, 0.83]) if (ink(Math.round(x + (c + a) * CELL * s), Math.round(yRef + (-up + (r + b) * CELL) * s))) n++;
+    out[r * cols + c] = n / 9;
+  }
+  return out;
+}
+function likeness(a, b) {
+  let ma = 0, mb = 0;
+  for (let i = 0; i < a.length; i++) { ma += a[i]; mb += b[i]; }
+  ma /= a.length; mb /= b.length;
+  let ab = 0, aa = 0, bb = 0;
+  for (let i = 0; i < a.length; i++) { const p = a[i] - ma, q = b[i] - mb; ab += p * q; aa += p * p; bb += q * q; }
+  return aa && bb ? ab / Math.sqrt(aa * bb) : 0;
+}
+const CLEFS = { G: { ref: 2, w: 2.6, up: 4.9, down: 2.5 }, F: { ref: 4, w: 2.6, up: 1.2, down: 2.4 } };
+
+/** Muster je Schlüsselart von den Zeilenanfängen: [{sign, st, x0}] → sign → Raster. */
+export function clefTemplates(img, starts) {
+  const out = {};
+  for (const { sign, st, x0 } of starts) {
+    const c = CLEFS[sign];
+    if (!c || out[sign]) continue;
+    // linker Rand des Zeichens: erste Spalte mit viel Tinte abseits der Linien, hinter dem Anfangsstrich
+    const s = st.spacing, here = staffAt(st, x0 + s);
+    let x = null;
+    for (let px = Math.round(x0 + 0.35 * s); px < x0 + 3 * s; px++) {
+      let n = 0;
+      for (let l = 0; l < 4; l++) for (let d = 0.25; d < 0.8; d += 0.1) if (dark(img, px, Math.round(here.bottom - (l + d) * s))) n++;
+      if (n >= 2) { x = px; break; }
+    }
+    if (x !== null) out[sign] = glyph(img, st, x - 0.15 * s, c.ref, 1, c.w, c.up, c.down);
+  }
+  return out;
+}
+
+/** Schlüssel innerhalb eines Bereichs einer Zeile. @returns {Array<{x:number, sign:'G'|'F', score:number}>} */
+export function clefMarks(img, st, x0, x1, templates, min = 0.78) {
+  const s = st.spacing, hits = [];
+  for (const [sign, tpl] of Object.entries(templates)) {
+    const c = CLEFS[sign];
+    const step = s * 0.14, here = staffAt(st, x0);
+    for (let x = x0; x < x1; x += step) for (const scale of [0.68, 0.75, 0.82, 1]) {
+      // Schlüssel haben gleich am Anfang Tinte in den Zwischenräumen; leere Stellen überspringen
+      let ink = 0;
+      for (let l = 0; l < 4; l++) for (let d = 0.3; d < 0.8; d += 0.2) for (const o of [0.5, 0.9, 1.3]) if (dark(img, Math.round(x + o * scale * s), Math.round(here.bottom - (l + d) * s))) ink++;
+      if (ink < 5) continue;
+      const score = likeness(tpl, glyph(img, st, x, c.ref, scale, c.w, c.up, c.down));
+      if (score >= min) hits.push({ x: x + (c.w / 2) * scale * s, sign, score });
+    }
+  }
+  hits.sort((a, b) => b.score - a.score);
+  const out = [];
+  for (const h of hits) if (!out.some((o) => Math.abs(o.x - h.x) < 2.5 * s)) out.push(h);
+  return out.sort((a, b) => a.x - b.x);
+}
+
+// --- Köpfe -------------------------------------------------------------------------------------
+
+const offset = (k, st) => { const u = k / 2, f = st.ledger || 1; return (u > 4 ? 4 + (u - 4) * f : u < 0 ? u * f : u) * st.spacing; };
+/** Köpfe, die im selben Bereich mehrfach gefunden wurden, auf den besten zusammenfassen. */
+function thin(found, dx) {
+  found.sort((a, b) => b.score - a.score);
+  const out = [];
+  for (const f of found) {
+    const g = out.find((o) => Math.abs(o.x - f.x) < dx && Math.abs(o.k - f.k) < 2);
+    if (!g) out.push({ ...f, xs: [f.x] }); else if (g.k === f.k && f.score > g.score - 0.02) g.xs.push(f.x);
+  }
+  return out.map(({ xs, ...o }) => ({ ...o, x: xs.reduce((a, b) => a + b, 0) / xs.length }));
+}
+
+/**
+ * Hohle Köpfe (Halbe, Ganze): eine kleine geschlossene helle Fläche in einem Umriss von Kopfbreite.
+ * Linien, die durch den Kopf laufen, gelten dabei als hell. `stem` = Hals am Kopf.
+ */
+export function hollowHeads(img, st, x0, x1, [k0, k1] = [-7, 15]) {
+  const s = st.spacing, found = [], R = Math.ceil(1.1 * s);
+  for (let cx = Math.ceil(x0 + 0.5 * s); cx <= x1 - 0.5 * s; cx += 2) {
+    const top = staffAt(st, cx).top;
+    for (let k = k0; k <= k1; k++) {
+      const cy = Math.round(top + offset(k, st));
+      if (cy < 2 * s || cy > img.height - 2 * s) continue;
+      // Linien im Loch: dunkle Stellen, die senkrecht nicht dicker als eine Linie sind
+      const rows = [k - 2, k - 1, k, k + 1, k + 2].filter((l) => l % 2 === 0).map((l) => top + offset(l, st));
+      const free = (x, y) => {
+        if (!dark(img, x, y)) return true;
+        if (!rows.some((r) => Math.abs(r - y) <= (st.lineThickness || 1) / 2 + 1.2)) return false;
+        let n = 1;
+        for (let q = y - 1; n < 9 && dark(img, x, q); q--) n++;
+        for (let q = y + 1; n < 9 && dark(img, x, q); q++) n++;
+        return n <= (st.lineThickness || 1) + 1.5;
+      };
+      if (!free(cx, cy)) continue;
+      const seen = new Set([cx * 1e5 + cy]), todo = [[cx, cy]];
+      let a = cx, b = cx, u = cy, v = cy, open = false;
+      while (todo.length && !open) {
+        const [x, y] = todo.pop();
+        a = Math.min(a, x); b = Math.max(b, x); u = Math.min(u, y); v = Math.max(v, y);
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const nx = x + dx, ny = y + dy, id = nx * 1e5 + ny;
+          if (seen.has(id) || !free(nx, ny)) continue;
+          if (Math.abs(nx - cx) > R || Math.abs(ny - cy) > R) { open = true; break; }
+          seen.add(id); todo.push([nx, ny]);
+        }
+      }
+      const w = (b - a + 1) / s, h = (v - u + 1) / s, area = seen.size / s / s;
+      if (open || w < 0.3 || w > 1.25 || h < 0.35 || h > 1.1 || area < 0.12 || Math.abs((u + v) / 2 - cy) > 0.22 * s) continue;
+      // Umriss: in Kopfmitte breit wie ein Kopf (der Bauch eines B ist schmaler)
+      const mx = Math.round((a + b) / 2);
+      const wide = [-0.2, 0.2].map((d) => {
+        const y = Math.round(cy + d * s);
+        let l = mx, r = mx;
+        while (l > a - 0.2 * s || (l > mx - 2 * s && dark(img, l - 1, y))) l--;
+        while (r < b + 0.2 * s || (r < mx + 2 * s && dark(img, r + 1, y))) r++;
+        return (r - l + 1) / s;
+      });
+      if (Math.max(...wide) < 1.05 || Math.min(...wide) > 2) continue;
+      let stem = false;
+      for (const d of [-1, 1]) for (let dx = 0.45; dx <= 0.9; dx += 0.05) {
+        let l = 0; const x = Math.round(mx + d * dx * s);
+        while (l < 3 * s && dark(img, x, Math.round(cy - d * (0.3 * s + l)))) l++;
+        if (l > 2.2 * s) stem = true;
+      }
+      found.push({ x: mx, y: cy, k, score: 1 - Math.abs((u + v) / 2 - cy) / s, hollow: true, stem });
+    }
+  }
+  return thin(found, s);
+}
+
+/**
+ * Bogen zwischen zwei Köpfen auf derselben Höhe (Haltebogen): eine dünne, durchgehende Linie über oder unter
+ * den Köpfen, in der Mitte weiter weg als an den Enden. xb = zweiter Kopf oder Taktstrich.
+ */
+export function tieArc(img, st, xa, xb, y, { open = false } = {}) {
+  const s = st.spacing, from = Math.round(xa + (open ? 0.3 : 0.75) * s), to = Math.round(open ? xb - 0.5 * s : xb - 0.75 * s);
+  if (to - from < 0.6 * s) return false;
+  for (const dir of [-1, 1]) {
+    const runs = [];
+    for (let x = from; x <= to; x++) {
+      const col = [], here = staffAt(st, x);
+      for (let d = (open ? 0.6 : 0.15) * s; d < 3 * s; d++) {
+        const py = Math.round(y + dir * d);
+        if (!dark(img, x, py)) continue;
+        let e = d; while (dark(img, x, Math.round(y + dir * e)) && e < 3.5 * s) e++;
+        const mid = y + (dir * (d + e)) / 2, l = (here.bottom - mid) / st.spacing;
+        const line = l > -0.2 && l < 4.2 && Math.abs(l - Math.round(l)) < 0.13 && e - d <= (st.lineThickness || 1) + 1;
+        if (e - d <= 0.42 * s && !line) col.push((d + e) / 2 / s);
+        d = e;
+      }
+      runs.push(col);
+    }
+    // Linie verfolgen; wo sie eine Notenlinie kreuzt, fehlen ein paar Spalten
+    for (const d0 of new Set(runs.slice(0, Math.ceil(0.5 * s)).flat())) {
+      let d = d0, hit = 0, miss = 0, top = d0, end = d0;
+      for (const col of runs) {
+        const n = col.filter((v) => Math.abs(v - d) < 0.16 + miss * 0.03).sort((a, b) => Math.abs(a - d) - Math.abs(b - d))[0];
+        if (n === undefined) { if (++miss > 0.7 * s) break; continue; }
+        d = n; hit++; miss = 0; top = Math.max(top, d); end = d;
+      }
+      if (hit < (open ? 0.72 : 0.8) * runs.length || miss > 0.4 * s) continue;
+      if (top - d0 > (open ? 0.08 : 0.14) && (open || top - end > 0.14) && d0 < 1.8 && (open || end < 1.8)) return true;
+    }
+  }
+  return false;
+}
+
+/** Steht nahe (x, y) ein kleiner, ganz gefüllter Kopf (Vorschlagsnote)? Bäuche von b sind hohl, Hälse schmaler. */
+export function smallHead(img, s, x, y) {
+  for (let cx = Math.round(x - 1.2 * s); cx <= x + 1.2 * s; cx++) for (let cy = Math.round(y - 0.3 * s); cy <= y + 0.3 * s; cy++) {
+    let on = 0, all = 0;
+    for (let dy = -0.18; dy <= 0.181; dy += 0.09) for (let dx = -0.28; dx <= 0.281; dx += 0.07) { if ((dx / 0.3) ** 2 + (dy / 0.2) ** 2 > 1) continue; all++; if (dark(img, Math.round(cx + dx * s), Math.round(cy + dy * s))) on++; }
+    if (on >= 0.97 * all) return true;
+  }
+  return false;
+}

@@ -1,0 +1,75 @@
+/**
+ * Leggio – sammelt für den Takt-Editor, was im Bild steht, und bringt es mit der Lesung zusammen (Eingabe
+ * für repairs.js). Marken, die nicht von der Lesung abhängen, werden je Takt einmal gelesen. Ohne DOM.
+ */
+
+import { idsOf } from './readingedit.js';
+import { printedHeads } from './inkcheck.js';
+import { clefMarks, clefTemplates, dashedLines, hollowHeads, signAt, smallHead, tieArc } from './printmarks.js';
+import { staffAt } from './staffdetect.js';
+
+const DARK = 128;
+/** Liegt der Fleck auf dem Ende eines Balkens? Ein Balken läuft waagerecht oder schräg weiter und ist dick. */
+function onBeamEnd(img, s, x, y) {
+  const at = (px, py) => px >= 0 && px < img.width && py >= 0 && py < img.height && img.data[Math.round(py) * img.width + Math.round(px)] < DARK;
+  for (const dir of [-1, 1]) for (let m = -0.5; m <= 0.51; m += 0.05) for (const dy of [-0.2, 0, 0.2]) {
+    let on = 0, all = 0;
+    for (let d = 0.75 * s; d <= 2.4 * s; d += 2) for (const w of [-0.16, 0, 0.16]) { all++; if (at(x + dir * d, y + (dy + w) * s + m * d)) on++; }
+    if (on >= 0.95 * all) return true;
+  }
+  return false;
+}
+
+const templates = new WeakMap();
+/** Schlüssel an den Zeilenanfängen einer Seite als Muster. */
+function pageTemplates(img, pg, starts) {
+  if (!templates.has(img)) templates.set(img, clefTemplates(img, starts()));
+  return templates.get(img);
+}
+
+/**
+ * @param {{pm:object, img:object, pg:object, starts:() => Array<{sign:string, st:object, x0:number}>}} o
+ *   pm = gelegter Takt (layoutNotes), pg = Seite aus analyzePage
+ */
+export function readMarks({ pm, img, pg, starts }) {
+  const sys = pg.systems[pm.system], s = sys.spacing, box = pm.box, first = Math.abs(box.x0 - sys.x0) < 2 * s, tpl = pageTemplates(img, pg, starts);
+  const staves = sys.staffIdx.map((k, i) => ({ ...pg.staves[k], ledger: pm.staves[i].ledger }));
+  const out = { s, staves, hollow: [], clefs: [], cues: [], dashes: [], far: [], beams: new Set() };
+  const from = pm.printed?.length ? Math.min(...pm.printed.map((h) => h.x)) - 2 * s : box.x0;
+  staves.forEach((st, staff) => {
+    out.hollow.push(...hollowHeads(img, st, Math.max(box.x0 + 0.4 * s, first ? from : 0), box.x1 - 0.3 * s).map((h) => ({ ...h, staff })));
+    // readPrinted sucht nur bis zur dritten Hilfslinie
+    for (const range of [...(staff === 0 ? [[-12, -8]] : []), ...(staff === staves.length - 1 ? [[16, 20]] : [])]) out.far.push(...printedHeads(img, st, Math.max(box.x0 + 0.5 * s, first ? from : 0), box.x1 - 0.3 * s, range).map((h) => ({ ...h, staff })));
+    for (const c of clefMarks(img, st, first ? box.x0 + 7 * s : box.x0 - 4.5 * s, box.x1, tpl)) {
+      // Am Taktende steht der Schlüssel des nächsten Takts
+      const cue = c.x > box.x1 - 4 * s && !(pm.printed || []).some((h) => h.staff === staff && h.x > c.x && h.clear);
+      (cue ? out.cues : out.clefs).push({ ...c, staff });
+    }
+  });
+  for (const h of [...(pm.printed || []), ...out.far]) if (onBeamEnd(img, s, h.x, h.y)) out.beams.add(`${Math.round(h.x)}:${Math.round(h.y)}`);
+  const mid = staves.map((st) => staffAt(st, (box.x0 + box.x1) / 2));
+  for (const d of dashedLines(img, box.x0 - 2 * s, box.x1 + 2 * s, sys.top - 10 * s, sys.bottom + 8 * s, s)) {
+    if (mid.some((m) => d.y > m.top - 0.6 * s && d.y < m.bottom + 0.6 * s)) continue;
+    // über der nächsten Zeile = 8va, unter der letzten = 8vb
+    const below = mid.findIndex((m) => m.top > d.y);
+    out.dashes.push(below >= 0 ? { ...d, staff: below + 1, dir: 1 } : { ...d, staff: mid.length, dir: -1 });
+  }
+  return out;
+}
+
+/** Lage der gelesenen Noten und ihre gedruckten Vorzeichen: Eingabe für findRepairs. */
+export function gatherFacts({ reading, timeSig, fifths, pm, measure, img, marks }) {
+  const ids = idsOf(reading, measure), at = new Map(pm.notes.map((n) => [n.id, n])), pos = new Map(), signs = new Map();
+  const heads = pm.notes.filter((n) => !n.rest), printed = [...(pm.printed || []), ...marks.far].filter((h) => h.score >= 0.93 && marks.staves[h.staff] && !marks.beams.has(`${Math.round(h.x)}:${Math.round(h.y)}`));
+  for (const st of reading.staves) st.voices.forEach((v, voice) => v.forEach((n, i) => {
+    const p = at.get(ids.get(`${st.staff}:${voice}:${i}`));
+    if (!p) return;
+    pos.set(n.u, { x: p.x, y: p.y, check: p.check || 'none', staff: st.staff, ...(p.grace ? { small: smallHead(img, marks.s, p.x, p.y) } : {}) });
+    if (!p.rest && !p.grace) signs.set(n.u, signAt(img, marks.staves[p.staff], p.x, p.y, [...heads, ...printed.filter((h) => h.score >= 0.95 && h.clear)]));
+  }));
+  return {
+    reading, timeSig, fifths, s: marks.s, pos, signs, printed, hollow: marks.hollow, clefs: marks.clefs, dashes: marks.dashes,
+    arc: (staff, a, b) => tieArc(img, marks.staves[staff], a.x, b ? b.x : pm.box.x1, a.y, { open: !b }),
+    signAt: (staff, x, y) => signAt(img, marks.staves[staff], x, y, [...heads, ...printed.filter((h) => h.clear)].filter((h) => h.x !== x || h.y !== y)),
+  };
+}

@@ -245,22 +245,39 @@
   </div>
 
   <!-- Einen Takt von Hand bearbeiten -->
-  <div class="modal" id="dlgEdit" role="dialog" aria-modal="true" aria-labelledby="edTitle" hidden>
-    <div class="modal-card wide edit">
-      <div class="panel-head"><div><h2 id="edTitle">Takt bearbeiten</h2><span class="muted" id="edHint"></span></div><button class="btn icon" data-close aria-label="Schließen"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2"/></svg></button></div>
-      <div class="panel-body">
-        <div class="ed-stage" id="edStage"></div>
-        <div class="ed-tools" role="toolbar" aria-label="Note bearbeiten">
-          <strong id="edSel"></strong>
-          <div class="grp"><span class="grp-label">Wert</span><div class="joined"><button class="btn" data-value="whole" title="Ganze (Taste 7)">Ganze</button><button class="btn" data-value="half" title="Halbe (Taste 6)">Halbe</button><button class="btn" data-value="quarter" title="Viertel (Taste 5)">Viertel</button><button class="btn" data-value="eighth" title="Achtel (Taste 4)">Achtel</button><button class="btn" data-value="16th" title="16tel (Taste 3)">16tel</button><button class="btn" data-value="32nd" title="32tel (Taste 2)">32tel</button></div>
-            <button class="btn" data-ed="dot" title="Punktiert (.)">Punkt</button><button class="btn" data-ed="triplet" title="Teil einer Triole">Triole</button></div>
-          <div class="grp"><span class="grp-label">Ton</span><div class="joined"><button class="btn" data-ed="up" title="Eine Stufe höher (↑)" aria-label="Eine Stufe höher">↑</button><button class="btn" data-ed="down" title="Eine Stufe tiefer (↓)" aria-label="Eine Stufe tiefer">↓</button><button class="btn" data-ed="sharp" title="Halbton höher (Umschalt+↑)" aria-label="Halbton höher">♯</button><button class="btn" data-ed="flat" title="Halbton tiefer (Umschalt+↓)" aria-label="Halbton tiefer">♭</button></div>
-            <button class="btn" data-ed="rest" title="Note in Pause verwandeln und zurück (0)">Pause</button><button class="btn" data-ed="tie" title="Haltebogen zur nächsten Note (T)">Haltebogen</button></div>
-          <div class="grp"><button class="btn" data-ed="insert" title="Danach ins Bild klicken: neben eine Note fügt ein, über oder unter eine Note ergänzt einen Akkordton (N)">Ins Bild setzen</button><button class="btn" data-ed="before" title="Kopie davor einfügen">+ davor</button><button class="btn" data-ed="after" title="Kopie dahinter einfügen (+)">+ dahinter</button><button class="btn danger" data-ed="delete" title="Entfernen (Entf)">Entfernen</button></div>
-        </div>
-        <div class="ed-info"><ul class="pchecks" id="edLengths"></ul><ul class="pdiff" id="edLines"></ul></div>
-        <div class="ed-foot"><button class="btn quiet" data-ed="undo" title="Rückgängig (Strg+Z)">↶ Rückgängig</button><span class="muted">← → wählt die nächste Note</span><button class="btn" data-close>Abbrechen</button><button class="btn primary" id="edAccept">Übernehmen</button></div>
+  <div class="modal" id="dlgEdit" role="dialog" aria-modal="true" aria-labelledby="edTitle" tabindex="-1" hidden>
+    <div class="ed-card">
+      <div class="ed-head">
+        <h2 id="edTitle">Takt bearbeiten</h2><span class="muted" id="edHint"></span>
+        <button class="btn" data-ed="undo" title="Letzten Schritt zurücknehmen (Strg+Z)">↶ Rückgängig</button><button class="btn" data-close>Abbrechen</button><button class="btn primary" id="edAccept" title="Takt in die Partitur schreiben (Eingabetaste)">Übernehmen</button>
       </div>
+      <div class="ed-main">
+        <div class="ed-bar" role="toolbar" aria-label="Werkzeuge für die Auswahl">
+          <div class="ed-line">
+            <strong id="edSel" aria-live="polite"></strong>
+            <span class="ed-modes"><button class="btn" data-ed="multi" title="Jeder Klick nimmt eine Note dazu oder heraus (sonst mit Umschalt)">Mehrere wählen</button><button class="btn" data-ed="insert" title="Danach ins Bild klicken: genau dort entsteht eine Note (N)">＋ Note setzen</button></span>
+          </div>
+          <div class="ed-line" id="edIdle"></div>
+          <div class="ed-line" id="edTools1">
+            <span class="grp"><span class="grp-label" id="edValLabel">Wert</span><span class="joined"><button class="btn" data-value="auto" title="Wert der Nachbarnoten übernehmen">wie daneben</button><button class="btn" data-value="whole" title="Ganze (Taste 7)">Ganze</button><button class="btn" data-value="half" title="Halbe (Taste 6)">Halbe</button><button class="btn" data-value="quarter" title="Viertel (Taste 5)">Viertel</button><button class="btn" data-value="eighth" title="Achtel (Taste 4)">Achtel</button><button class="btn" data-value="16th" title="Sechzehntel (Taste 3)">16tel</button><button class="btn" data-value="32nd" title="Zweiunddreißigstel (Taste 2)">32tel</button><button class="btn" data-value="64th" title="Vierundsechzigstel (Taste 1)">64tel</button></span><button class="btn" data-ed="dot" title="Punktiert (Taste .)">Punkt</button></span>
+            <span class="grp" data-for="sel"><span class="grp-label">Gruppe</span><span class="joined"><button class="btn" data-tuplet="3" title="Auswahl als Triole (3 Noten in der Zeit von 2)">3</button><button class="btn" data-tuplet="5" title="Auswahl als Quintole (5 Noten in der Zeit von 4)">5</button><button class="btn" data-tuplet="6" title="Auswahl als Sextole (6 Noten in der Zeit von 4)">6</button><button class="btn" data-tuplet="7" title="Auswahl als Septole (7 Noten in der Zeit von 4)">7</button><button class="btn" data-tuplet="10" title="Auswahl als 10er-Gruppe (10 Noten in der Zeit von 8)">10</button><button class="btn" data-tuplet="0" title="Keine Triole oder andere Gruppe">keine</button></span></span>
+            <span class="grp" data-for="insert"><button class="btn" data-ed="newGrace" title="Kleine Note ohne eigene Zeit">Vorschlagsnote</button><button class="btn" data-ed="newRest">Pause</button></span>
+          </div>
+          <div class="ed-line" id="edTools2">
+            <span class="grp"><span class="joined"><button class="btn" data-alter="-2" title="Doppel-b" aria-label="Doppel-b">♭♭</button><button class="btn" data-alter="-1" title="b" aria-label="b">♭</button><button class="btn" data-alter="0" title="Auflöser, ohne Vorzeichen" aria-label="Auflöser, ohne Vorzeichen">♮</button><button class="btn" data-alter="1" title="Kreuz" aria-label="Kreuz">♯</button><button class="btn" data-alter="2" title="Doppelkreuz" aria-label="Doppelkreuz">×</button></span></span>
+            <span class="grp"><span class="joined"><button class="btn" data-ed="up" title="Eine Stufe höher (↑)" aria-label="Eine Stufe höher">↑</button><button class="btn" data-ed="down" title="Eine Stufe tiefer (↓)" aria-label="Eine Stufe tiefer">↓</button></span><span class="joined"><button class="btn" data-ed="octUp" title="Eine Oktave höher (Umschalt+↑)">Oktave ↑</button><button class="btn" data-ed="octDown" title="Eine Oktave tiefer (Umschalt+↓)">Oktave ↓</button></span></span>
+            <button class="btn" data-ed="tie" title="Haltebogen zur nächsten Note (T)">Haltebogen</button><button class="btn" data-ed="rest" title="Durch eine Pause ersetzen, die Zeit bleibt (0)">Zu Pause</button><button class="btn danger" data-ed="delete" title="Entfernen, der Rest rückt nach (Entf)">Löschen</button>
+            <span class="ed-menu"><button class="btn" data-menu="clef" aria-expanded="false">Schlüssel, 8va ▾</button><span class="ed-pop" hidden><button class="btn" data-back title="Zurück zu den Werkzeugen" aria-label="Zurück">‹</button><small>Lesen als</small><button class="btn" data-clef="G">Violinschlüssel</button><button class="btn" data-clef="F">Bassschlüssel</button><button class="btn" data-clef="8">8va (Oktave höher)</button><button class="btn" data-clef="-8">8vb (Oktave tiefer)</button><button class="btn" data-clef="0">ohne 8va/8vb</button><small>Die Köpfe bleiben, die Töne ändern sich.</small></span></span>
+            <span class="ed-menu"><button class="btn" data-menu="voice" aria-expanded="false">Stimme, Vorschlag ▾</button><span class="ed-pop" hidden id="edVoices"></span></span>
+          </div>
+        </div>
+        <div class="ed-stage" id="edStage"><div class="ed-page" id="edPage"></div></div>
+        <div class="ed-under">
+          <div class="ed-legend"><span class="k ok">gelesen</span><span class="k weak">gelesen, Kopf undeutlich</span><span class="k bad">gelesen, aber hier steht kein Kopf</span><span class="k new">geändert</span><span class="k free">gedruckt, aber nicht gelesen: anklicken ergänzt</span></div>
+          <div class="ed-strip" id="edStrip"></div>
+        </div>
+      </div>
+      <aside class="ed-side" aria-label="Reparaturvorschläge"><h3>Reparaturen zum Antippen</h3><p class="muted" id="edFixHint"></p><div id="edFixes"></div></aside>
     </div>
   </div>
 
