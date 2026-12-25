@@ -20,7 +20,7 @@ export function signDiffs(ctx) {
   const notes = E.allNotes(ctx.reading).filter(({ n }) => !E.isRest(n) && !n.grace && !['nohead', 'offstep', undefined].includes(ctx.pos.get(n.u)?.check))
     .map((o) => ({ ...o, x: ctx.pos.get(o.n.u).x, k: E.stepOf(o.n.pitch, o.n.clef), p: parsePitch(o.n.pitch), sign: ctx.signs.get(o.n.u) || { alter: null, p: 0 } })).sort((a, b) => a.x - b.x);
   // Zwei Köpfe dicht übereinander: Das Zeichen des einen wird leicht auch beim anderen gelesen
-  const shared = (o) => notes.some((q) => q !== o && q.staff === o.staff && Math.abs(q.x - o.x) < 1.6 * ctx.s && Math.abs(q.k - o.k) <= 2 && q.sign.alter !== null);
+  const shared = (o) => !ctx.glyphs && notes.some((q) => q !== o && q.staff === o.staff && Math.abs(q.x - o.x) < 1.6 * ctx.s && Math.abs(q.k - o.k) <= 2 && q.sign.alter !== null);
   for (const o of notes) {
     const key = `${o.staff}:${o.k}:${o.n.clef.sign}`, { alter, p } = o.sign;
     if (alter !== null && (p > 0.8 || alter === -2) && !shared(o)) state.set(key, alter);

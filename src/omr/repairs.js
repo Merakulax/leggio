@@ -14,6 +14,7 @@
  *   printed: [{staff (0-basiert), x, y, k, score, clear}]  gefüllte Köpfe im Druck
  *   hollow:  [{staff, x, y, k, stem}]       hohle Köpfe im Druck
  *   small:   [{staff, x, y, k}]             kleine Köpfe (Vorschlagsnoten) im Druck
+ *   glyphs: Köpfe, Vorzeichen und Schlüssel stammen aus den Zeichen der PDF und sind genau
  *   signs: Map u → {alter, p}               gedrucktes Vorzeichen links der Note
  *   signAt(staff, x, y) → {alter, p}        dasselbe für einen Kopf ohne Note
  *   arc(staff, a, b) → boolean              Bogen von Kopf a zu Kopf b (null = zum Taktende)
@@ -62,8 +63,13 @@ export function makeContext(o) {
   const want = (o.timeSig[0] * 4) / o.timeSig[1];
   const voices = o.reading.staves.flatMap((s) => s.voices.map((v, voice) => ({ staff: s.staff, voice, v, sum: lone(v) ? want : sumOf(v), lone: lone(v) })));
   const pos = lineUp(o);
-  return { hollow: [], small: [], dashes: [], clefs: [], signs: new Map(), signAt: () => ({ alter: null, p: 0 }), arc: () => false, rests: () => 0, stem: () => true, exact: () => true, ...o, pos, want, voices, beat: (q) => num(Math.round((1 + (q * o.timeSig[1]) / 4) * 100) / 100) };
+  // Aus den Zeichen der PDF: Rückt eine Note auf ihren Kopf, gehört das Vorzeichen dieses Kopfs zu ihr
+  const signs = o.glyphs ? new Map([...o.signs].map(([u, g]) => { const p = pos.get(u), was = o.pos.get(u); return [u, p === was ? g : o.signAt(p.staff - 1, p.x, p.y)]; })) : o.signs || new Map();
+  return { hollow: [], small: [], dashes: [], clefs: [], signAt: () => ({ alter: null, p: 0 }), arc: () => false, rests: () => 0, stem: () => true, exact: () => true, ...o, pos, signs, want, voices, beat: (q) => num(Math.round((1 + (q * o.timeSig[1]) / 4) * 100) / 100) };
 }
+
+/** So weit stehen Köpfe eines Anschlags höchstens auseinander. Bei Sekunden rückt einer um eine Kopfbreite; nur aus den Zeichen der PDF ist das sicher zu trennen. */
+const colWidth = (o) => (o.glyphs ? 1.45 : 1.1) * o.s;
 
 /**
  * Die Seitenlage rechnet mit den gelesenen Zählzeiten. Sind die falsch, landen Noten in der falschen Spalte,
@@ -76,7 +82,7 @@ function lineUp(o) {
     const out = [];
     for (const h of [...o.printed.filter((x) => x.score >= 0.95 && x.clear), ...(o.hollow || [])].filter((x) => x.staff === st.staff - 1).sort((a, b) => a.x - b.x)) {
       const c = out[out.length - 1];
-      if (c && h.x - c.x0 < 1.1 * s) c.heads.push(h); else out.push({ x0: h.x, heads: [h] });
+      if (c && h.x - c.x0 < colWidth(o)) c.heads.push(h); else out.push({ x0: h.x, heads: [h] });
     }
     return out;
   });
@@ -97,7 +103,7 @@ function lineUp(o) {
       if (fixed[i]) continue;
       for (const n of evs[i].notes) {
         const h = C[j].heads.find((q) => q.k === E.stepOf(n.pitch, n.clef)), p = pos.get(n.u);
-        if (p && Math.abs((h || C[j].heads[0]).x - p.x) > 0.9 * s) pos.set(n.u, { ...p, x: (h || C[j].heads[0]).x, check: h ? 'ok' : p.check });
+        if (p && Math.abs((h || C[j].heads[0]).x - p.x) > 0.9 * s) pos.set(n.u, { ...p, x: (h || C[j].heads[0]).x, y: h && o.glyphs ? h.y : p.y, check: h ? 'ok' : p.check });
       }
     }
   } });
@@ -350,7 +356,7 @@ function claims(ctx) {
 /** Gedruckte Köpfe, die keine gelesene Note trifft; ohne Reste von Vorzeichen (Bauch eines B). */
 export function freeHeads(ctx) {
   const { free } = claims(ctx), all = [...E.allNotes(ctx.reading).filter((x) => ctx.pos.has(x.n.u)).map((x) => ({ ...ctx.pos.get(x.n.u), staff: x.staff - 1 })), ...ctx.printed.filter((h) => h.score >= 0.95 && h.clear)];
-  return free.filter((h) => !(h.hollow && all.some((o) => o.staff === h.staff && o.x - h.x > 0.8 * ctx.s && o.x - h.x < 3.4 * ctx.s && Math.abs(o.y - h.y) < 0.7 * ctx.s))
+  return free.filter((h) => !(h.hollow && !ctx.glyphs && all.some((o) => o.staff === h.staff && o.x - h.x > 0.8 * ctx.s && o.x - h.x < 3.4 * ctx.s && Math.abs(o.y - h.y) < 0.7 * ctx.s))
     && !(h.hollow && ctx.clefs.some((c) => c.staff === h.staff && Math.abs(c.x - h.x) < 2 * ctx.s))).sort((a, b) => a.x - b.x || a.k - b.k);
 }
 
@@ -364,7 +370,7 @@ export function clefAt(ctx, staff, x) {
 export function pitchOfHead(ctx, h) {
   const clef = clefAt(ctx, h.staff + 1, h.x), own = ctx.signAt(h.staff, h.x, h.y);
   // Vor kleinen Köpfen sind die Zeichen zu klein für das Netz; dort gelten Vorzeichnung und frühere Zeichen
-  let alter = !h.small && own.alter !== null && (own.p > CLEAR || own.alter === -2) ? own.alter : null;
+  let alter = (!h.small || ctx.glyphs) && own.alter !== null && (own.p > CLEAR || own.alter === -2) ? own.alter : null;
   if (alter === null) {
     let best = -Infinity;
     for (const { n, staff } of E.allNotes(ctx.reading)) {
@@ -436,7 +442,7 @@ export function rebuildRepairs(ctx) {
     const heads = [...ctx.printed.filter((h) => h.score >= 0.95 && h.clear), ...ctx.hollow.filter((h) => freeNow.includes(h) || [...byNote.values()].includes(h))].filter((h) => h.staff === st.staff - 1).sort((a, b) => a.x - b.x);
     if (heads.some((h) => h.hollow)) continue;
     const cols = [];
-    for (const h of heads) { const c = cols[cols.length - 1]; if (c && h.x - c.heads[0].x < 1.1 * ctx.s) c.heads.push(h); else cols.push({ heads: [h] }); }
+    for (const h of heads) { const c = cols[cols.length - 1]; if (c && h.x - c.heads[0].x < colWidth(ctx)) c.heads.push(h); else cols.push({ heads: [h] }); }
     for (const c of cols) c.x = median(c.heads.map((h) => h.x));
     const n = cols.length;
     if (n < 3) continue;
@@ -500,24 +506,25 @@ export function accidentalRepairs(ctx) {
   const notes = E.allNotes(ctx.reading).filter((x) => !E.isRest(x.n) && !x.n.grace && !later.has(x.n.u) && ctx.pos.has(x.n.u) && ctx.pos.get(x.n.u).check !== 'nohead')
     .map((x) => ({ ...x, x: ctx.pos.get(x.n.u).x, k: E.stepOf(x.n.pitch, x.n.clef), p: parsePitch(x.n.pitch) })).sort((a, b) => a.x - b.x);
   // Bei Sekunden im Akkord liest das Netz dasselbe Zeichen für beide Köpfe; es gehört zum besser passenden
-  const own = (x) => { const g = ctx.signs.get(x.n.u); return g && !inClef(ctx, x.staff - 1, x.x - 3.2 * ctx.s, x.x) && !notes.some((o) => o !== x && o.staff === x.staff && Math.abs(o.x - x.x) < 1.6 * ctx.s && Math.abs(o.k - x.k) <= 2 && (ctx.signs.get(o.n.u)?.alter ?? null) !== null && (ctx.signs.get(o.n.u).p > g.p || ctx.signs.get(o.n.u).alter !== g.alter)) ? g : null; };
+  const own = (x) => { const g = ctx.signs.get(x.n.u); if (ctx.glyphs) return g || null; return g && !inClef(ctx, x.staff - 1, x.x - 3.2 * ctx.s, x.x) && !notes.some((o) => o !== x && o.staff === x.staff && Math.abs(o.x - x.x) < 1.6 * ctx.s && Math.abs(o.k - x.k) <= 2 && (ctx.signs.get(o.n.u)?.alter ?? null) !== null && (ctx.signs.get(o.n.u).p > g.p || ctx.signs.get(o.n.u).alter !== g.alter)) ? g : null; };
   for (const x of notes) {
     const key = `${x.staff}:${x.k}:${x.n.clef.sign}`, sign = own(x);
     // Undeutlich, ob hier ein neues Zeichen steht: Das frühere gilt dann nicht sicher weiter
     if (state.has(key) && !(sign && (sign.alter === -2 || sign.p > (sign.alter === null ? 0.9 : CLEAR)))) { state.delete(key); continue; }
     // Überbundene Noten tragen kein Zeichen und erben den Ton davor
     if (sign && sign.alter !== null && (sign.p > FAINT || sign.alter === -2) && ctx.pos.get(x.n.u).check === 'ok') state.set(key, { alter: sign.alter, p: sign.alter === -2 ? 1 : sign.p });
-    const st = state.get(key);
+    // Aus den Zeichen der PDF ist auch sicher, dass keines dasteht: Dann gilt die Vorzeichnung (außer an einem Haltebogen)
+    const bare = ctx.glyphs && !state.has(key) && !['stop', 'both'].includes(x.n.tie), st = bare ? { alter: E.keyAlter(x.p.step, ctx.fifths), p: 1 } : state.get(key);
     if (!st || st.alter === x.p.alter) continue;
-    const id = `${x.p.step}|${st.alter}|${st.p > CLEAR}`;
-    if (!change.has(id)) change.set(id, { step: x.p.step, alter: st.alter, p: 1, notes: [] });
+    const id = `${x.p.step}|${st.alter}|${st.p > CLEAR}|${bare}`;
+    if (!change.has(id)) change.set(id, { step: x.p.step, alter: st.alter, bare, p: 1, notes: [] });
     const c = change.get(id);
     c.notes.push(x); c.p = Math.min(c.p, st.p);
   }
   return [...change.values()].map((c) => {
     const n = c.notes.length, from = [...new Set(c.notes.map((x) => stepName(x.p.step, x.p.alter)))];
     const to = stepName(c.step, c.alter), sure = c.p > CLEAR;
-    return { kind: 'sign', key: `${c.step}${c.alter}${sure ? '' : '?'}`, reading: E.setAlter(ctx.reading, new Set(c.notes.map((x) => x.n.u)), c.alter), rank: sure ? 92 : 66, sure, title: `${n > 1 ? `${n} × ` : ''}${tr`${list(from)} wird ${to} (${signName(c.alter)})`}`, why: (sure ? tr`${signName(c.alter)} im Bild gelesen` : tr`${signName(c.alter)} im Bild vielleicht gelesen`) + (n > 1 ? tr(', gilt auf dieser Stufe bis zum Taktende') : '') };
+    return { kind: 'sign', key: `${c.step}${c.alter}${sure ? '' : '?'}${c.bare ? '-' : ''}`, reading: E.setAlter(ctx.reading, new Set(c.notes.map((x) => x.n.u)), c.alter), rank: sure ? 92 : 66, sure, title: `${n > 1 ? `${n} × ` : ''}${tr`${list(from)} wird ${to} (${signName(c.alter)})`}`, why: c.bare ? tr('Im Druck steht davor kein Vorzeichen, es gilt die Vorzeichnung') : (sure ? tr`${signName(c.alter)} im Bild gelesen` : tr`${signName(c.alter)} im Bild vielleicht gelesen`) + (n > 1 ? tr(', gilt auf dieser Stufe bis zum Taktende') : '') };
   });
 }
 
@@ -583,7 +590,7 @@ function printedColumns(ctx, staff) {
   const out = [];
   for (const h of [...ctx.printed.filter((o) => o.score >= 0.95 && o.clear), ...ctx.hollow].filter((o) => o.staff === staff).sort((a, b) => a.x - b.x)) {
     const c = out[out.length - 1];
-    if (c && h.x - c.x < 1.1 * ctx.s) c.ks.add(h.k); else out.push({ x: h.x, ks: new Set([h.k]) });
+    if (c && h.x - c.x < colWidth(ctx)) c.ks.add(h.k); else out.push({ x: h.x, ks: new Set([h.k]) });
   }
   return out;
 }
@@ -704,7 +711,7 @@ export function graceRepairs(ctx) {
     for (const h of run) { const c = cols[cols.length - 1]; if (c && h.x - c[0].x < 0.6 * ctx.s) c.push(h); else cols.push([h]); }
     const duration = cols.length > 1 ? '16th' : 'eighth';
     const add = cols.flatMap((c) => c.map((h, j) => { const p = pitchOfHead(ctx, h); return { pitch: p.pitch, clef: p.clef, duration, dots: 0, chord: j > 0, grace: true, tuplet: 0, tie: 'none' }; }));
-    const odd = run.some((h) => { const g = ctx.signAt(h.staff, h.x, h.y); return g.alter !== null || g.p < 0.9; }), note = odd ? ` ${tr('Davor steht vielleicht ein Vorzeichen, bitte selbst prüfen.')}` : '';
+    const odd = !ctx.glyphs && run.some((h) => { const g = ctx.signAt(h.staff, h.x, h.y); return g.alter !== null || g.p < 0.9; }), note = odd ? ` ${tr('Davor steht vielleicht ein Vorzeichen, bitte selbst prüfen.')}` : '';
     const v = main.v.slice(); v.splice(v.indexOf(main.e.notes[0]), 0, ...add);
     out.push({ kind: 'grace', staff, reading: E.tag(replaceVoice(ctx.reading, staff, main.voice, v)), rank: 81, sure: !odd && !run.some((h) => h.short) && main.e.notes.some((n) => ctx.pos.get(n.u)?.check === 'ok'), title: add.length > 1 ? tr`${add.length} Vorschlagsnoten vor ${name(main.e.notes[0].pitch)} ergänzen` : tr`Vorschlagsnote ${name(add[0].pitch)} vor ${name(main.e.notes[0].pitch)} ergänzen`, why: (add.length > 1 ? tr`Kleine Köpfe im Druck: ${list(add.map((n) => name(n.pitch)))}.` : tr`Kleiner Kopf im Druck: ${name(add[0].pitch)}.`) + note });
   }

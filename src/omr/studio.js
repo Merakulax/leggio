@@ -26,7 +26,7 @@ import { buildMeasureLayout } from '../score/layout.js';
 import { fetchLibraryFile, saveScoreBeside, rememberRecent } from '../library.js';
 import { loadPdfjs, openPdfDocument } from '../view/pdfjs.js';
 import { readPageGlyphs } from './pdfglyphs.js';
-import { applyPrint, comparePrint } from './printcheck.js';
+import { applyPrint, comparePrint, systemGlyphs } from './printcheck.js';
 import { pickPages, planBands, limitBands, effectiveSwitches } from './prescan.js';
 
 translatePage();
@@ -1345,7 +1345,7 @@ window.addEventListener('keydown', (e) => {
       break;
     }
     case 'Escape': S.selected = null; S.selIssue = null; updateInspector(); renderIssues(); draw(); break;
-    case 'e': case 'E': if (S.selected) { e.preventDefault(); editMeasure(S.selected.measureIndex); } break;
+    case 'e': case 'E': if (S.selected) { e.preventDefault(); editMeasure(S.selected.measureIndex); } else if (S.placed?.length) toast(tr('Erst einen Takt anklicken, dann E drücken.')); break;
     case 'b': case 'B': toggleBlink(); break;
     case 'l': case 'L': $('#chkLabels').checked = !$('#chkLabels').checked; draw(); break;
     case '0': setZoom(1); break;
@@ -1905,7 +1905,7 @@ const editor = createEditor({
     }); });
     const { pm } = layReading(mi, reading);
     const pg = S.pages[pm.page - 1], adj = S.adjPages[pm.page - 1], sys = adj.systems[pm.system], s = sys.spacing;
-    const marks = readMarks({ pm, img: pg.gray, pg: adj, starts: () => systemClefs(pm.page) });
+    const marks = readMarks({ pm, img: pg.gray, pg: adj, starts: () => systemClefs(pm.page), glyphs: S.print ? systemGlyphs(S.adjPages, S.pages.map((p) => p.glyphs), pm.page - 1, pm.system) : null });
     // Hoch genug für alle Hilfslinien und die 8va-Linie dieses Takts
     const ys = [...(pm.printed || []), ...marks.far, ...pm.notes].map((n) => n.y), dash = marks.dashes.map((d) => d.y);
     const x0 = Math.max(0, Math.round(pm.box.x0 - 2.5 * s)), x1 = Math.min(pg.width, Math.round(pm.box.x1 + 2 * s));

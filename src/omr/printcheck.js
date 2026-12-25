@@ -27,6 +27,12 @@ function bySystem(page, glyphs) {
   return out;
 }
 
+/** Notenzeichen eines Systems und die übliche Kopfgröße des Stücks, für den Takt-Editor (glyphmarks.js). */
+export function systemGlyphs(pages, glyphs, page, system) {
+  const sizes = glyphs.flatMap((g) => g || []).filter((g) => g.type === 'head').map((g) => g.size);
+  return { list: bySystem(pages[page], glyphs[page] || [])[system], size: median(sizes) };
+}
+
 /** Schlüssel eines Systems je Zeile, von links nach rechts; Linie aus der Höhe des Zeichens. */
 function clefsOf(page, sys, glyphs) {
   const staves = sys.staffIdx.map((k) => page.staves[k]);

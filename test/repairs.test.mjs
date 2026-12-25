@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as E from '../src/omr/readingedit.js';
 import * as R from '../src/omr/repairs.js';
+import { glyphMarks, glyphSign } from '../src/omr/glyphmarks.js';
 import { writeClefs } from '../src/omr/clefmarks.js';
 import { applyCorrection, currentReading } from '../src/omr/correct.js';
 import { extractNotes } from '../src/omr/notes.js';
@@ -186,4 +187,44 @@ test('Freie hohle Köpfe werden zusammen als zweite Stimme angeboten, nie als �
   const hit = R.findRepairs(facts(reading([p.map((x) => n(x))]), row(0, p), { hollow })).find((r) => r.kind === 'second');
   assert.ok(hit && !hit.sure);
   assert.deepEqual(hit.reading.staves[0].voices[1].map((m) => [m.pitch, m.duration]), [['E4', 'half'], ['F4', 'half']]);
+});
+
+// ---- Notenzeichen aus der PDF (glyphmarks.js) ----
+
+const STAFF = [{ top: 100, bottom: 140, left: 0, right: 1000 }, { top: 220, bottom: 260, left: 0, right: 1000 }];
+const glyphHead = (x, y, o = {}) => ({ type: 'head', shape: 'head', x: x - 6, y, w: 12, size: 40, ...o });
+const BLANK = { width: 1000, height: 400, data: new Uint8Array(400000).fill(255), ink: new Uint8Array(400000) };
+const glyphs = (list) => glyphMarks(list, 40, { img: BLANK, staves: STAFF, s: 10, box: { x0: 100, x1: 500 } });
+
+test('Zeichen der PDF: Köpfe nach Art und Zeile, kleine sind Vorschlagsnoten, Nachbartakte bleiben draußen', () => {
+  const m = glyphs([glyphHead(150, 120), glyphHead(200, 225, { shape: 'whole' }), glyphHead(250, 110, { size: 26 }), glyphHead(600, 120)]);
+  assert.deepEqual(m.printed.map((h) => [h.staff, h.k]), [[0, 4]]);
+  assert.deepEqual(m.hollow.map((h) => [h.staff, h.k, h.stem]), [[1, 1, false]]);
+  assert.deepEqual(m.small.map((h) => [h.staff, h.k]), [[0, 2]]);
+});
+
+test('Zeichen der PDF: Ein Schlüssel am Taktende gehört zum nächsten Takt', () => {
+  const clef = (x, y, sign) => ({ type: 'clef', sign, x, y, w: 14, size: 40 });
+  const m = glyphs([clef(20, 120, 'G'), clef(20, 240, 'F'), glyphHead(150, 240), clef(480, 240, 'G')]);
+  assert.deepEqual(m.clefs.map((c) => [c.staff, c.sign]), [[0, 'G'], [1, 'F']]);
+  assert.deepEqual(m.cues.map((c) => [c.staff, c.sign]), [[1, 'G']]);
+});
+
+test('Zeichen der PDF: Ein Vorzeichen gilt dem Kopf rechts daneben, nicht dem übernächsten', () => {
+  const m = glyphs([{ type: 'accidental', alter: 0, x: 130, y: 120, w: 6, size: 40 }, glyphHead(150, 120), glyphHead(185, 120)]);
+  assert.equal(glyphSign(m, 150, 120, 10).alter, 0);
+  assert.equal(glyphSign(m, 185, 120, 10).alter, null);
+  assert.equal(glyphSign(m, 150, 125, 10).alter, null);
+});
+
+test('Steht laut PDF kein Vorzeichen da, gilt die Vorzeichnung, außer an einem Haltebogen', () => {
+  const p = ['C5', 'D5', 'E5', 'F5'], r = () => reading([[n('C5'), n('D#5'), n('E5'), n('F5')]]);
+  const signOnly = (f) => R.accidentalRepairs(R.makeContext(f));
+  assert.equal(signOnly(facts(r(), row(0, p))).length, 0, 'aus dem Bild allein folgt nichts');
+  const f = facts(r(), row(0, p), { glyphs: true, signAt: () => ({ alter: null, p: 1 }) });
+  const [fix] = signOnly(f);
+  assert.ok(fix.sure);
+  assert.deepEqual(pitches(fix.reading), p);
+  const tied = r(); tied.staves[0].voices[0][1].tie = 'stop';
+  assert.equal(signOnly(facts(tied, row(0, p), { glyphs: true, signAt: () => ({ alter: null, p: 1 }) })).length, 0);
 });

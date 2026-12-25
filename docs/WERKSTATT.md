@@ -245,17 +245,39 @@ Töne der anderen, gedruckt sind sie nicht. Fehlt nur die letzte und ist die Lü
 sie (`completeTuplets`) und stuft den Vorschlag auf „Kurz ansehen“. Schlüsselwechsel und 8va-Linien bleiben beim
 Neuschreiben eines Takts vor derselben Note, auch wenn sich Notenwerte davor ändern.
 
-**Takt bearbeiten** (E, Doppelklick auf den Takt oder „Bearbeiten“ am Vorschlag): Der Takt erscheint groß mit
-den gelesenen Noten darüber. Klick oder ←/→ wählt eine Note oder Pause. 2 bis 7 setzt den Notenwert
-(32tel bis Ganze), `.` punktiert, `0` macht eine Pause daraus und zurück, ↑/↓ und Umschalt+↑/↓ ändern den Ton,
-`T` setzt den Haltebogen, `+` fügt dahinter ein, Entf entfernt. Mit „Ins Bild setzen“ (`N`) fügt ein Klick
-neben einer Note eine neue ein, über oder unter ihr einen Akkordton. Ob die Taktlänge aufgeht, steht ständig
-darunter. Geschrieben wird erst mit „Übernehmen“ (Enter). Eine weitere Stimme lässt sich nicht anlegen.
-Logik: `src/omr/readingedit.js`, Fenster: `src/omr/editor.js`.
+**Takt bearbeiten** (E, Doppelklick auf den Takt oder „Bearbeiten“ am Vorschlag): Der Takt erscheint groß aus dem
+Druck, die gelesenen Noten liegen farbig darauf. Unter dem Bild steht, was noch nicht zum Druck passt (Köpfe ohne
+Note, Noten ohne Kopf, andere Vorzeichen, falsche Taktlänge, verschobene Einsätze); ein Klick darauf wählt die
+Stellen aus. Rechts stehen berechnete **Reparaturvorschläge**, ganz ohne KI:
 
-Grenzen: Reine Tonhöhen-Änderungen lassen Bögen und Balken stehen; ändern sich Rhythmus oder
-Notenzahl, wird der Takt neu geschrieben und **verliert Bögen und Balken**. Schlüssel, Vorzeichnung,
-Taktart, Taktstriche und Akkordsymbole werden nur gemeldet, nicht vorgeschlagen.
+- „passt“ heißt, dass Druck und Rechnung den Vorschlag stützen. „Die … passenden übernehmen“ setzt sie gesammelt.
+- „unsicher“ ist nur eine Idee und **oft falsch**. Zeigen mit der Maus gibt eine Vorschau, Klick übernimmt.
+
+Von Hand geht es so:
+
+| Eingabe | Wirkung |
+|---|---|
+| Kopf anklicken, Rahmen ziehen, ←/→ | auswählen; Umschalt erweitert, Strg+A nimmt alle Noten |
+| 1 bis 7, `.` | Notenwert von 64tel bis Ganze, punktiert |
+| `0` | Pause daraus machen und zurück |
+| ↑/↓, mit Umschalt | eine Stufe, eine Oktave (oder den Kopf senkrecht ziehen) |
+| `T`, `N`, Entf | Haltebogen, Note ins Bild setzen, löschen |
+| orangen Kopf anklicken | gedruckte, nicht gelesene Note ergänzen |
+| Strg+Z, Strg+Y | zurück, wieder vor |
+| Enter, Umschalt+Enter | übernehmen, übernehmen und weiter zum nächsten Takt |
+
+N-tolen, Vorzeichen, Schlüssel, 8va, Vorschlagsnoten und Stimmen haben Knöpfe. Geschrieben wird erst beim Übernehmen.
+
+Code: Fenster `src/omr/editor.js`, Änderungen an der Lesung `readingedit.js`, Vorschläge `repairs.js`, Abgleich für die
+Zeile unter dem Bild `editcheck.js`, Schlüssel in der MusicXML `clefmarks.js`. Was gedruckt ist, sammelt
+`editfacts.js`: bei exportierten PDFs, deren Zeichen lesbar sind, Köpfe, Vorzeichen und Schlüssel genau aus der Datei
+(`glyphmarks.js`), sonst aus dem Bild (`printmarks.js`). Bögen, Pausen, Hälse und 8va-Linien kommen immer aus dem Bild.
+`node tools/reparaturen.mjs <ordner>` misst die Vorschläge der Bildsuche an Stücken mit bekannter MusicXML.
+
+Grenzen: Eine fehlende zweite Stimme und fehlende Vorschlagsnoten werden oft nicht vorgeschlagen, Pausen und Bögen
+nicht geprüft. Reine Tonhöhen-Änderungen lassen Bögen und Balken stehen; ändern sich Rhythmus oder Notenzahl, wird der
+Takt neu geschrieben und **verliert Bögen und Balken**. Vorzeichnung, Taktart, Taktstriche und Akkordsymbole lassen
+sich hier nicht ändern.
 
 ### 5. Korrigieren und übernehmen
 Geisterkopf anklicken → ↑/↓ eine Stufe, Umschalt+↑/↓ Halbton, Entf löschen, Enter „Takt passt“,

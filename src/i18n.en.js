@@ -994,6 +994,8 @@ export const EN = {
   '{0} Viertel': '{0} quarter',
 
   // ---- Takt-Editor: Werkzeuge und Reparaturvorschläge ----
+  'Erst einen Takt anklicken, dann E drücken.': 'Click a bar first, then press E.',
+  'Im Druck steht davor kein Vorzeichen, es gilt die Vorzeichnung': 'No accidental is printed before it, the key signature applies',
   'Vorschlagsnoten bitte selbst vergleichen.': 'Please compare the grace notes yourself.',
   'Kleiner Kopf, nicht gelesen. Klick ergänzt ihn als Vorschlagsnote {0}.': 'Small head, not recognized. Click to add it as grace note {0}.',
   '{0} Ganze': '{0} × whole',
