@@ -30,7 +30,11 @@ Mal sehen, kommt sie rechts in eine Seite (`data-side` in `einlesen.html`).
 
 **Noch einmal erkennen.** Ist ein Stück schon eingelesen, öffnet sich der gespeicherte Stand. „Neu erkennen“ in Schritt 2
 liest die PDF von vorn, zum Beispiel mit anderen Schaltern. Stecken schon Korrekturen im Stück, fragt Leggio vorher. Der alte Stand
-bleibt, bis die neuen Noten da sind; bricht die Erkennung ab, ist nichts verloren.
+bleibt, bis die neuen Noten da sind; bricht die Erkennung ab, ist nichts verloren. Frisch Erkanntes liegt sofort im
+Browser. Die MusicXML im Noten-Ordner ändert erst eine Korrektur oder das Übernehmen.
+
+**Server weg?** Ist `start.bat` zu, sagt die Seite das und fragt alle drei Sekunden nach, bis der Server wieder da ist. Neu
+laden muss man nicht. Eine laufende Erkennung wartet mit; hat der Server neu gestartet und kennt sie nicht mehr, sagt Leggio das.
 
 ## Kurz zu den Fragen vorab
 

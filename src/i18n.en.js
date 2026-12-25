@@ -569,7 +569,11 @@ export const EN = {
   'hilfe tasten kürzel': 'help keys shortcuts',
 
   // ---- „Noten einlesen“: Seite ----
-  'Der Leggio-Server antwortet nicht. Starte start.bat (mit Node.js) und lade diese Seite neu.': 'The Leggio server is not responding. Run start.bat (with Node.js) and reload this page.',
+  'Der Leggio-Server antwortet nicht. Starte start.bat (mit Node.js), dann geht es hier von selbst weiter.': 'The Leggio server is not responding. Run start.bat (with Node.js), and this page will carry on by itself.',
+  'Der Leggio-Server antwortet nicht.': 'The Leggio server is not responding.',
+  'Keine Verbindung zum Leggio-Server. Die Erkennung läuft vielleicht noch, diese Seite fragt weiter nach.': 'No connection to the Leggio server. The recognition may still be running, so this page keeps asking.',
+  'Leggio wurde neu gestartet, die Erkennung ist dabei abgebrochen. Bitte noch einmal erkennen.': 'Leggio was restarted, which stopped the recognition. Please recognize again.',
+  'Leggio wurde neu gestartet, die Erkennung ist dabei abgebrochen. Bitte noch einmal erkennen. Dein bisheriger Stand ist noch da.': 'Leggio was restarted, which stopped the recognition. Please recognize again. Your previous version is still there.',
   'PDF': 'PDF',
   'Öffne die PDF oder zieh sie ins Fenster.': 'Open the PDF or drop it into the window.',
   'Andere PDF öffnen …': 'Open another PDF …',

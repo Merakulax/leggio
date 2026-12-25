@@ -102,12 +102,15 @@ async function api(path, { method = 'GET', json, body, headers = {} } = {}) {
   if (json !== undefined) { opts.body = JSON.stringify({ lang: lang(), ...json }); opts.headers['Content-Type'] = 'application/json'; }
   else if (body !== undefined) { opts.body = body; opts.headers['Content-Type'] = 'application/octet-stream'; }
   let res;
-  try { res = await fetch(path, opts); } catch { throw new Error(tr('Der lokale Leggio-Server antwortet nicht. Mit start.bat (Node.js) starten.')); }
+  try { res = await fetch(path, opts); } catch {
+    serverLost();
+    throw Object.assign(new Error(tr('Der lokale Leggio-Server antwortet nicht. Mit start.bat (Node.js) starten.')), { offline: true });
+  }
   let data = null;
   try { data = await res.json(); } catch { /* kein JSON */ }
   if (!res.ok) {
     if (res.status === 404 && !data) throw new Error(tr('„Noten einlesen“ braucht den Node-Server (start.bat mit Node.js), nicht den Python-Notbehelf.'));
-    throw new Error(data?.error || `HTTP ${res.status}`);
+    throw Object.assign(new Error(data?.error || `HTTP ${res.status}`), { status: res.status });
   }
   return data;
 }
@@ -141,11 +144,14 @@ function openSide(name) {
 /** Takte, die sich ohne KI nach der PDF korrigieren lassen. */
 const printBars = () => (S.extracted ? new Set([...printFixes().map((d) => d.measureIndex), ...readFixes()]).size : 0);
 
+/** Was „Noten erkennen“ tut oder warum es gerade nicht geht. */
+const omrTitle = () => (S.status?.audiveris.found ? tr('PDF mit Audiveris in MusicXML umwandeln') : S.status ? tr('Audiveris nicht gefunden (siehe Einstellungen)') : tr('Der Leggio-Server antwortet nicht.'));
+
 /** Beschriftung und Wirkung der Haupttaste. Welche dran ist, entscheidet mainAction. */
 const MAIN = {
   openPdf: () => [tr('PDF öffnen …'), pickPdf],
   toRecognize: () => [tr('Weiter: Erkennen'), () => goStep(2)],
-  recognize: () => [tr('Noten erkennen'), recognize, S.status?.audiveris.found ? tr('PDF mit Audiveris in MusicXML umwandeln') : tr('Audiveris nicht gefunden (siehe Einstellungen)'), !S.status?.audiveris.found],
+  recognize: () => [tr('Noten erkennen'), recognize, omrTitle(), !S.status?.audiveris.found],
   transcribe: () => [tr('Von Claude abschreiben lassen'), transcribe, tr('Claude liest jedes System als Bild. Vorher siehst du, was es ungefähr kostet.'), !S.status?.claude.sdk],
   toCheck: () => [tr('Weiter: Prüfen'), () => goStep(3)],
   printFix: (n) => [n === 1 ? tr('1 Takt nach der PDF korrigieren') : tr`${n} Takte nach der PDF korrigieren`, acceptPrint, tr('Noten, Notenwerte, Vorzeichen, Haltebögen und 8va stehen als Zeichen in der PDF. Alle eindeutigen Abweichungen auf einmal übernehmen, ohne KI. Strg+Z nimmt es zurück.')],
@@ -214,19 +220,28 @@ function euro(usd) { return usd < 0.01 ? '< 1 ct' : usd < 1 ? `≈ ${Math.round(
 // ---------------------------------------------------------------------------------------------
 // Status & Einstellungen
 
+/** Der Server ist weg: sagen, was zu tun ist, und nachfragen, bis er wieder da ist. */
+let serverTimer = 0;
+function serverLost(why = '') {
+  clearTimeout(serverTimer);
+  serverTimer = setTimeout(refreshStatus, 3000);
+  if (!$('#serverMissing').hidden) return; // steht schon da
+  S.status = null;
+  for (const p of [$('#pillAudiveris'), $('#pillClaude')]) { p.className = 'pill off'; p.textContent = tr('Server fehlt'); p.title = why; }
+  $('#serverMissing').hidden = false;
+  fillSelects();
+  updateButtons();
+}
+window.addEventListener('focus', () => { if (!$('#serverMissing').hidden) refreshStatus(); });
+
 async function refreshStatus() {
   try {
     S.status = await api('/api/status');
   } catch (e) {
-    S.status = null;
-    $('#pillAudiveris').className = 'pill off'; $('#pillAudiveris').textContent = tr('Server fehlt');
-    $('#pillClaude').className = 'pill off'; $('#pillClaude').textContent = tr('Server fehlt');
-    $('#pillAudiveris').title = said(e);
-    $('#serverMissing').hidden = false;
-    fillSelects();
-    updateButtons();
+    serverLost(said(e));
     return;
   }
+  clearTimeout(serverTimer);
   const st = S.status;
   $('#serverMissing').hidden = true;
   $('#pillAudiveris').className = 'pill ' + (st.audiveris.found ? 'on' : 'off');
@@ -321,7 +336,7 @@ function updateButtons() {
   $('#btnPdf').disabled = busy;
   $('#btnOmr').disabled = !hasPdf || busy || !S.status?.audiveris.found;
   $('#omrMissing').hidden = hasXml || jazz || !S.status || !!S.status.audiveris.found;
-  $('#btnOmr').title = !S.status?.audiveris.found ? tr('Audiveris nicht gefunden (siehe Einstellungen)') : tr('PDF mit Audiveris in MusicXML umwandeln');
+  $('#btnOmr').title = omrTitle();
   $('#btnLoadXml').disabled = !hasPdf || busy;
   const claudeOk = !!(S.status?.claude.sdk);
   $('#btnTranscribe').disabled = !hasPdf || busy || !claudeOk;
@@ -604,7 +619,13 @@ async function recognize() {
     cancel.onclick = () => { cancel.disabled = true; api(`/api/omr/${job}`, { method: 'DELETE' }).catch(() => {}); };
     for (;;) {
       await sleep(1500);
-      const st = await api(`/api/omr/${job}`);
+      let st;
+      try { st = await api(`/api/omr/${job}`); } catch (e) {
+        // Verbindung weg: Audiveris läuft vielleicht weiter, also dranbleiben, bis der Server antwortet oder jemand abbricht
+        if (e.offline && !cancel.disabled) { $('#srcMeta').textContent = tr('Keine Verbindung zum Leggio-Server. Die Erkennung läuft vielleicht noch, diese Seite fragt weiter nach.'); continue; }
+        if (e.status === 404) throw new Error(S.extracted ? tr('Leggio wurde neu gestartet, die Erkennung ist dabei abgebrochen. Bitte noch einmal erkennen. Dein bisheriger Stand ist noch da.') : tr('Leggio wurde neu gestartet, die Erkennung ist dabei abgebrochen. Bitte noch einmal erkennen.'));
+        throw e.offline ? new Error(tr('Abgebrochen')) : e;
+      }
       log.textContent = st.log.map(said).join('\n');
       log.scrollTop = log.scrollHeight;
       const seconds = Number(st.seconds) || 0;
@@ -613,7 +634,7 @@ async function recognize() {
       if (st.state === 'error') throw new Error(st.error);
     }
   } catch (e) {
-    $('#srcMeta').innerHTML = `<span class="bad">${esc(said(e))}</span>`;
+    showSourceError(e);
     toast(said(e), { error: true, ms: 7000 });
   } finally {
     $('#btnOmrCancel').hidden = true; $('#btnOmrCancel').disabled = false;
@@ -649,7 +670,7 @@ async function transcribe() {
     rebuildIssues();
     toast(tr`Abgeschrieben: ${out.measureCount} Takte. Bitte mit dem Overlay prüfen – die KI irrt sich vor allem bei Rhythmen.`, { ms: 6000 });
   } catch (e) {
-    $('#srcMeta').innerHTML = `<span class="bad">${esc(said(e))}</span>`;
+    showSourceError(e);
     toast(said(e), { error: true, ms: 7000 });
   } finally {
     S.recognizing = false; idle();
@@ -666,6 +687,18 @@ function mayReplace() {
 // ---------------------------------------------------------------------------------------------
 // MusicXML übernehmen → abgleichen
 
+/** „Quelle: Audiveris (stück.mxl)“, leer ohne Noten. */
+function sourceLine() {
+  if (!S.xmlText) return '';
+  const label = { audiveris: 'Audiveris', midi: tr('MIDI-Import'), datei: tr('MusicXML-Datei'), ki: tr('KI-Abschrift'), gespeichert: tr('gespeicherter Stand') }[S.source] || S.source;
+  return tr`Quelle: <b>${esc(label)}</b>` + (S.sourceName ? ` (${esc(S.sourceName)})` : '');
+}
+
+/** Fehler unter die Quelle schreiben. Fehlt der Server, steht das schon oben in der Leiste. */
+function showSourceError(e) {
+  $('#srcMeta').innerHTML = [sourceLine(), e.offline ? '' : `<span class="bad">${esc(said(e))}</span>`].filter(Boolean).join('<br>');
+}
+
 function setXml(text, source, name = '', { keepReview = false } = {}) {
   try {
     extractNotes(text); // früh scheitern, bevor der alte Stand verloren geht
@@ -674,22 +707,21 @@ function setXml(text, source, name = '', { keepReview = false } = {}) {
     return;
   }
   S.xmlText = text; S.source = source; S.sourceName = name;
-  let replaced = false;
+  let fresh = false;
   if (!keepReview) {
     S.undo = []; S.edited = new Set(); S.reviewed = new Set(); S.issueState = new Map();
     S.kiReviewed = new Set(); S.skeletonConfirmed = null;
     S.proposals = new Map(); S.fixNotes = new Map(); S.corrections = []; S.fixFailed = 0; evalCache.clear();
     S.boxEdits = { ignore: new Set(), merge: new Set() };
     if (source !== 'ki') S.claudeIssues = [];
-    // Gab es schon einen gespeicherten Stand, tritt der neue gleich an seine Stelle, sonst käme beim nächsten Öffnen der alte
-    replaced = !!S.savedXml;
+    // Erkanntes gleich sichern, sonst ist es nach dem Neuladen weg. Ebenso, was einen gespeicherten Stand ersetzt, sonst käme der alte zurück
+    fresh = source === 'audiveris' || source === 'ki' || !!S.savedXml;
   }
-  const label = { audiveris: 'Audiveris', midi: tr('MIDI-Import'), datei: tr('MusicXML-Datei'), ki: tr('KI-Abschrift'), gespeichert: tr('gespeicherter Stand') }[source] || source;
-  $('#srcMeta').innerHTML = tr`Quelle: <b>${esc(label)}</b>` + (name ? ` (${esc(name)})` : '');
+  $('#srcMeta').innerHTML = sourceLine();
   recompute();
   goStep(3);
   updateButtons();
-  if (replaced) saveSoon();
+  if (fresh) saveSoon({ beside: false }); // die Datei im Noten-Ordner ändert erst eine Korrektur oder das Übernehmen
 }
 
 /** Kasten-Korrekturen (ignorieren/verbinden) auf eine Kopie der Seitenanalyse anwenden. */
@@ -2220,10 +2252,10 @@ $('#btnFixAll').onclick = () => runProposals(fixableMeasures());
 
 let saving = Promise.resolve();
 /** Nach einer bestätigten Korrektur von selbst speichern (Browser und, falls vorhanden, Datei neben der PDF). */
-function saveSoon() {
+function saveSoon({ beside = true } = {}) {
   saving = saving.then(async () => {
     try {
-      const path = await save({ quiet: true });
+      const path = await save({ quiet: true, beside });
       const time = new Date().toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' });
       $('#saveMeta').textContent = path ? tr`Gespeichert um ${time} in ${path}.` : tr`Gespeichert um ${time} im Browser.`;
     } catch (e) { toast(tr`Speichern fehlgeschlagen: ${said(e)}`, { error: true }); }
@@ -2235,7 +2267,7 @@ async function layoutKey(text) {
   return hashBytes(new TextEncoder().encode(text || ''));
 }
 
-async function save({ quiet = false } = {}) {
+async function save({ quiet = false, beside = true } = {}) {
   const entry = {
     hash: S.pdf.hash, name: S.pdf.name, pdf: new Blob([S.pdf.bytes], { type: 'application/pdf' }),
     xml: S.xmlText, source: S.source, sourceName: S.sourceName,
@@ -2262,7 +2294,7 @@ async function save({ quiet = false } = {}) {
   }
   rememberRecent({ name: S.pdf.name, hash: S.pdf.hash, libPath: S.pdf.libPath || undefined, kind: 'pdf' });
   // PDF stammt aus dem Noten-Ordner: MusicXML daneben ablegen, damit alles an einem Ort liegt
-  if (S.pdf.libPath) {
+  if (S.pdf.libPath && beside) {
     try { const p = await saveScoreBeside(S.pdf.libPath, S.xmlText); if (quiet) return p; toast(tr`Gespeichert, auch als ${p} im Noten-Ordner.`, { ms: 4000 }); }
     catch (e) { toast(tr`Im Browser gespeichert, aber nicht im Noten-Ordner: ${said(e)}`, { error: true }); }
   }
