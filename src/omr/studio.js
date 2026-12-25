@@ -2,7 +2,7 @@
 // Welcher Schritt und welche Haupttaste dran sind, steht in steps.js; hier stehen Texte und Wirkung.
 
 import { lang, locale, marked, said, tr, translatePage } from '../i18n.js';
-import { hashBytes, loadAnnotationDoc, saveAnnotationDoc } from '../annot/storage.js';
+import { hashBytes, loadSettings, loadAnnotationDoc, saveAnnotationDoc } from '../annot/storage.js';
 import { extractMxl, parseMusicXML, unfoldMeasureOrder } from '../score/musicxml.js';
 import { checkRhythm, lengthMark } from '../score/rhythmcheck.js';
 import { buildSkeleton, changesText, runText } from '../score/skeleton.js';
@@ -1829,6 +1829,7 @@ $('#issueList').addEventListener('pointerout', (e) => { if (e.pointerType !== 't
 // ---------------------------------------------------------------------------------------------
 // Takt anhören
 
+synth.setSound(loadSettings().sound); // wie im Notenpult gewählt
 const listener = createListener(synth);
 function markListening() { for (const b of $$('[data-hear]')) { const on = b.dataset.hear === listener.key; b.classList.toggle('active', on); b.setAttribute('aria-pressed', String(on)); } }
 function hear(key, reading, more = {}) {

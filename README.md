@@ -17,7 +17,7 @@ Prototyp, entstanden in einer Nacht. Läuft komplett offline im Browser. Nur fü
 Ausführlicher Testplan (Installation, Klavier, MIDI, Noten einlesen): [docs/TESTEN.md](docs/TESTEN.md)
 
 Ohne Klavier ausprobieren: im Regal die Karte „Demo mit PDF“ öffnen → „Zuhören einstellen“ → Eingabe **Simulator** →
-**Zuhören** (Enter). Der Simulator spielt hörbar; Lautstärke und Ausgabegerät stehen gleich darunter.
+**Zuhören** (Enter). Der Simulator spielt hörbar; Klang (Konzertflügel, E-Piano, einfach), Lautstärke und Ausgabegerät stehen gleich darunter.
 
 **Das Pult:** Alle Tasten stehen in einer Leiste, am Laptop und quer gehaltenen Tablet links, hochkant unten. Darin wählst
 du, was du gerade tust: **Spielen**, **Üben**, **Eintragen** oder **Prüfen** (eingelesene Noten nachbessern). Die Mitte
@@ -31,9 +31,13 @@ Regal.
 Tablet die des Tablets.
 
 **Regal:** Die Startseite zeigt alle PDFs/MusicXML/MIDI aus dem Noten-Ordner `Dokumente\Leggio` (änderbar hinter dem
-Zahnrad), zuletzt geöffnete vorn. Eingelesene Noten landen als `.musicxml` neben der PDF.
+Zahnrad): oben die zuletzt geöffneten, darunter alle, mit Suche. Eine Datei auf die Startseite ziehen legt eine Kopie in
+diesen Ordner; beim ersten Mal erklärt Leggio das und fragt. Eine **Mappe** ist ein Unterordner. Hinter den drei Punkten
+am Stück stehen Umbenennen, In Mappe legen, Im Ordner zeigen und Löschen. Das ändert die echten Dateien, MusicXML neben
+der PDF inbegriffen. Vor dem Löschen fragt Leggio immer; Gelöschtes bleibt 30 Tage im Papierkorb. Eingelesene Noten
+landen als `.musicxml` neben der PDF.
 
-![Regal: das zuletzt gespielte Stück groß, daneben die übrigen](docs/screenshots/13-regal.png)
+![Regal: links Suche und Mappen, oben das Feld zum Hineinziehen und die zuletzt gespielten, darunter alle Stücke](docs/screenshots/13-regal.png)
 
 **Tablet als Notenpult:** Auf dem Laptop „Tablet verbinden“ (im Regal oder hinter dem Zahnrad) → *Fürs Tablet freigeben* →
 QR-Code mit der Tablet-Kamera scannen. Das Tablet zeigt die Noten im Browser, markiert die Stelle und blättert mit; Mikrofon
@@ -51,6 +55,8 @@ und Verfolgung bleiben am Laptop. Braucht Node.js und dasselbe WLAN. Details: [d
 | Eingang **MIDI** (Web MIDI, Hot-Plug, Sustain-Pedal) | ✅ (gebaut, mangels Gerät nicht live getestet) |
 | Score Following: Tempo, Verspieler, Pausen, Wiederholungen/Volten/D.C., Neuanfang an beliebiger Stelle | ✅ |
 | **Tempowechsel im Simulator**: neue Metronomzahlen, rit., accel., a tempo, Fermaten; abschaltbar beim Tempo | ✅ |
+| **Laut und leise im Simulator**: p, f, Gabeln, cresc./dim., Akzente, Staccato und Pedal, wie sie in den Noten stehen; abschaltbar unter „Zuhören einstellen“ | ✅ |
+| **Swing im Simulator**: Achtel oder Sechzehntel, leicht, triolisch oder hart; aus den Noten oder je Stück gewählt (aufs Tempo tippen) | ✅ |
 | Blättern ~2 Schläge vor Seitenende (einstellbar), hält bei Unsicherheit, auch Rückwärts-Blättern bei Wiederholungen | ✅ |
 | Manuell blättern: Pfeiltasten, Bild↑↓, Leertaste, Klick, **Bluetooth-Pedal** | ✅ |
 | Fingersätze 1–5 und Textnotizen setzen, ziehen, bearbeiten, löschen; Autosave + JSON-Export | ✅ |
@@ -156,7 +162,7 @@ node tools/make-samples.mjs   # Demo-Stücke neu erzeugen
 node tools/texte.mjs          # Texte ohne englische Übersetzung finden
 ```
 
-Laufzeit-Abhängigkeiten: `vendor/` (pdf.js, Apache-2.0, mit Bilddecodern aus PDFium, OpenJPEG und qcms, Lizenzen in `vendor/pdfjs/wasm/`; OpenSheetMusicDisplay, BSD-3-Clause; qrcode-generator, MIT; Schriften Instrument Sans, Old Standard TT und Noto Music, SIL OFL 1.1, Lizenzen in `vendor/fonts/`).
+Laufzeit-Abhängigkeiten: `vendor/` (pdf.js, Apache-2.0, mit Bilddecodern aus PDFium, OpenJPEG und qcms, Lizenzen in `vendor/pdfjs/wasm/`; OpenSheetMusicDisplay, BSD-3-Clause; qrcode-generator, MIT; Flügelaufnahmen Salamander Grand Piano V3 von Alexander Holm, CC BY 3.0, gekürzt, siehe `vendor/salamander/LICENSE.txt`; Schriften Instrument Sans, Old Standard TT und Noto Music, SIL OFL 1.1, Lizenzen in `vendor/fonts/`).
 Dazu serverseitig `@anthropic-ai/sdk` (nur für die optionale KI-Prüfung; `start.bat` installiert es). Demo-Stücke in `samples/` sind eigene Kompositionen.
 
 ## Bekannte Grenzen
@@ -165,7 +171,8 @@ Dazu serverseitig `@anthropic-ai/sdk` (nur für die optionale KI-Prüfung; `star
 - Im PDF-Modus keine Takt-Markierung auf der Seite, nur ein Balken; Takt-Positionen im PDF sind unbekannt.
 - Notengleiche Passagen sind nicht unterscheidbar, bis die Musik abweicht.
 - Verzierungen, Triller, Vorschläge werden nicht ausgeschrieben (gelten als Zusatztöne).
-- Tempowechsel spielt nur der Simulator. Wie stark ein „rit.“ bremst, ist ein Richtwert (`src/score/tempomap.js`). Lautstärke, Artikulation und Pedal spielt er nicht, Tempowörter ohne Zahl („Andante“) ändern nichts.
+- Swing spielt nur der Simulator, nicht das Anhören einzelner Takte beim Korrigieren. Andere Rhythmusmuster (Bossa, Reggae …) gibt es nicht.
+- Tempowechsel spielt nur der Simulator. Wie stark ein „rit.“ bremst, ist ein Richtwert (`src/score/tempomap.js`). Wie laut ein f ist, ist ebenso ein Richtwert (`src/score/dynamics.js`). Lautstärkezeichen kommen nur aus der MusicXML; was die Notenerkennung überliest, fehlt. Bögen spielt er nicht, Tempowörter ohne Zahl („Andante“) ändern nichts.
 - „Ohne Wiederholungen“ (hinter dem Stücktitel, gilt pro Stück) lässt Wiederholungszeichen aus und nimmt die letzte Klammer; D.C./D.S. wird weiter gespielt.
 - Verschachtelte Wiederholungen nicht unterstützt; D.C./D.S. nur an Taktgrenzen.
 - Sprache im Raum erzeugt falsche Töne.
