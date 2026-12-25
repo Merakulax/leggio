@@ -210,7 +210,8 @@
           <button class="btn seg" data-filter="all">alle <span id="cntAll" class="cnt">0</span></button>
         </div>
       </div>
-      <button class="btn primary ov-open" id="btnPrintFix" hidden title="Vorzeichen und Schlüssel stehen als Zeichen in der PDF. Alle eindeutigen Abweichungen auf einmal übernehmen, ohne KI. Strg+Z nimmt es zurück."></button>
+      <button class="btn primary ov-open" id="btnPrintFix" hidden title="Noten, Notenwerte, Vorzeichen, Haltebögen und 8va stehen als Zeichen in der PDF. Alle eindeutigen Abweichungen auf einmal übernehmen, ohne KI. Strg+Z nimmt es zurück."></button>
+      <p class="hint ov-hint" id="printFixHint" hidden>Am besten zuerst: Leggio liest diese Takte direkt aus der PDF. Kostenlos, ohne KI. Was du von Hand geändert hast, bleibt.</p>
       <button class="btn primary ov-open" id="btnOverview" hidden>Alle Vorschläge auf einen Blick</button>
       <ul class="issues" id="issueList"></ul>
       <p class="hint issues-empty" id="issuesEmpty">Noch nichts zu prüfen.</p>
@@ -238,7 +239,7 @@
   <!-- Alle Korrekturvorschläge auf einen Blick -->
   <div class="modal" id="dlgOverview" role="dialog" aria-modal="true" aria-label="Alle Korrekturvorschläge" hidden>
     <div class="modal-card wide">
-      <div class="panel-head"><div><h2>Korrekturvorschläge</h2><span class="muted" id="ovCount"></span></div><button class="btn primary" id="ovSure" data-ov="sure" hidden></button><button class="btn icon" data-close aria-label="Schließen"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2"/></svg></button></div>
+      <div class="panel-head"><div><h2>Korrekturvorschläge</h2><span class="muted" id="ovCount"></span></div><button class="btn primary" id="ovSure" data-ov="sure" hidden></button><button class="btn" id="ovExportCritical" data-ov="exportCritical" title="Eine Datei nur mit den kritischen Takten, mit allen Bildern" hidden>Nur kritische exportieren</button><button class="btn" id="ovExport" data-ov="export" title="Eine Datei mit Bildern, Taktlängen, Prüfungen und Änderungen je Takt" hidden>Alle exportieren</button><button class="btn icon" data-close aria-label="Schließen"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2"/></svg></button></div>
       <p class="hint ov-legend"><b>Sicher:</b> jede Änderung ist durch das Bild oder die Taktlänge gestützt. <b>Kurz ansehen:</b> nichts spricht dagegen, aber mindestens eine Änderung lässt sich nicht nachprüfen. <b>Kritisch:</b> eine Prüfung widerspricht, oder Claude ist unsicher.</p>
       <div class="panel-body" id="ovBody"></div>
     </div>

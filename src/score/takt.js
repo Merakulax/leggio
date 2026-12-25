@@ -276,7 +276,7 @@ function normalizeNote(raw, where) {
   if (grace && pitch.rest) throw new Error(`${where}: Eine Vorschlagsnote kann keine Pause sein.`);
   if (chord && pitch.rest) throw new Error(`${where}: Eine Pause kann kein Akkordton sein.`);
   if (pitch.rest) tie = 'none'; // Pausen werden nicht gebunden
-  return { ...pitch, duration: raw.duration, dots, chord, grace, tuplet, tie };
+  return { ...pitch, duration: raw.duration, dots, chord, grace, tuplet, tie, ...(pitch.rest && raw.hidden ? { hidden: true } : {}) };
 }
 
 /** Lesung prüfen und vereinheitlichen (eigene Kopie; Zeilen sortiert, doppelte Zeilen zusammengelegt). */
@@ -307,7 +307,7 @@ function normalizeReading(reading) {
   return { staves: [...byStaff.entries()].sort((a, b) => a[0] - b[0]).map(([staff, voices]) => ({ staff, voices })) };
 }
 
-const publicNote = (n) => ({ pitch: n.pitch, duration: n.duration, dots: n.dots, chord: n.chord, grace: n.grace, tuplet: n.tuplet, tie: n.tie });
+const publicNote = (n) => ({ pitch: n.pitch, duration: n.duration, dots: n.dots, chord: n.chord, grace: n.grace, tuplet: n.tuplet, tie: n.tie, ...(n.hidden ? { hidden: true } : {}) });
 const hasNotes = (s) => !!s && s.voices.some((v) => v.length);
 
 /**
@@ -607,6 +607,7 @@ function laneNotes(lane, capacity) {
     out.push({
       pitch: info.rest ? 'rest' : pitchText(info.step, info.alter, info.octave),
       duration: v.duration, dots: v.dots, chord: !!it.chord, grace: info.grace, tuplet: v.tuplet, tie: info.tie,
+      ...(info.rest && info.node.attrs['print-object'] === 'no' ? { hidden: true } : {}),
     });
   }
   return out;
@@ -834,6 +835,7 @@ function noteNode(e, D) {
   if (carry) ch.push(...kids(carry, 'lyric'));
   const attrs = {};
   if (carry) for (const [k, v] of Object.entries(carry.attrs)) if (KEEP_ATTRS.has(k)) attrs[k] = v;
+  if (n.hidden) attrs['print-object'] = 'no'; // Füllpause, steht nicht im Druck
   return el('note', attrs, ch);
 }
 

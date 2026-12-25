@@ -303,6 +303,22 @@ export function layoutNotes(xml, pages, images, assignment) {
       const total = w.reduce((a, b) => a + b, 0) || 1;
       let acc = 0;
       cols.forEach((c, i) => { colX.set(c, left + (acc / total) * Math.max(s, right - left)); acc += w[i]; });
+      // Lage aus der Quelle, soweit bekannt; neue Noten ohne eigene Lage im Verhältnis dazwischen
+      if (m.widthTenths) {
+        const known = [];
+        for (const c of cols) {
+          const o = m.notes.find((n) => !n.grace && n.defaultX !== null && Math.round(n.onset * 960) / 960 === c);
+          const x = o && box.x0 + (o.defaultX / m.widthTenths) * (box.x1 - box.x0);
+          if (o && x > (known.at(-1)?.x ?? -Infinity)) known.push({ c, model: colX.get(c), x });
+        }
+        const ends = [{ model: left, x: Math.min(left, known[0]?.x ?? left) }, ...known, { model: right, x: Math.max(right, known.at(-1)?.x ?? right) }];
+        if (known.length) for (const c of cols) {
+          const own = known.find((k) => k.c === c);
+          if (own) { colX.set(c, own.x); continue; }
+          const v = colX.get(c), i = Math.max(1, ends.findIndex((e, k) => k > 0 && e.model >= v)), a = ends[i - 1], b = ends[i];
+          colX.set(c, a.x + (b.model > a.model ? (v - a.model) / (b.model - a.model) : 0.5) * (b.x - a.x));
+        }
+      }
     }
     // Spalten an den gedruckten Köpfen ausrichten; was keinen Partner hat, dazwischen einmitteln
     let printed = null;
@@ -310,10 +326,7 @@ export function layoutNotes(xml, pages, images, assignment) {
     if (img && !staffMismatch) {
       const from = firstInSystem ? left - 1.2 * s : box.x0 + 0.5 * s;
       printed = sys.staffIdx.flatMap((k, staff) => print.pages[box.page - 1][k].filter((h) => h.x > from && h.x < box.x1 - 0.3 * s).map((h) => ({ ...h, staff })));
-      const guess = cols.map((c) => {
-        const o = m.notes.find((n) => !n.grace && n.defaultX !== null && Math.round(n.onset * 960) / 960 === c);
-        return o && m.widthTenths ? box.x0 + (o.defaultX / m.widthTenths) * (box.x1 - box.x0) + 0.6 * s : colX.get(c) + 0.6 * s;
-      });
+      const guess = cols.map((c) => colX.get(c) + 0.6 * s);
       const want = cols.map((c) => ({ onset: c, heads: m.notes.filter((n) => !n.grace && !n.rest && Math.round(n.onset * 960) / 960 === c)
         .map((n) => ({ staff: toStaff(n.staff), k: stepBelowTop(n, n.clef || m.clefs[n.staff]), hollow: isHollow(n) })) }));
       const { x } = alignColumns(want, printed, guess, s);
