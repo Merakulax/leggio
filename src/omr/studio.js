@@ -30,7 +30,8 @@ import { getEntry, putEntry } from './store.js';
 import { buildMeasureLayout } from '../score/layout.js';
 import { fetchLibraryFile, saveScoreBeside, rememberRecent } from '../library.js';
 import { loadPdfjs, openPdfDocument } from '../view/pdfjs.js';
-import { readPageGlyphs } from './pdfglyphs.js';
+import { fontNameOf, isMusicFont, readPageGlyphs } from './pdfglyphs.js';
+import { readTempoSigns, writeTempoSigns } from './temposigns.js';
 import { applyPrint, comparePrint, systemGlyphs } from './printcheck.js';
 import { readPrint } from './printread.js';
 import { applyPrintReadings, comparePrintReadings } from './printapply.js';
@@ -141,6 +142,7 @@ function goStep(n) {
   // Übernehmen: Zur Frage nach der Reihenfolge gehört die Seite, auf der das erste Zeichen steht
   if (n === 4 && from !== 4) {
     takePrintedTempo();
+    takeTempoSigns();
     renderTempo();
     const first = S.placed.find((p) => p.measureIndex === S.skeleton?.marks[0]?.measureIndex);
     if (first?.page && first.page !== S.page) showPage(first.page);
@@ -611,13 +613,14 @@ async function openPdf(file) {
   }
 }
 
-/** Textstücke einer Seite, x und y sind die Mitte in Pixeln der Seitenanalyse. */
+/** Textstücke einer Seite, x und y sind die Mitte in Pixeln der Seitenanalyse, x0 und x1 die Ränder, size die Schrifthöhe. */
 async function textsOf(page, vp) {
   try {
     const { items } = await page.getTextContent();
     return items.filter((t) => t.str !== undefined).map((t) => {
       const [x, y] = vp.convertToViewportPoint(t.transform[4] + t.width / 2, t.transform[5] + t.height / 2);
-      return { text: t.str, x, y, eol: t.hasEOL };
+      const half = (t.width * vp.scale) / 2;
+      return { text: t.str, x, y, x0: x - half, x1: x + half, size: t.height * vp.scale, music: isMusicFont(fontNameOf(page, t.fontName)), eol: t.hasEOL };
     });
   } catch (e) { console.warn('Text der PDF:', e); return []; }
 }
@@ -1139,6 +1142,15 @@ function takePrintedTempo() {
   const t = pieceTempo();
   if (t.from !== 'pdf') return;
   try { S.xmlText = writeTempo(S.xmlText, t); saveSoon({ beside: false }); } catch (e) { console.warn('Tempo:', e); }
+}
+
+/** Tempowörter, spätere Metronomangaben und Fermaten aus der PDF ergänzen. MusicXML, die nicht von Audiveris stammt, ändert Leggio nicht ungefragt. */
+function takeTempoSigns() {
+  if (!S.xmlText || S.busy || !(['audiveris', 'ki'].includes(S.source) || /<software>[^<]*audiveris/i.test(S.xmlText))) return;
+  try {
+    const { xml, changed } = writeTempoSigns(S.xmlText, readTempoSigns(S.extracted, S.pages, S.placed));
+    if (changed) { S.xmlText = xml; saveSoon({ beside: false }); }
+  } catch (e) { console.warn('Tempozeichen:', e); }
 }
 
 function renderTempo() {
