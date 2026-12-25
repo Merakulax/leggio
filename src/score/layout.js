@@ -184,47 +184,68 @@ export function pageMapFromLayout(layout, pageCount) {
 
 /**
  * Takte zu Zeilen umbrechen (Ansicht „Zeilen“): so viele Takte, wie in `rowWidth` passen.
- * Eine Zeile, die mitten in einem System beginnt, bekommt dessen Kopf (Schlüssel + Tonart) vorangestellt.
+ * Eine Zeile, die mitten in einem System beginnt, bekommt dessen Kopf (Schlüssel + Tonart) vorangestellt; galt
+ * dort schon ein anderer Schlüssel, die passenden Köpfe aus anderen Zeilen (`swap`). Rutscht ein alter Zeilenanfang
+ * mitten in eine Zeile, fällt sein Kopf weg. Das zweite braucht `cut` (rowcut.js), ohne bleibt er stehen.
  * Breiten in Seitenbreiten-Anteilen × pageWidthPx.
  * @param {MeasureLayout} layout
  * @param {(page:number)=>{w:number,h:number}} pageSize  CSS-Größe der Seite im gewählten Maßstab
  * @param {number} rowWidth  verfügbare Breite (px)
- * @returns {Array<{cells:Array<{kind:'header'|'measure', mi?:number, system:number, page:number,
- *   sx0:number, sx1:number, sy0:number, sy1:number, w:number, h:number, x:number, y:number}>,
- *   width:number, height:number, ascent:number, firstMeasureIndex:number}>}
+ * @param {import('./rowcut.js').RowCut|null} [cut]
+ * @returns {Array<{cells:Array<{kind:'header'|'pad'|'measure', mi?:number, system:number, page:number,
+ *   sx0:number, sx1:number, sy0:number, sy1:number, w:number, h:number, x:number, y:number, swap?:Array<[number,number]>, move?:Array, gaps?:Array<{at:number,add:number}>}>,
+ *   width:number, height:number, ascent:number, firstMeasureIndex:number, pad:number}>}
+ *   pad = leere Notenlinien vor dem ersten Takt, damit ein hereinkommender Bogen Platz hat
  */
-export function flowRows(layout, pageSize, rowWidth) {
+export function flowRows(layout, pageSize, rowWidth, cut = null) {
   const rows = [];
   let row = null;
   const order = [];
   layout.measures.forEach((m, mi) => { if (m) order.push(mi); });
-  const startRow = () => { row = { cells: [], width: 0, height: 0, ascent: 0, firstMeasureIndex: -1 }; rows.push(row); };
+  const bySys = measuresBySystem(layout);
+  const startRow = () => { row = { cells: [], width: 0, height: 0, ascent: 0, firstMeasureIndex: -1, pad: 0 }; rows.push(row); };
   const cellFor = (kind, sysIdx, sx0, sx1, mi) => {
     const s = layout.systems[sysIdx];
     const { w: pw, h: ph } = pageSize(s.page);
     // Kopf nur knapp um die Notenlinien ausschneiden: darüber stünde die Taktnummer des Systemanfangs
-    const sy0 = kind === 'header' ? Math.max(s.bandTop, s.top - 1.5 * s.spacing) : s.bandTop;
-    const sy1 = kind === 'header' ? Math.min(s.bandBottom, s.bottom + 1.5 * s.spacing) : s.bandBottom;
+    const band = cut?.bands[sysIdx] || { top: s.bandTop, bottom: s.bandBottom };
+    const over = (cut ? 1.9 : 1.5) * s.spacing; // mit Schnitt ist die Taktnummer bekannt und wird gelöscht
+    const sy0 = kind === 'measure' ? band.top : Math.max(band.top, s.top - over);
+    const sy1 = kind === 'measure' ? band.bottom : Math.min(band.bottom, s.bottom + over);
     return { kind, mi, system: sysIdx, page: s.page, sx0, sx1, sy0, sy1,
       w: Math.max(1, Math.round((sx1 - sx0) * pw)), h: Math.max(1, Math.round((sy1 - sy0) * ph)),
       asc: (s.top - sy0) * ph, x: 0, y: 0 };
   };
+  const push = (cell) => { cell.x = row.width; row.cells.push(cell); row.width += cell.w; };
   for (const mi of order) {
     const m = layout.measures[mi];
     const s = layout.systems[m.system];
-    const firstInSystem = Math.abs(m.x0 - s.x0) < 2 * s.spacingX;
-    const cell = cellFor('measure', m.system, m.x0, m.x1, mi);
-    const needsBreak = !row || (row.cells.length && row.width + cell.w > rowWidth);
-    if (needsBreak) {
+    const head = cut?.heads[m.system];
+    const firstInSystem = head ? bySys[m.system][0] === mi : Math.abs(m.x0 - s.x0) < 2 * s.spacingX;
+    // Taktkästen können vor oder hinter dem Kopf der Zeile beginnen
+    let cell = cellFor('measure', m.system, head && firstInSystem ? Math.min(m.x0, head.keep ? s.x0 : head.x1) : m.x0, m.x1, mi);
+    if (head && firstInSystem && !head.keep && head.x1 < m.x1) {
+      cell = cellFor('measure', m.system, head.x1, m.x1, mi);
+      if (head.move) cell.move = head.move;
+    }
+    if (!row || (row.cells.length && row.width + cell.w > rowWidth)) {
       startRow();
-      if (!firstInSystem) {
-        const head = cellFor('header', m.system, s.x0, s.headerX1);
-        head.x = 0; row.cells.push(head); row.width += head.w;
+      if (firstInSystem) cell = cellFor('measure', m.system, head ? Math.min(m.x0, s.x0) : m.x0, m.x1, mi);
+      else {
+        const h = cellFor('header', m.system, s.x0, head ? head.x1 : s.headerX1);
+        if (cut?.from[mi]) h.swap = cut.from[mi];
+        push(h);
+        const x0 = cut?.starts[mi] ?? m.x0;
+        cell = cellFor('measure', m.system, x0, m.x1, mi);
+        const lack = cut && cut.lead[mi] != null ? 2.2 * s.spacingX - cut.lead[mi] : 0;
+        if (lack > 0) {
+          const pad = cellFor('pad', m.system, x0, x0 + 0.06 * s.spacingX);
+          row.pad = pad.w = Math.round(lack * pageSize(s.page).w);
+          push(pad);
+        }
       }
     }
-    cell.x = row.width;
-    row.cells.push(cell);
-    row.width += cell.w;
+    push(cell);
     if (row.firstMeasureIndex < 0) row.firstMeasureIndex = mi;
   }
   // Letzter Takt einer Zeile: rechten Taktstrich mitnehmen (der Kasten endet genau auf ihm)
@@ -238,14 +259,54 @@ export function flowRows(layout, pageSize, rowWidth) {
       c.sx1 += extra; c.w += add; r.width += add;
     }
   }
-  // Vertikal: alle Zellen einer Zeile an der obersten Notenlinie ausrichten
+  // Stoßen zwei alte Systeme aneinander, fehlt dem Taktstrich dazwischen sonst die rechte Hälfte
+  if (cut) for (const r of rows) {
+    r.cells.forEach((c, i) => {
+      const next = r.cells[i + 1], extra = 0.1 * layout.systems[c.system].spacingX;
+      if (c.kind !== 'measure' || !next || next.system === c.system || cut.heads[next.system]?.keep) return;
+      const add = Math.max(1, Math.round(extra * pageSize(c.page).w));
+      c.sx1 += add / pageSize(c.page).w; c.w += add; r.width += add;
+      for (const o of r.cells.slice(i + 1)) o.x += add;
+    });
+  }
+  // Vertikal: alle Zellen einer Zeile an der obersten Notenlinie ausrichten. Stehen die Notenzeilen der alten
+  // Systeme verschieden weit auseinander, werden die engeren gestreckt, damit die Linien durchlaufen
   for (const r of rows) {
+    const systems = [...new Set(r.cells.map((c) => c.system))];
+    const staves = layout.systems[systems[0]].staves.length;
+    // Der Kopf hat zwischen den Notenzeilen nichts, da passt immer die Mitte
+    const splits = (c) => (c.kind === 'measure' ? cut.splits[c.mi] : layout.systems[c.system].staves.slice(1).map((st, i) => (layout.systems[c.system].staves[i].bottom + st.top) / 2));
+    if (cut && systems.length > 1 && systems.every((k) => layout.systems[k].staves.length === staves)) {
+      const gap = (k, i) => (layout.systems[k].staves[i + 1].top - layout.systems[k].staves[i].top) * pageSize(layout.systems[k].page).h;
+      const plan = r.cells.map((c) => {
+        const more = layout.systems[c.system].staves.slice(1).map((_, i) => Math.max(...systems.map((k) => gap(k, i))) - gap(c.system, i)), at = splits(c);
+        return more.every((v) => v <= 0.3) ? [] : at.length === more.length ? more.map((add, i) => ({ at: at[i], add })).filter((v) => v.add > 0.3) : null;
+      });
+      if (plan.every(Boolean)) r.cells.forEach((c, i) => { if (plan[i].length) { c.gaps = plan[i]; c.h += plan[i].reduce((a, v) => a + v.add, 0); } });
+    }
     r.ascent = Math.max(...r.cells.map((c) => c.asc));
     const descent = Math.max(...r.cells.map((c) => c.h - c.asc));
     r.height = Math.ceil(r.ascent + descent);
     for (const c of r.cells) c.y = Math.round(r.ascent - c.asc);
   }
   return rows;
+}
+
+/** Seitenanteil y → Höhe in der Zeile (px); `gaps` einer Zelle = eingefügte Stücke zwischen den Notenzeilen. */
+export function cellY(c, v) {
+  const add = (c.gaps || []).reduce((a, g) => a + (v > g.at ? g.add : 0), 0), all = (c.gaps || []).reduce((a, g) => a + g.add, 0);
+  return c.y + ((v - c.sy0) / (c.sy1 - c.sy0)) * (c.h - all) + add;
+}
+/** Umkehrung von cellY. */
+export function cellV(c, y) {
+  const k = (c.h - (c.gaps || []).reduce((a, g) => a + g.add, 0)) / (c.sy1 - c.sy0);
+  let rest = y - c.y;
+  for (const g of c.gaps || []) {
+    const at = (g.at - c.sy0) * k;
+    const before = (c.gaps || []).filter((o) => o.at < g.at).reduce((a, o) => a + o.add, 0);
+    if (y - c.y > at + before) rest -= Math.min(g.add, y - c.y - at - before);
+  }
+  return c.sy0 + rest / k;
 }
 
 /** Kurzer Text für Fehlersuche/Statuszeile. */

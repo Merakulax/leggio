@@ -13,10 +13,11 @@ output { font: inherit; }
 .ws-pult { grid-area: 1 / 1; }
 .blatt { grid-area: 1 / 2; }
 
-/* Leiste: was jetzt klingt, dann einstellen */
-.playing { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; }
-.playing .big { min-height: 44px; padding: 0 10px; font: 400 40px/44px var(--serif); color: var(--light); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.playing .keys { display: block; width: calc(100% - 4px); margin: 2px; }
+/* Leiste: welche Darstellung, dann einstellen; Seltenes unter „Mehr“ */
+.views { display: grid; grid-template-columns: 1fr 1fr; gap: 1px; margin-bottom: 14px; }
+.views .key { justify-content: center; padding: 4px 2px; }
+.more { margin-top: 10px; }
+.more summary { padding: 8px 10px; color: var(--muted); font-size: 14px; cursor: pointer; }
 .sets { display: flex; flex-direction: column; gap: 6px; }
 .set { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding-left: 10px; font-size: 14px; color: var(--muted); }
 .step { display: grid; grid-template-columns: 38px minmax(62px, 1fr) 38px; align-items: center; gap: 1px; }
@@ -64,6 +65,20 @@ output { font: inherit; }
 @media (hover: hover) { .ln .c:hover { background: #e8edfb; } .on .ln .c.pick:hover { background: #1f49bd; } }
 .ln .times { align-self: center; margin-left: 0.6em; font-size: 0.8em; color: #6d675d; }
 
+/* Griffe: jeder einmal, bevor der Text beginnt */
+.grips { display: flex; flex-wrap: wrap; gap: 10px 22px; margin: 14px 0 8px -6px; font-size: 15px; }
+.grip { display: grid; justify-items: start; align-content: start; gap: 3px; padding: 4px 6px; border: 0; border-radius: 3px; background: none; color: inherit; cursor: pointer; }
+.grip b { color: #1f49bd; font-size: 19px; font-weight: 650; line-height: 1.2; }
+.grip svg { display: block; width: 104px; }
+.grip .white { fill: #fff; stroke: #8d8576; stroke-width: 2; }
+.grip .black { fill: #2a2620; }
+.grip .down { fill: #f2b54b; }
+.grip .black.down { stroke: #2a2620; stroke-width: 2; }
+.grip span { color: #6d675d; white-space: nowrap; }
+.grip i { margin-right: 6px; padding: 0 5px; border-radius: 3px; background: #eee8dc; color: #17140f; font-style: normal; font-weight: 600; }
+.grip.pick { background: #fbf3e0; box-shadow: 0 0 0 2px #c9851c; }
+@media (hover: hover) { .grip:hover { background: #f5f1e8; } }
+
 /* Aufräumen: was unsicher ist und was wegfiel */
 .check-box { margin: 10px 0 6px; padding: 12px 14px; border-radius: 3px; background: #fbf3e0; box-shadow: inset 4px 0 #c9851c; font-size: 15px; line-height: 1.4; }
 .check-box p + p { margin-top: 4px; }
@@ -74,7 +89,7 @@ output { font: inherit; }
 .ln.unsure { background: repeating-linear-gradient(135deg, #fbf3e0 0 8px, #fff 8px 16px); border-left-color: #c9851c; }
 .ln .out, .left button { flex: none; min-height: 28px; padding: 0 10px; border: 0; border-radius: 3px; background: #e9e2d3; color: #17140f; font-size: 13px; cursor: pointer; }
 .ln .out { margin-left: auto; align-self: center; }
-.left { margin: 8px 0 0; font-size: 15px; color: #6d675d; }
+.left { margin: 28px 0 0; font-size: 15px; color: #6d675d; }
 .left summary { min-height: 32px; cursor: pointer; }
 .left ul { list-style: none; max-height: 40vh; margin: 0 0 8px; padding: 0; overflow: auto; }
 .left li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 2px 0; border-top: 1px solid #eee8dc; font-size: 14px; }
@@ -87,6 +102,8 @@ output { font: inherit; }
   body.ws { grid-template: minmax(0, 1fr) auto / minmax(0, 1fr); }
   .blatt { grid-area: 1 / 1; margin: 0; }
   .ws-pult { grid-area: 2 / 1; max-height: 48vh; }
-  .p-head h1, .playing .keys { display: none; }
+  .p-head h1 { display: none; }
+  .grips { gap: 8px 12px; }
+  .grip svg { width: 84px; }
 }
 @media (prefers-reduced-motion: no-preference) { .blatt { scroll-behavior: smooth; } }

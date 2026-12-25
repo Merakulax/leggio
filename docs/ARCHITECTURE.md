@@ -37,7 +37,7 @@ Follower kennt nur `NoteEvent`s und weiß über `source`/`confidence`, wie sehr 
 | `src/score/chords.js` | ein Akkord als Daten: lesen, transponieren, benennen (B oder H), Töne mit Rolle, Lage auf der Tastatur; ohne DOM | alle |
 | `src/score/harmony.js` | Akkorde aus den Noten rechnen, Notentext für Claude, dessen Antwort lesen und verbinden; ohne DOM | UI |
 | `src/ui/chords.js`, `src/view/chordband.js`, `src/ui/chordcard.js`, `griffkarte.css`, `tools/akkordfrage.mjs` | Akkorde in der Notenansicht: Ablauf und Deck, Namen auf dem Blatt, Griffkarte, Frage an Claude | UI |
-| `src/chords/*`, `akkorde.html`, `akkorde.css` | kopierter Liedtext mit Akkorden: Zeilen sortieren (`sheet.js`), Längen und Tonart (`song.js`), Ablage im Browser (`store.js`), Seite (`page.js`) | UI |
+| `src/chords/*`, `akkorde.html`, `akkorde.css` | kopierter Liedtext mit Akkorden: Zeilen sortieren (`sheet.js`), Längen und Tonart (`song.js`), Klaviernoten daraus (`piano.js`), Ablage im Browser (`store.js`), Liedblatt (`page.js`) | UI |
 | `src/follow/follower.js` | `ScoreFollower` | Following |
 | `src/turn/pageturner.js` | Blätterlogik (Seiten-Mapping, Vorlauf, Halten bei Unsicherheit) | Following |
 | `src/view/*` | PDF-Ansicht (pdf.js), MusicXML-Ansicht (OSMD), Layout | UI |
@@ -320,6 +320,18 @@ Ziel: Der Hauptthread bleibt frei, solange jemand wischt, schreibt oder spielt.
 - **Blättern:** `pager.js` legt alle Seiten in einen Scroll-Container mit `scroll-snap`. Wischen macht der Browser
   selbst, ohne JavaScript pro Bild. `onUserSettle` meldet, wenn jemand von Hand geblättert hat.
 - **Vorrat:** Aktuelle Seite scharf, Nachbarn vorgezeichnet, weitere als kleine Vorschau. Obergrenze `CACHE_PIXELS`.
+- **Zeilen schneiden:** Die Ansicht „Zeilen“ setzt Ausschnitte der gedruckten Seite neu zusammen (`flowRows`). Damit das nicht
+  nach Schere aussieht, sucht `score/rowcut.js` einmal je Layout die Schnittstellen und legt sie als `layout.cut` daneben:
+  - Schlüssel und Vorzeichen eines alten Zeilenanfangs fallen mitten in der neuen Zeile weg. Sie bleiben (`keep`), wenn sich
+    Schlüssel oder Tonart dort ändern oder wenn Text darüber sich nicht verschieben lässt.
+  - Vor einer Zeile steht der Schlüssel, der dort gilt (`from`), auch nach einem Wechsel mitten im System.
+  - Stehen die Notenzeilen zweier Systeme verschieden weit auseinander, wird das engere an einer freien Stelle gestreckt
+    (`splits`), damit die Linien durchlaufen. Seitenhöhe ↔ Zeilenhöhe rechnen deshalb nur `cellY` und `cellV` um.
+  - Bögen über einen Taktstrich lässt pdf.js beim Zeichnen weg (`operationsFilter`), `score/rowbows.js` zieht sie neu: ganz, wenn
+    beide Enden in einer Zeile stehen, sonst als zwei Hälften mit Platz davor.
+
+  Grundlage sind die Zeichen der PDF (`omr/pdfglyphs.js`). Bei Scans gibt es keine: Dort wird der Kopf im Bild gesucht, was nicht
+  überall gelingt, und Bögen bleiben, wie sie gedruckt sind. Ändert sich das Ergebnis der Suche, `CUT_VERSION` erhöhen.
 - **Takte suchen:** `analysis.js` rechnet in einem Worker und wartet, solange Seiten zu zeichnen sind.
 - **Gesten:** `gestures.js` regelt Stift gegen Finger gegen Handballen, Zwei-Finger-Zoom und Radierer.
 - **Setzen und Auswählen sind getrennt:** Bei Fingersatz und Notiz setzen Finger und Stift immer neu, eine Ziffer genau
@@ -380,3 +392,11 @@ Gemessen im Dezember 2026, Anteil der Zeit mit richtigem Grundton:
 - Lieder liegen im `localStorage` des Browsers, nicht im Noten-Ordner und nicht im Repo. Tests nutzen nur selbst geschriebene Texte.
 - Keine Anbindung an eine Songseite und kein automatisches Abrufen: Leggio sieht nur, was eingefügt wurde.
 - `N.C.` („kein Akkord“) ist ein Akkord ohne Töne: Er hat eine Länge, die Begleitung schweigt.
+- Zwei Darstellungen, umschaltbar oben im Pult. **Klaviernoten**: `songToMusicXML` macht aus dem Lied eine MusicXML, die das Notenpult
+  wie jedes Stück öffnet (`index.html?lied=<id>`, `openSong` in `app.js`). Mithören, Üben, Eintragen, Klang und Akkordgriffe
+  kommen von dort. **Liedblatt** (`akkorde.html?lied=<id>`): der Text mit den Akkorden, jeder Griff einmal oben.
+- Eine Melodie steht in keinem kopierten Text und wird nicht erfunden: links der Bass, rechts der Griff (`handsOf`, überall
+  derselbe), darunter der Text ab dem Akkord, bei dem er steht. Die Zeit einzelner Silben ist unbekannt. Was vor dem ersten
+  Akkord einer Zeile steht, gilt als Auftakt und steht unter den letzten zwei Schlägen davor.
+- Die Noten werden bei jedem Öffnen neu gebildet. Eintragungen hängen an einem Hash der Lied-ID, nicht am Inhalt, und überstehen
+  so eine andere Tonart. Die MusicXML geht nicht in den Noten-Ordner; ein gekoppeltes Tablet zeigt sie, solange sie offen ist.

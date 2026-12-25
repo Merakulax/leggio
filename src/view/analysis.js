@@ -4,9 +4,11 @@ import { analyzePage, toGray } from '../omr/staffdetect.js';
 import { assignMeasures } from '../omr/geometry.js';
 import { extractNotes } from '../omr/notes.js';
 import { buildMeasureLayout } from '../score/layout.js';
+import { createCutter } from '../score/rowcut.js';
 
 export function createAnalysis() {
   const pages = [];
+  let cutter = null;
   return {
     /** Nächste Seite: Bild → Notenlinien, Systeme, Taktstriche */
     page(bitmap) {
@@ -18,6 +20,13 @@ export function createAnalysis() {
       const { width, height } = bitmap, gray = { data: toGray(pixels(bitmap), width, height), width, height };
       return describePage(gray, analyzePage(gray), texts);
     },
+    /** Schnittstellen für die Ansicht „Zeilen“ (rowcut.js): erst cutStart, dann jede Seite, dann cutEnd */
+    cutStart(layout, xmlText) { cutter = createCutter(layout, extractNotes(xmlText)); },
+    cutPage(num, bitmap, marks) {
+      const { width, height } = bitmap;
+      cutter.page(num, { data: toGray(pixels(bitmap), width, height), width, height }, marks);
+    },
+    cutEnd() { return cutter.finish(); },
     /** Takte der MusicXML auf die gefundenen Kästen verteilen */
     layout(xmlText, scoreKey) {
       const extracted = extractNotes(xmlText);

@@ -11,7 +11,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chordName, chordNotes, chordTones, guessKey, keyName, readChord, readKey, shiftFor, transposeChord, voicing } from '../src/score/chords.js';
 import { applyLabels, bestOf, buildSong, countChords, readSong } from '../src/chords/sheet.js';
-import { firstWords, inKey, keepBeats, nextLength, setBeats, songKey, steps, tappedLength } from '../src/chords/song.js';
+import { handsOf, songToMusicXML } from '../src/chords/piano.js';
+import { firstWords, inKey, keepBeats, newEntry, nextLength, setBeats, songKey, steps, tappedLength, turnKey } from '../src/chords/song.js';
+import { extractNotes } from '../src/omr/notes.js';
+import { printedChords } from '../src/score/harmony.js';
+import { parseMusicXML } from '../src/score/musicxml.js';
 import { createApi } from '../tools/api.mjs';
 
 const lines = (song) => song.sections.flatMap((s) => s.lines);
@@ -214,7 +218,63 @@ test('POST /api/song: Haiku bekommt nummerierte Zeilen, Unbrauchbares wird abgel
 test('Kein Stil aus werkstatt.css trifft Blatt und Akkorde der Liedseite', () => {
   // Beide Seiten teilen sich werkstatt.css. Eine dort neue Regel „.sheet button“ hat einmal alle Akkorde übereinandergelegt.
   const css = (f) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
-  const own = ['song-sheet', 'ln', 'w', 's', 'c', 'pick', 'title', 'by', 'part', 'times', 'blatt', 'past', 'unsure', 'acts', 'act', 'left', 'check-box'];
+  const own = ['song-sheet', 'ln', 'w', 's', 'c', 'pick', 'title', 'by', 'part', 'times', 'blatt', 'past', 'unsure', 'acts', 'act', 'left', 'check-box', 'grips', 'grip', 'views', 'more'];
   const starts = [...css('werkstatt.css').matchAll(/(?:^|[{},])\s*\.([\w-]+)/g)].map((m) => m[1]);
   assert.deepEqual(own.filter((c) => starts.includes(c)), []);
+});
+
+// ---- Klaviernoten ----
+
+const BOATS = `[Intro]
+G  D/F#
+
+[Strophe]
+   G                D/F#
+Am Morgen glänzt die leere Straße,
+Em7              C
+keiner ist schon wach.
+  N.C.         C7sus4   Cadd9
+Papierboote   fahren    los.`;
+const boats = (more = {}) => ({ ...newEntry({ ...bestOf([BOATS]), text: BOATS }), title: 'Papierboote', bpm: 92, ...more });
+const sung = (xml) => xml.split('</measure>').map((m) => [...m.matchAll(/<text xml:space="preserve">([^<]*)</g)].map((t) => t[1]).join(' | '));
+
+test('Klaviernoten: Akkorde, Text und Auftakt stehen im richtigen Takt, die Töne gehören zum Akkord', () => {
+  const xml = songToMusicXML(boats()), x = extractNotes(xml), score = parseMusicXML(xml);
+  const names = ['G', 'D/F#', 'G', 'D/F#', 'Em7', 'C', 'N.C.', 'C7sus4', 'Cadd9'];
+  assert.deepEqual(x.measures.flatMap((m) => m.harmonies.map((h) => h.text)), names);
+  assert.equal(printedChords(x).length, names.length - 1); // N.C. hat keinen Griff
+  assert.equal(score.title, 'Papierboote'); assert.equal(score.tempoBpm, 92); assert.equal(score.measures.length, names.length);
+  assert.deepEqual(sung(xml).slice(0, 9), ['', 'Am', 'Morgen glänzt die', 'leere Straße,', 'keiner ist schon', 'wach. | Pa-', 'pierboote', 'fahren', 'los.']);
+  assert.deepEqual([...xml.matchAll(/<rehearsal[^>]*>([^<]*)/g)].map((m) => m[1]), ['Intro', 'Strophe']);
+  for (const e of score.events) {
+    const chord = readChord(names[e.measureIndex]), allowed = new Set(chordNotes(chord).map((n) => n.pc));
+    for (const n of e.pitches) assert.ok(allowed.has(n % 12), `Takt ${e.measureIndex + 1}`);
+  }
+  assert.ok(!score.events.some((e) => e.measureIndex === 6), 'N.C. bleibt stumm');
+});
+
+test('Klaviernoten: rechte Hand liegt, schlägt Viertel oder bricht den Griff; Längen und Tonart gelten', () => {
+  const onsets = (more) => parseMusicXML(songToMusicXML(boats(more))).events.filter((e) => e.measureIndex === 0).length;
+  assert.deepEqual(['held', 'beats', 'broken'].map((pattern) => onsets({ pattern })), [1, 4, 8]);
+  assert.equal((songToMusicXML(boats({ pattern: 'broken' })).match(/<beam number="1">begin/g) || []).length, 2 * 8);
+  const up = songToMusicXML(boats({ semitones: 1 }));
+  assert.match(up, /<fifths>-4</);
+  assert.doesNotMatch(up, /<alter>1</); // As-Dur ohne Kreuze
+  const e = boats(), [line] = e.song.sections[0].lines;
+  setBeats(e.song, line, line.chords[0], 6);
+  assert.equal(parseMusicXML(songToMusicXML(e)).measures.length, 10); // zwei Schläge mehr: alles rückt, der letzte Takt ist halb leer
+});
+
+test('Griff: links der Bass, rechts zwischen c und h, richtig geschrieben', () => {
+  const say = (name) => handsOf(readChord(name)).map((n) => `${n.step}${{ 1: '#', '-1': 'b' }[n.alter] || ''}${n.midi}`).join(' ');
+  assert.equal(say('D/F#'), 'F#42 D62 F#66 A69');
+  assert.equal(say('Eb'), 'Eb51 Eb63 G67 Bb70');
+  assert.equal(say('N.C.'), '');
+  assert.deepEqual([turnKey(0, 1), turnKey(6, 1), turnKey(-5, -1)], [1, -5, 6]);
+});
+
+test('Text ändern behält Titel, Längen und Spielweise', () => {
+  const old = boats({ pattern: 'held', semitones: 2, bpm: 70, bpmSet: true });
+  const next = newEntry({ ...bestOf([BOATS]), text: BOATS }, old);
+  assert.deepEqual([next.id, next.title, next.pattern, next.semitones, next.bpm, next.bpmSet], [old.id, 'Papierboote', 'held', 2, 70, true]);
 });

@@ -1,14 +1,16 @@
-// Leggio – Seite „Akkorde“ (akkorde.html): Liedtext mit Akkorden einfügen, aufräumen, transponieren, mitlaufen lassen.
+// Leggio – Seite „Akkorde“ (akkorde.html): Liedtext mit Akkorden einfügen und aufräumen, dazu das Liedblatt: der Text mit den
+// Akkorden, jeder Griff einmal oben. Die Klaviernoten zum selben Lied zeigt das Notenpult (index.html?lied=…, piano.js).
 // Lesen und Säubern: sheet.js. Reihenfolge, Längen, Tonart: song.js. Speicher und Zwischenablage: store.js.
 
 import { lang, said, tr, translatePage } from '../i18n.js';
-import { chordNotes, voicing } from '../score/chords.js';
+import { noteName } from '../score/chords.js';
 import * as synth from '../input/synth.js';
 import { loadSettings } from '../annot/storage.js';
 import { keepAwake } from '../remote/awake.js';
 import { applyLabels, bestOf, buildSong, countChords, readSong } from './sheet.js';
-import { BAR, firstWords, inKey, keepBeats, nextLength, setBeats, steps, tappedLength } from './song.js';
-import { clipTexts, deleteSong, loadSongs, saveSong, takePaste } from './store.js';
+import { handsOf } from './piano.js';
+import { BAR, firstWords, inKey, keepBeats, newEntry, nextLength, setBeats, steps, tappedLength, turnKey } from './song.js';
+import { clipTexts, deleteSong, findSong, loadSongs, saveSong, takePaste } from './store.js';
 
 translatePage();
 synth.setSound(loadSettings().sound); // wie im Notenpult gewählt
@@ -28,7 +30,7 @@ let since = 0;         // seit wann der jetzige Akkord dran ist
 let starts = 0;         // zählt Starts, damit ein alter nicht weiterläuft
 let sound = localStorage.getItem('leggio.songs.quiet') !== '1', sounding = []; // Begleitung ist an, bis man sie abschaltet
 let claude = false, asking = false;
-let chordEls = new Map(), lineEls = new Map();
+let chordEls = new Map(), lineEls = new Map(), gripEls = new Map();
 
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 const button = (cls, text, fn) => { const b = el('button', cls, text); b.type = 'button'; b.onclick = fn; return b; };
@@ -59,7 +61,7 @@ function renderSongs() {
   if (!all.length) return;
   const ul = el('ul', 'songs');
   for (const s of all) {
-    const li = el('li'), open = button('open', null, () => openSong(s));
+    const li = el('li'), open = button('open', null, () => toNotes(s));
     open.append(el('b', null, s.title), el('span', null, s.song.artist));
     const del = button('del', null, () => {
       if (!confirm(tr`„${s.title}“ löschen? Das lässt sich nicht zurücknehmen.`)) return;
@@ -86,12 +88,16 @@ function take(texts) {
     $('pasteSay').textContent = texts[0]?.trim() ? tr('Darin sind keine Akkorde zu finden. Sie müssen über dem Text oder in eckigen Klammern stehen, zum Beispiel [Am].') : tr('Die Zwischenablage enthält keinen Text.');
     return;
   }
-  const { text, song, lines, kinds, doubts } = best;
-  const old = editing; editing = null;
-  openSong({
-    id: old?.id || crypto.randomUUID(), title: old?.title || song.title || firstWords(song) || tr('Ohne Titel'), raw: text, lines, kinds, doubts, given: {}, picks: {},
-    song: old ? keepBeats(old.song, song) : song, semitones: old?.semitones || 0, german: old?.german ?? song.german, bpm: old?.bpm || song.bpm || 90,
-  });
+  const entry = newEntry(best, editing), again = !!editing;
+  entry.title ||= tr('Ohne Titel');
+  editing = null;
+  // Ist nichts zu klären, geht es gleich zu den Klaviernoten; wer den Text ändert, will ihn sehen
+  if (again || entry.doubts.length || entry.song.guessed) openSong(entry); else toNotes(entry);
+}
+/** Dasselbe Lied als Klaviernoten im Notenpult */
+function toNotes(entry) {
+  try { saveSong(entry); } catch (e) { toast(said(e), true); openSong(entry); return; }
+  location.href = `index.html?lied=${encodeURIComponent(entry.id)}`;
 }
 $('raw').addEventListener('input', () => { $('btnTake').disabled = !$('raw').value.trim(); $('pasteSay').textContent = ''; });
 $('btnTake').onclick = () => take([$('raw').value]);
@@ -132,15 +138,37 @@ function draw() {
   title.onchange = () => { E.title = title.value.trim() || E.title; title.value = E.title; $('songName').textContent = E.title; keep(); };
   sheet.replaceChildren(title);
   if (E.song.artist) sheet.append(el('p', 'by', E.song.artist));
-  sheet.append(...checks());
+  const [ask, mend] = checks();
+  if (ask) sheet.append(ask);
+  sheet.append(legend());
   const unsure = new Set(E.doubts.map((d) => d.line));
   for (const s of E.song.sections) {
     if (s.name) sheet.append(el('p', 'part', s.times > 1 ? tr`${s.name}, ${s.times}-mal` : s.name));
     if (s.tab) sheet.append(el('p', 'note', tr('Hier steht eine Gitarren-Tabulatur, sie ist ausgeblendet.')));
     for (const l of s.lines) sheet.append(drawLine(l, unsure.has(l.from) || unsure.has(l.words)));
   }
+  sheet.append(mend);
   $('songName').textContent = E.title;
   side(); mark(false);
+}
+/** Jeder Griff einmal, in der Reihenfolge, in der die Akkorde kommen */
+function legend() {
+  const box = el('div', 'grips');
+  gripEls = new Map();
+  for (const { chord } of seq) {
+    const name = view.name(chord.name), grip = view.chord(chord.name);
+    if (gripEls.has(name) || !grip) continue;
+    const notes = handsOf(grip), b = button('grip', null, () => { hush(); wake().then(() => ring(notes)); });
+    b.append(el('b', null, name));
+    if (notes.length) {
+      const [low, ...rest] = notes.map((n) => noteName(n, E.german)), text = el('span');
+      text.append(el('i', null, low), ` ${rest.join(' ')}`);
+      b.append(keysOf(notes), text);
+      b.title = tr`Links ${low}, rechts ${rest.join(' ')}`;
+    } else b.append(el('span', null, tr('kein Akkord, Pause')));
+    gripEls.set(name, b); box.append(b);
+  }
+  return box;
 }
 function drawLine(l, unsure) {
   const row = el('div', 'ln');
@@ -184,9 +212,10 @@ function chordButton(line, chord) {
   return b;
 }
 
-/** Kasten über dem Lied: Unsicheres, und was weggelassen wurde */
+/** @returns {[Element|null, Element]} über dem Lied, was unsicher ist; darunter, was wegfiel und wie man nachbessert */
 function checks() {
-  const out = [], n = E.doubts.length;
+  const n = E.doubts.length;
+  let first = null;
   const ask = () => {
     const b = button('act', asking ? tr('Claude sortiert …') : tr('Mit Claude aufräumen'), askClaude);
     b.disabled = asking;
@@ -201,7 +230,7 @@ function checks() {
     if ((n && claude) || asking) acts.append(ask());
     if (n) acts.append(button('act soft', tr('Passt alles so'), () => { E.doubts = []; keep(); draw(); }));
     if (acts.children.length) box.append(acts);
-    out.push(box);
+    first = box;
   }
   const box = el('details', 'left'), list = el('ul'), k = E.song.skipped.length;
   box.append(el('summary', null, k === 0 ? tr('Text nachbessern') : k === 1 ? tr('Eine Zeile weggelassen, Text nachbessern') : tr`${k} Zeilen weggelassen, Text nachbessern`));
@@ -215,8 +244,7 @@ function checks() {
   if (claude && !n && !asking) acts.append(ask());
   if (k) box.append(list);
   box.append(acts);
-  out.push(box);
-  return out;
+  return [first, box];
 }
 /** Was wäre die Zeile, wenn sie zum Lied gehört? */
 function kindOf(i) {
@@ -267,9 +295,9 @@ function side() {
   $('runText').textContent = mode ? tr('Stopp') : tr('Loslaufen');
   $('btnRun').disabled = $('btnTap').disabled = !seq.length;
 }
-/** Stelle zeigen: im Blatt, groß in der Leiste, auf der Tastatur */
+/** Stelle zeigen: in der Zeile und bei den Griffen */
 function mark(scroll = true) {
-  const now = seq[at];
+  const now = seq[at], name = now && view.name(now.chord.name);
   $('sheet').classList.toggle('on', !!mode);
   let past = !!now;
   for (const [l, row] of lineEls) {
@@ -277,30 +305,29 @@ function mark(scroll = true) {
     row.classList.toggle('now', !!mode && l === now.line); row.classList.toggle('past', past);
   }
   for (const [c, b] of chordEls) b.classList.toggle('pick', c === now?.chord);
-  const chord = now && view.chord(now.chord.name), next = seq[at + 1];
-  $('chordNow').textContent = now ? view.name(now.chord.name) : '';
-  $('chordNext').textContent = !now ? '' : next ? tr`danach ${view.name(next.chord.name)}` : tr('letzter Akkord');
-  $('noChord').hidden = chord?.kind !== 'none';
+  for (const [n, b] of gripEls) b.classList.toggle('pick', !!mode && n === name);
+  $('lenLabel').textContent = now ? tr`Dauer ${name}` : tr('Dauer');
   $('valLen').textContent = !now ? '' : now.beats === 1 ? tr('1 Schlag') : tr`${now.beats} Schläge`;
-  drawKeys(chord);
   if (mode && scroll) {
     const host = $('blatt'), row = lineEls.get(now.line), y = Math.max(0, row.offsetTop - host.offsetTop - host.clientHeight * 0.3);
     if (Math.abs(host.scrollTop - y) > 8) host.scrollTop = y;
   }
 }
-function drawKeys(chord) {
-  const notes = chord ? chordNotes(chord) : [], tones = new Set(notes.map((n) => n.pc)), bass = notes.find((n) => n.role === 'bass') || notes[0];
-  const white = [], black = [];
+/** Eine Oktave von c' bis h': genau dort liegt die rechte Hand. Der Bass steht daneben als Buchstabe. */
+function keysOf(notes) {
+  const right = new Set(notes.filter((n) => n.hand === 'R').map((n) => n.midi % 12)), white = [], black = [];
+  const svg = document.createElementNS(NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 210 80'); svg.setAttribute('aria-hidden', 'true');
   let x = 0;
   for (let pc = 0; pc < 12; pc++) {
     const dark = [1, 3, 6, 8, 10].includes(pc), r = document.createElementNS(NS, 'rect');
-    const fill = pc === bass?.pc ? '#c9851c' : tones.has(pc) ? '#f2b54b' : dark ? '#0e0d0c' : '#f0ebdf';
-    for (const [k, v] of Object.entries(dark ? { x: x - 9, width: 18, height: 44 } : { x, width: 30, height: 74 })) r.setAttribute(k, v);
-    r.setAttribute('fill', fill); r.setAttribute('stroke', '#0e0d0c'); r.setAttribute('stroke-width', 2);
+    for (const [k, v] of Object.entries(dark ? { x: x - 9, y: 1, width: 18, height: 48 } : { x: x + 1, y: 1, width: 28, height: 78 })) r.setAttribute(k, v);
+    r.setAttribute('class', `${dark ? 'black' : 'white'}${right.has(pc) ? ' down' : ''}`);
     (dark ? black : white).push(r);
     if (!dark) x += 30;
   }
-  $('chordKeys').replaceChildren(...white, ...black);
+  svg.append(...white, ...black);
+  return svg;
 }
 
 // ---- Spielen ----
@@ -309,9 +336,12 @@ let ringTimer = 0;
 function hush() { clearTimeout(ringTimer); sounding.forEach((p) => synth.noteOff(p)); sounding = []; }
 function strike() {
   hush();
-  if (!sound || !seq[at]) return;
-  const chord = view.chord(seq[at].chord.name);
-  sounding = chord ? voicing(chord) : [];
+  const chord = seq[at] && view.chord(seq[at].chord.name);
+  if (chord) ring(handsOf(chord));
+}
+function ring(notes) {
+  if (!sound) return;
+  sounding = notes.map((n) => n.midi);
   sounding.forEach((p, i) => synth.noteOn(p, i ? 58 : 72));
   if (!mode) ringTimer = setTimeout(hush, 1800); // nur angetippt: ausklingen lassen
 }
@@ -368,7 +398,7 @@ $('btnSound').onclick = async () => {
   await wake();
   if (mode) strike();
 };
-const shift = (by) => { E.semitones = ((E.semitones + by + 17) % 12) - 5; keep(); draw(); strike(); };
+const shift = (by) => { E.semitones = turnKey(E.semitones, by); keep(); draw(); strike(); };
 $('btnDown').onclick = () => shift(-1);
 $('btnUp').onclick = () => shift(1);
 $('btnCapo').onclick = () => { E.semitones = E.semitones === E.song.capo ? 0 : E.song.capo; keep(); draw(); strike(); };
@@ -379,6 +409,7 @@ $('btnSpelling').onclick = () => { E.german = !E.german; keep(); draw(); };
 const stretch = (by) => { const s = seq[at]; if (!s) return; setBeats(E.song, s.line, s.chord, nextLength(s.beats, by)); keep(); draw(); };
 $('btnShorter').onclick = () => stretch(-1);
 $('btnLonger').onclick = () => stretch(1);
+$('btnNotes').onclick = () => { stop(); toNotes(E); };
 $('btnOther').onclick = () => { editing = null; showPaste(); };
 
 addEventListener('keydown', (e) => {
@@ -399,7 +430,6 @@ addEventListener('keydown', (e) => {
 
 fetch('/api/status', { headers: { 'X-Leggio': '1' } }).then((r) => (r.ok ? r.json() : null)).then((s) => { claude = !!s?.claude?.configured; if (claude && E) draw(); }).catch(() => { /* ohne Server geht alles bis auf Claude */ });
 
-const wanted = new URLSearchParams(location.search).get('lied'), handed = takePaste();
-const known = wanted && loadSongs().find((s) => s.id === wanted);
+const handed = takePaste(), known = findSong(new URLSearchParams(location.search).get('lied'));
 history.replaceState(null, '', location.pathname);
 if (known) openSong(known); else { showPaste(); if (handed) take(handed); }

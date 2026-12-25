@@ -82,7 +82,7 @@ kbd { margin-left: auto; font: inherit; font-size: 13px; color: var(--muted); }
 /* Was es gerade nicht gibt */
 body[data-view="empty"] .piece-only, body:not([data-view="empty"]) .home-only,
 body:not([data-view="pdf"]) .pdf-only, body:not([data-view="xml"]) .xml-only,
-body:not(.has-score) .score-only, body.has-score .no-score,
+body:not(.has-score) .score-only, body.has-score .no-score, body:not(.has-song) .song-only,
 body:not([data-activity="play"]) .play-only, body:not([data-activity="practice"]) .practice-only,
 body:not(.has-tablet) .host-only,                 /* nur mit Node-Server */
 body.tablet :is(.laptop-only, .host-side) { display: none !important; }  /* Dateien, Eingabe und Seitenanfänge gehören dem Laptop */
@@ -200,7 +200,7 @@ body:is([data-follow="lost"], [data-follow="offline"]) :is(#stateText, #nowState
 .deck { display: none; flex: none; flex-direction: column; gap: 2px; }
 body[data-deck="home"] .deck[data-for="home"], body[data-deck="listen"] .deck[data-for="listen"], body[data-deck="write"] .deck[data-for="write"],
 body[data-deck="jump"] .deck[data-for="jump"], body[data-deck="tempo"] .deck[data-for="tempo"], body[data-deck="view"] .deck[data-for="view"],
-body[data-deck="chords"] .deck[data-for="chords"], body[data-deck="here"] .deck[data-for="here"], body[data-deck="range"] .deck[data-for="range"] { display: flex; }
+body[data-deck="chords"] .deck[data-for="chords"], body[data-deck="song"] .deck[data-for="song"], body[data-deck="here"] .deck[data-for="here"], body[data-deck="range"] .deck[data-for="range"] { display: flex; }
 .back { padding: 4px 4px; font-weight: 600; gap: 6px; }
 .big { display: block; width: 100%; padding: 2px 0 8px; border: 0; background: transparent; text-align: center; font: 400 44px/1.1 var(--serif); font-variant-numeric: lining-nums; }
 .pad .key { font-size: 19px; }

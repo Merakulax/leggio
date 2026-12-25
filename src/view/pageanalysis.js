@@ -4,6 +4,7 @@
 // damit man währenddessen schon wischen und schreiben kann.
 
 import { marked } from '../i18n.js';
+import { scaleMarks } from '../score/rowbows.js';
 import { createAnalysis } from './analysis.js';
 
 const ANALYSIS_WIDTH = 1800; // wie beim Einlesen: dafür sind die Schwellen der Erkennung ausgelegt
@@ -54,6 +55,31 @@ export async function analyzePdfLayout(pdf, xmlText, opts = {}) {
     }
     if (opts.isCancelled?.()) return null;
     return await analysis.call('layout', [xmlText, opts.scoreKey || '']);
+  } finally {
+    analysis.close();
+  }
+}
+
+/**
+ * Schnittstellen für die Ansicht „Zeilen“: wo die Köpfe der alten Zeilen enden und was davor gehört.
+ * @param {object} pdf  geöffnete PDF
+ * @param {string} xmlText
+ * @param {import('../score/layout.js').MeasureLayout} layout
+ * @param {{isCancelled?:()=>boolean, beforePage?:()=>Promise<void>}} [opts]
+ * @returns {Promise<import('../score/rowcut.js').RowCut|null>}
+ */
+export async function analyzeRowCut(pdf, xmlText, layout, opts = {}) {
+  const analysis = openAnalysis();
+  try {
+    await analysis.call('cutStart', [layout, xmlText]);
+    for (const p of new Set(layout.systems.map((s) => s.page))) {
+      await opts.beforePage?.();
+      if (opts.isCancelled?.()) return null;
+      const scale = ANALYSIS_WIDTH / pdf.sizes[p - 1].w, marks = scaleMarks(await pdf.marks(p), scale);
+      const bitmap = await pdf.render(p, scale, marks.filter((g) => g.type === 'curve').map((g) => g.op)); // Bögen stören beim Suchen
+      await analysis.call('cutPage', [p, bitmap, marks], [bitmap]);
+    }
+    return opts.isCancelled?.() ? null : await analysis.call('cutEnd', []);
   } finally {
     analysis.close();
   }
