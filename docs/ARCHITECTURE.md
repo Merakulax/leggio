@@ -24,6 +24,7 @@ Follower kennt nur `NoteEvent`s und weiß über `source`/`confidence`, wie sehr 
 | `src/input/audio.js` | Mikrofon → AudioNoteDetector → NoteEvents | Pipeline |
 | `src/input/detector.js` | `AudioNoteDetector`, rein rechnend, in Node testbar | Pipeline |
 | `src/input/simulator.js` | spielt ein Score-Modell als NoteEvents ab (Tempo, Fehler) | Pipeline |
+| `src/score/dynamics.js` | Laut und leise, Akzente, Staccato, Pedal für den Simulator | Following |
 | `src/score/swing.js` | Swing: Angaben lesen, Zeitachse für den Simulator | Following |
 | `src/score/tempomap.js` | Tempowechsel und Fermaten → Zeitachse für den Simulator | Following |
 | `src/score/passes.js` | Durchgänge eines Takts, Ablauf ohne Wiederholungen | Following |
@@ -80,13 +81,18 @@ injizierten Parser, damit er in Node läuft.
   events: [                 // Anschlagsgruppen (alle Töne, die gleichzeitig angeschlagen werden), geschrieben
     { id, measureIndex, beatInMeasure, writtenBeat, pitches: [60, 64, 67],
       lens: [1, 1, 3],     // Länge je Ton in Vierteln, Haltebögen zusammengezählt; nur fürs Abspielen
-      graces: [[61]] }     // Vorschläge davor, je Eintrag ein Akkord; fehlt ohne Vorschlag
+      graces: [[61]],      // Vorschläge davor, je Eintrag ein Akkord; fehlt ohne Vorschlag
+      lines: ['0/1', …],   // je Ton Stimme/Notenzeile
+      touch: [null, { accent, share }, …] } // je Ton Akzent und Staccato; fehlt ohne
   ],
   performance: [            // gespielte Reihenfolge, Wiederholungen/Volta/D.C. aufgefaltet
     { eventId, perfBeat, measureIndex }
   ],
   tempoMarks: [             // Tempowechsel und Fermaten am notierten Ort, siehe tempomap.js
     { measureIndex, beat, kind: 'bpm' | 'ramp' | 'step' | 'reset' | 'first' | 'hold' | 'section', … }
+  ],
+  dynamicMarks: [           // p, f, Gabeln, cresc., Pedal am notierten Ort, siehe dynamics.js
+    { measureIndex, beat, part, staff, level? | accent? | way? | kind: 'pedal', until? }
   ],
   swingMarks: [             // „Swing“, „Straight“, <swing> am notierten Ort, siehe swing.js
     { measureIndex, beat, style: 'straight' | 'eighth' | '16th', ratio? }
@@ -116,6 +122,20 @@ andere Stimmen weiterspielen. Vorschläge (`events[].graces`) klingen je 90 ms k
 
 Der Follower benutzt die Tempoerwartung bewusst nicht: Gemessen an 14 Trainingsstücken (rund 4185 simulierte Minuten je Spieler) brachte
 die Erwartung nichts Messbares; in einem härteren Test blätterte er für Spieler, die die Zeichen übergehen, ungenauer.
+
+### Laut und leise (`src/score/dynamics.js`)
+
+`dynamicsOf(score)` gibt `null` (nichts notiert) oder `{ velocity, share, held }` je Ton: Anschlagstärke, klingender Anteil, Länge samt Pedal.
+
+| Zeichen | Regel (Richtwerte) |
+|---|---|
+| ppp, pp, p, mp, mf, f, ff, fff | 28, 40, 52, 66, 80, 96, 110, 120; ohne Zeichen 80 |
+| Gabel, cresc., dim. | gleichmäßig zum folgenden Zeichen, sonst eine Stufe (15), zusammen höchstens 30 vom letzten Zeichen weg |
+| sf, Akzent, marcato | nur dieser Anschlag, 24, 14, 22 stärker; fp: f, danach p |
+| Staccato, Portato, Staccatissimo | 50, 75, 30 % der Länge |
+| zwei Notenzeilen | ein Zeichen gilt für beide, zwei an derselben Stelle je für ihre |
+
+Anschlagzeiten ändern sich nicht, der Follower merkt also nichts davon. `flat: true` schaltet alles ab.
 
 ### Swing (`src/score/swing.js`)
 
