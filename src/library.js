@@ -119,7 +119,7 @@ function icon(name) {
   return svg;
 }
 
-const DROP_AT = 6; // an dieser Stelle steht die Karte „Noten hier hineinziehen“, sonst rutschte sie bei vielen Stücken aus dem Bild
+const DROP_AT = 6; // an dieser Stelle stehen die Karten zum Hineinziehen und Einfügen, sonst rutschten sie bei vielen Stücken aus dem Bild
 let shown = '';
 
 /**
@@ -132,7 +132,7 @@ let shown = '';
  * @param {(hash:string) => Promise<object>} [h.getStored]
  * @param {(piece:object) => void} [h.remove]         Stück löschen (nur, wenn im Browser etwas dazu liegt)
  * @param {(piece:object) => boolean} [h.removable]
- * @param {HTMLElement} h.drop                        Karte zum Hineinziehen
+ * @param {HTMLElement[]} h.add                       Karten zum Hineinziehen und Einfügen
  * @param {HTMLElement} h.info                        Zeile unter den Tasten des Pults
  */
 export async function renderLibrary(host, h) {
@@ -146,7 +146,7 @@ export async function renderLibrary(host, h) {
   shown = state;
   watch.disconnect();
   const cards = pieces.map((p, i) => card(p, h, i === 0 && p.at > 0));
-  cards.splice(Math.min(DROP_AT, cards.length), 0, h.drop);
+  cards.splice(Math.min(DROP_AT, cards.length), 0, ...h.add);
   host.replaceChildren(...cards);
 }
 

@@ -31,6 +31,8 @@ Follower kennt nur `NoteEvent`s und weiß über `source`/`confidence`, wie sehr 
 | `src/omr/*` | Werkstatt: Notenlinien-/Taktstrich-Erkennung, Takt↔Seite, Overlay, Pixel-Abgleich, Edits, IndexedDB | Import |
 | `einlesen.html`, `werkstatt.css` | Werkstatt-Oberfläche (Details: `docs/WERKSTATT.md`) | Import |
 | `tools/api.mjs`, `tools/audiveris.mjs`, `tools/prompts.mjs` | lokale API: Audiveris-Jobs, Claude-Prüfung/-Abschrift, Konfiguration | Import |
+| `src/score/chords.js` | ein Akkord als Daten: lesen, transponieren, benennen (B oder H), Töne mit Rolle, Lage auf der Tastatur; ohne DOM | alle |
+| `src/chords/*`, `akkorde.html`, `akkorde.css` | kopierter Liedtext mit Akkorden: Zeilen sortieren (`sheet.js`), Längen und Tonart (`song.js`), Ablage im Browser (`store.js`), Seite (`page.js`) | UI |
 | `src/follow/follower.js` | `ScoreFollower` | Following |
 | `src/turn/pageturner.js` | Blätterlogik (Seiten-Mapping, Vorlauf, Halten bei Unsicherheit) | Following |
 | `src/view/*` | PDF-Ansicht (pdf.js), MusicXML-Ansicht (OSMD), Layout | UI |
@@ -235,3 +237,13 @@ Ziel: Der Hauptthread bleibt frei, solange jemand wischt, schreibt oder spielt.
   seine Tasten unsichtbar, der Platz bleibt frei. Nur die Schublade „Zuhören“ macht `#stage` schmaler, solange sie offen ist.
 - **Kein secure context voraussetzen:** Das Tablet lädt die Seite über `http://192.168…`. Dort fehlen u. a.
   `getCoalescedEvents`, `crypto.randomUUID` und Wake Lock.
+
+## Liedtext mit Akkorden
+
+- Eine kopierte Songseite wird zuerst nach festen Regeln sortiert: `labelLines` gibt jeder Zeile eine Art (Akkorde, Text, Abschnitt,
+  Tabulatur, weg …), `buildSong` baut daraus das Lied. Zweifelhafte Zeilen bleiben sichtbar und gestreift stehen.
+- Claude (Haiku, `POST /api/song`) wird nur auf Knopfdruck gefragt und liefert nur Zeilenarten, nie Text. Der Liedtext stammt also
+  immer aus der Zwischenablage.
+- Lieder liegen im `localStorage` des Browsers, nicht im Noten-Ordner und nicht im Repo. Tests nutzen nur selbst geschriebene Texte.
+- Keine Anbindung an eine Songseite und kein automatisches Abrufen: Leggio sieht nur, was eingefügt wurde.
+- `N.C.` („kein Akkord“) ist ein Akkord ohne Töne: Er hat eine Länge, die Begleitung schweigt.

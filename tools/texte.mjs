@@ -16,7 +16,7 @@ import { ORTE } from '../src/ui/wo.js';
 const ROOT = new URL('../', import.meta.url);
 const read = (path) => readFileSync(new URL(path, ROOT), 'utf8');
 
-export const PAGES = ['index.html', 'einlesen.html'];
+export const PAGES = ['index.html', 'einlesen.html', 'akkorde.html'];
 /** Server-Teile, deren Meldungen in der Oberfläche landen. */
 const SERVER = ['tools/api.mjs', 'tools/audiveris.mjs', 'tools/library.mjs', 'tools/tablet.mjs', 'tools/netz.mjs', 'tools/prescan.mjs', 'tools/prompts.mjs'];
 /** Hier wird nichts angezeigt: Wörterbuch, Fehler für Entwickler, deutsche Tempowörter zum Erkennen. */

@@ -38,6 +38,7 @@ export const ORTE = [
   ]],
   ['Noten', [
     ['Datei öffnen', 'Regal, oder ins Fenster ziehen', 'O', 'open', 'host', 'pdf musicxml midi laden'],
+    ['Liedtext mit Akkorden einfügen', 'Regal, Karte „Liedtext mit Akkorden“, oder Text einfügen', 'Strg+V', 'chords', 'host', 'akkorde songtext lied chords tabs transponieren kapo kapodaster mitlaufen kopieren gitarre'],
     ['Stück löschen', 'Regal, Papierkorb auf der Karte', '', '', 'host', 'entfernen weg neu laden'],
     ['Zurück ins Regal', 'oben links im Pult', '', 'close', 'piece host', 'schließen startseite anderes stück'],
     ['Noten einlesen', 'Haupttaste, wenn nur das Bild da ist', '', 'read', 'pdf host', 'erkennen omr audiveris homr'],
