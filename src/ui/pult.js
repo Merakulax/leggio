@@ -1,5 +1,6 @@
 /**
- * Leggio – das Pult: die eine Leiste mit allen Tasten, dazu die Schublade „Zuhören“ und die Seite „Mehr“.
+ * Leggio – das Pult: die eine Leiste mit allen Tasten, dazu die Schublade „Zuhören“ und die beiden Seiten hinter Titel
+ * und Zahnrad (#more).
  *
  * Entscheidet nur, was gerade zu sehen ist, und schreibt es in Attribute am <body>; styles.css blendet danach ein und
  * aus. Was die Tasten bewirken, steht in app.js.
@@ -33,7 +34,7 @@ export function createPult(app) {
       : body.dataset.view === 'pdf' && !body.classList.contains('tablet') ? 'read' : '';
     for (const [name, id] of Object.entries(DECKS)) press(id, deck === name && !more);
     press('btnListenSetup', drawer);
-    press('btnTitle', more === 'piece'); press('btnApp', more === 'app');
+    press('btnTitle', more === 'piece'); press('btnApp', more === 'app' || more === 'where');
     $('#backText').textContent = empty ? 'Zum Regal' : 'Zu den Noten';
     $('#listenPanel').hidden = !drawer;
     body.classList.toggle('drawer-open', drawer);
@@ -96,8 +97,8 @@ export function createPult(app) {
   $('#btnView').onclick = () => toggle('view');
   $('#btnListenSetup').onclick = () => openDrawer(!drawer);
   $('#btnTitle').onclick = () => (more === 'piece' ? closeMore() : openMore('piece'));
-  $('#btnApp').onclick = () => (more === 'app' ? closeMore() : openMore('app'));
-  $('#btnBack').onclick = closeMore;
+  $('#btnApp').onclick = () => (more && more !== 'piece' ? closeMore() : openMore('app'));
+  $('#btnBack').onclick = $('#btnMoreClose').onclick = closeMore;
   for (const b of document.querySelectorAll('.more-tabs [data-part]')) b.onclick = () => openMore(b.dataset.part);
   for (const b of document.querySelectorAll('[data-back]')) b.onclick = () => show(null);
   for (const b of document.querySelectorAll('[data-close]')) b.onclick = () => openDrawer(false);
@@ -108,7 +109,7 @@ export function createPult(app) {
     get deck() { return deck; },
     get drawer() { return drawer; },
     get more() { return more; },
-    /** Zu einem Abschnitt der Seite „Mehr“ springen und ihn kurz zeigen. */
+    /** Zu einem Abschnitt der beiden Seiten springen und ihn kurz zeigen. */
     topic(part, name) {
       openMore(part);
       const sec = document.querySelector(`#more section[data-topic="${name}"]`);

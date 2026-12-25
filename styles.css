@@ -165,7 +165,10 @@ select option { background: var(--key); }
   overflow: hidden auto; scrollbar-width: none;
 }
 .pult::-webkit-scrollbar { display: none; }
-.p-head { flex: none; display: flex; align-items: center; min-height: 44px; }
+.p-head { flex: none; display: flex; flex-wrap: wrap; align-items: center; min-height: 44px; }
+/* Am Laptop steht oben der Weg zurück ins Regal, der Titel bekommt die Zeile darunter */
+.to-shelf { flex: 1; gap: 4px; padding: 4px 6px; color: var(--muted); font-weight: 600; }
+body:not(.tablet) .title { order: 1; flex: 1 0 100%; }
 .title { flex: 1; width: auto; gap: 4px; padding: 4px 2px 4px 10px; font: 400 21px/1.12 var(--serif); }
 .title > span { min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
 .brand { flex: 1; padding-left: 10px; font: 400 30px/40px var(--serif); }
@@ -197,9 +200,8 @@ body:is([data-follow="lost"], [data-follow="offline"]) :is(#stateText, #nowState
 .deck { display: none; flex: none; flex-direction: column; gap: 2px; }
 body[data-deck="home"] .deck[data-for="home"], body[data-deck="listen"] .deck[data-for="listen"], body[data-deck="write"] .deck[data-for="write"],
 body[data-deck="jump"] .deck[data-for="jump"], body[data-deck="tempo"] .deck[data-for="tempo"], body[data-deck="view"] .deck[data-for="view"],
-body[data-deck="here"] .deck[data-for="here"], body[data-deck="range"] .deck[data-for="range"], body[data-deck="more"] .deck[data-for="more"] { display: flex; }
+body[data-deck="here"] .deck[data-for="here"], body[data-deck="range"] .deck[data-for="range"] { display: flex; }
 .back { padding: 4px 4px; font-weight: 600; gap: 6px; }
-.deck .demo.say { margin-top: 12px; }
 .big { display: block; width: 100%; padding: 2px 0 8px; border: 0; background: transparent; text-align: center; font: 400 44px/1.1 var(--serif); font-variant-numeric: lining-nums; }
 .pad .key { font-size: 19px; }
 .pad .go { font-size: 15px; font-weight: 700; }
@@ -208,7 +210,7 @@ body[data-deck="here"] .deck[data-for="here"], body[data-deck="range"] .deck[dat
 .deck[data-for="view"] { gap: 8px; }
 .slower .cell { background: transparent; color: var(--muted); font-size: 14px; }
 
-/* Schreiben */
+/* Eintragen */
 .deck[data-for="write"] { gap: 8px; }
 .only-tall { display: none; }
 .fingers, .stamps, .pens, .deck[data-for="write"] [data-say] { display: none; }
@@ -260,8 +262,8 @@ body.listening .meter { display: block; }
 
 /* Schmale Leiste */
 @media (max-width: 1499px) and (max-aspect-ratio: 7/4), (max-width: 1099px) {
-  .title { font-size: 17px; padding-left: 8px; }
-  .title .i { display: none; }
+  .title { font-size: 18px; padding-left: 8px; }
+  body.tablet .title .i { display: none; }
   .deck .key { font-stretch: 84%; }
   .deck .key.two > span { white-space: nowrap; }
   .now { min-width: 70px; padding-left: 8px; }
@@ -304,8 +306,11 @@ body.listening .meter { display: block; }
     align-content: space-between; column-gap: 2px; overflow: hidden;
   }
   .key { border-radius: 2px 2px 6px 6px; }
-  .p-head { grid-area: head; min-height: 0; max-width: 200px; }
+  .p-head { grid-area: head; flex-wrap: nowrap; min-height: 0; max-width: 200px; }
   .title { font-size: 19px; padding-left: 8px; }
+  body:not(.tablet) .title { order: 0; flex: 1; }
+  body:not(.tablet) .title .i, .to-shelf span { display: none; }
+  .to-shelf { flex: none; width: 44px; min-height: 62px; }
   .key.icon { width: 44px; }
   .p-now { grid-area: now; margin: 0; display: flex; }
   .now { height: 62px; min-width: 74px; padding: 6px 8px 2px; }
@@ -331,7 +336,6 @@ body.listening .meter { display: block; }
   .deck .stack { flex: none; flex-direction: row; }
   .deck .stack > .key, .deck .stack .split .key:first-child { width: auto; }
   .deck .stack .g3 { flex: none; width: 146px; }
-  .deck .g2.demo { flex: none; width: 190px; }
   .deck .back { flex: none; padding: 4px 12px 4px 4px; white-space: nowrap; }
   .step { flex: none; grid-template-columns: 46px 66px 46px; }
   .big { flex: none; width: 96px; padding: 0; align-self: center; font-size: 34px; }
@@ -383,7 +387,7 @@ body.chrome-hidden { cursor: none; }
   touch-action: pan-x pan-y; /* wischen und scrollen macht der Browser, Zoom machen wir (gestures.js) */
 }
 body[data-view="empty"] #stage { display: none; }
-/* Beim Schreiben: blauer Rahmen, nur Zustand, verdeckt nichts und nimmt nichts an */
+/* Beim Eintragen: blauer Rahmen, nur Zustand, verdeckt nichts und nimmt nichts an */
 .writing-frame { display: none; position: fixed; z-index: 12; left: calc(var(--pult-w) + var(--drawer)); top: 0; right: 0; bottom: var(--pult-h); box-shadow: inset 0 0 0 3px var(--frame); pointer-events: none; }
 body[data-activity="write"]:not([data-view="empty"]) .writing-frame { display: block; }
 
@@ -456,7 +460,7 @@ body.no-highlight .hl-layer { display: none; }
 .range-mark.from span { left: 0; border-radius: 0 0 4px 0; transform: translateY(100%); }
 .range-mark.to span { right: 0; border-radius: 0 0 0 4px; transform: translateY(100%); }
 
-/* ---------- Geschriebenes: immer in Tinte ---------- */
+/* ---------- Eintragungen: immer in Tinte ---------- */
 /* Größen: --annot-scale = 1 heißt Linienabstand 8 px. Fingersätze sind so groß wie gedruckte
    (gut 1½ Linienabstände), Notizen klein wie Bleistiftnotizen. */
 .annot {
@@ -581,9 +585,15 @@ body.drawer-open { --drawer: 424px; }
   body.drawer-open { --drawer: 0px; }
 }
 
-/* ---------- Seite „Mehr“ ---------- */
+/* ---------- Die Seiten „dieses Stück“ (hinter dem Titel) und „Leggio einstellen“ (hinter dem Zahnrad) ---------- */
 .more { position: fixed; z-index: 19; left: var(--pult-w); top: 0; right: 0; bottom: var(--pult-h); background: var(--bg); overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
-.more-in { display: grid; grid-template-columns: repeat(3, minmax(0, 480px)); gap: 0 44px; padding: 20px 32px 40px 20px; }
+.more-close { position: fixed; z-index: 2; top: 10px; right: 14px; min-height: 44px; }
+.more-in { display: grid; grid-template-columns: repeat(2, minmax(0, 480px)); gap: 0 44px; padding: 20px 64px 40px 20px; }
+.more[data-part="piece"] .col:not([data-part="piece"]), .more:not([data-part="piece"]) .col[data-part="piece"] { display: none; }
+/* Dieses Stück: die Abschnitte fließen in so viele Spalten, wie hinpassen */
+.col[data-part="piece"] { grid-column: 1 / -1; columns: 2 340px; column-gap: 44px; }
+.col[data-part="piece"] > :is(h2, .sub) { column-span: all; }
+.col[data-part="piece"] > section { break-inside: avoid; }
 .more-tabs { display: none; }
 .col h2 { font: 400 32px/1.15 var(--serif); }
 .col .sub { min-height: 24px; margin-top: 4px; font-size: 14px; color: var(--muted); }
@@ -620,11 +630,11 @@ body.drawer-open { --drawer: 424px; }
 .where-row kbd { justify-self: end; margin: 0; font-size: 14px; color: var(--text); }
 .where-row.still { cursor: default; }
 .where-row.still:hover { background: none; }
-@media (max-width: 1240px) {
-  .more-tabs { position: sticky; top: 0; z-index: 1; display: flex; gap: 2px; padding: 10px 20px; background: var(--bg); }
-  body[data-view="empty"] .more-tabs [data-part="piece"] { display: none; }
-  .more-in { grid-template-columns: minmax(0, 620px); padding-top: 4px; }
-  .more[data-part="piece"] .col:not([data-part="piece"]), .more[data-part="app"] .col:not([data-part="app"]), .more[data-part="where"] .col:not([data-part="where"]) { display: none; }
+@media (max-width: 1080px) {
+  .more-tabs { position: sticky; top: 0; z-index: 1; display: flex; gap: 2px; padding: 10px 64px 10px 20px; background: var(--bg); }
+  .more[data-part="piece"] .more-tabs { display: none; }
+  .more:not([data-part="piece"]) .more-in { grid-template-columns: minmax(0, 620px); padding-top: 4px; }
+  .more[data-part="app"] .col[data-part="where"], .more[data-part="where"] .col[data-part="app"] { display: none; }
 }
 @media (pointer: coarse) { .where-row { grid-template-columns: minmax(0, 1fr) fit-content(52%); min-height: 44px; } }
 

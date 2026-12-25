@@ -91,7 +91,7 @@ const S = {
   debug: false,
   lastClick: null,       // Fehlersuche: letzter Klick „Hier bin ich“
 };
-const WRITING = new Set(['finger', 'text', 'ink', 'erase', 'select']); // Werkzeuge, mit denen man „Schreiben“ tut
+const WRITING = new Set(['finger', 'text', 'ink', 'erase', 'select']); // Werkzeuge, mit denen man etwas einträgt
 // Tablet im Heimnetz (src/remote/): Auf dem Laptop meldet `host` Stück und Position, auf dem Tablet kommt
 // beides von dort. Je Gerät gibt es nur eines von beiden.
 const TABLET = isTablet();
@@ -230,10 +230,10 @@ function parseScore(text, name) {
 }
 
 /**
- * @param {{pdf?, xml?, xmlKeep?, pageMapDefault?, remote?}} p  Dateien als {name, bytes, kind};
- *   remote: Annotationsdokument vom Laptop (nur auf dem Tablet), Dateien bringen dann ihren Hash mit
+ * @param {{pdf?, xml?, xmlKeep?, pageMapDefault?, demo?, remote?}} p  Dateien als {name, bytes, kind};
+ *   demo: welches Demostück (src/library.js), remote: Annotationsdokument vom Laptop (nur auf dem Tablet), Dateien bringen dann ihren Hash mit
  */
-async function loadScore({ pdf, xml, xmlKeep = false, pageMapDefault = null, remote = null }) {
+async function loadScore({ pdf, xml, xmlKeep = false, pageMapDefault = null, demo, remote = null }) {
   const token = (S.pending = {});
   body.classList.add('loading');
   stopListening();
@@ -247,7 +247,7 @@ async function loadScore({ pdf, xml, xmlKeep = false, pageMapDefault = null, rem
     }
     const pdfFile = pdf ? { name: pdf.name, hash: pdf.hash || await hashBytes(pdf.bytes) } : null;
     const libPath = (pdf || xml)?.libPath || null;
-    if (!remote && (pdfFile || xml)) libMod?.rememberRecent({ name: (pdf || xml).name, hash: pdfFile?.hash, libPath: libPath || undefined, kind: pdf ? 'pdf' : 'xml' });
+    if (!remote && (pdfFile || xml)) libMod?.rememberRecent({ name: (pdf || xml).name, hash: pdfFile?.hash, libPath: libPath || undefined, demo, kind: pdf ? 'pdf' : 'xml' });
     if (token !== S.pending) return;
 
     destroyView();
@@ -358,11 +358,11 @@ const DEMO = { xml: 'samples/demo-minuet.musicxml', pdf: 'samples/demo-minuet.pd
 async function loadDemo(withPdf = false) {
   try {
     const xml = await fetchItem(DEMO.xml);
-    if (!withPdf) return loadScore({ xml });
+    if (!withPdf) return loadScore({ xml, demo: 'xml' });
     const pdf = await fetchItem(DEMO.pdf);
     let pm = null;
     try { const r = await fetch(DEMO.pagemap); if (r.ok) { const j = await r.json(); pm = Array.isArray(j) ? j : j.pageMap; } } catch { /* optional */ }
-    return loadScore({ pdf, xml, pageMapDefault: pm });
+    return loadScore({ pdf, xml, pageMapDefault: pm, demo: 'pdf' });
   } catch (e) {
     toast(`Demo konnte nicht geladen werden (${e.message}). Läuft Leggio über start.bat?`, { error: true, ms: 6000 });
   }
@@ -390,6 +390,7 @@ function showEmpty() {
   pult.close();
   pult.sync();
   document.title = 'Leggio';
+  $('#empty').scrollTop = 0; // das eben geschlossene Stück steht vorn
   refreshLibrary();
   host?.publish();
 }
@@ -398,7 +399,7 @@ function showEmpty() {
 
 /**
  * Ein Stück aus dem Regal öffnen; jeder Weg vom Regal zu den Noten geht hier durch.
- * @param {{path?:string, score?:string, stored?:string, name:string}} p  aus dem Noten-Ordner oder dem Browser
+ * @param {{path?:string, score?:string, stored?:string, demo?:string, name:string}} p  aus dem Noten-Ordner, dem Browser oder die Demo
  * @param {string} [act]  womit es losgeht: play | practice
  */
 async function openPiece(p, act) {
@@ -407,7 +408,8 @@ async function openPiece(p, act) {
       const files = [await libMod.fetchLibraryFile(p.path)];
       if (p.score) files.push(await libMod.fetchLibraryFile(p.score));
       await openFiles(files, { libPath: p.path });
-    } else {
+    } else if (p.demo) await loadDemo(p.demo === 'pdf');
+    else {
       const e = await omrStore?.getEntry(p.stored);
       if (!e?.pdf) throw new Error('nicht mehr gespeichert');
       await loadScore({ pdf: { kind: 'pdf', name: e.name, bytes: new Uint8Array(await e.pdf.arrayBuffer()) } });
@@ -442,7 +444,7 @@ async function openStudio() {
 
 function updateTitle() {
   const t = S.score?.title || (S.files.pdf || S.files.xml)?.name?.replace(/\.[^.]+$/, '') || '–';
-  $('#pieceTitle').textContent = t;
+  $('#pieceTitle').textContent = $('#pieceName').textContent = t;
   document.title = `${t} – Leggio`;
   body.classList.toggle('has-score', !!S.score);
   const n = S.score?.measures.length;
@@ -1729,7 +1731,7 @@ $('#btnRangePage').onclick = () => { const v = visibleMeasures(); setTool('none'
 
 const HELPERS = new Set(['erase', 'select']); // gehören zum Werkzeug, von dem aus man sie einschaltet
 let toolBefore = 'finger'; // dorthin kehrt der Radierer zurück
-let lastTool = 'finger';   // damit beginnt „Schreiben“
+let lastTool = 'finger';   // damit beginnt „Eintragen“
 const TOOL_NAME = { finger: 'Fingersatz', text: 'Notiz', ink: 'Stift', select: 'Auswählen', erase: 'Radieren' };
 
 function setTool(tool) {
@@ -1866,8 +1868,6 @@ $$('#stampPalette .stamp').forEach((b) => b.addEventListener('click', () => { se
 }
 
 $('#btnOpenEmpty').onclick = () => openDialog();
-$('#btnDemo').onclick = () => loadDemo(false);
-$('#btnDemoPdf').onclick = () => loadDemo(true);
 $('#btnPrev').onclick = () => manualTurn(-1);
 $('#btnNext').onclick = () => manualTurn(1);
 $('#btnListen').onclick = () => toggleListening();
@@ -1995,11 +1995,11 @@ $('#btnExport').onclick = () => exportAnnotations();
 $('#btnImport').onclick = () => { $('#importInput').value = ''; $('#importInput').click(); };
 $('#btnClear').onclick = () => {
   const n = S.doc?.items.length;
-  if (!n) { toast('Hier ist noch nichts geschrieben.'); return; }
+  if (!n) { toast('Hier ist noch nichts eingetragen.'); return; }
   $('#clearText').textContent = n === 1 ? 'Den einen Eintrag löschen?' : `Alle ${n} Einträge löschen?`;
   $('#clearAsk').hidden = false;
 };
-$('#btnClearYes').onclick = () => { $('#clearAsk').hidden = true; annots.clearAll(); toast('Gelöscht. Unter „Schreiben“ lässt es sich rückgängig machen.'); };
+$('#btnClearYes').onclick = () => { $('#clearAsk').hidden = true; annots.clearAll(); toast('Gelöscht. Unter „Eintragen“ lässt es sich rückgängig machen.'); };
 $('#btnClearNo').onclick = () => { $('#clearAsk').hidden = true; };
 $('#btnPmLayout').onclick = () => {
   if (S.kind !== 'pdf' || !S.layout) return;
@@ -2232,7 +2232,6 @@ if (!TABLET) refreshDevices();
 updateStatus();
 if (!TABLET) navigator.mediaDevices?.addEventListener?.('devicechange', () => refreshDevices());
 // PDF-Demo anbieten, wenn vorhanden (HEAD-Anfrage, still)
-if (!TABLET) fetch(DEMO.pdf, { method: 'HEAD' }).then((r) => { if (r.ok) $('#btnDemoPdf').hidden = false; }).catch(() => {});
 
 // Aus der Werkstatt kommend: PDF + geprüfte Noten aus IndexedDB öffnen
 {

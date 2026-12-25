@@ -19,7 +19,7 @@ export function loadRecent() {
 export function rememberRecent(entry) {
   if (!entry?.name) return;
   // Gleiches Stück = gleicher Ordnerpfad oder gleiche PDF (Hash); einen bekannten Ordnerpfad behalten
-  const same = (e) => (entry.libPath && e.libPath === entry.libPath) || (entry.hash && e.hash === entry.hash) || (!entry.libPath && !entry.hash && e.name === entry.name);
+  const same = (e) => (entry.demo ? e.demo === entry.demo : entry.libPath && e.libPath === entry.libPath) || (entry.hash && e.hash === entry.hash) || (!entry.libPath && !entry.hash && e.name === entry.name);
   const all = loadRecent();
   const old = all.find(same);
   const list = all.filter((e) => !same(e));
@@ -67,9 +67,15 @@ const when = (t) => {
   return d.toLocaleDateString('de-DE', { day: 'numeric', month: 'long' });
 };
 
+/** Die Demo steht als letzte im Regal und rückt wie jedes Stück nach vorn, wenn man sie öffnet. */
+const DEMOS = [
+  { key: 'demo-pdf', demo: 'pdf', name: 'Kleines Menuett in G', kind: 'pdf', file: 'samples/demo-minuet.pdf' },
+  { key: 'demo-xml', demo: 'xml', name: 'Kleines Menuett in G', kind: 'score' },
+];
+
 /**
- * Alle Stücke, zuletzt geöffnete zuerst: der Noten-Ordner und was nur im Browser liegt, jedes einmal.
- * @returns {{key:string, name:string, path?:string, score?:string, stored?:string, kind:string, at:number, notes:boolean, open:number}[]}
+ * Alle Stücke, zuletzt geöffnete zuerst: der Noten-Ordner, was nur im Browser liegt und die Demo, jedes einmal.
+ * @returns {{key:string, name:string, path?:string, score?:string, stored?:string, demo?:string, kind:string, at:number, notes:boolean, open:number}[]}
  *   notes = Leggio kennt die Noten (eingelesen oder MusicXML/MIDI), open = Stellen, die beim Prüfen offen blieben
  */
 export function listPieces(files, stored, recent) {
@@ -83,11 +89,12 @@ export function listPieces(files, stored, recent) {
     };
   });
   for (const s of stored) {
-    if (!s.hasPdf || out.some((p) => p.hash === s.hash)) continue;
     const r = recent.find((x) => x.hash === s.hash);
+    if (!s.hasPdf || r?.demo || out.some((p) => p.hash === s.hash)) continue;
     out.push({ key: s.hash, name: stem(s.name), stored: s.hash, kind: 'pdf', at: r?.at || s.updated, notes: s.xmlSize > 0, open: s.review?.open || 0 });
   }
-  return out.sort((a, b) => b.at - a.at || a.name.localeCompare(b.name, 'de'));
+  for (const d of DEMOS) out.push({ ...d, at: recent.find((x) => x.demo === d.demo)?.at || 0, notes: true, open: 0 });
+  return out.sort((a, b) => b.at - a.at || !!a.demo - !!b.demo || a.name.localeCompare(b.name, 'de'));
 }
 
 function el(tag, cls, text) {
@@ -144,7 +151,7 @@ function card(p, h, hero) {
   const board = el('div', 'board'), name = el('div', 'name'), meta = el('p');
   const h2 = el('h2', null, p.name);
   h2.title = p.path || p.name;
-  const label = p.kind === 'midi' ? 'MIDI' : p.kind !== 'pdf' ? 'Notensatz' : !p.notes ? 'nur Bild' : p.open ? `${p.open} ${p.open === 1 ? 'Stelle' : 'Stellen'} offen` : 'mit Noten';
+  const label = p.demo ? (p.demo === 'pdf' ? 'Demo mit PDF' : 'Demo als Notensatz') : p.kind === 'midi' ? 'MIDI' : p.kind !== 'pdf' ? 'Notensatz' : !p.notes ? 'nur Bild' : p.open ? `${p.open} ${p.open === 1 ? 'Stelle' : 'Stellen'} offen` : 'mit Noten';
   meta.append(icon(!p.notes ? 'blank' : p.open ? 'warn' : 'score'), hero ? `${label}, zuletzt ${when(p.at)}` : label);
   name.append(h2, meta);
   const key = (text, cls, fn) => { const b = el('button', `key mid ${cls}`, text); b.onclick = fn; return b; };
@@ -183,7 +190,7 @@ function preview(cover, p, h, hero) {
   cover._draw = async () => {
     if (!cover.isConnected) return;
     const { openPdf } = await import('./view/pdfhost.js');
-    const file = p.path ? await fetchLibraryFile(p.path) : (await h.getStored(p.stored)).pdf;
+    const file = p.path ? await fetchLibraryFile(p.path) : p.demo ? await fetch(p.file) : (await h.getStored(p.stored)).pdf;
     const doc = await openPdf(new Uint8Array(await file.arrayBuffer()));
     try {
       const w = cover.clientWidth * Math.min(2, devicePixelRatio || 1);

@@ -45,6 +45,7 @@
        die Noten stehen daneben (#stage) und rücken nie. Was gerade zu sehen ist, steuert src/ui/pult.js. -->
   <nav id="pult" class="pult" aria-label="Pult">
     <div class="p-head">
+      <button class="key quiet to-shelf piece-only host-side" id="btnClose" title="Zurück ins Regal"><svg class="i" aria-hidden="true"><use href="#i-back"/></svg><span>Regal</span></button>
       <button class="key quiet title piece-only" id="btnTitle" title="Alles zu diesem Stück" aria-pressed="false"><span id="pieceTitle">–</span><svg class="i s" aria-hidden="true"><use href="#i-caret"/></svg></button>
       <span class="brand home-only">Leggio</span>
       <button class="key quiet icon chip" id="tabletChip" hidden aria-label="Tablet"><svg class="i" aria-hidden="true"><use href="#i-tablet"/></svg><span class="chip-dot"></span></button>
@@ -77,8 +78,6 @@
       <p class="say host-only" id="shelfInfo"></p>
       <button class="key host-only" id="btnReveal" title="Noten-Ordner im Explorer öffnen"><svg class="i" aria-hidden="true"><use href="#i-folder"/></svg>Ordner öffnen</button>
       <button class="key host-only" id="btnTabletEmpty"><svg class="i" aria-hidden="true"><use href="#i-tablet"/></svg>Tablet verbinden</button>
-      <p class="say demo">Demo zum Ausprobieren</p>
-      <div class="g2 demo"><button class="key" id="btnDemo">Notensatz</button><button class="key" id="btnDemoPdf" hidden>PDF</button></div>
     </div>
 
     <!-- Spielen und Üben -->
@@ -94,8 +93,8 @@
       <button class="key score-only" id="btnHere" data-tool="position" title="Takt antippen: hier bin ich (H)"><svg class="i" aria-hidden="true"><use href="#i-here"/></svg><span>Hier bin ich</span><kbd>H</kbd></button>
     </div>
 
-    <!-- Schreiben -->
-    <div class="deck" data-for="write" role="toolbar" aria-label="Schreiben">
+    <!-- Eintragen -->
+    <div class="deck" data-for="write" role="toolbar" aria-label="Eintragen">
       <button class="key quiet only-tall" id="btnToolsBack" aria-label="Andere Werkzeuge"><svg class="i s" aria-hidden="true"><use href="#i-back"/></svg><span id="toolName">Notiz</span></button>
       <div class="g5 fingers" id="fingerPalette" aria-label="Finger wählen">
         <button class="key ink mid digit" data-digit="1">1</button><button class="key ink mid digit" data-digit="2">2</button><button class="key ink mid digit" data-digit="3">3</button><button class="key ink mid digit" data-digit="4">4</button><button class="key ink mid digit" data-digit="5">5</button>
@@ -139,13 +138,13 @@
         <div class="g3"><button class="key mid" data-size="0" title="fein" aria-label="fein"><i class="nib"></i></button><button class="key mid" data-size="1" title="mittel" aria-label="mittel"><i class="nib"></i></button><button class="key mid" data-size="2" title="breit" aria-label="breit"><i class="nib"></i></button></div>
         <button class="key two" id="btnFingerDraws" hidden title="Schreibt nur der Stift, wischt der Finger"><span>Es schreibt</span><small id="fingerDrawsText"></small></button>
       </div>
-      <p class="say" data-say="select">Tippe etwas Geschriebenes an. Ziehen verschiebt es.</p>
+      <p class="say" data-say="select">Tippe einen Eintrag an. Ziehen verschiebt ihn.</p>
       <p class="say" data-say="erase">Fahr über das, was weg soll.</p>
       <div class="g2 tools" role="group" aria-label="Werkzeuge">
         <button class="key" data-tool="finger" title="Fingersatz setzen (G), Ziffer mit 1 bis 5">Fingersatz</button>
         <button class="key" data-tool="text" title="Notiz setzen (N): Text, Dynamik, Pedal, Zeichen">Notiz</button>
         <button class="key" data-tool="ink" title="Freihand schreiben (S), mit Stift oder Finger">Stift</button>
-        <button class="key" id="btnSelect" title="Geschriebenes antippen, verschieben, ändern, löschen (A)">Auswählen</button>
+        <button class="key" id="btnSelect" title="Einträge antippen, verschieben, ändern, löschen (A)">Auswählen</button>
       </div>
       <div class="g3 undo">
         <button class="key mid" id="btnErase" title="Radierer (R)" aria-label="Radierer"><svg class="i" aria-hidden="true"><use href="#i-eraser"/></svg></button>
@@ -207,12 +206,7 @@
       <button class="key" id="btnRangeAll">Ganzes Stück</button>
     </div>
 
-    <!-- Seite „Mehr“ -->
-    <div class="deck" data-for="more">
-      <button class="key piece-only host-side" id="btnClose"><svg class="i" aria-hidden="true"><use href="#i-back"/></svg>Zurück ins Regal</button>
-    </div>
-
-    <!-- Blättern steht bei Spielen, Üben und Schreiben an derselben Stelle -->
+    <!-- Blättern steht bei Spielen, Üben und Eintragen an derselben Stelle -->
     <div class="p-pages">
       <button class="key mid" id="btnPrev" title="Zurück (←)" aria-label="Vorige Seite"><svg class="i" aria-hidden="true"><use href="#i-back"/></svg></button>
       <span class="cell" id="pageInd">–</span>
@@ -222,7 +216,7 @@
     <!-- Die Haupttaste: was jetzt am ehesten kommt -->
     <div class="p-main">
       <button class="key main lit" id="btnListen" data-for="listen" title="Zuhören starten oder stoppen (Enter)"><svg class="i off" aria-hidden="true"><use href="#i-ear"/></svg><svg class="i on" aria-hidden="true"><use href="#i-stop"/></svg><span class="label">Zuhören</span><kbd>Enter</kbd><span class="meter"><i id="meterFill"></i></span></button>
-      <button class="key main lit" id="btnDone" data-for="done" title="Schreiben beenden (Esc)"><svg class="i" aria-hidden="true"><use href="#i-check"/></svg><span>Fertig</span><kbd>Esc</kbd></button>
+      <button class="key main lit" id="btnDone" data-for="done" title="Eintragen beenden (Esc)"><svg class="i" aria-hidden="true"><use href="#i-check"/></svg><span>Fertig</span><kbd>Esc</kbd></button>
       <button class="key main lit" id="btnBack" data-for="back" title="Schließen (Esc)"><span id="backText">Zu den Noten</span><kbd>Esc</kbd></button>
       <button class="key main lit" id="btnRead" data-for="read" title="Noten aus der PDF erkennen und prüfen"><span>Noten einlesen</span></button>
     </div>
@@ -231,7 +225,7 @@
     <div class="p-acts piece-only" role="group" aria-label="Was du gerade tust">
       <button class="key act" data-activity="play">Spielen</button>
       <button class="key act" data-activity="practice">Üben</button>
-      <button class="key act" data-activity="write">Schreiben</button>
+      <button class="key act" data-activity="write">Eintragen</button>
       <button class="key act host-side pdf-only score-only" id="btnCheck" title="Erkannte Noten mit der PDF vergleichen und korrigieren">Prüfen</button>
     </div>
   </nav>
@@ -305,14 +299,15 @@
     </section>
   </aside>
 
-  <!-- Alles Seltene: dieses Stück, Leggio, Wo ist was? -->
-  <section id="more" class="more" hidden aria-label="Mehr">
+  <!-- Alles Seltene, auf zwei Seiten: hinter dem Titel dieses Stück, hinter dem Zahnrad Leggio mit „Wo ist was?“ -->
+  <section id="more" class="more" hidden>
+    <button class="key quiet icon more-close" id="btnMoreClose" title="Schließen (Esc)" aria-label="Schließen"><svg class="i" aria-hidden="true"><use href="#i-close"/></svg></button>
     <div class="more-tabs" role="tablist">
-      <button class="key mid" data-part="piece">Dieses Stück</button><button class="key mid" data-part="app">Leggio</button><button class="key mid" data-part="where">Wo ist was?</button>
+      <button class="key mid" data-part="app">Leggio</button><button class="key mid" data-part="where">Wo ist was?</button>
     </div>
     <div class="more-in">
-      <div class="col piece-only" data-part="piece">
-        <h2>Dieses Stück</h2>
+      <div class="col" data-part="piece">
+        <h2 id="pieceName"></h2>
         <p class="sub" id="pieceInfo"></p>
         <section data-topic="repeats" id="repeatsGroup">
           <h3>Spielen</h3>
@@ -339,7 +334,7 @@
           </div>
         </section>
         <section data-topic="written">
-          <h3>Geschriebenes</h3>
+          <h3>Eintragungen</h3>
           <div class="stack">
             <div class="g2"><button class="key" id="btnExport"><svg class="i" aria-hidden="true"><use href="#i-out"/></svg>Exportieren</button><button class="key laptop-only" id="btnImport"><svg class="i" aria-hidden="true"><use href="#i-in"/></svg>Importieren …</button></div>
             <button class="key" id="btnClear"><svg class="i" aria-hidden="true"><use href="#i-trash"/></svg>Alles löschen …</button>
@@ -349,7 +344,7 @@
       </div>
 
       <div class="col" data-part="app">
-        <h2>Leggio</h2>
+        <h2>Leggio einstellen</h2>
         <p class="sub">Gilt für alle Stücke</p>
         <section class="host-only" data-topic="tablet" id="tabletPanel">
           <h3>Tablet</h3>
