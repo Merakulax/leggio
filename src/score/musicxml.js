@@ -8,6 +8,8 @@
  */
 
 import { quartersPerMinute } from './tempo.js';
+import { readDynamic, readDynamicWord, touchOf } from './dynamics.js';
+import { readSwingWord, swingOf } from './swing.js';
 import { readTempoWord } from './tempomap.js';
 
 // ---------------------------------------------------------------------------------------------
@@ -206,6 +208,24 @@ function timewiseToPartwise(root) {
   return [...parts.values()];
 }
 
+/** <sound><swing>: straight, or how long the first note of a pair is compared to the second. */
+function readSwing(sound) {
+  const s = child(sound, 'swing');
+  if (!s) return null;
+  return child(s, 'straight') ? { style: 'straight' } : swingOf(numOf(s, 'first', 0), numOf(s, 'second', 0), textOf(s, 'swing-type'));
+}
+
+/** <metronome> written with notes: two eighths = quarter and eighth under a triplet, or dotted eighth and 16th. */
+function swingFromNotes(metronome) {
+  const notes = metronome ? childrenOf(metronome, 'metronome-note') : [];
+  if (notes.length !== 4) return null;
+  const [a, b, c, d] = notes.map((n) => ({ type: textOf(n, 'metronome-type'), dots: childrenOf(n, 'metronome-dot').length, triplet: !!child(n, 'metronome-tuplet') }));
+  const longer = { eighth: 'quarter', '16th': 'eighth' }[a.type], shorter = { eighth: '16th', '16th': '32nd' }[a.type];
+  if (!longer || b.type !== a.type || a.triplet || a.dots || b.dots) return null;
+  if (c.triplet && c.type === longer && d.type === a.type) return swingOf(2, 1, a.type);
+  return !c.triplet && c.type === a.type && c.dots === 1 && d.type === shorter ? swingOf(3, 1, a.type) : null;
+}
+
 /**
  * Parse MusicXML text into the Score model (see docs/ARCHITECTURE.md).
  * Extra fields beyond the contract: `performanceMeasures` ([{ measureIndex, perfBeat }] for every
@@ -238,6 +258,9 @@ export function parseMusicXML(text, opts = {}) {
   let startBeat = 0;
   let tempoBpm = null;
   const tempoMarks = [];       // tempo changes and fermatas where they are written, see tempomap.js
+  const dynamicMarks = [];     // p, f, hairpins, pedal where they are written, see dynamics.js
+  const open = new Map();      // hairpins and pedals still running: „kind/part/number“ → mark
+  const swingMarks = [];       // „Swing“, „Straight“, <swing>, see swing.js
   const dashes = new Map();    // open dashed lines after a tempo word: number → its mark
   let openEnding = null;       // ending numbers currently open (spans measures)
   let endingGroup = -1;
@@ -265,6 +288,7 @@ export function parseMusicXML(text, opts = {}) {
       }
       let cursor = 0;      // in beats (quarter notes)
       let lastOnset = 0;
+      let touch = null;    // Artikulation der Note, zu der auch die folgenden Akkordtöne gehören
       let graces = [], before = []; // Vorschläge: noch ohne Hauptnote, vor der aktuellen Note
       let partMax = 0;
 
@@ -283,6 +307,29 @@ export function parseMusicXML(text, opts = {}) {
       };
 
       const mark = (beat, x) => { const m = { measureIndex: mi, beat: Math.max(0, beat), ...x }; tempoMarks.push(m); return m; };
+      const readDynamics = (el, beat, staff) => {
+        const at = { measureIndex: mi, beat: Math.max(0, beat) }, percent = Number(child(el, 'sound')?.attrs.dynamics);
+        const add = (x) => { const m = { ...at, part: pi, staff, ...x }; dynamicMarks.push(m); return m; };
+        const close = (key) => { const m = open.get(key); if (m) m.until = at; open.delete(key); return m; };
+        for (const type of el.name === 'direction' ? childrenOf(el, 'direction-type') : [el]) {
+          for (const d of childrenOf(type, 'dynamics')) for (const x of d.children) {
+            const read = readDynamic(x.name === 'other-dynamics' ? x.text : x.name, percent);
+            if (read) add(read);
+          }
+          for (const w of childrenOf(type, 'wedge')) {
+            const key = `wedge/${pi}/${w.attrs.number || 1}`;
+            if (w.attrs.type === 'stop') close(key);
+            else if (w.attrs.type === 'crescendo' || w.attrs.type === 'diminuendo') open.set(key, add({ way: w.attrs.type === 'crescendo' ? 1 : -1 }));
+          }
+          for (const p of childrenOf(type, 'pedal')) {
+            const key = `pedal/${pi}/`, kind = p.attrs.type;
+            if (['start', 'resume', 'change'].includes(kind)) { close(key); open.set(key, add({ kind: 'pedal' })); }
+            if (['stop', 'discontinue'].includes(kind)) close(key);
+          }
+        }
+        const way = readDynamicWord(childrenOf(el, 'direction-type').flatMap((t) => childrenOf(t, 'words')).map((w) => w.text).join(' '));
+        if (way) add({ way });
+      };
       const readTempo = (el) => {
         const beat = cursor + numOf(el, 'offset', 0) / st.divisions;
         const types = childrenOf(el, 'direction-type');
@@ -290,7 +337,10 @@ export function parseMusicXML(text, opts = {}) {
         const said = [el, ...childrenOf(el, 'sound')].map((s) => Number(s.attrs.tempo)).find((t) => t > 0);
         const bpm = said || (metronome && quartersPerMinute(textOf(metronome, 'beat-unit'), childrenOf(metronome, 'beat-unit-dot').length, textOf(metronome, 'per-minute')));
         if (bpm) mark(beat, { kind: 'bpm', bpm });
-        const read = readTempoWord(types.flatMap((t) => childrenOf(t, 'words')).map((w) => w.text).join(' '));
+        const text = types.flatMap((t) => childrenOf(t, 'words')).map((w) => w.text).join(' ');
+        const swing = [el, ...childrenOf(el, 'sound')].map(readSwing).find(Boolean) || types.map((t) => swingFromNotes(child(t, 'metronome'))).find(Boolean) || readSwingWord(text);
+        if (swing) swingMarks.push({ measureIndex: mi, beat: Math.max(0, beat), ...swing });
+        const read = readTempoWord(text);
         const wordMark = read && mark(beat, read);
         for (const d of types.flatMap((t) => childrenOf(t, 'dashes'))) {
           const key = `${pi}/${d.attrs.number || 1}`;
@@ -333,6 +383,11 @@ export function parseMusicXML(text, opts = {}) {
             const isChord = !!child(el, 'chord');
             const onset = isChord ? lastOnset : cursor;
             if (!isChord) { lastOnset = cursor; cursor += dur; before = graces; graces = []; }
+            const line = `${pi}/${numOf(el, 'staff', 1)}`;
+            // die Artikulation eines Akkords steht an seinem ersten Ton
+            const signs = childrenOf(el, 'notations').flatMap((n) => childrenOf(n, 'articulations')).flatMap((a) => a.children.map((x) => x.name));
+            if (!isChord || signs.length) touch = touchOf(signs);
+            for (const n of childrenOf(el, 'notations')) readDynamics(n, onset, numOf(el, 'staff', 0));
             if (childrenOf(el, 'notations').some((n) => child(n, 'fermata'))) mark(onset, { kind: 'hold', len: dur });
             if (cursor > partMax) partMax = cursor;
             if (isChord && onset + dur > partMax) partMax = onset + dur;
@@ -359,8 +414,10 @@ export function parseMusicXML(text, opts = {}) {
             }
             const key = Math.round(onset * BEAT_KEY);
             let g = onsets.get(key);
-            if (!g) { g = { beat: key / BEAT_KEY, pitches: new Set(), lens: new Map(), graces: [] }; onsets.set(key, g); }
+            if (!g) { g = { beat: key / BEAT_KEY, pitches: new Set(), lens: new Map(), graces: [], lines: new Map(), touch: new Map() }; onsets.set(key, g); }
             g.pitches.add(midi);
+            if (!g.lines.has(midi)) g.lines.set(midi, line);
+            if (touch) g.touch.set(midi, touch);
             g.lens.set(midi, Math.max(g.lens.get(midi) || 0, dur));
             if (before.length) { g.graces.push(...before); before = []; }
             hold({ g, at });
@@ -398,6 +455,7 @@ export function parseMusicXML(text, opts = {}) {
           case 'direction':
             for (const s of childrenOf(el, 'sound')) handleSound(s);
             readTempo(el);
+            readDynamics(el, cursor + numOf(el, 'offset', 0) / st.divisions, numOf(el, 'staff', 0));
             break;
           case 'sound':
             handleSound(el);
@@ -443,6 +501,8 @@ export function parseMusicXML(text, opts = {}) {
         id: events.length, measureIndex: mi, beatInMeasure: g.beat, writtenBeat: startBeat + g.beat, pitches,
       };
       if (g.graces.length) ev.graces = g.graces;
+      ev.lines = pitches.map((p) => g.lines.get(p));
+      if (g.touch.size) ev.touch = pitches.map((p) => g.touch.get(p) || null);
       events.push(ev);
       sounding.push([ev, g]);
     }
@@ -467,6 +527,8 @@ export function parseMusicXML(text, opts = {}) {
     events,
     ...performanceFrom(measures, events, unfoldSteps(measures, opts)),
     tempoMarks,
+    swingMarks,
+    dynamicMarks,
     tempoBpm: tempoBpm || opts.defaultTempo || 100,
   };
 }

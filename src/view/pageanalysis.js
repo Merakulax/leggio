@@ -9,7 +9,7 @@ import { createAnalysis } from './analysis.js';
 const ANALYSIS_WIDTH = 1800; // wie beim Einlesen: dafür sind die Schwellen der Erkennung ausgelegt
 
 /** { call(op, args, transfer), close() } – im Worker, oder im Hauptthread, falls es keinen Worker gibt. */
-function openAnalysis() {
+export function openAnalysis() {
   let worker = null;
   try { worker = new Worker(new URL('./analysis.worker.js', import.meta.url), { type: 'module' }); } catch { /* ohne Worker */ }
   if (!worker) {

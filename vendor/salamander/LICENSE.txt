@@ -1,0 +1,6 @@
+Salamander Grand Piano V3, Alexander Holm
+https://archive.org/details/SalamanderGrandPianoV3
+Creative Commons Attribution 3.0 Unported (CC BY 3.0), https://creativecommons.org/licenses/by/3.0/
+
+Aufnahmen eines Yamaha C5, Anschlagstufe 10 von 16, übernommen aus @audio-samples/piano-velocity10 1.0.5 (npm, Jan Forst).
+Änderungen: auf 9 Sekunden gekürzt, nach der MIDI-Nummer des Tons umbenannt.

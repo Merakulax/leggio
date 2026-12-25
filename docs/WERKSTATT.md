@@ -17,7 +17,7 @@ immer nur der Schritt, der dran ist**, das Wichtigste zuerst. Einzelheiten öffn
 
 | Schritt | Was man dort wissen und tun muss | Einen Klick weiter |
 |---|---|---|
-| 1 PDF | PDF öffnen oder hineinziehen | |
+| 1 PDF | PDF öffnen oder hineinziehen; bei langen PDFs: Welches Stück? | Nur ein Stück daraus einlesen |
 | 2 Erkennen | Was für Noten sind das? Dann erkennen | Erkennung einstellen (Leser, Audiveris-Schalter, Vorabscan), Andere Wege (eigene MusicXML oder MIDI, KI-Abschrift für Handschrift), Protokoll |
 | 3 Prüfen | Wie viele Stellen sind offen, und die nächste davon | Claude prüfen lassen, So wurde verglichen (Pixel-Abgleich), Ansicht und Tasten |
 | 4 Übernehmen | Stimmen Spielreihenfolge und Tempo? Dann in Leggio öffnen | Nein, ändern (Wiederholungen und Sprünge), Taktgerüst mit allen Eckdaten, Als Datei sichern (MusicXML, Prüfbericht) |
@@ -37,6 +37,24 @@ breit, und die Uhr hat eine feste Breite. So springt beim Zählen nichts.
 
 **Notenzeichen in Knöpfen** (♯ ♭ ♮ 𝄆 𝄇) sind SVG-Symbole (`#n-…` in `einlesen.html`), keine Buchstaben. Als Schrift
 sitzen sie in jedem Browser anders hoch.
+
+### Ein Stück aus einer großen PDF
+
+Ab 13 Seiten fragt Leggio zuerst, welches Stück gemeint ist (`PICK_FROM` in `studio.js`). Bei kürzeren PDFs steht die Auswahl
+als Taste bereit, und Schritt 2 weist darauf hin, wenn mehrere Stücke darin zu stehen scheinen. Man klickt die erste und die
+letzte Zeile an, nimmt einen Vorschlag aus der Liste rechts oder gibt Seitenzahlen ein (`src/omr/picker.js`).
+
+- **Ergebnis ist eine eigene kleine PDF**, nicht ein Verweis auf Seiten der großen. Eintragungen, Noten, Regal und Tablet
+  hängen an „eine PDF, ein Stück“. Sie liegt als `Band/Titel.pdf` neben `Band.pdf` im Noten-Ordner, überschrieben wird nie. Der
+  Eintrag im Browser merkt sich unter `origin`, woher sie kommt. Dasselbe Stück noch einmal gewählt öffnet das schon geholte.
+- **Mitten auf der Seite** bekommt die Seite eine CropBox (`src/omr/cutpdf.js`). Der Rest der Seite steckt weiter in der
+  Datei, ist aber unsichtbar; `pdfglyphs.js` überliest Zeichen außerhalb. pdf.js kopiert die Seiten (`extractPages`), die CropBox
+  ergänzt Leggio selbst und verlässt sich dabei auf die Schreibweise von pdf.js. Nach einem Update zeigt `test/pieces.test.mjs`,
+  ob das noch passt.
+- **Vorschläge** (`src/omr/pieces.js`) kommen ohne KI aus Überschriften, eingerückten ersten Zeilen und den Lesezeichen der PDF.
+  Gemessen: 60 von 60 Anfängen in einem selbst gesetzten Album (39 Seiten, viele mitten auf der Seite, 12 s), 10 von 10 in
+  einer künstlich verrauschten Scan-Fassung davon, 9 von 9 in 35 Seiten echter Joplin-Scans, jeweils ohne Fehltreffer.
+  Scans haben keinen Text, dort fehlt der Titel. Nicht gefunden werden Anfänge im Scan ohne Einrückung.
 
 **Noch einmal erkennen.** Ist ein Stück schon eingelesen, öffnet sich der gespeicherte Stand. „Neu erkennen“ in Schritt 2
 liest die PDF von vorn, zum Beispiel mit anderen Schaltern. Stecken schon Korrekturen im Stück, fragt Leggio vorher. Der alte Stand
@@ -146,8 +164,9 @@ Abstände am besten zu den Taktbreiten der Quelle (`<measure width>`) passen.
   bei ihnen nur „gefunden“ oder „unsicher“, nie einen Fehler, und sie zählen nicht für den Taktstatus.
 - **Vorhandene MusicXML oder MIDI** zur PDF legen.
 
-Ganz löschen lässt sich ein Stück mit dem Papierkorb im Regal: Leggio vergisst dann Noten, Korrekturen, Eintragungen
-und Schalter dazu. Dateien im Noten-Ordner bleiben; eine MusicXML neben der PDF wird beim nächsten Öffnen wieder geladen.
+Löschen lässt sich ein Stück im Regal hinter den drei Punkten. Nach einer Rückfrage wandern PDF und MusicXML aus dem
+Noten-Ordner in den Papierkorb. Erst beim endgültigen Löschen oder nach 30 Tagen vergisst Leggio auch Noten,
+Korrekturen, Eintragungen und Schalter dazu.
 - **KI-Abschrift (experimentell)**: Claude liest jedes System als Bild und gibt Noten, Taktgrenzen
   und Akkordsymbole als JSON zurück (`/api/transcribe`), daraus wird MusicXML. Gedacht für
   Handschrift-Stil, bei dem klassische OMR scheitert.
@@ -250,6 +269,7 @@ liest sie beim Öffnen (`src/omr/pdfglyphs.js`) und gleicht jede Note damit ab (
   MusicXML, weil Audiveris Wörter wie „rit.“ oder „a tempo“ weglässt: als `<words>` im gedruckten Wortlaut vor der Note,
   an der sie stehen, spätere Metronomangaben mit `<sound tempo>`, eine gestrichelte Linie dahinter als `<dashes>`.
   Fermaten, die nicht gedruckt sind (oft eine verlesene N-tolen-Klammer), fallen weg. Wie stark ein „rit.“ bremst, steht nicht darin.
+  „Swing“, „Shuffle“ und „Straight“ kommen ebenso hinein, dazu `<sound><swing>` für andere Programme.
 - **Claude** wird nur noch nach Takten gefragt, die sich nicht vollständig aus der PDF lesen lassen. Offene Vorschläge
   zu Takten, in denen Partitur und PDF übereinstimmen, fallen weg. Sehen mindestens 60 % der Takte falsch aus, warnt Leggio vor dem Lauf.
 - **Der Vorabscan** läuft hier nicht von selbst. Seine Vorschläge für kleine Köpfe und Balken gelten nicht: Audiveris hält damit
@@ -259,6 +279,8 @@ Ist dieser Abgleich möglich, ersetzt er die Pixelprüfung der Köpfe und Vorzei
 werden Schriften mit SMuFL-Belegung (Bravura, Leland …) und mit der alten Sonata-Belegung (Opus, Maestro,
 Petrucci). Bei Scans, in Pfade umgewandelten Noten oder anderen Schriften bleibt es bei der Pixelprüfung.
 Gemessen bisher an vier Sibelius-PDFs (Opus): alle 43, 25, 53 und 34 Takte vollständig gelesen, je rund 0,1 s.
+Dazu eine Finale-PDF (Maestro, über PDFCreator gedruckt): alle 57 Takte. Enthält eine PDF gar keine lesbaren Bögen,
+bleiben die Halte- und Bindebögen der Erkennung stehen.
 
 Die Übersicht der Vorschläge lässt sich als eine Datei exportieren, alle oder nur die kritischen
 (`src/omr/proposalexport.js`): Bilder, Prüfungen, Änderungen und die Lesungen als JSON samt MusicXML.

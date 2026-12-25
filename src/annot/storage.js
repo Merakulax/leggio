@@ -1,6 +1,7 @@
 // Speicherung: Einstellungen und Annotationen (localStorage), Datei-Hash, Export/Import.
 
 import { sha256Hex } from '../core/sha256.js';
+import { normalizeSwing } from '../score/swing.js';
 
 const SETTINGS_KEY = 'leggio.settings.v1';
 const ANNOT_PREFIX = 'leggio.annot.v1.';
@@ -39,6 +40,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
   simErrors: 0,            // 0..1 Fehlerrate im Simulator
   simSound: true,          // Simulator hörbar abspielen
   simVolume: 0.6,
+  simDynamics: true,       // Simulator spielt laut und leise, Akzente, Staccato und Pedal
+  sound: 'grand',          // Klang beim Abspielen: 'grand' | 'epiano' | 'plain', siehe input/synth.js
   audioOutputId: '',       // Lautsprecher/Kopfhörer für den Simulator ('' = Standard)
   xmlZoom: 1,
   pdfZoom: 1,              // Faktor auf die eingepasste PDF-Seite
@@ -136,6 +139,8 @@ export function normalizeDoc(doc, file) {
   if (doc.steadyTempo === true) out.steadyTempo = true;
   // Von Claude bestimmte Akkorde (src/ui/chords.js); welche noch gelten, zeigt die Kennung je Takt
   if (Array.isArray(doc.chords?.bars)) out.chords = doc.chords;
+  const swing = normalizeSwing(doc.swing);
+  if (swing) out.swing = swing;
   // Takt-Layout (wo die Takte auf den Seiten stehen) – Inhalt prüft src/score/layout.js beim Benutzen
   if (doc.layout && typeof doc.layout === 'object' && Array.isArray(doc.layout.measures)) out.layout = doc.layout;
   return out;

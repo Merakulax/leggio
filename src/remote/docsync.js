@@ -2,16 +2,16 @@
  * Leggio – Abgleich des Annotationsdokuments zwischen Laptop und Tablet (rein rechnend, auch in Node).
  *
  * Verschickt werden kleine Änderungen („Patches“) statt ganzer Dokumente:
- *   { from, n, set: [Eintrag …], del: [id …], fields: { tempo?, steadyTempo?, skipRepeats?, layout?, pageMap?, pageMapAuto? } }
+ *   { from, n, set: [Eintrag …], del: [id …], fields: { tempo?, steadyTempo?, swing?, skipRepeats?, layout?, pageMap?, pageMapAuto? } }
  * Der Server legt die Reihenfolge fest und schickt jeden Patch an alle, auch an den Absender. Damit
  * enden alle Geräte beim selben Stand: Es gilt der Patch, der beim Server zuletzt ankam. Solange ein
  * eigener Patch zu einem Eintrag unterwegs ist, werden fremde Änderungen daran übergangen – der eigene
  * kommt später dran und gewinnt ohnehin (so flackert nichts).
  */
 
-/** Felder neben den Einträgen; das Tablet ändert davon nur Tempo und „ohne Wiederholungen“. */
-export const HOST_FIELDS = ['tempo', 'steadyTempo', 'skipRepeats', 'layout', 'pageMap', 'pageMapAuto', 'chords'];
-export const TABLET_FIELDS = ['tempo', 'steadyTempo', 'skipRepeats'];
+/** Felder neben den Einträgen; das Tablet ändert davon nur Tempo, Spielweise und „ohne Wiederholungen“. */
+export const HOST_FIELDS = ['tempo', 'steadyTempo', 'swing', 'skipRepeats', 'layout', 'pageMap', 'pageMapAuto', 'chords'];
+export const TABLET_FIELDS = ['tempo', 'steadyTempo', 'swing', 'skipRepeats'];
 const MAX_ITEMS = 20000;
 
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);

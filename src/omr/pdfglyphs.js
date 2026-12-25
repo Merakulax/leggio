@@ -68,9 +68,9 @@ function classifyPath(data, m, dashed) {
   const kinds = ops.filter((o) => o !== 4).join('');
   const ends = (a, b) => { const [p, q] = a[0] <= b[0] ? [a, b] : [b, a]; return { x: p[0], y: p[1], x1: q[0], y1: q[1] }; };
   if (kinds === '01') return { type: 'line', ...ends(pts[0], pts[1]), dashed };
-  if (kinds === '02' || kinds === '022' || kinds === '0212') {
-    // Haltebögen und Bindebögen: einfach gezogen oder als gefüllte Sichel
-    const e = ends(pts[0], kinds === '02' ? pts[3] : pts[3]), top = Math.min(...pts.map((p) => p[1])), bottom = Math.max(...pts.map((p) => p[1]));
+  if (/^02(1?21?)?$/.test(kinds)) {
+    // Haltebögen und Bindebögen: einfach gezogen oder als gefüllte Sichel; Finale zieht die Sichel mit einer Linie zu
+    const e = ends(pts[0], pts[3]), top = Math.min(...pts.map((p) => p[1])), bottom = Math.max(...pts.map((p) => p[1]));
     return { type: 'curve', ...e, up: Math.min(e.y, e.y1) - top > bottom - Math.max(e.y, e.y1) };
   }
   if (kinds === '0111' || kinds === '01111') {
@@ -152,10 +152,25 @@ export function glyphsFromOperators(list, OPS, viewport, fontName) {
 /** Notenzeichen einer Seite, [] bei Scans oder unbekannter Notenschrift. */
 export async function readPageGlyphs(page, viewport, OPS) {
   const list = await page.getOperatorList();
-  return glyphsFromOperators(list, OPS, viewport.transform, (id) => fontNameOf(page, id));
+  return onSheet(glyphsFromOperators(list, OPS, viewport.transform, (id) => fontNameOf(page, id)), viewport);
 }
 
 /** Name einer Schrift; erst bekannt, wenn die Seite gezeichnet oder ihre Zeichenbefehle geladen sind. */
 export function fontNameOf(page, id) {
   try { return (id.startsWith('g_') ? page.commonObjs : page.objs).get(id)?.name || ''; } catch { return ''; }
+}
+
+/** Nur was auf dem sichtbaren Teil der Seite steht: Beschnittene Seiten (cutpdf.js) enthalten die Nachbarstücke weiter, nur unsichtbar. */
+const onSheet = (marks, vp) => marks.filter((m) => m.y >= 0 && m.y <= vp.height && m.x >= -vp.width && m.x <= 2 * vp.width);
+
+/** Textstücke einer Seite, x und y sind die Mitte in Pixeln der Seitenanalyse, x0 und x1 die Ränder, size die Schrifthöhe. */
+export async function pageTexts(page, vp) {
+  try {
+    const { items } = await page.getTextContent();
+    return onSheet(items.filter((t) => t.str !== undefined).map((t) => {
+      const [x, y] = vp.convertToViewportPoint(t.transform[4] + t.width / 2, t.transform[5] + t.height / 2);
+      const half = (t.width * vp.scale) / 2;
+      return { text: t.str, x, y, x0: x - half, x1: x + half, size: t.height * vp.scale, music: isMusicFont(fontNameOf(page, t.fontName)), eol: t.hasEOL };
+    }), vp);
+  } catch (e) { console.warn('Text der PDF:', e); return []; }
 }

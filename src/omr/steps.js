@@ -24,13 +24,13 @@ export function finished(step, { pdf, score, open, order, saved }) {
 
 /**
  * Die eine Haupttaste: der nächste sinnvolle Handgriff im Schritt.
- * @param {{step:number, pdf?:boolean, score?:boolean, handwriting?:boolean, printBars?:number, proposals?:number, open?:number}} s
- *   printBars: Takte, die sich ohne KI nach der PDF korrigieren lassen; proposals: offene Vorschläge von Claude;
+ * @param {{step:number, picking?:boolean, pdf?:boolean, score?:boolean, handwriting?:boolean, printBars?:number, proposals?:number, open?:number}} s
+ *   picking: wählt gerade ein Stück aus einer großen PDF; printBars: Takte, die sich ohne KI nach der PDF korrigieren lassen; proposals: offene Vorschläge von Claude;
  *   open: alle offenen Stellen
  */
 export function mainAction(s) {
   switch (s.step) {
-    case 1: return s.pdf ? 'toRecognize' : 'openPdf';
+    case 1: return s.picking ? 'takePiece' : s.pdf ? 'toRecognize' : 'openPdf';
     case 2: return s.score ? 'toCheck' : s.handwriting ? 'transcribe' : 'recognize';
     case 3:
       if (s.printBars) return 'printFix'; // kostenlos und genau: vor allem, was Claude oder Handarbeit braucht

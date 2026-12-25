@@ -85,7 +85,8 @@ export function metronomeFromXml(xmlText) {
   if (!xmlText) return null;
   const end = xmlText.indexOf('</measure>');
   const head = end >= 0 ? xmlText.slice(0, end) : xmlText;
-  const m = /<metronome\b[^>]*>([\s\S]*?)<\/metronome>/.exec(head);
+  // „♫ = ♩♪“ (Swing) ist auch ein <metronome>, nennt aber kein Tempo
+  const m = [...head.matchAll(/<metronome\b[^>]*>([\s\S]*?)<\/metronome>/g)].find((x) => x[1].includes('<per-minute'));
   if (!m) return null;
   const unit = /<beat-unit>\s*([a-z0-9]+)\s*<\/beat-unit>/.exec(m[1])?.[1];
   const dots = (m[1].match(/<beat-unit-dot\s*\/>/g) || []).length;
