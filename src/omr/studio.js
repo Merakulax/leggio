@@ -1465,6 +1465,12 @@ async function requestProposal(mi, model, effort) {
   const findings = S.issues.filter((i) => i.measureIndex === mi && i.state === 'open' && !i.proposal);
   const old = S.issues.find((i) => i.proposal && i.measureIndex === mi);
   const befunde = [...findings, ...(old?.absorbed || [])].map((i) => [i.title.replace(/^Takt [^,:]*[,:]?\s*/, ''), i.description, i.fix].filter(Boolean).join(' – '));
+  // Ein übersehener Schlüsselwechsel gilt weiter: offene Schlüsselbefunde der letzten Takte mitgeben
+  for (const i of S.issues) {
+    if (i.kind === 'Schlüssel' && i.state === 'open' && !i.proposal && i.measureIndex < mi && i.measureIndex >= mi - 3) {
+      befunde.push(`Clef finding in measure ${S.extracted.measures[i.measureIndex].number}, ${mi - i.measureIndex} measure(s) earlier; it still applies here unless a later clef cancels it: ${[i.description, i.fix].filter(Boolean).join(' – ')}`);
+    }
+  }
   const names = Array.from({ length: S.extracted.staffCount }, (_, k) => `Zeile ${k + 1}`);
   const near = (i) => (S.extracted.measures[i] ? measureToText(S.extracted.measures[i], names) : undefined);
   const image = cropMeasure(pm, { header: true });
