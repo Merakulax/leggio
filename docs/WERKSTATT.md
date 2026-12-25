@@ -259,6 +259,8 @@ Ist dieser Abgleich möglich, ersetzt er die Pixelprüfung der Köpfe und Vorzei
 werden Schriften mit SMuFL-Belegung (Bravura, Leland …) und mit der alten Sonata-Belegung (Opus, Maestro,
 Petrucci). Bei Scans, in Pfade umgewandelten Noten oder anderen Schriften bleibt es bei der Pixelprüfung.
 Gemessen bisher an vier Sibelius-PDFs (Opus): alle 43, 25, 53 und 34 Takte vollständig gelesen, je rund 0,1 s.
+Dazu eine Finale-PDF (Maestro, über PDFCreator gedruckt): alle 57 Takte. Enthält eine PDF gar keine lesbaren Bögen,
+bleiben die Halte- und Bindebögen der Erkennung stehen.
 
 Die Übersicht der Vorschläge lässt sich als eine Datei exportieren, alle oder nur die kritischen
 (`src/omr/proposalexport.js`): Bilder, Prüfungen, Änderungen und die Lesungen als JSON samt MusicXML.
