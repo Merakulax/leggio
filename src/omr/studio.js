@@ -14,9 +14,12 @@ import { assessMeasures } from './suspicion.js';
 import { drawOverlay, hitTest } from './overlay.js';
 import { applyEdits, shiftStep } from './edit.js';
 import { createEditor } from './editor.js';
+import { idsOf, tag } from './readingedit.js';
+import { gatherFacts, readMarks } from './editfacts.js';
+import { writeClefs } from './clefmarks.js';
 import { proposalsHtml } from './proposalexport.js';
 import { rhythmStrip } from './rhythmstrip.js';
-import { applyCorrection, assess, changedNoteIds, completeTuplets, currentReading, describeDiff, diffReadings, fingerprint, trust } from './correct.js';
+import { applyCorrection, assess, changedNoteIds, completeTuplets, currentReading, describeDiff, diffReadings, fingerprint, onsets, trust } from './correct.js';
 import { readingToText, validateReading } from '../score/takt.js';
 import { transcriptionToMusicXML } from './transcription.js';
 import { getEntry, putEntry } from './store.js';
@@ -24,7 +27,7 @@ import { buildMeasureLayout } from '../score/layout.js';
 import { fetchLibraryFile, saveScoreBeside, rememberRecent } from '../library.js';
 import { loadPdfjs, openPdfDocument } from '../view/pdfjs.js';
 import { readPageGlyphs } from './pdfglyphs.js';
-import { applyPrint, comparePrint } from './printcheck.js';
+import { applyPrint, comparePrint, systemGlyphs } from './printcheck.js';
 import { readPrint } from './printread.js';
 import { applyPrintReadings, comparePrintReadings } from './printapply.js';
 import { pickPages, planBands, limitBands, effectiveSwitches } from './prescan.js';
@@ -1396,7 +1399,7 @@ window.addEventListener('keydown', (e) => {
       break;
     }
     case 'Escape': S.selected = null; S.selIssue = null; updateInspector(); renderIssues(); draw(); break;
-    case 'e': case 'E': if (S.selected) { e.preventDefault(); editMeasure(S.selected.measureIndex); } break;
+    case 'e': case 'E': if (S.selected) { e.preventDefault(); editMeasure(S.selected.measureIndex); } else if (S.placed?.length) toast(tr('Erst einen Takt anklicken, dann E drücken.')); break;
     case 'b': case 'B': toggleBlink(); break;
     case 'l': case 'L': $('#chkLabels').checked = !$('#chkLabels').checked; draw(); break;
     case '0': setZoom(1); break;
@@ -1959,30 +1962,73 @@ function rejectProposal(it) {
 // ---------------------------------------------------------------------------------------------
 // Takt von Hand bearbeiten (editor.js)
 
+/** Lesung in die Partitur schreiben, samt Schlüssel und 8va der Noten (clefmarks.js), und nur diesen Takt auf die Seite legen. */
+function layReading(mi, reading) {
+  const xml = writeClefs(applyCorrection(S.xmlText, S.extracted, mi, reading).xml, mi, reading), extracted = extractNotes(xml);
+  const boxes = S.assignment.boxes.map((b, i) => (i === mi ? b : null));
+  return { xml, extracted, measure: extracted.measures[mi], pm: layoutNotes(extracted, S.adjPages, S.pages.map((p) => p.gray), { ...S.assignment, boxes })[mi] };
+}
+/** Erster Takt jedes Systems: Dort steht der Schlüssel jeder Zeile gedruckt (Muster für printmarks.js). */
+function systemClefs(page) {
+  const pg = S.adjPages[page - 1];
+  return pg.systems.flatMap((sys, si) => {
+    const first = S.assignment.boxes.findIndex((b) => b && b.page === page && b.system === si);
+    return first < 0 ? [] : sys.staffIdx.map((k, i) => ({ sign: S.extracted.measures[first].clefs[i]?.sign, st: pg.staves[k], x0: sys.x0 })).filter((o) => o.sign);
+  });
+}
+
 const editor = createEditor({
   toast,
-  render(mi, reading, { selected }) {
-    const before = currentReading(S.xmlText, S.extracted, mi), diff = diffReadings(before, reading), m = S.extracted.measures[mi];
-    const { xml } = applyCorrection(S.xmlText, S.extracted, mi, reading);
-    const { extracted, pm } = placeMeasure(xml, mi);
-    const crop = cropMeasure(pm, { width: 1400, overlay: pm, edited: changedNoteIds(diff, extracted, mi), selected: selected(extracted.measures[mi]) });
-    return { canvas: crop.canvas, toPage: crop.toPage, pm, measure: extracted.measures[mi], lines: describeDiff(diff, { timeSig: m.timeSig, staffCount: S.extracted.staffCount }) };
+  /** Einmal je Öffnen: Ausgangslesung mit Schlüssel je Note, was im Bild steht, und der Ausschnitt der Seite. */
+  begin(mi, plain) {
+    // Schlüssel und 8va je Note aus der Partitur: für die jetzige Lesung genau, für einen Vorschlag nach der Zählzeit
+    const now = S.extracted.measures[mi], reading = tag(structuredClone(plain), now.clefs), ids = idsOf(reading, now);
+    for (const s of reading.staves) s.voices.forEach((v, voice) => { const on = onsets(v); v.forEach((n, i) => {
+      const id = ids.get(`${s.staff}:${voice}:${i}`), here = now.notes.filter((o) => o.staff === s.staff - 1 && !o.rest);
+      const o = here.find((q) => q.id === id) || here.filter((q) => q.onset <= on[i] + 1e-6).sort((p, q) => q.onset - p.onset)[0] || here[0];
+      if (o?.clef) n.clef = { ...o.clef };
+    }); });
+    const { pm } = layReading(mi, reading);
+    const pg = S.pages[pm.page - 1], adj = S.adjPages[pm.page - 1], sys = adj.systems[pm.system], s = sys.spacing;
+    const marks = readMarks({ pm, img: pg.gray, pg: adj, starts: () => systemClefs(pm.page), glyphs: S.print ? systemGlyphs(S.adjPages, S.pages.map((p) => p.glyphs), pm.page - 1, pm.system) : null });
+    // Hoch genug für alle Hilfslinien und die 8va-Linie dieses Takts
+    const ys = [...(pm.printed || []), ...marks.far, ...pm.notes].map((n) => n.y), dash = marks.dashes.map((d) => d.y);
+    const x0 = Math.max(0, Math.round(pm.box.x0 - 2.5 * s)), x1 = Math.min(pg.width, Math.round(pm.box.x1 + 2 * s));
+    const y0 = Math.max(0, Math.round(Math.min(sys.top - 3.5 * s, ...ys.map((y) => y - 3.5 * s), ...dash.map((y) => y - 1.5 * s)))), y1 = Math.min(pg.height, Math.round(Math.max(sys.bottom + 3 * s, ...ys.map((y) => y + 2 * s), ...dash.map((y) => y + 1.5 * s))));
+    const canvas = document.createElement('canvas');
+    canvas.width = (x1 - x0) * 2; canvas.height = (y1 - y0) * 2;
+    canvas.getContext('2d').drawImage(pageCanvas(pg), x0, y0, x1 - x0, y1 - y0, 0, 0, canvas.width, canvas.height);
+    return { reading, marks, canvas, view: { x0, y0, x1, y1, box: pm.box, s, top: sys.top, bottom: sys.bottom }, staves: marks.staves };
+  },
+  /** Lesung legen und mit dem Bild vergleichen. Wirft mit deutscher Meldung, wenn sie sich nicht schreiben lässt. */
+  render(mi, reading, marks) {
+    const { pm, measure } = layReading(mi, reading), m = S.extracted.measures[mi];
+    return { pm, measure, facts: gatherFacts({ reading, timeSig: m.timeSig, fifths: m.keyFifths || 0, pm, measure, img: S.pages[pm.page - 1].gray, marks }) };
   },
   onAccept({ mi, reading, fromProposal, changed }) {
     if (S.busy) { toast(tr('Bitte warten, bis die laufende Erkennung/Prüfung fertig ist.')); return false; }
     if (fromProposal && !changed) { acceptProposal(mi, { stay: !$('#dlgOverview').hidden }); refreshOverview(); return true; }
     try {
       const before = currentReading(S.xmlText, S.extracted, mi), diff = diffReadings(before, reading), m = S.extracted.measures[mi];
-      const xml = applyCorrection(S.xmlText, S.extracted, mi, reading).xml;
-      const p = S.proposals.get(mi);
+      const { xml, extracted } = layReading(mi, reading), p = S.proposals.get(mi), lines = describeDiff(diff, { timeSig: m.timeSig, staffCount: S.extracted.staffCount });
       pushUndo();
-      writeMeasure(mi, reading, { before, lines: describeDiff(diff, { timeSig: m.timeSig, staffCount: S.extracted.staffCount }), ids: changedNoteIds(diff, extractNotes(xml), mi) },
+      writeMeasure(mi, reading, { before, lines: lines.length ? lines : [tr('Schlüssel oder 8va geändert')], ids: changedNoteIds(diff, extracted, mi) },
         { source: 'hand', how: fromProposal ? 'Vorschlag bearbeitet' : 'von Hand', ...(fromProposal ? { model: p?.model, effort: p?.effort } : {}) });
+      S.xmlText = xml;
+      S.issueState.set(`sus:${mi}`, 'done'); // eben selbst mit dem Druck verglichen; handfeste Befunde bleiben offen
       if (p && !p.applied) { S.proposals.set(mi, { ...p, applied: true }); S.issueState.set(`fix:${mi}`, 'done'); }
       recompute(); updateInspector(); saveSoon(); refreshOverview();
       toast(tr`Takt ${m.number} geändert. Strg+Z nimmt es zurück.`);
       return true;
     } catch (e) { toast(said(e), { error: true }); return false; }
+  },
+  /** Nächster Takt mit offenem Befund, am Ende wieder von vorn. */
+  onNext(mi) {
+    const open = S.issues.filter((i) => i.state === 'open' && i.severity !== 'low' && i.measureIndex !== mi && S.placed.some((p) => p.measureIndex === i.measureIndex && p.box)).sort((a, b) => a.measureIndex - b.measureIndex);
+    const it = open.find((i) => i.measureIndex > mi) || open[0];
+    if (!it) { toast(tr('Kein weiterer auffälliger Takt.')); return; }
+    focusIssue(it);
+    editMeasure(it.measureIndex);
   },
 });
 const refreshOverview = () => { if (!$('#dlgOverview').hidden) renderOverview(); };

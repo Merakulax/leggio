@@ -143,6 +143,7 @@ Darauf achten:
 - Übersicht der Vorschläge: Stimmen die als „Sicher“ eingestuften wirklich? Bitte die ersten 20 bis 30 trotzdem
   gegen den Druck halten; ein falscher „sicherer“ Vorschlag ist die wichtigste Rückmeldung.
 - Takt bearbeiten (Taste **E**): eine Pause ergänzen, einen Notenwert ändern, einen Akkordton setzen.
+  Stimmen die Vorschläge mit „passt“? Ein falsches „passt“ ist die wichtigste Rückmeldung. Auch am Tablet mit Finger und Stift.
 - Korrekturvorschläge (kommen nach der KI-Prüfung von selbst): Zeigen die drei Bilder wirklich
   denselben Takt? Stimmt „Nach der Korrektur“ mit dem Druck überein? Einen Vorschlag mit **Enter**
   bestätigen, mit **Strg+Z** zurücknehmen, einen ablehnen. Danach die MusicXML im Noten-Ordner prüfen.

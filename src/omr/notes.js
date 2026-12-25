@@ -281,7 +281,7 @@ export function measureToText(m, staffNames, say = (text, ...v) => text.replace(
   for (const [staff, notes] of [...byStaff.entries()].sort((a, b) => a[0] - b[0])) {
     const groups = [];
     // stabile Sortierung: Vorschläge vor der Hauptnote mit gleichem Einsatz, in Notenreihenfolge
-    for (const n of notes.slice().sort((a, b) => a.onset - b.onset || (a.grace === b.grace ? 0 : a.grace ? -1 : 1) || (a.voice > b.voice ? 1 : -1))) {
+    for (const n of notes.slice().sort((a, b) => a.onset - b.onset || (a.grace === b.grace ? 0 : a.grace ? -1 : 1) || (a.voice === b.voice ? 0 : a.voice > b.voice ? 1 : -1))) {
       if (n.grace) {
         const last = groups[groups.length - 1];
         if (last?.grace && Math.abs(last.onset - n.onset) < 1e-6 && last.voice === n.voice) last.notes.push(n);
