@@ -8,7 +8,7 @@
  *   ohne Kopplung   GET  /            Seite mit Code-Eingabe
  *                   GET  /k/<token>   Link aus dem QR-Code → koppeln
  *                   POST /pair        sechsstelliger Code → koppeln
- *   mit Kopplung    GET  /            index.html als Tablet-Ansicht; dazu styles.css, src/, vendor/
+ *   mit Kopplung    GET  /            index.html als Tablet-Ansicht; dazu ihre Stylesheets, src/, vendor/
  *                   GET  /tablet/stream                  Position, Annotationen … (eine JSON-Zeile je Nachricht)
  *                   GET  /tablet/file/<stück>/<pdf|xml>  das gerade geöffnete Stück, sonst keines
  *                   POST /tablet/msg                     Zuhören an/aus, „Hier bin ich“, Annotationen, Tempo
@@ -37,6 +37,7 @@ const PAIR_TRIES = 10;
 const MAX_DEVICES = 20;
 const PING_MS = 5000;
 const MAX_BUFFER = 8e6;        // so viel darf sich für ein eingeschlafenes Tablet höchstens stauen
+const STYLES = ['/styles.css', '/griffkarte.css']; // was index.html lädt; akkorde.css und werkstatt.css gehören zu Seiten, die es nur am Laptop gibt
 const PARTS = { pdf: 'application/pdf', xml: 'application/xml; charset=utf-8' };
 
 const sha = (s) => createHash('sha256').update(s).digest('hex');
@@ -358,7 +359,7 @@ export function createTabletShare({ root, cfgDir, port, serveStatic, readBody, a
         html(200, page.replace('<head>', '<head>\n  <meta name="leggio-role" content="tablet">'));
         return;
       }
-      if (isGet && (path === '/styles.css' || /^\/(src|vendor)\//.test(path)) && !/%|\\|\.\./.test(path)) { await serveStatic(root, req, res, path); return; }
+      if (isGet && (STYLES.includes(path) || /^\/(src|vendor)\//.test(path)) && !/%|\\|\.\./.test(path)) { await serveStatic(root, req, res, path); return; }
       text(404, say('Nicht gefunden'));
     } catch (e) {
       if (!res.headersSent) text(e.status || 500, say(e.status ? e.message : marked('Fehler'))); else res.destroy();
