@@ -5,7 +5,7 @@
 
 import { idsOf } from './readingedit.js';
 import { printedHeads } from './inkcheck.js';
-import { clefMarks, clefTemplates, dashedLines, exactStep, hollowHeads, ledgered, signAt, smallHead, stemBetween, tieArc } from './printmarks.js';
+import { clefMarks, clefTemplates, dashedLines, exactStep, hollowHeads, ledgered, signAt, smallHead, smallHeads, stemBetween, tieArc } from './printmarks.js';
 import { staffAt } from './staffdetect.js';
 
 const DARK = 128;
@@ -49,6 +49,7 @@ export function readMarks({ pm, img, pg, starts }) {
   });
   out.hollow = out.hollow.filter((h) => !bare(h));
   for (const h of [...(pm.printed || []), ...out.far]) if (onBeamEnd(img, s, h.x, h.y) || bare(h)) out.beams.add(`${Math.round(h.x)}:${Math.round(h.y)}`);
+  out.small = smallHeads(img, staves, s, first ? from - 1.5 * s : box.x0, box.x1, [...(pm.printed || []), ...out.far].filter((h) => h.score >= 0.9 && !out.beams.has(`${Math.round(h.x)}:${Math.round(h.y)}`)));
   const mid = staves.map((st) => staffAt(st, (box.x0 + box.x1) / 2));
   for (const d of dashedLines(img, box.x0 - 2 * s, box.x1 + 2 * s, sys.top - 10 * s, sys.bottom + 8 * s, s)) {
     if (mid.some((m) => d.y > m.top - 0.6 * s && d.y < m.bottom + 0.6 * s)) continue;
@@ -63,14 +64,16 @@ export function readMarks({ pm, img, pg, starts }) {
 export function gatherFacts({ reading, timeSig, fifths, pm, measure, img, marks }) {
   const ids = idsOf(reading, measure), at = new Map(pm.notes.map((n) => [n.id, n])), pos = new Map(), signs = new Map();
   const heads = pm.notes.filter((n) => !n.rest), printed = [...(pm.printed || []), ...marks.far].filter((h) => h.score >= 0.93 && marks.staves[h.staff] && !marks.beams.has(`${Math.round(h.x)}:${Math.round(h.y)}`));
+  /** Lage der Note, vor der ein Vorschlag steht; ohne sie ein Stück rechts von ihm. */
+  const mainX = (v, i, staff, voice, p) => { const j = v.findIndex((o, q) => q > i && !o.grace), m = j < 0 ? null : at.get(ids.get(`${staff}:${voice}:${j}`)); return m && m.x > p.x ? m.x : p.x + 2 * marks.s; };
   for (const st of reading.staves) st.voices.forEach((v, voice) => v.forEach((n, i) => {
     const p = at.get(ids.get(`${st.staff}:${voice}:${i}`));
     if (!p) return;
-    pos.set(n.u, { x: p.x, y: p.y, check: p.check || 'none', staff: st.staff, ...(p.grace ? { small: smallHead(img, marks.s, p.x, p.y) } : {}) });
+    pos.set(n.u, { x: p.x, y: p.y, check: p.check || 'none', staff: st.staff, ...(p.grace ? { small: smallHead(img, marks.s, p.x - 5 * marks.s, mainX(v, i, st.staff, voice, p) - 0.6 * marks.s, p.y, printed) } : {}) });
     if (!p.rest && !p.grace) signs.set(n.u, signAt(img, marks.staves[p.staff], p.x, p.y, [...heads, ...printed.filter((h) => h.score >= 0.95 && h.clear)]));
   }));
   return {
-    reading, timeSig, fifths, s: marks.s, pos, signs, printed, hollow: marks.hollow, clefs: marks.clefs, dashes: marks.dashes,
+    reading, timeSig, fifths, s: marks.s, pos, signs, printed, hollow: marks.hollow, small: marks.small || [], clefs: marks.clefs, dashes: marks.dashes,
     arc: (staff, a, b) => tieArc(img, marks.staves[staff], a.x, b ? b.x : pm.box.x1, a.y, { open: !b }),
     exact: (h) => { const e = exactStep(img, marks.staves[h.staff], h); return e.k === h.k && Math.abs(e.off) < 0.3; },
     stem: (a, b) => stemBetween(img, marks.s, a, b),

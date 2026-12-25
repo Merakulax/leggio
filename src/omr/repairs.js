@@ -13,6 +13,7 @@
  *   pos: Map u → {x, y, check, small?}      Lage der gelesenen Note im Bild (small: kleiner Kopf da)
  *   printed: [{staff (0-basiert), x, y, k, score, clear}]  gefüllte Köpfe im Druck
  *   hollow:  [{staff, x, y, k, stem}]       hohle Köpfe im Druck
+ *   small:   [{staff, x, y, k}]             kleine Köpfe (Vorschlagsnoten) im Druck
  *   signs: Map u → {alter, p}               gedrucktes Vorzeichen links der Note
  *   signAt(staff, x, y) → {alter, p}        dasselbe für einen Kopf ohne Note
  *   arc(staff, a, b) → boolean              Bogen von Kopf a zu Kopf b (null = zum Taktende)
@@ -54,7 +55,7 @@ export function makeContext(o) {
   const want = (o.timeSig[0] * 4) / o.timeSig[1];
   const voices = o.reading.staves.flatMap((s) => s.voices.map((v, voice) => ({ staff: s.staff, voice, v, sum: lone(v) ? want : sumOf(v), lone: lone(v) })));
   const pos = lineUp(o);
-  return { hollow: [], dashes: [], clefs: [], signs: new Map(), signAt: () => ({ alter: null, p: 0 }), arc: () => false, stem: () => true, exact: () => true, ...o, pos, want, voices, beat: (q) => String(Math.round((1 + (q * o.timeSig[1]) / 4) * 100) / 100).replace('.', ',') };
+  return { hollow: [], small: [], dashes: [], clefs: [], signs: new Map(), signAt: () => ({ alter: null, p: 0 }), arc: () => false, stem: () => true, exact: () => true, ...o, pos, want, voices, beat: (q) => String(Math.round((1 + (q * o.timeSig[1]) / 4) * 100) / 100).replace('.', ',') };
 }
 
 /**
@@ -578,8 +579,38 @@ export function headRepairs(ctx) {
     const tied = mates.length > 0 && ctx.stem(mates[0], h);
     out.push({ kind: 'add', staff: h.staff + 1, head: h, reading: t.reading, rank: h.hollow ? 71 : steady ? 78 : 64, sure: steady && t.column && t.same && tied && !h.hollow && (h.ledger ?? 2) > 1 && ctx.exact(h), title: `${name(t.pitch)} ergänzen`, why: `Kopf ohne gelesene Note, ${t.column && t.same && !h.hollow ? 'im Akkord' : `als ${value}`} auf Zählzeit ${ctx.beat(t.at)}` });
   }
-  const graces = notes.filter((x) => x.n.grace && !ctx.pos.get(x.n.u).small);
-  if (graces.length) out.push({ kind: 'grace', reading: E.removeNotes(ctx.reading, new Set(graces.map((x) => x.n.u))), rank: 82, sure: true, title: `${graces.length > 1 ? `${graces.length} Vorschlagsnoten` : `Vorschlagsnote ${name(graces[0].n.pitch)}`} löschen`, why: 'Kein kleiner Kopf an dieser Stelle zu erkennen' });
+  return out;
+}
+
+/** Vorschlagsnoten: gedruckte kleine Köpfe ohne gelesene Note und umgekehrt. */
+export function graceRepairs(ctx) {
+  // Kleine Köpfe an einer gelesenen gewöhnlichen Note sind deren Kopf, dünn gedruckt
+  const read = E.allNotes(ctx.reading).filter((o) => !o.n.grace && !E.isRest(o.n) && ctx.pos.has(o.n.u)).map((o) => ctx.pos.get(o.n.u));
+  const out = [], free = ctx.small.filter((h) => !read.some((p) => Math.abs(p.x - h.x) < 1.1 * ctx.s && Math.abs(p.y - h.y) < 0.8 * ctx.s)), extra = [];
+  for (const x of E.allNotes(ctx.reading).filter((o) => o.n.grace && !E.isRest(o.n) && ctx.pos.has(o.n.u))) {
+    const p = ctx.pos.get(x.n.u), k = E.stepOf(x.n.pitch, x.n.clef);
+    const i = free.map((h, j) => ({ h, j })).filter(({ h }) => h.staff === x.staff - 1 && (Math.abs(h.x - p.x) < 4 * ctx.s || (h.k === k && Math.abs(h.x - p.x) < 8 * ctx.s)) && Math.abs(h.k - k) <= 1).sort((a, b) => Math.abs(a.h.k - k) - Math.abs(b.h.k - k) || Math.abs(a.h.x - p.x) - Math.abs(b.h.x - p.x))[0]?.j;
+    if (i !== undefined) free.splice(i, 1); else extra.push(x);
+  }
+  const none = extra.filter((x) => !ctx.pos.get(x.n.u).small), title = (l) => `${l.length > 1 ? `${l.length} Vorschlagsnoten` : `Vorschlagsnote ${name(l[0].n.pitch)}`} löschen`;
+  const drop = (l) => E.removeNotes(ctx.reading, new Set(l.map((x) => x.n.u)));
+  if (none.length) out.push({ kind: 'grace', reading: drop(none), rank: 82, sure: true, title: title(none), why: 'Kein kleiner Kopf an dieser Stelle zu erkennen' });
+  if (extra.length > none.length) out.push({ kind: 'grace', reading: drop(extra), rank: 57, sure: false, title: title(extra), why: 'Kein kleiner Kopf deutlich zu erkennen' });
+  // Fehlende: aufeinanderfolgende kleine Köpfe gehören zur selben Hauptnote
+  const runs = [];
+  for (const h of free.sort((a, b) => a.staff - b.staff || a.x - b.x)) { const r = runs[runs.length - 1], l = r?.[r.length - 1]; if (l && l.staff === h.staff && h.x - l.x < 3 * ctx.s) r.push(h); else runs.push([h]); }
+  for (const run of runs) {
+    const staff = run[0].staff + 1, right = run[run.length - 1].x;
+    const main = ctx.voices.filter((o) => o.staff === staff).flatMap((o) => events(o.v).filter((e) => !e.rest && !e.grace).map((e) => ({ ...o, e, x: median(e.notes.map((n) => ctx.pos.get(n.u)?.x).filter((v) => v !== undefined)) })))
+      .filter((o) => o.x !== null && o.x > right + 0.4 * ctx.s && o.x < right + 4.5 * ctx.s).sort((a, b) => a.x - b.x)[0];
+    if (!main) continue;
+    const cols = [];
+    for (const h of run) { const c = cols[cols.length - 1]; if (c && h.x - c[0].x < 0.6 * ctx.s) c.push(h); else cols.push([h]); }
+    const duration = cols.length > 2 ? '32nd' : cols.length > 1 ? '16th' : 'eighth';
+    const add = cols.flatMap((c) => c.map((h, j) => { const p = pitchOfHead(ctx, h); return { pitch: p.pitch, clef: p.clef, duration, dots: 0, chord: j > 0, grace: true, tuplet: 0, tie: 'none' }; }));
+    const v = main.v.slice(); v.splice(v.indexOf(main.e.notes[0]), 0, ...add);
+    out.push({ kind: 'grace', staff, reading: E.tag(replaceVoice(ctx.reading, staff, main.voice, v)), rank: 81, sure: true, title: `${add.length > 1 ? `${add.length} Vorschlagsnoten` : `Vorschlagsnote ${name(add[0].pitch)}`} vor ${name(main.e.notes[0].pitch)} ergänzen`, why: `Kleine${add.length > 1 ? ' Köpfe' : 'r Kopf'} im Druck: ${list(add.map((n) => name(n.pitch)))}` });
+  }
   return out;
 }
 const BIG = new Set(['half', 'whole']); // hohle Köpfe findet die Pixelprüfung nicht sicher
@@ -646,7 +677,7 @@ export function settle(repair, facts) {
 /** Alle Vorschläge, der am besten belegte zuerst. Vorschläge, die zum selben Ergebnis führen, nur einmal. */
 export function findRepairs(input) {
   const ctx = makeContext(input), all = [];
-  for (const f of [clefRepairs, accidentalRepairs, ottavaRepairs, tupletRepairs, rebuildRepairs, octaveRepairs, voiceRepairs, headRepairs, valueRepairs, tieRepairs]) all.push(...f(ctx));
+  for (const f of [clefRepairs, accidentalRepairs, ottavaRepairs, tupletRepairs, rebuildRepairs, octaveRepairs, voiceRepairs, headRepairs, graceRepairs, valueRepairs, tieRepairs]) all.push(...f(ctx));
   // Liegt eine ganze Zeile daneben, sind fehlende und überzählige Einzelköpfe nur Folgen davon
   const big = new Set(all.filter((r) => r.sure && ['ottava', 'octave', 'clef', 'rebuild'].includes(r.kind)).map((r) => r.staff));
   for (let i = all.length - 1; i >= 0; i--) if (['add', 'delete', 'move'].includes(all[i].kind) && big.has(all[i].staff)) all.splice(i, 1);

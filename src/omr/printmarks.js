@@ -239,19 +239,22 @@ export function exactStep(img, st, h) {
  * @returns {number} auf wie vielen Seiten (0..2) jede Hilfslinie zu sehen ist
  */
 export function ledgered(img, st, k, x) {
-  const top = staffAt(st, x).top, s = st.spacing;
-  let least = 2;
-  for (let l = k < 0 ? -2 : 10; k < 0 ? l >= k : l <= k; l += k < 0 ? -2 : 2) {
-    const y = Math.round(top + offset(l, st)), reach = Math.max(2, Math.round(0.22 * s));
+  const here = staffAt(st, x), s = st.spacing, dir = k < 0 ? -1 : 1, reach = Math.max(2, Math.round(0.22 * s));
+  let least = 2, y = dir < 0 ? here.top : here.top + 4 * s, gap = s * (st.ledger || 1);
+  for (let l = dir < 0 ? -2 : 10; dir < 0 ? l >= k : l <= k; l += 2 * dir) {
+    // Von der zuletzt gefundenen Linie aus suchen: Der Abstand wächst nach außen
+    const want = Math.round(y + dir * gap);
     const side = ([a, b]) => {
-      for (let yy = y - reach; yy <= y + reach; yy++) {
+      for (const d of Array.from({ length: 2 * reach + 1 }, (_, i) => (i % 2 ? -1 : 1) * ((i + 1) >> 1))) {
         let n = 0, all = 0;
-        for (let xx = Math.round(x + a * s); xx <= x + b * s; xx++) { all++; if (dark(img, xx, yy) || dark(img, xx, yy + 1)) n++; }
-        if (n === all) return true;
+        for (let xx = Math.round(x + a * s); xx <= x + b * s; xx++) { all++; if (dark(img, xx, want + d) || dark(img, xx, want + d + 1)) n++; }
+        if (n === all) return want + d;
       }
-      return false;
+      return null;
     };
-    least = Math.min(least, side([-0.8, -0.64]) + side([0.64, 0.8]));
+    const p = side([-0.8, -0.64]), q = side([0.64, 0.8]);
+    least = Math.min(least, (p !== null) + (q !== null));
+    y = p !== null && q !== null ? (p + q) / 2 : p ?? q ?? want;
   }
   return least;
 }
@@ -374,12 +377,75 @@ export function stemBetween(img, s, a, b) {
   return false;
 }
 
-/** Steht nahe (x, y) ein kleiner, ganz gefüllter Kopf (Vorschlagsnote)? Bäuche von b sind hohl, Hälse schmaler. */
-export function smallHead(img, s, x, y) {
-  for (let cx = Math.round(x - 1.2 * s); cx <= x + 1.2 * s; cx++) for (let cy = Math.round(y - 0.3 * s); cy <= y + 0.3 * s; cy++) {
+/**
+ * Könnte zwischen xa und xb nahe der Höhe y ein kleiner gefüllter Kopf (Vorschlagsnote) stehen? Großzügig, auch
+ * Vorzeichen zählen mit: Nur ein Nein ist ein Beleg. `heads` = gewöhnliche Köpfe, die nicht zählen.
+ */
+export function smallHead(img, s, xa, xb, y, heads = []) {
+  for (let cx = Math.round(xa); cx <= xb; cx++) for (let cy = Math.round(y - 0.4 * s); cy <= y + 0.4 * s; cy++) {
+    if (heads.some((h) => Math.abs(h.x - cx) < 0.95 * s && Math.abs(h.y - cy) < 0.8 * s)) continue;
     let on = 0, all = 0;
-    for (let dy = -0.18; dy <= 0.181; dy += 0.09) for (let dx = -0.28; dx <= 0.281; dx += 0.07) { if ((dx / 0.3) ** 2 + (dy / 0.2) ** 2 > 1) continue; all++; if (dark(img, Math.round(cx + dx * s), Math.round(cy + dy * s))) on++; }
-    if (on >= 0.97 * all) return true;
+    for (let dy = -0.16; dy <= 0.161; dy += 0.08) for (let dx = -0.24; dx <= 0.241; dx += 0.06) { if ((dx / 0.27) ** 2 + (dy / 0.18) ** 2 > 1) continue; all++; if (dark(img, Math.round(cx + dx * s), Math.round(cy + dy * s))) on++; }
+    if (on >= 0.92 * all) return true;
   }
   return false;
+}
+
+/**
+ * Kleine gefüllte Köpfe mit Hals (Vorschlagsnoten); printedHeads kennt nur die normale Größe.
+ * @param {Array<object>} staves Zeilen des Systems, von oben nach unten
+ * @param {Array<{x:number,y:number}>} printed normale Köpfe; dort wird nicht gesucht
+ * Es zählt nur, was dicht vor einem normalen Kopf oder vor einer weiteren Vorschlagsnote steht (sonst sind es Pausen
+ * und Schlüssel am Taktende).
+ * @returns {Array<{staff:number, x:number, y:number, k:number, small:true}>}
+ */
+export function smallHeads(img, staves, s, x0, x1, printed) {
+  const out = [], D = (x, y) => dark(img, x, y);
+  staves.forEach((st, staff) => {
+    // Außerhalb der Zeile steht ein echter Kopf auf oder über einer Hilfslinie
+    const line = (k, x) => (k >= -1 && k <= 9) || (() => {
+      const reach = Math.round(0.5 * s), y = Math.round(staffAt(st, x).top + offset(k < 0 ? -2 : 10, st));
+      for (let yy = y - 3; yy <= y + 3; yy++) { let n = 0; for (let xx = Math.round(x) - reach; xx <= x + reach; xx++) if (D(xx, yy)) n++; if (n >= 1.6 * reach) return true; }
+      return false;
+    })();
+    for (let x = Math.ceil(x0 + 0.5 * s); x < x1 - 0.5 * s; x++) {
+      const top = staffAt(st, x).top;
+      for (let k = staff ? -7 : -12; k <= (staff === staves.length - 1 ? 19 : 14); k++) for (let e = -Math.floor(0.24 * s); e <= 0.24 * s; e++) {
+        const y = Math.round(top + offset(k, st)) + e; // kleine Köpfe sitzen selten genau auf der Stufe
+        if (!D(x, y) || printed.some((h) => Math.abs(h.x - x) < 1.1 * s && Math.abs(h.y - y) < 0.9 * s)) continue;
+        let n = 0, c = 0;
+        for (let dy = -Math.round(0.2 * s); dy <= 0.2 * s; dy++) for (let dx = -Math.round(0.28 * s); dx <= 0.28 * s; dx++) if (((dx * 0.92 - dy * 0.39) / (0.31 * s)) ** 2 + ((dy * 0.92 + dx * 0.39) / (0.2 * s)) ** 2 <= 1) { n++; if (D(x + dx, y + dy)) c++; }
+        if (c < 0.97 * n) continue;
+        // Breite knapp über und unter der Mitte (dort stört keine Hilfslinie) und Höhe
+        const width = (yy) => { let l = x, r = x; while (l > x - 2 * s && D(l - 1, yy)) l--; while (r < x + 2 * s && D(r + 1, yy)) r++; return (r - l + 1) / s; };
+        const a = width(y - Math.round(0.16 * s)), b = width(y + Math.round(0.16 * s));
+        if (Math.min(a, b) < 0.5 || Math.max(a, b) > 1.2) continue;
+        let u = y, v = y;
+        while (y - u < s && D(x, u - 1)) u--;
+        while (v - y < s && D(x, v + 1)) v++;
+        const tall = (v - u + 1) / s;
+        if (tall > 0.8 || tall < 0.42) continue;
+        // Der Hals (oben rechts oder unten links) ist einen Linienabstand weiter ein dünner Strich, kein Bogen eines Schlüssels
+        const thinAt = (xx, yy) => { let l = xx, r = xx; while (xx - l < s && D(l - 1, yy)) l--; while (r - xx < s && D(r + 1, yy)) r++; return D(xx, yy) && (r - l + 1) / s < 0.24; };
+        const run = (from, to, dir) => { let best = 0; for (let xx = from; xx <= to; xx++) { let q = 0; while (q < 3 * s && D(xx, y + dir * (q + Math.round(0.1 * s)))) q++; if (thinAt(xx, y + dir * Math.round(s))) best = Math.max(best, q / s); } return best; };
+        if (Math.max(run(x + Math.round(0.2 * s), x + Math.round(0.62 * s), -1), run(x - Math.round(0.62 * s), x - Math.round(0.2 * s), 1)) < 1.3) continue;
+        if (!line(k, x)) continue;
+        // Rundherum ist Platz: höchstens Linien und der eigene Hals
+        let ring = 0, all = 0;
+        for (let q = -0.55; q <= 0.56; q += 0.11) for (const [dx, dy] of [[-0.9, q], [0.9, q], [q, -0.75], [q, 0.75]]) { all++; if (D(Math.round(x + dx * s), Math.round(y + dy * s))) ring++; }
+        if (ring > 0.24 * all) continue;
+        out.push({ staff, x, y, k, off: Math.abs(e) });
+      }
+    }
+  });
+  // Je Fleck die Stufe, die am häufigsten und am genauesten getroffen wird
+  const groups = [];
+  for (const h of out) { const g = groups.find((o) => Math.abs(o[0].x - h.x) < 0.8 * s && Math.abs(o[0].y - h.y) < 0.8 * s); if (g) g.push(h); else groups.push([h]); }
+  const found = groups.map((g) => {
+    const y = g.reduce((a, h) => a + h.y, 0) / g.length, h = g.reduce((a, b) => (Math.abs(b.y - y) + b.off < Math.abs(a.y - y) + a.off ? b : a)), xs = g.map((o) => o.x).sort((a, b) => a - b);
+    return { staff: h.staff, x: xs[xs.length >> 1], y, k: h.k, small: true };
+  }).sort((a, b) => b.x - a.x);
+  const kept = [];
+  for (const h of found) if (!printed.some((o) => o.staff === h.staff && Math.abs(o.x - h.x) < 1.1 * s) && [...printed.filter((o) => o.staff === h.staff && o.x - h.x > 0.8 * s && o.x - h.x < 4 * s && o.x < x1), ...kept.filter((o) => o.staff === h.staff && o.x - h.x < 3 * s)].length) kept.push(h);
+  return kept.reverse();
 }
