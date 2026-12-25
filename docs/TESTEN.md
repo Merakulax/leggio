@@ -29,6 +29,8 @@ läuft mit und blättert kurz vor Seitenende. Darauf achten:
 - **Ton:** „Hörbar abspielen“, Lautstärke und Ausgabegerät (z. B. Kopfhörer) stehen unter „Zuhören einstellen“ →
   Simulator und wirken ohne Neustart. Knackt oder stottert es?
 - **Tempo:** auf das Tempo im Pult tippen und ändern. Folgt die Markierung, blättert sie trotzdem rechtzeitig?
+- **Tempowechsel:** ein Stück mit „rit.“ oder Fermate mit dem Simulator abspielen. Klingt das Bremsen natürlich, zu stark, zu
+  schwach, hört es an der richtigen Stelle auf? Aufs Tempo tippen → „Tempowechsel mitspielen“ aus: gleichmäßig.
 - **Durchgang:** „Hier bin ich“ (H) → einen Takt der Wiederholung antippen → „2. Durchgang“, auch während der
   Simulator läuft: Er spielt dort weiter. Stücktitel → „Ohne Wiederholungen“: jeder Abschnitt nur einmal.
 Wenn das nicht geht, liegt es nicht am Klavier.

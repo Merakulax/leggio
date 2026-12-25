@@ -16,6 +16,8 @@
  * Keine DOM-Abhängigkeiten (außer optional AudioContext in playThroughSpeakers).
  */
 
+import { tempoWarp } from '../score/tempomap.js';
+
 /** Deterministischer Zufall (mulberry32). */
 export function makeRng(seed = 1) {
   let a = seed >>> 0 || 1;
@@ -39,6 +41,7 @@ const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
 /**
  * @typedef {Object} SimOptions
  * @property {number} [tempoBpm]        Standard: score.tempoBpm || 100
+ * @property {boolean} [steady=false]   Tempowechsel und Fermaten der Partitur auslassen
  * @property {number} [tempoDrift=0]    relative Zufallsdrift des Tempos pro Schlag (z.B. 0.02)
  * @property {number} [rubato=0]        Amplitude einer langsamen Tempowelle (z.B. 0.15 = ±15 %)
  * @property {number} [rubatoPeriodBeats=8]
@@ -106,6 +109,7 @@ export class ScoreSimulator {
     let t = startTimeMs;
     let drift = 1;
     const beat0 = perf[start].perfBeat;
+    const warp = o.steady ? null : tempoWarp(sc);
     for (let i = start; i < end; i++) {
       times.push(t);
       if (i + 1 < end) {
@@ -114,10 +118,12 @@ export class ScoreSimulator {
         const phase = ((perf[i].perfBeat - beat0) / (o.rubatoPeriodBeats || 8)) * 2 * Math.PI;
         const rub = 1 + (o.rubato || 0) * Math.sin(phase);
         const bpm = baseBpm * drift * rub;
-        t += (db * 60000) / bpm;
+        t += ((warp ? warp.at(perf[i + 1].perfBeat) - warp.at(perf[i].perfBeat) : db) * 60000) / bpm;
       }
     }
-    const lastGap = (60000 / baseBpm) * 1;
+    // Der letzte Anschlag klingt einen Schlag, mit Tempowechseln und Fermaten bis zum Taktende
+    const lastBeat = perf[end - 1].perfBeat;
+    const lastGap = (60000 / baseBpm) * (warp ? Math.max(1, warp.barEnd(lastBeat) - warp.at(lastBeat)) : 1);
 
     for (let i = start; i < end; i++) {
       const pe = perf[i];
@@ -174,10 +180,10 @@ export class ScoreSimulator {
     return out;
   }
 
-  /** Echtzeit-Wiedergabe starten (performance.now-Uhr). */
-  start() {
+  /** Echtzeit-Wiedergabe starten (performance.now-Uhr), erster Ton nach `waitMs`. */
+  start(waitMs = 50) {
     this.stop();
-    const t0 = this.now() + 50;
+    const t0 = this.now() + waitMs;
     this._queue = this.generate(t0);
     this._qi = 0;
     this.playing = true;
@@ -186,13 +192,17 @@ export class ScoreSimulator {
   }
 
   /** Tempo ändern; laufende Wiedergabe setzt am nächsten Anschlag fort. */
-  setTempo(bpm) {
-    this.opts.tempoBpm = bpm;
-    if (this.playing) {
-      const next = this._queue[this._qi];
-      this.opts.startPerfIndex = next ? next.perfIndex : this.opts.startPerfIndex;
-      this.start();
-    }
+  setTempo(bpm, steady = this.opts.steady) {
+    const old = this.opts.tempoBpm || this.score.tempoBpm || 100;
+    if (bpm === old && !!steady === !!this.opts.steady) return;
+    Object.assign(this.opts, { tempoBpm: bpm, steady });
+    if (!this.playing) return;
+    // Was schon klingt, wird nicht noch einmal angeschlagen
+    const last = this._queue.findLast((e, i) => i < this._qi && e.type === 'on')?.perfIndex ?? -1;
+    const next = this._queue.find((e, i) => i >= this._qi && e.type === 'on' && e.perfIndex > last);
+    if (!next) return; // der letzte Anschlag klingt nur noch aus
+    this.opts.startPerfIndex = next.perfIndex;
+    this.start(Math.max(50, ((next.time - this.now()) * old) / bpm));
   }
 
   /** Laufende Wiedergabe an einer anderen Stelle fortsetzen. */

@@ -198,6 +198,8 @@ export const EN = {
   // ---- Seite zum Stück ----
   'Wo ist was?': 'What’s where?',
   'Ohne Wiederholungen': 'Skip repeats',
+  'Tempowechsel mitspielen': 'Play tempo changes',
+  'Der Simulator spielt rit., accel., neue Tempi und Fermaten.': 'The simulator plays rit., accel., new tempos and fermatas.',
   'Jeder Teil kommt einmal, von Klammern gilt die letzte.': 'Every section is played once, with its last ending.',
   'Seitenanfänge': 'Page starts',
   'Seitenanfänge aus den im Notenbild gefundenen Takten übernehmen': 'Take the page starts from the bars found in the picture',
@@ -501,7 +503,7 @@ export const EN = {
   'springen stufe folgen mithören': 'jump level follow listen',
   'Tempo und Bezugsnote': 'Tempo and beat unit',
   'auf das Tempo tippen': 'tap the tempo',
-  'bpm metronom achtel punktiert schneller langsamer': 'bpm metronome eighth dotted faster slower',
+  'bpm metronom achtel punktiert schneller langsamer ritardando fermate tempowechsel': 'bpm metronome eighth dotted faster slower ritardando fermata tempo changes',
   'Von selbst umblättern, Vorlauf': 'Automatic page turns, turning early',
   'automatisch blättern': 'automatic turn page lead',
   'markierung hervorheben': 'mark highlight measure',

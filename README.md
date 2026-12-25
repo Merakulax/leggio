@@ -50,6 +50,7 @@ und Verfolgung bleiben am Laptop. Braucht Node.js und dasselbe WLAN. Details: [d
 | Eingang **Mikrofon** → eigene polyphone Noten-Erkennung → MIDI-artige Note-Events | ✅ (nur mit synthetischem Klang getestet) |
 | Eingang **MIDI** (Web MIDI, Hot-Plug, Sustain-Pedal) | ✅ (gebaut, mangels Gerät nicht live getestet) |
 | Score Following: Tempo, Verspieler, Pausen, Wiederholungen/Volten/D.C., Neuanfang an beliebiger Stelle | ✅ |
+| **Tempowechsel im Simulator**: neue Metronomzahlen, rit., accel., a tempo, Fermaten; abschaltbar beim Tempo | ✅ |
 | Blättern ~2 Schläge vor Seitenende (einstellbar), hält bei Unsicherheit, auch Rückwärts-Blättern bei Wiederholungen | ✅ |
 | Manuell blättern: Pfeiltasten, Bild↑↓, Leertaste, Klick, **Bluetooth-Pedal** | ✅ |
 | Fingersätze 1–5 und Textnotizen setzen, ziehen, bearbeiten, löschen; Autosave + JSON-Export | ✅ |
@@ -163,6 +164,7 @@ Dazu serverseitig `@anthropic-ai/sdk` (nur für die optionale KI-Prüfung; `star
 - Im PDF-Modus keine Takt-Markierung auf der Seite, nur ein Balken; Takt-Positionen im PDF sind unbekannt.
 - Notengleiche Passagen sind nicht unterscheidbar, bis die Musik abweicht.
 - Verzierungen, Triller, Vorschläge werden nicht ausgeschrieben (gelten als Zusatztöne).
+- Tempowechsel spielt nur der Simulator. Wie stark ein „rit.“ bremst, ist ein Richtwert (`src/score/tempomap.js`). Lautstärke, Artikulation und Pedal spielt er nicht, Tempowörter ohne Zahl („Andante“) ändern nichts.
 - „Ohne Wiederholungen“ (hinter dem Stücktitel, gilt pro Stück) lässt Wiederholungszeichen aus und nimmt die letzte Klammer; D.C./D.S. wird weiter gespielt.
 - Verschachtelte Wiederholungen nicht unterstützt; D.C./D.S. nur an Taktgrenzen.
 - Sprache im Raum erzeugt falsche Töne.

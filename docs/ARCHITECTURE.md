@@ -24,6 +24,7 @@ Follower kennt nur `NoteEvent`s und weiß über `source`/`confidence`, wie sehr 
 | `src/input/audio.js` | Mikrofon → AudioNoteDetector → NoteEvents | Pipeline |
 | `src/input/detector.js` | `AudioNoteDetector`, rein rechnend, in Node testbar | Pipeline |
 | `src/input/simulator.js` | spielt ein Score-Modell als NoteEvents ab (Tempo, Fehler) | Pipeline |
+| `src/score/tempomap.js` | Tempowechsel und Fermaten → Zeitachse für den Simulator | Following |
 | `src/score/passes.js` | Durchgänge eines Takts, Ablauf ohne Wiederholungen | Following |
 | `src/score/musicxml.js` | MusicXML-Text → Score-Modell (inkl. Wiederholungen auffalten) | Following |
 | `src/score/midifile.js`, `src/score/writer.js` | MIDI-Datei → neutrale Noten → MusicXML | Import |
@@ -81,11 +82,31 @@ injizierten Parser, damit er in Node läuft.
   performance: [            // gespielte Reihenfolge, Wiederholungen/Volta/D.C. aufgefaltet
     { eventId, perfBeat, measureIndex }
   ],
+  tempoMarks: [             // Tempowechsel und Fermaten am notierten Ort, siehe tempomap.js
+    { measureIndex, beat, kind: 'bpm' | 'ramp' | 'step' | 'reset' | 'first' | 'hold' | 'section', … }
+  ],
   tempoBpm: 100             // aus <sound tempo> oder Standard
 }
 ```
 
 Gebundene Folgenoten (Haltebögen) erzeugen **keinen** neuen Anschlag. Pausen erzeugen keine Events.
+
+### Tempowechsel (`src/score/tempomap.js`)
+
+`tempoWarp(score)` gibt `null` (Tempo überall gleich) oder `{ at, factorAt, barEnd }`; `at(perfBeat)` sind gespielte Schläge
+im Stücktempo. Alles ist ein Verhältnis zum Stücktempo und hängt am notierten Takt, gilt also in jedem Durchgang gleich.
+
+| Zeichen | Regel (Richtwerte, kein Notenstandard) |
+|---|---|
+| rit., rall. … | bremst auf 80 % (poco 88, molto 65), am Stückende auf 65 % (80, 50) |
+| accel. … | auf 120 % (110, 135) |
+| ritenuto | sofort statt allmählich |
+| Ende ohne „a tempo“ | nächster Einschnitt binnen 4 Takten (Fermate, Doppelstrich, Wiederholung, Schluss), sonst 2 Takte; gestrichelte Linie geht vor |
+| Fermate | halbe Notenlänge länger, mindestens 1, höchstens 2 Viertel; über mehrere Stimmen einmal |
+| Tempostufen direkt neben dem Wort | gelten statt des Richtwerts (Notenprogramme schreiben sie versteckt mit) |
+
+Der Follower benutzt das bewusst nicht: Gemessen an 14 Trainingsstücken (rund 4185 simulierte Minuten je Spieler) brachte
+die Erwartung nichts Messbares; in einem härteren Test blätterte er für Spieler, die die Zeichen übergehen, ungenauer.
 
 ### ScoreFollower (`src/follow/follower.js`)
 

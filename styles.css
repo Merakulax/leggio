@@ -283,6 +283,7 @@ body.listening .meter { display: block; }
 }
 /* Flache Fenster: Zweitzeilen und Sätze weg, damit die Tasten Platz haben */
 @media (max-height: 840px) {
+  #tempoChanges .say { display: none; }
   .pult { gap: 8px; }
   .p-now { margin-top: -8px; }
   .now { height: 74px; }
@@ -331,7 +332,8 @@ body.listening .meter { display: block; }
   .deck > * { flex: 0 1 auto; width: auto; }
   .deck > .say { align-self: center; flex: 1 1 0; }
   .deck > .key { flex: none; padding: 4px 10px; }
-  #shelfInfo, #tempoHint, #rowsText { display: none; }
+  #shelfInfo, #tempoHint, #tempoChanges .say, #rowsText { display: none; }
+  #tempoChanges .key { width: 138px; padding: 4px 8px; font-size: 14px; }
   .deck :is(.g2, .g3, .g4, .g5):not(.undo, .slower) { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); flex: 1 1 0; min-width: 0; }
   .deck .stack { flex: none; flex-direction: row; }
   .deck .stack > .key, .deck .stack .split .key:first-child { width: auto; }

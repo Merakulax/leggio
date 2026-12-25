@@ -129,6 +129,7 @@ export function normalizeDoc(doc, file) {
   const t = normalizeTempo(doc.tempo);
   if (t) out.tempo = t;
   if (doc.skipRepeats === true) out.skipRepeats = true;
+  if (doc.steadyTempo === true) out.steadyTempo = true;
   // Takt-Layout (wo die Takte auf den Seiten stehen) – Inhalt prüft src/score/layout.js beim Benutzen
   if (doc.layout && typeof doc.layout === 'object' && Array.isArray(doc.layout.measures)) out.layout = doc.layout;
   return out;
