@@ -5,13 +5,14 @@
  *
  * Hier stehen nur Anzeige und Bedienung. Gerechnet wird in readingedit.js und repairs.js, geschrieben erst mit
  * „Übernehmen“. Aus studio.js kommen
- *   begin(mi, reading) → { reading, marks, canvas, view: {x0, y0, x1, y1, box, s, top, bottom}, staves }
+ *   begin(mi, reading) → { reading, next, marks, canvas, view: {x0, y0, x1, y1, box, s, top, bottom}, staves }
  *   render(mi, reading, marks) → { pm, measure, facts }; wirft mit deutscher Meldung, wenn es nicht geht
  *   onNext(mi) öffnet den nächsten auffälligen Takt
  */
 
 import * as E from './readingedit.js';
 import * as R from './repairs.js';
+import { addSlur, bowCurve, curvePath, dropSlurs, followSlurs, slursIn } from './bows.js';
 import { applyShown, openPoints, signDiffs } from './editcheck.js';
 import { onsets, parsePitch, quarters } from './correct.js';
 import { tupletSpans } from './rhythmstrip.js';
@@ -28,7 +29,8 @@ const ACC = { '-2': '♭♭', '-1': '♭', 0: '♮', 1: '♯', 2: '×' };
 const FIRST = 6, MIN_RANK = 50; // so viele Vorschläge zeigt die Liste gleich; schwächer belegte erst auf Wunsch
 const valueText = (n) => { const d = tr(SHORT[n.duration]); return `${n.dots > 1 ? tr`${d} doppelt punktiert` : n.dots ? tr`${d} punktiert` : d}${n.grace ? `, ${tr('Vorschlag')}` : n.tuplet ? `, ${R.tupletName(n.tuplet)}` : ''}`; };
 const print = (n) => [n.pitch, n.duration, n.dots, n.grace, n.tuplet, n.tie, n.clef?.sign, n.clef?.octaveChange || 0, !!n.hidden].join('|');
-const plain = (r) => JSON.stringify(r.staves.map((s) => s.voices.map((v) => v.map((n) => `${print(n)}|${n.chord}`))));
+const bowKey = (s) => [s.from, s.to, s.far].join('>');
+const plain = (r) => JSON.stringify([r.staves.map((s) => s.voices.map((v) => v.map((n) => `${print(n)}|${n.chord}`))), (r.slurs || []).map(bowKey).sort()]);
 
 export function createEditor({ begin, render, onAccept, onNext, toast }) {
   const dlg = $('#dlgEdit'), stage = $('#edStage'), page = $('#edPage'), side = $('#edFixes');
@@ -88,7 +90,7 @@ export function createEditor({ begin, render, onAccept, onNext, toast }) {
     for (const [u, x] of ed.spots) { const p = facts.pos.get(u); if (p) facts.pos.set(u, { ...p, x, small: true }); }
     return facts;
   }
-  function look(reading) { const facts = factsOf(reading); return { reading, facts, ctx: R.makeContext(facts) }; }
+  function look(next) { const reading = followSlurs(ed.now?.reading, next), facts = factsOf(reading); return { reading, facts, ctx: R.makeContext(facts) }; }
 
   // -------------------------------------------------------------------------------------------
   // Ändern
@@ -128,6 +130,12 @@ export function createEditor({ begin, render, onAccept, onNext, toast }) {
     octDown: () => change((r, s) => E.moveOctave(r, s, -1)),
     dot: () => { if (ed.insert) { ed.insert.dots = ed.insert.dots ? 0 : 1; if (ed.insert.value === 'auto') ed.insert.value = 'quarter'; tools(); } else { const all = chosen(), d = all.length && all.every((x) => x.n.dots === all[0].n.dots) ? (all[0].n.dots + 1) % 3 : 1; change((r, s) => E.setValues(r, s, { dots: d })); } },
     tie: () => { const on = tones().every((x) => tied(x.n)); change((r, s) => E.setTies(r, s, !on)); },
+    /** Bindebogen über die Auswahl; liegt dort schon einer, verschwindet er. */
+    slur: () => {
+      if (!tones().length) return;
+      const have = slursIn(ed.reading, ed.sel), next = have.length ? dropSlurs(ed.reading, have) : addSlur(ed.reading, ed.sel, ed.next);
+      if (next) commit(next); else toast(tr('Für einen Bindebogen den ersten und den letzten Ton auswählen.'));
+    },
     // Bei Pausen: im Druck sichtbar oder nur Füllung
     rest: () => { if (tones().length) commit(E.removeNotes(ed.reading, whole(), true)); else change((r, s) => E.setHidden(r, s, !chosen().every((x) => x.n.hidden))); },
     delete: () => { if (!ed.sel.size) return; ed.caret = E.allNotes(ed.reading).findIndex((x) => ed.sel.has(x.n.u)) - 1; change((r, s) => E.removeNotes(r, s)); },
@@ -348,7 +356,8 @@ export function createEditor({ begin, render, onAccept, onNext, toast }) {
 
   /** Gelesene Noten über das Bild legen. In der Vorschau zählt der Unterschied zur jetzigen Lesung als „geändert“. */
   function draw() {
-    const v = ed.preview || ed.now, { s, box, x0, x1, y0, y1, top, bottom } = ed.view, old = changedFrom(ed.preview ? ed.reading : ed.start), out = [], over = [];
+    const v = ed.preview || ed.now, { s, box, x0, x1, y0, y1, top, bottom } = ed.view, from = ed.preview ? ed.reading : ed.start, old = changedFrom(from), out = [], over = [], bows = [];
+    const tieOf = new Map(E.allNotes(from).map((x) => [x.n.u, x.n.tie])), arc = (b, fresh) => { const d = curvePath(bowCurve(b, box, s)); return `<path class="halo" d="${d}"/><path class="${b.kind}${fresh ? ' new' : ''}" d="${d}"/>`; };
     out.push(`<rect class="beyond" x="${x0}" y="${y0}" width="${Math.max(0, box.x0 - x0 - 0.3 * s)}" height="${y1 - y0}"/><rect class="beyond" x="${box.x1 + 0.3 * s}" y="${y0}" width="${Math.max(0, x1 - box.x1)}" height="${y1 - y0}"/>`);
     for (const x of [box.x0, box.x1]) out.push(`<path class="edge" d="M${x} ${y0}V${top - 3 * s}M${x} ${bottom + 3 * s}V${y1}"/>`);
     for (const st of v.reading.staves) for (const voice of st.voices) {
@@ -367,12 +376,23 @@ export function createEditor({ begin, render, onAccept, onNext, toast }) {
         const a = parsePitch(n.pitch), key = E.keyAlter(a.step, ed.fifths);
         const print1 = ed.preview ? undefined : ed.signs.get(n.u); // im Druck gilt ein anderes: das gedruckte in Orange
         if (print1 !== undefined || a.alter !== key) over.push(`<text class="acc${print1 !== undefined ? ' diff' : fresh ? ' new' : ''}" x="${p.x + 0.65 * s}" y="${p.y - 0.55 * s}" font-size="${1.25 * s}">${ACC[print1 ?? a.alter]}</text>`);
-        if (tied(n)) {
-          const i = gs.findIndex((g) => g.notes.includes(n)), q = v.ctx.pos.get(gs[i + 1]?.notes.find((m) => m.pitch === n.pitch)?.u), xb = q ? q.x : box.x1 + s, dir = E.stepOf(n.pitch, n.clef) > 4 ? 1 : -1;
-          out.push(`<path class="tie${fresh ? ' new' : ''}" d="M${p.x + 0.5 * s} ${p.y + dir * 0.8 * s}Q${(p.x + xb) / 2} ${p.y + dir * 2 * s} ${xb - 0.5 * s} ${p.y + dir * 0.8 * s}"/>`);
-        }
+        const i = gs.findIndex((g) => g.notes.includes(n)), chord = gs[i]?.notes || [n], held = chord.filter((m) => m.tie !== 'none').sort((a, b) => v.ctx.pos.get(a.u)?.y - v.ctx.pos.get(b.u)?.y);
+        const up = held.length > 1 ? held.indexOf(n) < held.length / 2 : E.stepOf(n.pitch, n.clef) <= 4, mate = (g, t) => g?.notes.find((m) => m.pitch === n.pitch && (m.tie === t || m.tie === 'both'));
+        const was = tieOf.get(n.u) || 'none', bow = (a, b, t) => bows.push(arc({ kind: 'tie', a, b, up }, was !== t && was !== 'both'));
+        if (tied(n)) bow(p, v.ctx.pos.get(mate(gs[i + 1], 'stop')?.u) || null, 'start');
+        // Das Ende eines Bogens aus dem vorigen Takt
+        if ((n.tie === 'stop' || n.tie === 'both') && !mate(gs[i - 1], 'start')) bow(null, p, 'stop');
       }
     }
+    // Bindebögen: über alle Köpfe dazwischen hinweg, auf der Seite, auf der die Köpfe liegen
+    const slurs = new Set((from.slurs || []).map(bowKey)), staffOf = new Map(E.allNotes(v.reading).map((x) => [x.n.u, x]));
+    for (const sl of v.reading.slurs || []) {
+      const a = v.ctx.pos.get(sl.from), b = v.ctx.pos.get(sl.to), rows = new Set([sl.from, sl.to].map((u) => staffOf.get(u)?.staff));
+      if (!a && !b) continue;
+      const between = [...staffOf.values()].filter((x) => rows.has(x.staff) && !E.isRest(x.n) && v.ctx.pos.has(x.n.u)).map((x) => ({ x: v.ctx.pos.get(x.n.u).x, y: v.ctx.pos.get(x.n.u).y, k: E.stepOf(x.n.pitch, x.n.clef) })).filter((o) => o.x > (a ? a.x - 1 : -Infinity) && o.x < (b ? b.x + 1 : Infinity));
+      bows.push(arc({ kind: 'slur', a: a || null, b: b || null, up: between.reduce((sum, o) => sum + o.k - 4, 0) <= 0, over: between }, !slurs.has(bowKey(sl))));
+    }
+    out.push(...bows);
     // 8va-Klammern der Lesung, je zusammenhängendem Bereich
     for (const st of v.reading.staves) {
       const row = E.allNotes(v.reading).filter((x) => x.staff === st.staff && !E.isRest(x.n) && v.ctx.pos.has(x.n.u)).map((x) => ({ ...v.ctx.pos.get(x.n.u), by: Math.sign(x.n.clef?.octaveChange || 0) })).sort((a, b) => a.x - b.x);
@@ -469,13 +489,13 @@ export function createEditor({ begin, render, onAccept, onNext, toast }) {
     for (const b of dlg.querySelectorAll('[data-tuplet]')) b.classList.toggle('active', tup !== null && Number(b.dataset.tuplet) === tup && tup > 0);
     for (const b of dlg.querySelectorAll('[data-alter]')) { b.classList.toggle('active', alt !== null && Number(b.dataset.alter) === alt); b.disabled = !notes.length; }
     for (const b of dlg.querySelectorAll('[data-ottava]')) { b.disabled = !notes.length; b.classList.toggle('active', !!notes.length && notes.every((x) => shifted(x.n, Number(b.dataset.ottava)))); }
-    const on = { dot: ins ? !!ins.dots : any && sel.every((x) => x.n.dots), tie: !!notes.length && notes.every((x) => tied(x.n)), multi: ed.multi, insert: !!ins, newGrace: !!ins?.grace, newRest: !!ins?.rest };
+    const on = { dot: ins ? !!ins.dots : any && sel.every((x) => x.n.dots), tie: !!notes.length && notes.every((x) => tied(x.n)), slur: !ins && !!notes.length && slursIn(ed.reading, ed.sel).length > 0, multi: ed.multi, insert: !!ins, newGrace: !!ins?.grace, newRest: !!ins?.rest };
     for (const b of dlg.querySelectorAll('[data-ed]')) {
       const a = b.dataset.ed;
       b.classList.toggle('active', !!on[a]);
       if (a in on) b.setAttribute('aria-pressed', String(!!on[a]));
       if (a === 'undo' || a === 'redo') b.disabled = !ed[a].length;
-      else if (['up', 'down', 'octUp', 'octDown', 'tie'].includes(a)) b.disabled = !notes.length;
+      else if (['up', 'down', 'octUp', 'octDown', 'tie', 'slur'].includes(a)) b.disabled = !notes.length;
       else if (a === 'rest') b.textContent = !sel.length || notes.length ? tr('Zu Pause') : sel.every((x) => x.n.hidden) ? tr('Pause zeigen') : tr('Pause ausblenden');
     }
     const sign = one((n) => n.clef?.sign, notes), oct = one((n) => Math.sign(n.clef?.octaveChange || 0), notes);
@@ -599,7 +619,7 @@ export function createEditor({ begin, render, onAccept, onNext, toast }) {
     if (mod && k === 'a') { e.preventDefault(); ed.insert = null; ed.sel = new Set(E.allNotes(ed.reading).filter((x) => !E.isRest(x.n)).map((x) => x.n.u)); update(false); return; }
     if (mod || e.altKey) return;
     if ((k === 'Enter' || k === ' ') && e.target.closest?.('button')) return;
-    const act = { ArrowUp: e.shiftKey ? 'octUp' : 'up', ArrowDown: e.shiftKey ? 'octDown' : 'down', '.': 'dot', 0: 'rest', Delete: 'delete', Backspace: 'delete', t: 'tie', n: 'insert' }[k];
+    const act = { ArrowUp: e.shiftKey ? 'octUp' : 'up', ArrowDown: e.shiftKey ? 'octDown' : 'down', '.': 'dot', 0: 'rest', Delete: 'delete', Backspace: 'delete', t: 'tie', s: 'slur', n: 'insert' }[k];
     if (E.DURATIONS_BY_KEY[k]) setValue(E.DURATIONS_BY_KEY[k]);
     else if (act) actions[act]();
     else if (k === 'ArrowLeft' || k === 'ArrowRight') walk(k === 'ArrowLeft' ? -1 : 1, e.shiftKey);

@@ -44,6 +44,7 @@ article.critical{border-left-color:#b3261e}article.look{border-left-color:#b7791
 </style></head><body>
 <h1>${esc(tr`Korrekturvorschläge: ${pdf}`)}</h1>
 <p class="muted">${LEVELS.map((l) => `${esc(levelName[l])}: ${sorted.filter((i) => i.level === l).length}`).join(' · ')}</p>
+<p class="muted">${tr('Bögen: rot gestrichelt fehlt, rot ist zu viel, blau ist neu.')}</p>
 ${sorted.map(card).join('\n')}
 <script type="application/json" id="leggio-vorschlaege">${JSON.stringify(data).replace(/</g, '\\u003c')}</script>
 </body></html>

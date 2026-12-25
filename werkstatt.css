@@ -583,8 +583,10 @@ body:has(#dlgEdit:not([hidden])) .toast.before { display: none; }
 .ed-page .acc.diff { fill: rgb(200, 95, 0); }
 .ed-page .ottava { fill: none; stroke: var(--ws-ok); stroke-width: 2; stroke-dasharray: 7 5; }
 .ed-page .ottava.read { stroke-width: 14; stroke-opacity: 0.35; stroke-dasharray: none; }
-.ed-page .tie { fill: none; stroke: var(--ws-ok); stroke-width: 2.4; stroke-opacity: 0.75; }
-.ed-page .tie.new { stroke: var(--ws-edited); }
+.ed-page .tie, .ed-page .slur { fill: none; stroke: var(--ws-ok); stroke-width: 3.6; stroke-linecap: round; }
+.ed-page .slur { stroke-width: 2.6; }
+.ed-page .halo { fill: none; stroke: #fff; stroke-opacity: 0.7; stroke-width: 7; }
+.ed-page .tie.new, .ed-page .slur.new { stroke: var(--ws-edited); }
 .ed-page .edge { stroke: var(--ws-edited); stroke-opacity: 0.35; stroke-width: 2; }
 .ed-page .beyond { fill: #fff; fill-opacity: 0.6; }
 .ed-page .band { fill: rgba(36, 86, 200, 0.08); stroke: var(--ws-edited); stroke-width: 1.4; stroke-dasharray: 5 3; }
@@ -651,6 +653,7 @@ body:has(#dlgEdit:not([hidden])) .toast.before { display: none; }
 }
 /* Feste Höhe: Sonst rutscht das Bild unter dem Zeiger weg, sobald etwas ausgewählt ist */
 @media (max-width: 1320px) { .ed-bar { height: 172px; } .ed-line { flex-wrap: wrap; } .ed-pop [data-clef] ~ small { display: none; } }
+@media (max-width: 1240px) { .ed-bar { height: 213px; } }
 @media (max-width: 1000px) {
   .ed-card { grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr); }
   .ed-side { border-left: 0; border-top: 1px solid var(--line); max-height: 24vh; }
