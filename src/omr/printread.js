@@ -354,7 +354,7 @@ export function readPrint(extracted, pages, placed, glyphs) {
       const list = clefs[pi][pm.system][h.staff].filter((k) => k.x < h.x), clef = list[list.length - 1] || m.clefs[h.staff];
       const ott = ottavas.find((o) => o.staff === h.staff && h.x > o.x0 && h.x < o.x1);
       const p = yToPitch(pm.staves[h.staff], h.y, clef);
-      const sign = signs.filter((g) => g.x < h.x && Math.abs(g.y - h.y) < 0.35 * s && !c.heads.some((o) => o !== h && Math.abs(o.y - h.y) < 0.2 * s && o.x > g.x && o.x < h.x - 0.5 * s)).sort((a, b) => b.x - a.x)[0];
+      const sign = signs.filter((g) => g.x < h.x && !(list.length && list[list.length - 1].x > g.x) && Math.abs(g.y - h.y) < 0.35 * s && !c.heads.some((o) => o !== h && Math.abs(o.y - h.y) < 0.2 * s && o.x > g.x && o.x < h.x - 0.5 * s)).sort((a, b) => b.x - a.x)[0];
       const key = `${h.staff}|${p.step}${p.octave}`;
       h.key = key; h.step = p.step; h.octave = p.octave + (ott ? ott.value : 0); h.shift = ott ? ott.value : 0; h.signed = !!sign;
       if (sign) inForce.set(key, sign.alter);

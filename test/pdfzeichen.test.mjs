@@ -68,3 +68,20 @@ test('Schlüsselwechsel mitten im Takt gilt nicht für frühere Noten der zweite
   const two = `<score-partwise><part-list><score-part id="P1"><part-name/></score-part></part-list><part id="P1"><measure number="1"><attributes><divisions>1</divisions><clef><sign>F</sign><line>4</line></clef></attributes>${n('C', 3)}<attributes><clef><sign>G</sign><line>2</line></clef></attributes>${n('C', 5)}<backup><duration>2</duration></backup>${n('E', 3)}${n('E', 5)}</measure></part></score-partwise>`;
   assert.deepEqual(extractNotes(two).measures[0].notes.map((o) => o.clef.sign), ['F', 'G', 'F', 'G']);
 });
+
+test('Ein Vorzeichen gilt nach einem Schlüsselwechsel für den Ton, nicht für die Höhe in der Zeile', () => {
+  // „Pokémon League“, Takt 24: As im untersten Zwischenraum, nach dem Wechsel liegt dort F. Danach As im Violinschlüssel ohne Zeichen.
+  const mk = (alterF, alterA) => `<score-partwise><part-list><score-part id="P1"><part-name/></score-part></part-list><part id="P1"><measure number="1"><attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>F</sign><line>4</line></clef></attributes>${n('A', 2, -1)}${n('A', 3, -1)}<attributes><clef><sign>G</sign><line>2</line></clef></attributes>${n('F', 4, alterF)}${n('A', 3, alterA)}</measure></part></score-partwise>`;
+  const run = (xml) => {
+    const [ex, pl] = place(xml), at = pl[0].notes, sign = (o) => ({ type: 'accidental', alter: -1, x: o.x - 20, y: o.y, w: 8, size: 40 });
+    assert.equal(at[0].y, at[2].y, 'gleiche Höhe in der Zeile');
+    const g = [[...at.map((o) => head(o.x, o.y)), clef(5, F), sign(at[0]), sign(at[1]), clef(290, G)]];
+    return { p: comparePrint(ex, pages, pl, g), ex, xml };
+  };
+  // richtig gelesen: nichts zu ändern, das zweite As behält sein Vorzeichen über den Wechsel hinweg
+  assert.deepEqual(run(mk(0, -1)).p.diffs, []);
+  // das alte, falsche Fes wird wieder zu F
+  const bad = run(mk(-1, -1));
+  assert.deepEqual(bad.p.diffs.map((d) => [d.noteId, d.to.step, d.to.alter, d.sure]), [['0:0:2', 'F', 0, true]]);
+  assert.deepEqual(pitches(applyPrint(bad.xml, bad.ex, bad.p)), [['A-1/2F', 'A-1/3F', 'F0/4G', 'A-1/3G']]);
+});

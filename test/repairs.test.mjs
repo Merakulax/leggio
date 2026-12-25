@@ -266,3 +266,13 @@ test('Klebt der kleine Kopf an der nächsten Note, bleibt er Vorschlag; Füllen 
   assert.ok(values.length);
   for (const r of values) assert.deepEqual(lengths(r.reading), [4, 4, 4, 4], r.title);
 });
+
+test('Nach einem Schlüsselwechsel im Takt gilt ein Vorzeichen für den Ton, nicht für die Höhe im Bild', () => {
+  // As im Bassschlüssel, danach im Violinschlüssel F auf derselben Höhe und das As von vorher
+  const r = reading([[n('Ab2', 'quarter', { clef: E.BASS }), n('Ab3', 'quarter', { clef: E.BASS }), n('F4', 'quarter', { clef: E.TREBLE }), n('G4', 'quarter', { clef: E.TREBLE })]]);
+  const f = facts(r, [], { signAt: () => ({ alter: null, p: 1 }) });
+  assert.equal(E.stepOf('Ab2', E.BASS), E.stepOf('F4', E.TREBLE), 'gleiche Höhe');
+  const at = (x, pitch) => R.pitchOfHead(f, { staff: 0, x, y: E.stepOf(pitch, E.TREBLE) * 5, k: E.stepOf(pitch, E.TREBLE) }).pitch;
+  assert.equal(at(200, 'F4'), 'F4');
+  assert.equal(at(200, 'A3'), 'Ab3');
+});

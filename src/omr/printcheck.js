@@ -117,7 +117,7 @@ export function comparePrint(extracted, pages, placed, glyphs) {
     }
 
     // 3. Tonhöhe aus dem Druck
-    const now = new Map();
+    const now = new Map(), inForce = new Map(); // Zeile und Ton → Vorzeichen in diesem Takt
     for (const n of [...of.keys()].sort((a, b) => of.get(a).head.x - of.get(b).head.x)) {
       const { head, octaveSure } = of.get(n), o = n.note;
       const list = clefs[pi][pm.system][n.staff].filter((c) => c.x < head.x);
@@ -125,13 +125,16 @@ export function comparePrint(extracted, pages, placed, glyphs) {
       const clef = list.length ? list[list.length - 1] : raw;
       const p = yToPitch(pm.staves[n.staff], head.y, { ...clef, octaveChange: (clef.octaveChange || 0) + (o.shift || 0) });
       const octave = octaveSure ? p.octave : o.octave;
-      const sign = signs.filter((g) => g.x < head.x && Math.abs(g.y - head.y) < 0.35 * s).sort((a, b) => b.x - a.x)[0];
+      // Ein Zeichen auf gleicher Höhe gilt nur bis zum nächsten Schlüssel: Dahinter liegt dort ein anderer Ton. Der Ton selbst behält sein Vorzeichen
+      const sign = signs.filter((g) => g.x < head.x && !list.some((c) => c.x > g.x) && Math.abs(g.y - head.y) < 0.35 * s).sort((a, b) => b.x - a.x)[0];
       const key = `${p.step}${p.octave}`, byKey = keyAlter(o.fifths, p.step);
-      let alter = sign ? sign.alter : byKey, sure = true;
-      if (!sign && prev.has(key) && prev.get(key) !== byKey && !now.has(key)) {
+      const own = `${n.staff}|${key}`, given = sign ? sign.alter : inForce.get(own), signed = given !== undefined;
+      if (sign) inForce.set(own, sign.alter);
+      let alter = signed ? given : byKey, sure = true;
+      if (!signed && prev.has(key) && prev.get(key) !== byKey && !now.has(key)) {
         // ohne Vorzeichen nach einem veränderten Ton: übergebunden gilt es weiter, sonst nicht; der Bogen ist nicht prüfbar
         if (o.tieStop) alter = prev.get(key); else sure = false;
-      } else if (!sign && o.tieStop && o.alter !== byKey) sure = false;
+      } else if (!signed && o.tieStop && o.alter !== byKey) sure = false;
       now.set(key, alter);
       const clefWrong = !sameClef({ ...raw, octaveChange: raw.octaveChange || 0 }, clef);
       if (clefWrong && wrongFrom[n.staff] === null) wrongFrom[n.staff] = pm.measureIndex;
