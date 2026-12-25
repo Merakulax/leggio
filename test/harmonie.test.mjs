@@ -8,7 +8,7 @@ import { mkdtemp, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { extractNotes } from '../src/omr/notes.js';
-import { chordName, gripOf, readChord, turnsOf } from '../src/score/chords.js';
+import { chordName, chordTones, gripOf, readChord, turnsOf } from '../src/score/chords.js';
 import { chordAt, findChords, mergeAnswer, notesIn, notesText, printedChords, readAnswer, rolesOf } from '../src/score/harmony.js';
 import { beatPlaces, fitting, hueOf, laneFor } from '../src/view/chordband.js';
 import { guessCents, paidCents } from '../src/ui/chords.js';
@@ -81,15 +81,22 @@ test('Claudes Antwort: Unbrauchbares fällt weg, geänderte Takte werden wieder 
   assert.deepEqual(mergeAnswer([], x, auto).list.map((f) => f.chord), auto.map((f) => f.chord));
 });
 
-test('Griff: Bass links, Umkehrungen rechts, Rolle je Ton', () => {
-  const grip = (name, turn) => gripOf(readChord(name), turn).map((n) => n.midi);
-  assert.deepEqual([0, 1, 2].map((t) => grip('C', t)), [[48, 60, 64, 67], [48, 64, 67, 72], [48, 55, 60, 64]]);
+test('Griff: Bei einer Umkehrung liegt ihr Ton ganz unten, der Bass links nur auf Wunsch', () => {
+  const grip = (name, turn, bass) => gripOf(readChord(name), turn, bass).map((n) => n.midi);
+  assert.deepEqual([0, 1, 2].map((t) => grip('C', t)), [[60, 64, 67], [64, 67, 72], [55, 60, 64]]);
+  assert.deepEqual([0, 1, 2].map((t) => grip('C', t, true)), [[48, 60, 64, 67], [48, 64, 67, 72], [48, 55, 60, 64]]);
   assert.equal(turnsOf(readChord('Cm7')), 4);
-  assert.equal(grip('C/E')[0], 40);
+  assert.deepEqual([grip('C/E', 0, true)[0], grip('C/E')[0]], [40, 60]);
+  assert.deepEqual(grip('C/D', 1), [50, 64, 67, 72]); // fremder Bass ist immer dabei
   assert.deepEqual(gripOf(readChord('N.C.')), []);
-  for (const root of 'CDEFGAB') for (const kind of ['', 'm7b5', '9', '13', 'sus4']) for (let t = 0; t < 5; t++) {
-    const [bass, ...right] = grip(root + kind, t);
-    assert.ok(bass < right[0] && right.every((n, i) => !i || n > right[i - 1]) && right.at(-1) <= 96, `${root}${kind} ${t}: ${bass} ${right}`);
+  for (const root of 'CDEFGAB') for (const kind of ['', 'm7b5', '6', '9', '13', 'sus4']) {
+    const chord = readChord(root + kind), tones = chordTones(chord);
+    tones.forEach((pc, t) => {
+      const keys = grip(root + kind, t), both = grip(root + kind, t, true);
+      assert.equal(keys[0] % 12, pc, `${root}${kind}, Umkehrung ${t}`);
+      assert.ok(keys.at(-1) - keys[0] < 12 && both[0] < both[1] && both[0] % 12 === tones[0]);
+      assert.deepEqual([both.slice(1), keys.every((n, i) => !i || n > keys[i - 1])], [keys, true]);
+    });
   }
   assert.deepEqual(rolesOf(readChord('C'), [48, 62, 64]).map((n) => n.role), ['root', null, 'third']);
 });

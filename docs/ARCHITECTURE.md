@@ -355,7 +355,9 @@ doc.chords = { model, off, bars: [[kennung, [beat, name], …] | null] }  // Cla
   eine Höhe für alle Namen und Linien, möglichst frei von Noten. Einzelne Namen rücken nie. Wird es eng, schreibt das Band
   schmaler; wo auch das nicht passt, bleibt ein Strich, der beim Zeigen oder Antippen seinen Namen nennt.
 - **Bunt** (`chordTint`, ab Werk aus): je Grundton ein Farbton (`hueOf`), Moll dunkler. Sicher oder unsicher zeigt nie die Farbe.
-- **Die Griffkarte** (`createChordCard`) kennt weder Noten noch Ansicht und lässt sich auf anderen Seiten verwenden.
+- **Die Griffkarte** (`createChordCard`) kennt weder Noten noch Ansicht und lässt sich auf anderen Seiten verwenden. Bei einer
+  Umkehrung liegt deren Ton ganz unten (`gripOf`); mit „Linke Hand spielt … dazu“ kommt der Bass dazu, dann ist nur die rechte
+  Hand umgekehrt. „Anhören“ spielt erst gebrochen, dann zusammen.
 
 Gemessen im Dezember 2026, Anteil der Zeit mit richtigem Grundton:
 

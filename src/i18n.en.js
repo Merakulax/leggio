@@ -1966,6 +1966,8 @@ export const EN = {
   'Im Stück': 'As written',
   'Grund': 'Root',
   '{0}. Umk.': 'Inv. {0}',
+  'Linke Hand spielt {0} dazu': 'Left hand adds {0}',
+  'Unten klingt {0}, umgekehrt ist nur die rechte Hand.': 'The lowest note is {0}, only the right hand is inverted.',
   'Steht in Takt': 'In bar',
   'danach': 'next',
   'Davor: {0}': 'Previous: {0}',
