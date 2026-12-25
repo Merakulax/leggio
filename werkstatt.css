@@ -238,6 +238,7 @@ body[data-stage="empty"] .ws-foot { display: none; }
 }
 .issue.src-claude .src { color: var(--ws-ai); background: color-mix(in srgb, var(--ws-ai) 10%, transparent); }
 .issue.src-abgleich .src { color: var(--accent); background: var(--accent-soft); }
+.issue.src-pdf .src { color: #1c6e63; background: color-mix(in srgb, #1c8478 14%, transparent); }
 .issue.src-regel .src { color: #8a5a10; background: color-mix(in srgb, #d99a2b 14%, transparent); }
 .issue .idesc { font-size: 13px; margin: 5px 0 0; line-height: 1.4; color: #3a3f46; }
 .issue .ifix {

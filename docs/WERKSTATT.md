@@ -17,7 +17,7 @@ Noten und bindet sie an genau diese PDF.
 Finale) erzeugen die PDF *aus* ihren Daten, schreiben diese aber nicht hinein. Eine PDF enthält nur
 Zeichenanweisungen: „Zeichne Glyphe ♩ an Position x, y“. Bei solchen *digital erzeugten* PDFs (gleichmäßiges,
 gestochen scharfes Notenbild, Text markierbar) sind die Notenköpfe immerhin Schrift-Glyphen mit exakter
-Lage – das ist eine mögliche spätere Abkürzung (siehe „Nächste Schritte“). Bei Scans gibt es nur Pixel.
+Lage. Leggio liest sie und prüft damit die Erkennung (siehe „Notenzeichen aus der PDF“). Bei Scans gibt es nur Pixel.
 
 **Ist MIDI eine Art MusicXML?** Nein, aber nützlich. MIDI speichert *Ereignisse* (Taste gedrückt, Taste
 losgelassen, Tempo, Taktart) – keine Notenschrift: keine Notenwerte, keine Vorzeichen-Schreibweise,
@@ -160,6 +160,22 @@ Beide Ideen stammen aus dem Prüfprozess der
 [MirrorMind Public Shelf](https://github.com/AICoevolution/mirrormind-public-shelf): dort wird aus
 dem Druck zuerst ein Taktgerüst festgehalten (Taktzahl, Taktart, Auftakt, Wiederholungen mit
 Bild-Beleg), danach jeder Takt auf seine Länge geprüft, und erst dann werden Noten verglichen.
+
+#### Notenzeichen aus der PDF
+
+PDFs aus Notensatzprogrammen enthalten Köpfe, Vorzeichen und Schlüssel als Zeichen mit genauer Lage. Leggio
+liest sie beim Öffnen (`src/omr/pdfglyphs.js`) und gleicht jede Note damit ab (`src/omr/printcheck.js`), ohne KI:
+
+- **Vorzeichen und Schlüssel** ergeben die gedruckte Tonhöhe. „N Noten nach der PDF korrigieren“ über der
+  Prüfliste übernimmt alle eindeutigen Abweichungen auf einmal und trägt übersehene Schlüsselwechsel ein.
+- **Einzeln gemeldet** werden gedruckte Köpfe ohne Note, Noten ohne Kopf, Noten unter einer 8va, die noch in
+  Druckhöhe eingetragen sind, und Töne, bei denen ein Haltebogen über den Taktstrich entscheidet.
+- **Claudes Vorschläge** werden gegen die PDF geprüft und bleiben offen, wenn vorher nach der PDF korrigiert wurde.
+
+Ist dieser Abgleich möglich, ersetzt er die Pixelprüfung der Köpfe und Vorzeichen in der Prüfliste. Gelesen
+werden Schriften mit SMuFL-Belegung (Bravura, Leland …) und mit der alten Sonata-Belegung (Opus, Maestro,
+Petrucci). Bei Scans, in Pfade umgewandelten Noten oder anderen Schriften bleibt es bei der Pixelprüfung.
+Notenwerte und Stimmen werden nicht geprüft. Gemessen bisher nur an einer Sibelius-PDF (Opus).
 
 ### 4. KI-Prüfung (Validator)
 Pro System gehen drei Dinge an Claude: der Original-Ausschnitt, derselbe Ausschnitt mit Overlay und
@@ -323,9 +339,8 @@ mit. Wer sie weitergeben will, fragt AICoevolution vorher nach einer Lizenz (z. 
 
 ## Nächste Schritte (Ideen)
 
-1. **Vektor-PDFs direkt lesen**: Bei digital erzeugten PDFs liefert pdf.js die Notenkopf-Glyphen
-   (SMuFL-Fonts wie Bravura/Leland) mit exakter Lage. Damit wären Kopfpositionen sicher statt
-   geschätzt – für die Pixelprüfung und als Alternative zu Audiveris bei sauberen PDFs.
+1. **Mehr aus Vektor-PDFs lesen**: N-tolen-Ziffern, Pausen, Fähnchen und Balken stehen ebenfalls in der
+   PDF. Damit ließen sich auch Notenwerte prüfen (Köpfe, Vorzeichen und Schlüssel: siehe „Notenzeichen aus der PDF“).
 2. **Weitere OMR-Backends** neben Audiveris, z. B. *homr* (Python, Transformer, gut bei Fotos);
    das Backend-Interface (`/api/omr`) ist dafür schon getrennt.
 3. **Lernende Zuordnung**: dynamische Programmierung statt „Kasten für Kasten“, damit eine
@@ -347,6 +362,7 @@ mit. Wer sie weitergeben will, fragt AICoevolution vorher nach einer Lizenz (z. 
 | `src/omr/suspicion.js` | Fehlerverdacht je Takt, siehe [VERDACHT.md](VERDACHT.md) |
 | `src/omr/overlay.js` | Geisterköpfe zeichnen, Klicktreffer |
 | `src/omr/edit.js` | Korrekturen in die MusicXML schreiben |
+| `src/omr/pdfglyphs.js`, `src/omr/printcheck.js` | Notenzeichen aus der PDF lesen und mit der Partitur abgleichen |
 | `src/omr/correct.js` | Korrekturvorschlag: anwenden, Unterschied in Worten, lokale Prüfungen |
 | `src/score/takt.js` | „Lesung“ eines Takts (JSON) prüfen und in die MusicXML schreiben |
 | `src/omr/transcription.js` | KI-Abschrift (JSON) → MusicXML |

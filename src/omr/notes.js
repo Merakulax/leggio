@@ -97,6 +97,8 @@ export function extractNotes(text) {
         }
       }
       let cursor = 0, lastOnset = 0, max = 0, clefsTaken = false;
+      // Schlüsselwechsel mitten im Takt gelten ab ihrer Zeit für alle Stimmen der Zeile, nicht erst ab ihrer Stelle in der Datei
+      const from = notes.length, clefMoves = [];
       const untilBar = new Set(); // Zeilen mit einer 8va-Klammer, die am Taktende aufhört
       const takeClefs = () => { if (clefsTaken) return; clefsTaken = true; for (let k = 0; k < info.staves; k++) clefsAtStart[info.firstStaff + k] = { ...st.clefs[k] }; };
       let seq = 0;
@@ -114,7 +116,10 @@ export function extractNotes(text) {
           }
           for (const c of kids(el, 'clef')) {
             const k = Math.max(1, parseInt(c.attrs.number || '1', 10)) - 1;
-            if (k < info.staves) st.clefs[k] = { sign: txt(c, 'sign') || 'G', line: num(c, 'line', NaN) || (txt(c, 'sign') === 'F' ? 4 : txt(c, 'sign') === 'C' ? 3 : 2), octaveChange: num(c, 'clef-octave-change', 0) };
+            if (k >= info.staves) continue;
+            const was = st.clefs[k];
+            st.clefs[k] = { sign: txt(c, 'sign') || 'G', line: num(c, 'line', NaN) || (txt(c, 'sign') === 'F' ? 4 : txt(c, 'sign') === 'C' ? 3 : 2), octaveChange: num(c, 'clef-octave-change', 0) };
+            clefMoves.push({ staff: info.firstStaff + k, onset: cursor, seq, was, now: st.clefs[k] });
           }
           // Schlüssel am Taktanfang gelten für diesen Takt
           if (cursor === 0) continue;
@@ -140,7 +145,7 @@ export function extractNotes(text) {
             id: `${mi}:${pi}:${seq++}`, staff: info.firstStaff + staffNo - 1, voice: txt(el, 'voice') || '1', rest,
             onset, dur, type: txt(el, 'type'), dots: kids(el, 'dot').length, tuplet: tupletOf(el), chord, grace, tieStop,
             defaultX: Number.isFinite(dx) ? dx : null,
-            clef: withShift(st.clefs[staffNo - 1], st.shift[staffNo - 1]), fifths: st.fifths,
+            clef: withShift(st.clefs[staffNo - 1], st.shift[staffNo - 1]), shift: st.shift[staffNo - 1], fifths: st.fifths,
           };
           if (p) {
             n.step = txt(p, 'step').toUpperCase();
@@ -180,6 +185,11 @@ export function extractNotes(text) {
         }
       }
       takeClefs();
+      for (const c of clefMoves) {
+        if (!(c.onset > 0)) continue;
+        // in der Datei dahinter, aber früher im Takt: noch der alte Schlüssel
+        for (const n of notes.slice(from)) if (n.staff === c.staff && +n.id.split(':')[2] >= c.seq && n.onset < c.onset - 1e-9) n.clef = withShift(c.was, n.shift);
+      }
       for (const k of untilBar) st.shift[k] = 0;
       lenBeats = Math.max(lenBeats, max);
     }
