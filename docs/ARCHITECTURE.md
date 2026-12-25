@@ -336,6 +336,7 @@ Ziel: Der Hauptthread bleibt frei, solange jemand wischt, schreibt oder spielt.
 Ab Werk aus (`settings.chords`), Taste **C** oder Pult „Ansicht → Akkorde“. Es gibt drei Quellen, in dieser Reihenfolge:
 
 1. **Gedruckt:** `<harmony>` in der MusicXML, sobald es mindestens zwei und einer je acht Takte sind (sonst sind es Verleser).
+   Sie kommen beim Einlesen aus der PDF (`src/omr/chordsigns.js`) oder von Hand aus dem Takt-Editor.
 2. **Claude:** auf Knopfdruck ein Aufruf für das ganze Stück (`POST /api/chords`, Sonnet 5.6, Noten als Text, kein Bild). Der
    Knopf nennt vorher die geschätzten Kosten, die Meldung danach die echten.
 3. **Gerechnet:** `findChords` in `src/score/harmony.js`, sofort und offline.

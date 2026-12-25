@@ -27,14 +27,19 @@ const SONATA = new Map([
   ...Array.from({ length: 10 }, (_, d) => [0x30 + d, `time:${d}`]), [0x63, 'time:common'], [0x43, 'time:cut'],
   [0x26, 'G'], [0x56, 'G-8'], [0x3f, 'F'], [0x42, 'C'],
 ]);
-const SONATA_FONT = /^(opus|maestro|petrucci|sonata|engraver)(std)?([-,].*)?$/i;
+/** Sibelius kann jede seiner Notenschriften gegen Opus tauschen, darum sind alle gleich belegt; geprüft an Opus und Reprise (Handschrift). */
+const SIBELIUS = 'opus|reprise|inkpen2?|helsinki|norfolk|pori';
+const SONATA_FONT = new RegExp(`^(${SIBELIUS}|maestro|petrucci|sonata|engraver)(std)?([-,].*)?$`, 'i');
+const SPECIAL_FONT = new RegExp(`^(${SIBELIUS})special`, 'i'), TEXT_FONT = new RegExp(`^(${SIBELIUS})text`, 'i'), CHORD_FONT = new RegExp(`^(${SIBELIUS})chords`, 'i');
 /** Sibelius setzt Punkte, Oktavzeichen und die Wellen der Arpeggios aus Opus Special, die Ziffern der N-tolen aus Opus Text. */
 const OPUS_SPECIAL = new Map([[0x2122, 'dot'], [0xaa, 'dot'], [0x201c, 'ottava:1'], [0xd2, 'ottava:1'], [0x220f, 'arpeggio:1'], [0xb8, 'arpeggio:1']]);
 const ALTER = { dflat: -2, flat: -1, natural: 0, sharp: 1, dsharp: 2 };
 const LINE = { G: 2, F: 4, C: 3 };
 
 /** Notenschrift mit Buchstaben-Belegung: Ihr Text besteht aus Köpfen und Pausen, nicht aus Wörtern. */
-export const isMusicFont = (fontName) => /^opusspecial/i.test(bare(fontName)) || SONATA_FONT.test(bare(fontName));
+export const isMusicFont = (fontName) => SPECIAL_FONT.test(bare(fontName)) || SONATA_FONT.test(bare(fontName));
+/** Schrift, in der Sibelius nur Akkordsymbole setzt, mit eigener Belegung („C©‹7“ ist C♯m7). */
+export const isChordFont = (fontName) => CHORD_FONT.test(bare(fontName));
 const bare = (fontName) => String(fontName || '').replace(/^[A-Z]{6}\+/, '');
 
 /** Zeichen einordnen: { type:'head'|'accidental'|'clef'|'rest'|'flag'|'dot'|'digit'|'ottava'|'fermata'|'arpeggio'|'time', … } oder null. */
@@ -43,9 +48,9 @@ export function classifyGlyph(fontName, code) {
   let k = SMUFL.get(code);
   if (!k && code >= 0xf000 && code <= 0xf0ff && SONATA_FONT.test(name)) code -= 0xf000; // Symbolschrift unter Windows
   if (!k && SONATA_FONT.test(name)) k = SONATA.get(code);
-  if (!k && /^opusspecial/i.test(name)) k = OPUS_SPECIAL.get(code >= 0xf000 && code <= 0xf0ff ? code - 0xf000 : code);
+  if (!k && SPECIAL_FONT.test(name)) k = OPUS_SPECIAL.get(code >= 0xf000 && code <= 0xf0ff ? code - 0xf000 : code);
   if (!k && code >= 0xe880 && code <= 0xe889) return { type: 'digit', value: code - 0xe880 };
-  if (!k && /^opustext/i.test(name) && code >= 0x30 && code <= 0x39) return { type: 'digit', value: code - 0x30 };
+  if (!k && TEXT_FONT.test(name) && code >= 0x30 && code <= 0x39) return { type: 'digit', value: code - 0x30 };
   if (!k) return null;
   if (k === 'dot') return { type: 'dot' };
   const [group, value] = k.split(':');
@@ -171,7 +176,8 @@ export async function pageTexts(page, vp) {
     return onSheet(items.filter((t) => t.str !== undefined).map((t) => {
       const [x, y] = vp.convertToViewportPoint(t.transform[4] + t.width / 2, t.transform[5] + t.height / 2);
       const half = (t.width * vp.scale) / 2;
-      return { text: t.str, x, y, x0: x - half, x1: x + half, size: t.height * vp.scale, music: isMusicFont(fontNameOf(page, t.fontName)), eol: t.hasEOL };
+      const font = fontNameOf(page, t.fontName);
+      return { text: t.str, x, y, x0: x - half, x1: x + half, size: t.height * vp.scale, font: bare(font), music: isMusicFont(font), eol: t.hasEOL };
     }), vp);
   } catch (e) { console.warn('Text der PDF:', e); return []; }
 }

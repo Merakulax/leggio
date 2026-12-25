@@ -41,6 +41,8 @@ läuft mit und blättert kurz vor Seitenende. Darauf achten:
 - **Laut und leise:** ein Stück mit p, f und Gabeln abspielen. Ist der Unterschied zu groß, zu klein? Klingt Staccato zu kurz, das Pedal
   verwaschen? Abschalten: „Zuhören einstellen“ → „Laut und leise“.
 - **Gebrochene Akkorde:** Stück mit Wellenlinien neu bis „Übernehmen“ durchgehen und abspielen. Zu schnell, zu langsam, fehlt eine?
+- **Gedruckte Akkorde:** Leadsheet-PDF einlesen. Steht jeder Akkord auf der richtigen Zählzeit? Im Takt-Editor (**E**) einen ändern, einen
+  dazusetzen, danach im Notenpult **C** drücken.
 - **Lebendig spielen:** dasselbe Stück mit und ohne abspielen („Zuhören einstellen“ → „Lebendig spielen“). Ist die Melodie zu deutlich, zu
   schwach, an einer Stelle die falsche Stimme betont?
 - **Swing:** aufs Tempo tippen → „Swing ♪“, dazu „Leicht“, „Triole“ oder „Hart“, dann mit dem Simulator abspielen. Klingt es richtig?

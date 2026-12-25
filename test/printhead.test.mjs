@@ -61,3 +61,10 @@ test('Scan oder Takte ohne Platz auf der Seite: keine Aussage', () => {
   assert.equal(heads(score(), [[]]), null);
   assert.equal(readHeads(extractNotes(score()), pages, [placed[0], { ...placed[1], box: null }], print()), null);
 });
+
+test('Übergroße Taktart, die unten aus der Zeile hängt, wird gelesen', () => {
+  const big = (st, x, top, bottom) => [[top, 10], [bottom, 51]].map(([value, dy]) => ({ type: 'time', value, x, y: st.top + dy, w: 20, size: 50 }));
+  const glyphs = print()[0].filter((g) => g.type !== 'time');
+  const h = heads(score({ fifths: -1, top: ['G', 2] }), [[...glyphs, ...big(up, 45, 6, 8), ...big(low, 45, 6, 8)]]);
+  assert.deepEqual(h.times.map((t) => [t.measureIndex, t.beats, t.type]), [[0, 6, 8]]);
+});

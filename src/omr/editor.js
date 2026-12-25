@@ -18,7 +18,10 @@ import { applyShown, openPoints, signDiffs } from './editcheck.js';
 import { onsets, parsePitch, quarters } from './correct.js';
 import { tupletSpans } from './rhythmstrip.js';
 import { staffAt } from './staffdetect.js';
+import { nameOf } from './chordsigns.js';
+import { chordName, isGerman, readChord } from '../score/chords.js';
 import { quarterText } from '../score/rhythmcheck.js';
+import { loadSettings } from '../annot/storage.js';
 import { marked, said, tr } from '../i18n.js';
 
 const $ = (s) => document.querySelector(s);
@@ -32,7 +35,7 @@ const FIRST = 6, MIN_RANK = 50; // so viele Vorschläge zeigt die Liste gleich; 
 const valueText = (n) => { if (n.grace) return tr('Vorschlagsnote ohne eigene Zeit'); const d = tr(SHORT[n.duration]); return `${n.dots > 1 ? tr`${d} doppelt punktiert` : n.dots ? tr`${d} punktiert` : d}${n.tuplet ? `, ${R.tupletName(n.tuplet)}` : ''}`; };
 const print = (n) => [n.pitch, n.duration, n.dots, n.grace, n.tuplet, n.tie, n.clef?.sign, n.clef?.octaveChange || 0, !!n.hidden].join('|');
 const bowKey = (s) => [s.from, s.to, s.far].join('>');
-const plain = (r) => JSON.stringify([r.staves.map((s) => s.voices.map((v) => v.map((n) => `${print(n)}|${n.chord}`))), (r.slurs || []).map(bowKey).sort()]);
+const plain = (r) => JSON.stringify([r.staves.map((s) => s.voices.map((v) => v.map((n) => `${print(n)}|${n.chord}`))), (r.slurs || []).map(bowKey).sort(), r.chords || []]);
 
 export function createEditor({ begin, render, onAccept, onNext, toast, hear, hush }) {
   const dlg = $('#dlgEdit'), stage = $('#edStage'), page = $('#edPage'), side = $('#edFixes');
@@ -44,7 +47,7 @@ export function createEditor({ begin, render, onAccept, onNext, toast, hear, hus
   function open(o) {
     let start;
     try { start = begin(o.mi, structuredClone(o.reading)); } catch (e) { toast(said(e), { error: true }); return; }
-    ed = { ...o, before: o.before || o.reading, ...start, start: start.reading, sel: new Set(), undo: [], redo: [], multi: false, insert: null, more: false, caret: -1, spots: new Map(), back: document.activeElement };
+    ed = { ...o, before: o.before || o.reading, ...start, start: start.reading, sel: new Set(), undo: [], redo: [], multi: false, insert: null, more: false, caret: -1, chord: null, german: loadSettings().chordGerman, spots: new Map(), back: document.activeElement };
     $('#edTitle').textContent = tr`Takt ${o.number} bearbeiten`;
     $('#edHint').textContent = o.fromProposal ? tr('Ausgangspunkt ist Claudes Vorschlag.') : '';
     for (const t of document.querySelectorAll('.toast')) t.classList.add('before'); // alte Meldungen verdecken sonst die Kopfzeile
@@ -68,7 +71,7 @@ export function createEditor({ begin, render, onAccept, onNext, toast, hear, hus
   const writes = () => dirty() || ed.fromProposal;
   /** Schreiben und schließen; mit `next` gleich den nächsten auffälligen Takt öffnen (ohne Änderung wird nichts geschrieben). */
   function accept(next = false) {
-    if (!ed || (!next && !writes())) return;
+    if (!ed || !chordDone() || (!next && !writes())) return;
     const { mi, number } = ed, wrote = writes();
     if (wrote && onAccept({ mi, reading: ed.reading, fromProposal: ed.fromProposal, changed: dirty() }) === false) return;
     close();
@@ -92,7 +95,7 @@ export function createEditor({ begin, render, onAccept, onNext, toast, hear, hus
     for (const [u, x] of ed.spots) { const p = facts.pos.get(u); if (p) facts.pos.set(u, { ...p, x, small: true }); }
     return facts;
   }
-  function look(next) { const reading = followSlurs(ed.now?.reading, next), facts = factsOf(reading); return { reading, facts, ctx: R.makeContext(facts) }; }
+  function look(next) { const reading = { ...followSlurs(ed.now?.reading, next), chords: next.chords || ed.now?.reading.chords || [] }, facts = factsOf(reading); return { reading, facts, ctx: R.makeContext(facts) }; }
 
   // -------------------------------------------------------------------------------------------
   // Ändern
@@ -478,13 +481,60 @@ export function createEditor({ begin, render, onAccept, onNext, toast, hear, hus
     };
     const box = $('#edStrip');
     box.classList.toggle('dense', v.ctx.voices.length > 4);
-    box.innerHTML = `<div class="ed-beats">${marks}</div>${reading.staves.map((st) => {
+    if (ed.chord) ed.chord.moving = true; // Neuzeichnen nimmt dem Feld kurz den Fokus, das ist kein Verlassen
+    box.innerHTML = `<div class="ed-beats">${marks}</div>${chordRow(v, total, pct)}${reading.staves.map((st) => {
       const mine = v.ctx.voices.filter((x) => x.staff === st.staff), many = mine.length > 1;
       return `<div class="ed-voices"><div class="ed-name" style="grid-row:span ${mine.length || 1}">${reading.staves.length > 1 ? tr`Zeile ${st.staff}` : tr('Takt')}${many ? `<button type="button" tabindex="-1" class="btn" data-merge="${st.staff}" title="${tr('Alle Noten dieser Zeile der Reihe nach in eine einzige Stimme legen')}">${tr('Zu einer Stimme')}</button>` : ''}</div>${mine.map((x) => row(x, many)).join('') || `<small class="ed-none">${tr('keine Noten gelesen')}</small>`}</div>`;
     }).join('')}`;
+    if (ed.chord) { $('#edChordAt').replaceWith(ed.chord.input); ed.chord.input.style.left = pct(ed.chord.beat); ed.chord.input.focus({ preventScroll: true }); ed.chord.moving = false; }
     // Fällt eine Stimme weg, bleibt ihr Platz: Das Bild soll nicht unter dem Zeiger springen
     const low = $('.ed-under');
     low.style.minHeight = `${ed.low = Math.max(ed.low || 0, low.offsetHeight)}px`;
+  }
+
+  // Akkorde: eine eigene Zeile über den Stimmen. Antippen ändert einen, eine freie Stelle setzt einen neuen
+
+  /** Stellen für neue Akkorde: jeder Einsatz und jede Zählzeit. */
+  function chordBeats() {
+    const { reading, ctx: { want } } = ed.now, [, type] = ed.timeSig, at = reading.staves.flatMap((s) => s.voices.flatMap((v) => onsets(v)));
+    for (let b = 0; b < want - EPS; b += 4 / type) at.push(b);
+    return at.filter((b) => b < want - EPS);
+  }
+  function chordRow(v, total, pct) {
+    const { chords } = v.reading, old = new Map((ed.preview ? ed.reading : ed.start).chords?.map((c) => [c.beat.toFixed(3), c.name]));
+    const chip = ({ beat: b, name }) => { const c = readChord(name), text = c ? chordName(c, { german: ed.german }) : name; return `<button type="button" tabindex="-1" class="btn${old.get(b.toFixed(3)) !== name ? ' new' : ''}" data-chord="${b}" style="left:${pct(b)}" title="${tr`Akkord auf Zählzeit ${beat(b)} ändern`}">${esc(text)}</button>`; };
+    const empty = chords.length || ed.chord ? '' : `<small>${tr('Antippen setzt einen Akkord')}</small>`;
+    return `<div class="ed-voices ed-chords"><div class="ed-name">${tr('Akkorde')}</div><span></span><div class="ed-cells" id="edChords" data-total="${total}" title="${tr('Auf eine freie Stelle tippen: dort einen Akkord eintragen')}">${chords.filter((c) => Math.abs(c.beat - (ed.chord?.beat ?? -1)) > EPS).map(chip).join('')}${empty}${ed.chord ? `<span id="edChordAt" style="left:${pct(ed.chord.beat)}"></span>` : ''}</div><span></span></div>`;
+  }
+  function editChord(b) {
+    if (!chordDone()) return;
+    const have = ed.reading.chords.find((c) => Math.abs(c.beat - b) < EPS), chord = have && readChord(have.name), input = document.createElement('input');
+    Object.assign(input, { type: 'text', value: have ? (chord ? chordName(chord, { german: ed.german }) : have.name) : '', placeholder: 'Am7, F#/C#', autocomplete: 'off', spellcheck: false });
+    input.setAttribute('aria-label', tr`Akkord auf Zählzeit ${beat(b)}`);
+    input.addEventListener('keydown', (e) => {
+      e.stopPropagation(); // Buchstaben und Entf gelten hier dem Text, nicht den Noten
+      if (e.key === 'Enter') { e.preventDefault(); chordDone(); } else if (e.key === 'Escape') { ed.chord = null; strip(); dlg.focus({ preventScroll: true }); }
+    });
+    input.addEventListener('blur', () => { if (ed?.chord?.input === input && !ed.chord.moving) chordDone({ quiet: true }); });
+    ed.chord = { beat: b, input };
+    strip();
+    input.select();
+  }
+  /** Eingabe abschließen; leer heißt entfernen. false: Das ist kein Akkord, das Feld bleibt offen. quiet: dann lieber den alten Stand behalten. */
+  function chordDone({ quiet = false } = {}) {
+    if (!ed.chord) return true;
+    const { beat: b, input } = ed.chord, text = input.value.trim(), chord = text && readChord(text[0].toUpperCase() + text.slice(1), { german: ed.german || isGerman([text]) });
+    if (text && !chord) {
+      toast(tr`„${text}“ ist kein Akkordname, den Leggio kennt. Beispiele: Am7, F#m7b5, Bb/D, N.C.`, { error: true });
+      if (quiet) { ed.chord = null; strip(); }
+      return false;
+    }
+    ed.chord = null;
+    const chords = ed.reading.chords.filter((c) => Math.abs(c.beat - b) >= EPS);
+    if (chord) chords.push({ beat: b, name: nameOf(chord) });
+    if (!commit({ ...ed.reading, chords: chords.sort((p, q) => p.beat - q.beat) })) strip();
+    dlg.focus({ preventScroll: true });
+    return true;
   }
 
   /** Zeile unter dem Bild: was von der Lesung noch nicht zum Druck passt. Antippen zeigt die Stellen. Sie gibt nie Entwarnung. */
@@ -610,7 +660,13 @@ export function createEditor({ begin, render, onAccept, onNext, toast, hear, hus
   dlg.addEventListener('mousedown', (e) => { if (e.target.closest('button')) e.preventDefault(); });
   dlg.addEventListener('click', (e) => {
     if (!ed) return;
-    const b = e.target.closest('button');
+    if (ed.chord) { if (e.target === ed.chord.input || !chordDone()) return; if (e.target.closest('#edChords')) return; }
+    const b = e.target.closest('button'), lane = !b && e.target.closest('#edChords');
+    if (lane) {
+      const r = lane.getBoundingClientRect(), want = ((e.clientX - r.left) / r.width) * Number(lane.dataset.total);
+      editChord(chordBeats().reduce((p, q) => (Math.abs(q - want) < Math.abs(p - want) ? q : p), 0));
+      return;
+    }
     if (!b) { closeMenus(); return; }
     const d = b.dataset;
     if ('menu' in d) { const p = b.nextElementSibling; closeMenus(b); p.hidden = !p.hidden; b.setAttribute('aria-expanded', String(!p.hidden)); return; }
@@ -618,6 +674,7 @@ export function createEditor({ begin, render, onAccept, onNext, toast, hear, hus
     const at2 = (t) => t.split(':').map(Number);
     if ('back' in d) return;
     if (d.open) { showOpen(d.open); return; }
+    if (d.chord) { editChord(Number(d.chord)); return; }
     if ('close' in d) cancel();
     else if (d.ed) actions[d.ed]();
     else if (d.value) setValue(d.value);
