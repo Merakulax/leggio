@@ -348,11 +348,19 @@ Von Hand geht es so:
 | `N`, Entf | Note ins Bild setzen, löschen |
 | orangen Kopf anklicken | gedruckte, nicht gelesene Note ergänzen |
 | Strg+Z, Strg+Y | zurück, wieder vor |
+| Leertaste | Takt anhören, noch einmal hält an; während einer Vorschau klingt der Vorschlag |
 | Enter, Umschalt+Enter | übernehmen, übernehmen und weiter zum nächsten Takt |
 
 N-tolen, Vorzeichen, Schlüssel, 8va und 8vb, Vorschlagsnoten und Stimmen haben Knöpfe. „Vorschlagsnote“ nimmt der Auswahl ihre
 eigene Zeit, noch ein Klick gibt sie zurück; „Stimme“ legt sie in eine andere Stimme derselben Zeile. 8va gilt für die
 ausgewählten Noten: Die Köpfe bleiben, die Töne klingen eine Oktave höher; noch ein Klick nimmt die Linie weg. Geschrieben wird erst beim Übernehmen.
+
+**Anhören und Blinken.** „Anhören“ spielt den Takt, wie er gerade im Editor steht, „Vorher“ den Stand der Partitur; was
+klingt, leuchtet im Bild und im Streifen auf. Gespielt wird die Lesung selbst (`src/omr/listen.js`) im Stücktempo, ohne
+Umweg über die MusicXML. Beim Zeigen auf einen Reparaturvorschlag blinken die Noten, die er ändert, in Blau und
+entfallende in Rot. Auf einer Vorschlagskarte von Claude blinken alle geänderten Noten beim Auswählen kurz, auf dem Blatt
+und im Bild „Nach der Korrektur“; Zeigen oder Tippen auf eine Zeile wie „c statt cis“ lässt nur diese Note blinken. Dort
+spielen „Jetzt“ und „Korrigiert“ beide Fassungen.
 
 **Bögen.** Das Overlay, die Vergleichsbilder und der Takt-Editor zeichnen Haltebögen (dick) und Bindebögen (dünner).
 Reicht ein Bogen in den Nachbartakt, läuft er über den Taktrand hinaus. Rot gestrichelt ist ein Haltebogen ohne zweites

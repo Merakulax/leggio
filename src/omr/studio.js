@@ -6,7 +6,7 @@ import { hashBytes, loadAnnotationDoc, saveAnnotationDoc } from '../annot/storag
 import { extractMxl, parseMusicXML, unfoldMeasureOrder } from '../score/musicxml.js';
 import { checkRhythm, lengthMark } from '../score/rhythmcheck.js';
 import { buildSkeleton, changesText, runText } from '../score/skeleton.js';
-import { BEAT_UNITS, defaultTempo, metronomeFromXml, parseUnitKey, tempoFromText, unitGlyph, unitKey, unitName } from '../score/tempo.js';
+import { BEAT_UNITS, defaultTempo, metronomeFromXml, parseUnitKey, quarterBpm, tempoFromText, unitGlyph, unitKey, unitName } from '../score/tempo.js';
 import { isMidi } from '../score/midifile.js';
 import { midiToMusicXML } from '../score/writer.js';
 import { analyzePage, toGray } from './staffdetect.js';
@@ -17,13 +17,15 @@ import { drawOverlay, drawSigns, hitTest } from './overlay.js';
 import { applyEdits, shiftStep } from './edit.js';
 import { createEditor } from './editor.js';
 import { idsOf, tag } from './readingedit.js';
+import { createListener, tonesOf } from './listen.js';
+import * as synth from '../input/synth.js';
 import { compareBows, describeSlurs, slursOf, writeSlurs } from './bows.js';
 import { gatherFacts, readMarks } from './editfacts.js';
 import { writeClefs } from './clefmarks.js';
 import { JUMPS, looseSigns, printedJumps, signsOf, writeSigns, writeTempo } from './signs.js';
 import { proposalsHtml } from './proposalexport.js';
 import { rhythmStrip } from './rhythmstrip.js';
-import { applyCorrection, assess, changedNoteIds, completeTuplets, currentReading, describeDiff, diffReadings, fingerprint, onsets, trust, VALUE_NAME } from './correct.js';
+import { applyCorrection, assess, changedNoteIds, findNote, completeTuplets, currentReading, describeChanges, describeDiff, diffReadings, fingerprint, onsets, trust, VALUE_NAME } from './correct.js';
 import { readingToText, validateReading } from '../score/takt.js';
 import { transcriptionToMusicXML } from './transcription.js';
 import { getEntry, putEntry } from './store.js';
@@ -140,6 +142,7 @@ function goStep(n) {
   $('.p-body').scrollTop = 0;
   // Zum Prüfen müssen die Köpfe zu erkennen sein: Seitenbreite, solange niemand selbst gezoomt hat
   if (n === 3 && from !== 3 && !S.zoomed && S.zoom === 1) S.zoom = 'width';
+  stopSpots(); listener.stop();
   if (n !== 3) { stopBlink(); S.selected = null; S.selIssue = null; }
   // Übernehmen: Zur Frage nach der Reihenfolge gehört die Seite, auf der das erste Zeichen steht
   if (n === 4 && from !== 4) {
@@ -1504,7 +1507,9 @@ $('#issueList').addEventListener('click', (e) => {
   if (!li) return;
   const it = S.issues.find((i) => i.key === li.dataset.key);
   if (!it) return;
-  const act = e.target.closest('[data-act]')?.dataset.act;
+  const act = e.target.closest('[data-act]')?.dataset.act, line = lineAt(e);
+  if (line) { blinkLine(line.it, line.k, BLINK); return; }
+  if (act === 'hear') { const key = e.target.closest('[data-hear]').dataset.hear; hear(key, key.startsWith('then') ? it.proposal.reading : currentReading(S.xmlText, S.extracted, it.measureIndex)); return; }
   if (act === 'ignore' && it.proposal) { rejectProposal(it); return; }
   if (act === 'done' || act === 'ignore' || act === 'reopen') {
     pushUndo();
@@ -1546,6 +1551,7 @@ function showMeasure(mi, page) {
 }
 
 function focusIssue(it) {
+  listener.stop();
   if (S.step !== 3) goStep(3);
   S.side = '';
   S.selIssue = it.key;
@@ -1555,6 +1561,7 @@ function focusIssue(it) {
   updateInspector();
   draw();
   scrollToMeasure(it);
+  blinkIssue(it);
   $('#issueList .issue.sel')?.scrollIntoView({ block: it.proposal ? 'start' : 'nearest' });
 }
 
@@ -1586,6 +1593,7 @@ function pageCanvas(pg) {
 
 function showPage(n) {
   if (!S.pages.length) return;
+  stopSpots();
   S.page = Math.max(1, Math.min(S.pages.length, n));
   const pg = S.pages[S.page - 1];
   const cv = $('#cvPage'), ov = $('#cvOverlay');
@@ -1745,6 +1753,54 @@ $('#canvasWrap').addEventListener('wheel', (e) => {
   const a = { x: e.clientX - r.left, y: e.clientY - r.top };
   setZoom(zoomFactor() * Math.exp(-e.deltaY * 0.0025), a);
 }, { passive: false });
+
+// ---------------------------------------------------------------------------------------------
+// Betroffene Noten blinken lassen
+
+let spotTimer = 0;
+const spotSvg = (box, spots) => `<svg class="spots" viewBox="${box.join(' ')}" aria-hidden="true">${spots.map(({ x, y, s, rest, small, gone }) => `<ellipse class="${gone ? 'gone' : ''}" cx="${x}" cy="${y}" rx="${s * (rest ? 1.3 : small ? 0.95 : 1.25)}" ry="${s * (rest ? 2 : small ? 0.8 : 1.05)}" stroke-width="${s * 0.26}"/>`).join('')}</svg>`;
+function stopSpots() { clearTimeout(spotTimer); for (const el of $$('.spots')) el.remove(); }
+/** Kreise um die Noten, auf dem Blatt und im Bild „Nach der Korrektur“. Nach `ms` hören sie auf, ohne Angabe erst mit stopSpots. */
+function showSpots(spots, { page, rect = null, ms = 0 }) {
+  stopSpots();
+  if (!spots.length) return;
+  const pg = S.pages[S.page - 1];
+  if (page === S.page && pg) $('#pageBox').insertAdjacentHTML('beforeend', spotSvg([0, 0, pg.width, pg.height], spots));
+  if (rect) $('#issueList .issue.sel .pfig-then')?.insertAdjacentHTML('beforeend', spotSvg(rect, spots));
+  if (ms) spotTimer = setTimeout(stopSpots, ms);
+}
+const BLINK = 4200; // sechsmal, danach steht das Blatt wieder ruhig
+function blinkIssue(it) {
+  stopSpots();
+  const pm = S.placed.find((p) => p.measureIndex === it.measureIndex);
+  if (it.proposal && it.state === 'open') blinkLine(it, null, BLINK);
+  else if (it.noteId && pm) showSpots(spotOf(pm, it.noteId), { page: pm.page, ms: BLINK });
+}
+/** Eine Zeile der Änderungsliste (k) oder alle (null). */
+function blinkLine(it, k, ms = 0) {
+  let v;
+  try { v = evaluateProposal(it.measureIndex, it.proposal); } catch { return; } // steht auf der Karte
+  const pm = S.placed.find((p) => p.measureIndex === it.measureIndex);
+  showSpots(k === null ? v.spots.flat() : v.spots[k] || [], { page: pm?.page, rect: v.rect, ms });
+}
+const lineAt = (e) => { const li = e.target.closest?.('[data-line]'), it = li && S.issues.find((i) => i.key === S.selIssue && i.proposal); return it ? { it, k: Number(li.dataset.line) } : null; };
+$('#issueList').addEventListener('pointerover', (e) => { const l = e.pointerType !== 'touch' && lineAt(e); if (l) blinkLine(l.it, l.k); });
+$('#issueList').addEventListener('pointerout', (e) => { if (e.pointerType !== 'touch' && lineAt(e)) stopSpots(); });
+
+// ---------------------------------------------------------------------------------------------
+// Takt anhören
+
+const listener = createListener(synth);
+function markListening() { for (const b of $$('[data-hear]')) { const on = b.dataset.hear === listener.key; b.classList.toggle('active', on); b.setAttribute('aria-pressed', String(on)); } }
+function hear(key, reading, more = {}) {
+  if (!tonesOf(reading).length) { listener.stop(); toast(tr('In diesem Takt stehen nur Pausen.')); return; }
+  listener.play(key, reading, { bpm: quarterBpm(pieceTempo()), ...more, onEnd: () => { more.onEnd?.(); markListening(); } })
+    .catch((e) => toast(tr`Der Takt lässt sich nicht abspielen: ${said(e)}`, { error: true }));
+  markListening();
+}
+const PLAY = '<svg class="i" aria-hidden="true"><use href="#i-play"/></svg>';
+$('#btnHear').onclick = () => { if (S.selected && S.xmlText) hear('sheet', currentReading(S.xmlText, S.extracted, S.selected.measureIndex)); };
+
 let blinkTimer = null;
 $('#btnBlink').onclick = () => toggleBlink();
 function stopBlink() {
@@ -1824,6 +1880,7 @@ function updateInspector() {
   for (const b of $$('[data-edit]')) b.disabled = b.dataset.edit !== 'ok' && !n;
   for (const b of $$('[data-box]')) b.disabled = !pm?.box;
   $('#btnEditMeasure').disabled = !pm?.box;
+  $('#btnHear').disabled = !m;
 }
 
 function pushUndo() {
@@ -1983,7 +2040,7 @@ window.addEventListener('keydown', (e) => {
       else if (S.selected) editSelected('ok');
       break;
     }
-    case 'Escape': if (S.side) { openSide(''); break; } S.selected = null; S.selIssue = null; updateInspector(); renderIssues(); draw(); break;
+    case 'Escape': stopSpots(); listener.stop(); if (S.side) { openSide(''); break; } S.selected = null; S.selIssue = null; updateInspector(); renderIssues(); draw(); break;
     case 'e': case 'E': if (S.step !== 3) break; if (S.selected) { e.preventDefault(); editMeasure(S.selected.measureIndex); } else if (S.placed?.length) toast(tr('Erst einen Takt anklicken, dann E drücken.')); break;
     case 'b': case 'B': toggleBlink(); break;
     case 'l': case 'L': $('#chkLabels').checked = !$('#chkLabels').checked; draw(); break;
@@ -2220,7 +2277,7 @@ function cropMeasure(pm, { header = false, overlay = null, edited = null, select
     ctx.beginPath(); ctx.rect(x0, y0, x1 - x0, h); ctx.clip();
     drawOverlay(ctx, [overlay], { opacity: 0.8, boxes: false, selected, edited: edited || undefined, bows });
   }
-  return { canvas: c, get dataUrl() { return c.toDataURL('image/png'); }, header: !!hw, toPage: (fx, fy) => ({ x: fx * w - hw - bar + x0, y: fy * h + y0 }) };
+  return { canvas: c, rect: [x0, y0, w, h], get dataUrl() { return c.toDataURL('image/png'); }, header: !!hw, toPage: (fx, fy) => ({ x: fx * w - hw - bar + x0, y: fy * h + y0 }) };
 }
 
 /** Claude nach einem Takt fragen und die Antwort lokal prüfen. Ändert die Partitur nicht. */
@@ -2266,6 +2323,21 @@ async function requestProposal(mi, model, effort) {
 }
 
 const evalCache = new Map(); // Takt-Index → { p, v }; gilt, solange der Takt unverändert ist (sonst fällt der Vorschlag weg)
+/** Wo eine Änderung im Blatt steht, je Zeile der Liste: neue und geänderte Noten an ihrem neuen Platz, entfallene am alten. */
+function spotsOf(changes, after, placedAfter, before, placedBefore) {
+  const used = new Set(), gone = new Set();
+  return changes.map(({ of }) => of.flatMap(({ staff, from, to }) => {
+    const n = to ? findNote(after, staff, to, used) : findNote(before, staff, from, gone);
+    if (!n) return [];
+    (to ? used : gone).add(n.id);
+    return spotOf(to ? placedAfter : placedBefore, n.id, !to);
+  }));
+}
+function spotOf(pm, id, gone = false) {
+  const p = pm?.notes?.find((x) => x.id === id);
+  return p ? [{ x: p.x, y: p.y, s: pm.staves[p.staff]?.spacing || 10, rest: !!p.rest, small: !!p.grace, gone }] : [];
+}
+
 /** Vorschlag gegen die jetzige Partitur rechnen: Änderungen, Prüfungen, Bilder. */
 function evaluateProposal(mi, p) {
   const hit = evalCache.get(mi);
@@ -2275,7 +2347,7 @@ function evaluateProposal(mi, p) {
   const before = currentReading(S.xmlText, S.extracted, mi);
   const diff = diffReadings(before, p.reading);
   const m = S.extracted.measures[mi];
-  const lines = describeDiff(diff, { timeSig: m.timeSig, staffCount: S.extracted.staffCount });
+  const changes = describeChanges(diff, { timeSig: m.timeSig, staffCount: S.extracted.staffCount }), lines = changes.map((c) => c.text);
   const { xml } = applyCorrection(S.xmlText, S.extracted, mi, p.reading);
   const { extracted, pm, suspicion } = placeMeasure(xml, mi);
   const placedBefore = S.placed.find((x) => x.measureIndex === mi);
@@ -2290,8 +2362,9 @@ function evaluateProposal(mi, p) {
   // Bögen im Vergleich: „Jetzt“ zeigt fehlende und überzählige, „Nach der Korrektur“ die neuen
   const bows = pm?.box && placedBefore?.box ? compareBows(placedBefore, pm) : null;
   const v = {
-    lines, ids, before, ...verdict, trust: safe,
+    lines, spots: spotsOf(changes, extracted.measures[mi], pm, m, placedBefore), ids, before, ...verdict, trust: safe,
     strips: { now: rhythmStrip(before, m.timeSig, { bad: lengthBad(S.rhythm?.measures[mi]) }), then: rhythmStrip(p.reading, m.timeSig, { bad: verdict.checks.some((c) => c.kind === 'length' && !c.ok) }) }, suspicion: [S.suspicion[mi]?.p, suspicion?.p],
+    rect: pm?.box ? cropMeasure(pm, { width: 90 }).rect : null,
     images: pm?.box ? { orig: cropMeasure(pm, { width: 900 }).dataUrl, now: cropMeasure(pm, { width: 900, overlay: placedBefore, bows: bows ? { absent: bows.absent, extra: bows.extra } : undefined }).dataUrl, then: cropMeasure(pm, { width: 900, overlay: pm, edited: ids, bows: bows ? { fresh: bows.fresh } : undefined }).dataUrl } : null,
     bows: !!bows && (bows.absent.length > 0 || bows.extra.size > 0),
   };
@@ -2387,9 +2460,10 @@ function proposalCard(it, cls) {
   try { v = evaluateProposal(it.measureIndex, it.proposal); } catch (e) {
     return `<li class="${cls} proposal" data-key="${esc(it.key)}"><div class="ihead"><b>${esc(it.title)}</b></div><p class="idesc">${tr`Lässt sich nicht einsetzen: ${esc(said(e))}`}</p><div class="iact"><button class="btn" data-act="ignore">${tr('Verwerfen')}</button></div></li>`;
   }
-  const fig = (k, t) => (v.images ? `<figure><figcaption>${t}</figcaption><img src="${v.images[k]}" alt="${t}, ${tr`Takt ${esc(it.number)}`}">${v.strips[k] || ''}</figure>` : '');
+  const fig = (k, t) => (v.images ? `<figure><figcaption>${t}</figcaption><span class="pfig pfig-${k}"><img src="${v.images[k]}" alt="${t}, ${tr`Takt ${esc(it.number)}`}"></span>${v.strips[k] || ''}</figure>` : '');
   const dis = S.busy ? ' disabled' : '';
-  const diff = (l) => `<ul class="pdiff">${l.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>`;
+  const diff = (l) => `<ul class="pdiff">${l.map((x, k) => (v.spots[k]?.length ? `<li><button type="button" data-line="${k}" title="${tr('Zeigt die Stelle im Notenbild')}">${esc(x)}</button></li>` : `<li>${esc(x)}</li>`)).join('')}</ul>`;
+  const ear = (k, t, title) => `<button class="btn" data-act="hear" data-hear="${k}:${it.measureIndex}" aria-pressed="${listener.key === `${k}:${it.measureIndex}`}" title="${title}">${PLAY}<span>${t}</span></button>`;
   const bad = v.checks.filter((c) => !c.ok), good = v.checks.filter((c) => c.ok);
   const checks = (l) => (l.length ? `<ul class="pchecks">${l.map((c) => `<li class="${c.ok ? 'ok' : 'bad'}">${esc(c.text)}</li>`).join('')}</ul>` : '');
   const found = it.absorbed?.length ? `<ul>${it.absorbed.map((i) => `<li>${esc([withoutBar(i.title), i.description, i.fix].filter(Boolean).join(' · '))}</li>`).join('')}</ul>` : '';
@@ -2398,6 +2472,7 @@ function proposalCard(it, cls) {
       ${trustBadge(v)}
       ${checks(bad)}
       <div class="pfigs">${fig('orig', tr('Original'))}${fig('then', tr('Nach der Korrektur'))}</div>
+      <div class="iact hear">${ear('now', tr('Jetzt'), tr('Takt anhören, wie er jetzt in der Partitur steht'))}${ear('then', tr('Korrigiert'), tr('Takt anhören, wie er nach der Korrektur klingt'))}</div>
       ${v.bows && v.images ? `<p class="idesc">${tr('Bögen: rot gestrichelt fehlt, rot ist zu viel, blau ist neu.')}</p>` : ''}
       ${v.lines.length <= 3 ? diff(v.lines) : more(tr`${v.lines.length} Änderungen im Einzelnen`, diff(v.lines))}
       ${v.images ? more(tr('Jetzt in der Partitur'), `<div class="pfigs">${fig('now', tr('Jetzt in der Partitur'))}</div>`) : ''}
@@ -2579,6 +2654,8 @@ function systemClefs(page) {
 
 const editor = createEditor({
   toast,
+  hear,
+  hush: () => listener.stop(),
   /** Einmal je Öffnen: Ausgangslesung mit Schlüssel je Note, was im Bild steht, und der Ausschnitt der Seite. */
   begin(mi, plain) {
     // Schlüssel und 8va je Note aus der Partitur: für die jetzige Lesung genau, für einen Vorschlag nach der Zählzeit
@@ -2639,11 +2716,12 @@ const editor = createEditor({
 const refreshOverview = () => { if (!$('#dlgOverview').hidden) renderOverview(); };
 
 function editMeasure(mi, proposal = null) {
+  stopSpots(); listener.stop();
   if (S.busy) { toast(tr('Bitte warten, bis die laufende Erkennung/Prüfung fertig ist.')); return; }
   const pm = S.placed.find((p) => p.measureIndex === mi), m = S.extracted?.measures[mi];
   if (!m) return;
   if (!pm?.box) { toast(tr('Dieser Takt hat keinen Platz auf der Seite. Erst die Taktkästen richten.')); return; }
-  editor.open({ mi, number: m.number, timeSig: m.timeSig, fifths: m.keyFifths || 0, fromProposal: !!proposal, reading: proposal ? proposal.reading : currentReading(S.xmlText, S.extracted, mi) });
+  editor.open({ mi, number: m.number, timeSig: m.timeSig, fifths: m.keyFifths || 0, fromProposal: !!proposal, reading: proposal ? proposal.reading : currentReading(S.xmlText, S.extracted, mi), before: currentReading(S.xmlText, S.extracted, mi) });
 }
 $('#btnEditMeasure').onclick = () => { if (S.selected) editMeasure(S.selected.measureIndex); };
 
