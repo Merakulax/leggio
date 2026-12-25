@@ -234,6 +234,10 @@ liest sie beim Öffnen (`src/omr/pdfglyphs.js`) und gleicht jede Note damit ab (
   Zählzeiten neu gesetzt, Balken über beide Zeilen gehen verloren.
 - **Einzeln gemeldet** werden gedruckte Köpfe ohne Note, Noten ohne Kopf, Noten unter einer 8va, die noch in
   Druckhöhe eingetragen sind, und Töne, bei denen ein Haltebogen über den Taktstrich entscheidet.
+- **Tempowörter, Metronomangaben und Fermaten** (`src/omr/temposigns.js`) kommen beim Schritt „Übernehmen“ in die
+  MusicXML, weil Audiveris Wörter wie „rit.“ oder „a tempo“ weglässt: als `<words>` im gedruckten Wortlaut vor der Note,
+  an der sie stehen, spätere Metronomangaben mit `<sound tempo>`, eine gestrichelte Linie dahinter als `<dashes>`.
+  Fermaten, die nicht gedruckt sind (oft eine verlesene N-tolen-Klammer), fallen weg. Wie stark ein „rit.“ bremst, steht nicht darin.
 - **Claude** wird nur noch nach Takten gefragt, die sich nicht vollständig aus der PDF lesen lassen. Offene Vorschläge
   zu Takten, in denen Partitur und PDF übereinstimmen, fallen weg.
 
@@ -473,6 +477,7 @@ mit. Wer sie weitergeben will, fragt AICoevolution vorher nach einer Lizenz (z. 
 | `src/omr/overlay.js` | Geisterköpfe zeichnen, Klicktreffer |
 | `src/omr/edit.js` | Korrekturen in die MusicXML schreiben |
 | `src/omr/pdfglyphs.js`, `src/omr/printcheck.js` | Notenzeichen aus der PDF lesen und mit der Partitur abgleichen |
+| `src/omr/temposigns.js` | Tempowörter, Metronomangaben und Fermaten aus der PDF in die MusicXML schreiben |
 | `src/omr/correct.js` | Korrekturvorschlag: anwenden, Unterschied in Worten, lokale Prüfungen |
 | `src/score/takt.js` | „Lesung“ eines Takts (JSON) prüfen und in die MusicXML schreiben |
 | `src/omr/transcription.js` | KI-Abschrift (JSON) → MusicXML |
