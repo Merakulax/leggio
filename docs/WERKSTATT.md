@@ -57,7 +57,7 @@ Lage. Leggio liest sie und prüft damit die Erkennung (siehe „Notenzeichen aus
 **Ist MIDI eine Art MusicXML?** Nein, aber nützlich. MIDI speichert *Ereignisse* (Taste gedrückt, Taste
 losgelassen, Tempo, Taktart) – keine Notenschrift: keine Notenwerte, keine Vorzeichen-Schreibweise,
 keine Systeme oder Seiten. Für das Mitverfolgen reichen die Ereignisse. Leggio wandelt MIDI deshalb in
-eine *quantisierte* MusicXML um (Sechzehntelraster, Tonart geschätzt). Die Tonhöhen stimmen, Rhythmen
+eine *quantisierte* MusicXML um (Sechzehntelraster, Tonart geschätzt). Gehaltene Töne bekommen eine eigene Stimme. Die Tonhöhen stimmen, Rhythmen
 und Schreibweise sind geschätzt. MIDI-Dateien kann man jetzt direkt in Leggio ziehen oder in der
 Werkstatt zur PDF legen.
 

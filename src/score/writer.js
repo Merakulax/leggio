@@ -120,6 +120,48 @@ function splitLength(len) {
   return out;
 }
 
+const MAX_VOICES = 4;
+/** Um so viele Sechzehntel dürfen sich Töne beim Legato-Spiel überlappen, ohne dass eine eigene Stimme daraus wird. */
+const LEGATO = 1;
+
+/**
+ * Töne einer Notenzeile auf Stimmen verteilen: Wer weiterklingt, während andere Töne einsetzen, bekommt eine eigene.
+ * @param {Array<{onset:number, dur:number, midi:number}>} notes
+ * @param {(beat:number)=>number} q  Viertel → Sechzehntel
+ * @returns {Array<Array<{on:number, dur:number, pitches:number[]}>>} mindestens eine Stimme
+ */
+function voicesOf(notes, q) {
+  const byOnset = new Map();
+  for (const n of notes) {
+    const on = Math.max(0, q(n.onset)), dur = Math.max(1, q(n.dur));
+    if (!byOnset.has(on)) byOnset.set(on, new Map());
+    const at = byOnset.get(on);
+    at.set(n.midi, Math.max(at.get(n.midi) || 0, dur));
+  }
+  const voices = [[]], end = (v) => (v.length ? v.at(-1).on + v.at(-1).dur : 0);
+  for (const [on, at] of [...byOnset].sort((a, b) => a[0] - b[0])) {
+    // Fast gleich lange Töne sind ein Akkord
+    const chords = [];
+    for (const [midi, dur] of [...at].sort((a, b) => b[1] - a[1])) {
+      const c = chords.find((x) => x.dur - dur <= LEGATO);
+      if (c) c.pitches.push(midi); else chords.push({ on, dur, pitches: [midi] });
+    }
+    for (const c of chords) c.pitches.sort((a, b) => a - b);
+    // Angeschlagene Taste: Der Ton endet dort in jeder anderen Stimme
+    for (const v of voices) { const last = v.at(-1); if (last && last.on < on && last.pitches.some((p) => at.has(p))) last.dur = Math.min(last.dur, on - last.on); }
+    for (const c of chords.sort((a, b) => b.pitches.at(-1) - a.pitches.at(-1))) {
+      let v = voices.find((x) => end(x) <= on + LEGATO && !(x.length && x.at(-1).on === on));
+      if (!v && voices.length < MAX_VOICES) voices.push(v = []);
+      if (!v) v = voices.filter((x) => x.at(-1).on < on).sort((a, b) => end(a) - end(b))[0];
+      if (!v) { const same = voices[0].at(-1); same.pitches = [...same.pitches, ...c.pitches].sort((a, b) => a - b); continue; }
+      const last = v.at(-1);
+      if (last) last.dur = Math.min(last.dur, on - last.on);
+      v.push(c);
+    }
+  }
+  return voices;
+}
+
 /**
  * @param {{title?:string, timeSigs?:Array<{beat:number,num:number,den:number}>, keyFifths?:number|null,
  *          tempoBpm?:number|null, pickupBeats?:number, staves:Array<{clef:'G'|'F'|'C', notes:Array<{onset:number, dur:number, midi:number}>}>,
@@ -150,25 +192,8 @@ export function neutralToMusicXML(input) {
     if (measures.length > 5000) break;
   }
 
-  // Pro System: Akkordgruppen mit quantisierten Einsätzen und Dauern
-  const staffGroups = staves.map((st) => {
-    const groups = new Map();
-    for (const n of st.notes) {
-      const on = Math.max(0, q(n.onset));
-      const d = Math.max(1, q(n.dur));
-      if (!groups.has(on)) groups.set(on, { on, dur: d, pitches: new Set() });
-      const g = groups.get(on);
-      g.dur = Math.max(g.dur, d);
-      g.pitches.add(n.midi);
-    }
-    const list = [...groups.values()].sort((a, b) => a.on - b.on);
-    for (let i = 0; i < list.length; i++) {
-      const next = list[i + 1];
-      if (next) list[i].dur = Math.min(list[i].dur, next.on - list[i].on);
-      list[i].pitches = [...list[i].pitches].sort((a, b) => a - b);
-    }
-    return list;
-  });
+  // Pro System: Stimmen aus Akkorden mit quantisierten Einsätzen und Dauern
+  const staffVoices = staves.map((st) => voicesOf(st.notes, q));
 
   const harmonies = (input.harmonies || []).map((h) => ({ pos: Math.max(0, q(h.beat)), symbol: h.symbol })).sort((a, b) => a.pos - b.pos);
   const out = [];
@@ -199,29 +224,32 @@ export function neutralToMusicXML(input) {
     if (mi === 0 && input.tempoBpm) {
       out.push(`      <direction placement="above"><direction-type><metronome><beat-unit>quarter</beat-unit><per-minute>${Math.round(input.tempoBpm)}</per-minute></metronome></direction-type><staff>1</staff><sound tempo="${Math.round(input.tempoBpm)}"/></direction>`);
     }
-    staffGroups.forEach((groups, k) => {
-      if (k > 0) out.push(`      <backup><duration>${m.len}</duration></backup>`);
-      const staff = k + 1;
-      const mEnd = m.start + m.len;
+    const mEnd = m.start + m.len;
+    const inBar = (g) => g.on < mEnd && g.on + g.dur > m.start;
+    const lines = staffVoices.flatMap((voices, k) => voices.flatMap((groups, v) => (v === 0 || groups.some(inBar) ? [{ groups, k, v }] : [])));
+    lines.forEach(({ groups, k, v }, li) => {
+      if (li > 0) out.push(`      <backup><duration>${m.len}</duration></backup>`);
+      const staff = k + 1, voice = MAX_VOICES * k + v + 1, top = k === 0 && v === 0;
       // Ereignisse dieses Takts (inkl. hineinragender Noten aus dem Vortakt)
       const items = [];
       for (const g of groups) {
+        if (!inBar(g)) continue;
         const gEnd = g.on + g.dur;
-        if (gEnd <= m.start || g.on >= mEnd) continue;
         const s = Math.max(g.on, m.start), e = Math.min(gEnd, mEnd);
         items.push({ s, e, pitches: g.pitches, tieIn: g.on < m.start, tieOut: gEnd > mEnd });
       }
       if (!items.length) {
-        if (k === 0) for (const h of harmonies) if (h.pos >= m.start && h.pos < mEnd) out.push(`      ${harmonyXml(h.symbol, h.pos - m.start)}`);
-        out.push(`      <note><rest measure="yes"/><duration>${m.len}</duration><voice>${staff}</voice><staff>${staff}</staff></note>`);
+        if (top) for (const h of harmonies) if (h.pos >= m.start && h.pos < mEnd) out.push(`      ${harmonyXml(h.symbol, h.pos - m.start)}`);
+        out.push(`      <note><rest measure="yes"/><duration>${m.len}</duration><voice>${voice}</voice><staff>${staff}</staff></note>`);
         return;
       }
       let cursor = m.start;
       // Akkordsymbole hängen am ersten Ereignis (Note/Pause) ab ihrem Schlag
-      const pendingH = k === 0 ? harmonies.filter((h) => h.pos >= m.start && h.pos < mEnd) : [];
+      const pendingH = top ? harmonies.filter((h) => h.pos >= m.start && h.pos < mEnd) : [];
       // Alle Symbole bis upTo vor das Ereignis bei „at“ setzen; spätere bekommen einen <offset>
       const flushH = (upTo, at) => { while (pendingH.length && pendingH[0].pos <= upTo) { const h = pendingH.shift(); out.push(`      ${harmonyXml(h.symbol, Math.max(0, h.pos - at))}`); } };
-      const emitRest = (len) => { for (const [l, type, dots] of splitLength(len)) { flushH(cursor + l - 1, cursor); out.push(`      <note><rest/><duration>${l}</duration><voice>${staff}</voice><type>${type}</type>${'<dot/>'.repeat(dots)}<staff>${staff}</staff></note>`); cursor += l; } };
+      // Lücken der Nebenstimmen bleiben frei, sonst stünde das System voller Pausen
+      const emitRest = (len) => { if (v > 0) { out.push(`      <forward><duration>${len}</duration><voice>${voice}</voice><staff>${staff}</staff></forward>`); cursor += len; return; } for (const [l, type, dots] of splitLength(len)) { flushH(cursor + l - 1, cursor); out.push(`      <note><rest/><duration>${l}</duration><voice>${voice}</voice><type>${type}</type>${'<dot/>'.repeat(dots)}<staff>${staff}</staff></note>`); cursor += l; } };
       for (const it of items) {
         if (it.s > cursor) emitRest(it.s - cursor);
         flushH(it.e - 1, it.s);
@@ -237,7 +265,7 @@ export function neutralToMusicXML(input) {
             x += `<duration>${l}</duration>`;
             if (tieStop) x += '<tie type="stop"/>';
             if (tieStart) x += '<tie type="start"/>';
-            x += `<voice>${staff}</voice><type>${type}</type>${'<dot/>'.repeat(dots)}<staff>${staff}</staff>`;
+            x += `<voice>${voice}</voice><type>${type}</type>${'<dot/>'.repeat(dots)}<staff>${staff}</staff>`;
             if (tieStop || tieStart) x += `<notations>${tieStop ? '<tied type="stop"/>' : ''}${tieStart ? '<tied type="start"/>' : ''}</notations>`;
             x += '</note>';
             out.push(x);
@@ -245,7 +273,7 @@ export function neutralToMusicXML(input) {
         });
         cursor = it.e;
       }
-      if (cursor < mEnd) emitRest(mEnd - cursor);
+      if (cursor < mEnd && (v === 0 || li < lines.length - 1)) emitRest(mEnd - cursor);
     });
     out.push('    </measure>');
   });
