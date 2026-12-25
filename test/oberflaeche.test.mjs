@@ -27,7 +27,7 @@ test('„Wo ist was?“: jede Zeile ist vollständig, Themen und Werkzeuge gibt 
       assert.equal(row.length, 6, `${group}: ${row[0]}`);
       const [name, place, , action, is] = row;
       assert.ok(name && place, name);
-      for (const x of is.split(' ')) assert.ok(['', 'piece', 'pdf', 'score', 'host', 'server'].includes(x), `${name}: ${x}`);
+      for (const x of is.split(' ')) assert.ok(['', 'piece', 'pdf', 'score', 'host', 'server', 'song'].includes(x), `${name}: ${x}`);
       const [what, a, b] = action.split(':');
       if (what === 'topic') assert.match(html, new RegExp(`data-part="${a}"[\\s\\S]*data-topic="${b}"`), name);
       else if (what === 'tool') assert.match(app, new RegExp(`(WRITING|HELPERS) = new Set\\([^)]*'${a}'`), name);
