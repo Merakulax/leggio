@@ -10,28 +10,68 @@ const SMUFL = new Map([
   [0xe0a4, 'head'], [0xe0a3, 'half'], [0xe0a2, 'whole'],
   [0xe260, 'flat'], [0xe261, 'natural'], [0xe262, 'sharp'], [0xe263, 'dsharp'], [0xe264, 'dflat'],
   [0xe050, 'G'], [0xe052, 'G-8'], [0xe053, 'G+8'], [0xe07a, 'G'],
+  [0xe4e3, 'rest:whole'], [0xe4f4, 'rest:whole'], [0xe4e4, 'rest:half'], [0xe4f5, 'rest:half'], [0xe4e5, 'rest:quarter'], [0xe4e6, 'rest:eighth'], [0xe4e7, 'rest:16th'], [0xe4e8, 'rest:32nd'], [0xe4e9, 'rest:64th'],
+  [0xe240, 'flag:1'], [0xe241, 'flag:1'], [0xe242, 'flag:2'], [0xe243, 'flag:2'], [0xe244, 'flag:3'], [0xe245, 'flag:3'], [0xe1e7, 'dot'],
+  [0xe510, 'ottava:1'], [0xe511, 'ottava:1'], [0xe512, 'ottava:1'], [0xe51c, 'ottava:-1'], [0xe514, 'ottava:2'], [0xe515, 'ottava:2'],
   [0xe062, 'F'], [0xe064, 'F-8'], [0xe065, 'F+8'], [0xe07c, 'F'], [0xe05c, 'C'], [0xe07b, 'C'],
 ]);
 /** Belegung von Sonata, die Opus (Sibelius), Maestro (Finale) und Petrucci übernommen haben: als Unicode und als Mac-Zeichencode. */
 const SONATA = new Map([
   [0x153, 'head'], [0xcf, 'head'], [0x2d9, 'half'], [0xfa, 'half'], [0x77, 'whole'],
   [0x62, 'flat'], [0x6e, 'natural'], [0x23, 'sharp'], [0x2039, 'dsharp'], [0xdc, 'dsharp'], [0x222b, 'dflat'], [0xba, 'dflat'],
+  [0x2211, 'rest:whole'], [0xb7, 'rest:whole'], [0xd3, 'rest:half'], [0xee, 'rest:half'], [0x152, 'rest:quarter'], [0xce, 'rest:quarter'], [0x2030, 'rest:eighth'], [0xe4, 'rest:eighth'],
+  [0x2248, 'rest:16th'], [0xc5, 'rest:16th'], [0xae, 'rest:32nd'], [0xa8, 'rest:32nd'],
+  [0x6a, 'flag:1'], [0x4a, 'flag:1'], [0x72, 'flag:2'], [0x52, 'flag:2'], [0x2e, 'dot'],
   [0x26, 'G'], [0x56, 'G-8'], [0x3f, 'F'], [0x42, 'C'],
 ]);
 const SONATA_FONT = /^(opus|maestro|petrucci|sonata|engraver)(std)?([-,].*)?$/i;
+/** Sibelius setzt Punkte und Oktavzeichen aus Opus Special, die Ziffern der N-tolen aus Opus Text. */
+const OPUS_SPECIAL = new Map([[0x2122, 'dot'], [0xaa, 'dot'], [0x201c, 'ottava:1'], [0xd2, 'ottava:1']]);
 const ALTER = { dflat: -2, flat: -1, natural: 0, sharp: 1, dsharp: 2 };
 const LINE = { G: 2, F: 4, C: 3 };
 
-/** Zeichen einordnen: { type:'head'|'accidental'|'clef', … } oder null. */
+/** Zeichen einordnen: { type:'head'|'accidental'|'clef'|'rest'|'flag'|'dot'|'digit'|'ottava', … } oder null. */
 export function classifyGlyph(fontName, code) {
   const name = String(fontName || '').replace(/^[A-Z]{6}\+/, '');
   let k = SMUFL.get(code);
   if (!k && code >= 0xf000 && code <= 0xf0ff && SONATA_FONT.test(name)) code -= 0xf000; // Symbolschrift unter Windows
   if (!k && SONATA_FONT.test(name)) k = SONATA.get(code);
+  if (!k && /^opusspecial/i.test(name)) k = OPUS_SPECIAL.get(code >= 0xf000 && code <= 0xf0ff ? code - 0xf000 : code);
+  if (!k && code >= 0xe880 && code <= 0xe889) return { type: 'digit', value: code - 0xe880 };
+  if (!k && /^opustext/i.test(name) && code >= 0x30 && code <= 0x39) return { type: 'digit', value: code - 0x30 };
   if (!k) return null;
+  if (k === 'dot') return { type: 'dot' };
+  const [group, value] = k.split(':');
+  if (value) return group === 'rest' ? { type: 'rest', duration: value } : { type: group, value: Number(value) };
   if (k === 'head' || k === 'half' || k === 'whole') return { type: 'head', shape: k };
   if (k in ALTER) return { type: 'accidental', alter: ALTER[k] };
   return { type: 'clef', sign: k[0], line: LINE[k[0]], octaveChange: k.endsWith('-8') ? -1 : k.endsWith('+8') ? 1 : 0 };
+}
+
+const PATH_ARGS = [2, 2, 6, 4, 0]; // moveTo, lineTo, curveTo, quadraticCurveTo, closePath
+/** Pfad in Pixeln: gerade Linie, gefülltes Viereck (Balken) oder Bogen; alles andere ist für die Noten unwichtig. */
+function classifyPath(data, m, dashed) {
+  const pts = [], ops = [];
+  for (let k = 0; k < data.length;) {
+    const op = data[k++], n = PATH_ARGS[op];
+    if (n === undefined) return null;
+    ops.push(op);
+    for (let j = 0; j < n; j += 2) { const x = data[k++], y = data[k++]; pts.push([m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]]); }
+  }
+  const kinds = ops.filter((o) => o !== 4).join('');
+  const ends = (a, b) => { const [p, q] = a[0] <= b[0] ? [a, b] : [b, a]; return { x: p[0], y: p[1], x1: q[0], y1: q[1] }; };
+  if (kinds === '01') return { type: 'line', ...ends(pts[0], pts[1]), dashed };
+  if (kinds === '02' || kinds === '022' || kinds === '0212') {
+    // Haltebögen und Bindebögen: einfach gezogen oder als gefüllte Sichel
+    const e = ends(pts[0], kinds === '02' ? pts[3] : pts[3]), top = Math.min(...pts.map((p) => p[1])), bottom = Math.max(...pts.map((p) => p[1]));
+    return { type: 'curve', ...e, up: Math.min(e.y, e.y1) - top > bottom - Math.max(e.y, e.y1) };
+  }
+  if (kinds === '0111' || kinds === '01111') {
+    const c = pts.slice(0, 4).sort((a, b) => a[0] - b[0]);
+    if (Math.abs(c[0][0] - c[1][0]) > 0.5 || Math.abs(c[2][0] - c[3][0]) > 0.5) return null;
+    return { type: 'beam', x: c[0][0], y: (c[0][1] + c[1][1]) / 2, x1: c[3][0], y1: (c[2][1] + c[3][1]) / 2, h: Math.abs(c[0][1] - c[1][1]) };
+  }
+  return null;
 }
 
 const mul = (a, b) => [
@@ -40,17 +80,17 @@ const mul = (a, b) => [
 ];
 
 /**
- * Textbefehle einer Seite nachvollziehen.
+ * Zeichenbefehle einer Seite nachvollziehen: Notenzeichen, dazu Linien (Hälse, Klammern), Balken und Bögen.
  * @param {{fnArray:number[], argsArray:Array}} list  page.getOperatorList()
  * @param {object} OPS  pdfjs.OPS
  * @param {number[]} viewport  Umrechnung PDF → Pixel (viewport.transform)
  * @param {(id:string)=>string} fontName
- * @returns {Array<{type:string, x:number, y:number, w:number, size:number}>} x = linker Rand, y = Bezugshöhe des Zeichens
+ * @returns {Array<{type:string, x:number, y:number}>} Zeichen mit w und size: x = linker Rand, y = Bezugshöhe; Linien, Balken und Bögen von (x|y) nach (x1|y1)
  */
 export function glyphsFromOperators(list, OPS, viewport, fontName) {
   const out = [];
   let ctm = viewport, tm = [1, 0, 0, 1, 0, 0], line = tm;
-  let g = { font: '', size: 0, charSpace: 0, wordSpace: 0, scale: 1, rise: 0, leading: 0, visible: true };
+  let g = { font: '', size: 0, charSpace: 0, wordSpace: 0, scale: 1, rise: 0, leading: 0, visible: true, dashed: false };
   const stack = [];
   const names = new Map();
   const nameOf = (id) => { if (!names.has(id)) names.set(id, fontName(id)); return names.get(id); };
@@ -89,6 +129,12 @@ export function glyphsFromOperators(list, OPS, viewport, fontName) {
       case OPS.setHScale: g.scale = a[0] / 100; break;
       case OPS.setTextRise: g.rise = a[0]; break;
       case OPS.setTextRenderingMode: g.visible = a[0] !== 3 && a[0] !== 7; break;
+      case OPS.setDash: g.dashed = (a[0]?.length || 0) > 0; break;
+      case OPS.constructPath: {
+        const d = a[1]?.[0], mark = d?.length && a[0] !== OPS.endPath ? classifyPath(d, ctm, g.dashed) : null;
+        if (mark) out.push(mark);
+        break;
+      }
       case OPS.showText: show(a[0]); break;
       default: break;
     }
