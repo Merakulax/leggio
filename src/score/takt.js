@@ -22,6 +22,8 @@
  *    derselben Zeit, bevorzugt in derselben Notenzeile. Gibt es diese Zeit in der neuen Fassung nicht
  *    mehr als Grenze, rückt es an die letzte Grenze davor; <direction> und <harmony> bekommen dann ein
  *    <offset> für den Rest. Schlüssel, Tonart und Taktart werden nicht verändert.
+ *    Ausnahme Schlüsselwechsel und 8va-Linien: Sie gehören zu Noten, nicht zu einer Zählzeit. Ändern
+ *    sich die Notenwerte davor, bleiben sie zwischen denselben Noten wie bisher (anchorTime).
  *  - divisions: Es gilt die divisions des Takts. Braucht die neue Fassung feinere Werte (Triolen bei
  *    divisions 4), bekommt nur dieser Takt das kgV als <divisions>, und am Anfang des nächsten Takts
  *    wird der alte Wert wieder gesetzt. Alle anderen Takte bleiben, wie sie sind (kein Umrechnen des
@@ -638,6 +640,27 @@ export function readingFromMeasure(xmlText, measureIndex, { partIndex = 0 } = {}
 }
 
 /**
+ * Pausen (Form der Lesung) in der angegebenen N-tole für eine Lücke in Vierteln, z. B. 0,6 in der Quintole →
+ * punktierte Achtel. So bleibt die Klammer ganz. Leer, wenn die Lücke in dieser N-tole nicht genau aufgeht.
+ */
+export function tupletRests(q, tuplet) {
+  const den = 64 * 9 * 5 * 7 * 11 * 13; // fasst 64stel und N-tolen bis 13
+  let left = F(Math.round(q * den), den);
+  const out = [];
+  while (left.n > 0) {
+    let pick = null;
+    for (const duration of DURATIONS) for (const dots of [0, 1]) {
+      const v = quartersOf(duration, dots, tuplet);
+      if (fCmp(v, left) <= 0 && (!pick || fCmp(v, pick.v) > 0) && (!dots || fCmp(v, left) === 0)) pick = { duration, dots, v };
+    }
+    if (!pick) return [];
+    out.push({ pitch: 'rest', duration: pick.duration, dots: pick.dots, chord: false, grace: false, tuplet, tie: 'none' });
+    left = fSub(left, pick.v);
+  }
+  return out;
+}
+
+/**
  * Zahl der Takte eines Parts (Index-Bereich für die übrigen Funktionen).
  * @param {string} xmlText
  * @param {{partIndex?: number}} [opts]
@@ -684,14 +707,54 @@ function scanMeasure(measure, divBefore) {
       const d = Number(txt(c, 'divisions'));
       if (d > 0) { div = d; if (first < 0 || i < first) headDiv = true; }
     }
-    const item = { node: c, t: cursor, div, staff: elementStaff(c) };
+    const item = { node: c, t: cursor, div, staff: elementStaff(c), index: i };
     if (first < 0) (isRightBar(c) ? tail : head).push(item);
     else if (i < first) head.push(item);
     else if (i > last) tail.push(item);
     else middle.push(item);
   });
   const notes = noteInfos(measure, divBefore).filter((n) => !n.forward);
+  for (const n of notes) n.index = ch.indexOf(n.node);
   return { head, middle, tail, divEnd: div, headDiv, notes, maxStaff: Math.max(0, ...notes.map((n) => n.staff)) };
+}
+
+/** Schlüsselwechsel und 8va-Linien ändern, wie die folgenden Noten gedruckt sind. */
+const bindsToNotes = (c) => (c.name === 'attributes' && kids(c, 'clef').length > 0)
+  || (c.name === 'direction' && kids(c, 'direction-type').some((t) => kid(t, 'octave-shift')));
+
+/** Längste gemeinsame Tonfolge zweier Notenlisten (Tonname ohne Oktave) als Map alt → neu. */
+function matchNotes(a, b) {
+  const same = (x, y) => x.step === y.step && x.alter === y.alter;
+  const L = Array.from({ length: a.length + 1 }, () => new Array(b.length + 1).fill(0));
+  for (let i = a.length - 1; i >= 0; i--) for (let j = b.length - 1; j >= 0; j--) L[i][j] = same(a[i], b[j]) ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+  const map = new Map();
+  for (let i = 0, j = 0; i < a.length && j < b.length;) {
+    if (same(a[i], b[j]) && L[i][j] === L[i + 1][j + 1] + 1) map.set(a[i++], b[j++]);
+    else if (L[i + 1][j] >= L[i][j + 1]) i++; else j++;
+  }
+  return map;
+}
+
+/**
+ * Zeit in der neuen Fassung für ein Element, das zwischen zwei Noten seiner Zeile stand. Passt seine alte
+ * Zeit noch zwischen dieselben Noten, bleibt sie (null); sonst der Einsatz der Note, vor der es stand,
+ * oder das Ende der Zeile, wenn danach keine Note mehr kommt.
+ * @param {{t, staff, index}} item  @param {Array} notes alte Noten  @param {Array} entries neue Noten
+ * @param {object|null} landing Zeit, an der das Element ohne Eingriff in seiner Zeile landen würde
+ * @param {object} end Ende der Zeile in der neuen Fassung
+ */
+function anchorTime(item, notes, entries, landing, end) {
+  const staff = item.staff || 1;
+  const old = notes.filter((n) => n.staff === staff && !n.rest && !n.grace && !n.chord).sort((x, y) => fCmp(x.onset, y.onset) || x.index - y.index);
+  const now = entries.filter((e) => e.staff === staff && !e.n.rest && !e.n.grace && !e.n.chord).sort((x, y) => fCmp(x.onset, y.onset))
+    .map((e) => ({ step: e.n.step, alter: e.n.alter, onset: e.onset }));
+  const map = matchNotes(old, now);
+  const before = old.filter((n) => n.index < item.index && fCmp(n.onset, item.t) < 0).pop();
+  const after = old.find((n) => n.index > item.index && fCmp(n.onset, item.t) >= 0);
+  const lo = map.get(before)?.onset, hi = map.get(after)?.onset;
+  if (landing && (!lo || fCmp(landing, lo) > 0) && (!hi || fCmp(landing, hi) <= 0)) return null;
+  if (hi) return hi;
+  return lo ? (after && now.find((n) => fCmp(n.onset, lo) > 0)?.onset) || end : null;
 }
 
 /** <offset>/<duration> in kopierten Elementen (direction, harmony, figured-bass) auf neue divisions umrechnen. */
@@ -898,6 +961,17 @@ export function applyReading(xmlText, measureIndex, reading, { partIndex = 0, mi
       const latest = (list) => list.reduce((a, x) => (!a || fCmp(x.t, a.t) > 0 ? x : a), null);
       b = latest(earlier.filter((x) => x.staff === m.staff)) || latest(earlier);
       off = b ? fSub(m.t, b.t) : m.t;
+    }
+    if (bindsToNotes(m.node)) {
+      // Sie wirken in Dokumentreihenfolge und müssen deshalb im Strom ihrer eigenen Zeile stehen
+      const staff = m.staff || 1, own = bounds.filter((x) => x.staff === staff);
+      if (own.length) {
+        const latest = (list) => list.reduce((a, x) => (!a || fCmp(x.t, a.t) > 0 ? x : a), null);
+        const here = b?.staff === staff ? b : null;
+        const t = anchorTime(m, orig.notes, entries, here?.t, latest(own).t);
+        const at = t ? own.find((x) => fCmp(x.t, t) === 0) : here ? null : latest(own.filter((x) => fCmp(x.t, m.t) <= 0)) || own[0];
+        if (at) { b = at; off = ZERO; }
+      }
     }
     if (off.n > 0) addOffset(m.node, (off.n * D) / off.d);
     const at = b ? b.at : 0;

@@ -37,7 +37,7 @@ export function quarterText(q) {
   if (!Number.isFinite(q)) return '?';
   if (Math.abs(q) < EPS) return '0';
   // als Bruch von Ganzen mit kleinem Nenner
-  for (const den of [1, 2, 4, 8, 16, 32, 64, 3, 6, 12, 24, 48, 5, 10, 20, 7, 14, 28]) {
+  for (const den of [1, 2, 4, 8, 16, 32, 64, 3, 6, 12, 24, 48, 5, 10, 20, 40, 80, 7, 14, 28]) {
     const n = (q * den) / 4;
     if (Math.round(n) !== 0 && Math.abs(n - Math.round(n)) < 1e-4) return `${Math.round(n)}/${den}`;
   }
@@ -319,7 +319,8 @@ export function checkRhythm(text) {
     });
     if (!short.length) continue;
     m.status = 'voice';
-    m.reason = short.map((v) => `Stimme ${v.voice} hat nur ${quarterText(v.sum)} von ${quarterText(v.capacity)}`).join('; ');
+    m.shortVoices = short.map((v) => ({ part: v.part, voice: v.voice, staff: v.staff, sum: v.sum, capacity: v.capacity }));
+    m.reason = short.map((v) => `in ${vName(v)} fehlen ${quarterText(v.capacity - v.sum)}${v.end < v.capacity - EPS && v.gaps < EPS ? ' am Taktende' : ''} (${quarterText(v.sum)} statt ${quarterText(v.capacity)})`).join('; ');
     for (const v of short) {
       issues.push({
         measureIndex: m.index, number: m.number, code: `voice:${v.part}:${v.voice}`, kind: 'Taktlänge', severity: 'medium',
@@ -340,6 +341,20 @@ export function checkRhythm(text) {
     explained: measures.filter((m) => ['pickup', 'final', 'split', 'partial'].includes(m.status)).length,
   };
   return { measures, issues, summary };
+}
+
+/** Kurzmarke für einen Takt, dessen Länge nicht aufgeht: „+1/8“ (zu viel), „−3/20“ (fehlt), „leer“; sonst null. */
+export function lengthMark(m) {
+  if (!m) return null;
+  if (m.status === 'empty') return 'leer';
+  const vs = m.voices.filter((v) => v.capacity !== null);
+  if (m.status === 'over') {
+    const d = Math.max(0, ...vs.map((v) => v.end - v.capacity), ...m.parts.filter((p) => p.capacity !== null).map((p) => p.filled - p.capacity));
+    return `+${quarterText(d)}`;
+  }
+  if (m.status === 'short') return `−${quarterText(m.capacity - m.filled)}`;
+  if (m.status === 'voice') return `−${quarterText(Math.max(...(m.shortVoices || []).map((v) => v.capacity - v.sum)))}`;
+  return null;
 }
 
 function round(x) { return Math.round(x * 1e6) / 1e6; }

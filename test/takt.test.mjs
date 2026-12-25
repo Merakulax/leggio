@@ -383,7 +383,7 @@ test('Elemente zwischen den Noten (Dynamik, Schlüsselwechsel) bleiben an ihrer 
   assert.equal(dyn.t, 1);
   assert.equal(kid(dyn.node, 'offset').text, '4');
   assert.deepEqual(dyn.node.children.map((c) => c.name), ['direction-type', 'offset', 'staff']);
-  assert.equal(times.find((e) => e.name === 'attributes').t, 0); // Schlüssel hat kein <offset>: an die Grenze davor
+  assert.equal(times.find((e) => e.name === 'attributes').t, 2); // Schlüssel bleibt vor A3, das jetzt auf Zeit 2 steht
 });
 
 test('readingFromMeasure: <forward> und unsichtbare Pausen werden Pausen, Einsätze bleiben', () => {

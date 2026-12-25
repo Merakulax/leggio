@@ -217,6 +217,18 @@ einen großen Teil der Fehler und ist **keine Trefferquote der Vorschläge**. �
 schreibt sie in einem Schritt, ein Strg+Z nimmt alle zurück. Stufe und Entscheidung (übernommen, abgelehnt,
 bearbeitet) stehen im Prüfbericht unter `corrections`; daraus lässt sich später eine echte Quote rechnen.
 
+**Taktlänge sehen.** Geht ein Takt nicht auf, steht rechts oben am Taktkasten in Rot, wie viel fehlt
+(`−3/20`) oder zu viel ist (`+1/8`). Ein Klick in den Takt zeigt unten den Längenstreifen, auf den
+Vorschlagskarten steht er unter „Jetzt“ und „Nach der Korrektur“: eine Reihe je Stimme, jede Note und Pause so
+breit wie ihr Wert, Lücken gestrichelt, Überstand rot, Triolen und Quintolen mit ihrer Zahl. „frei“ heißt,
+dass eine Nebenstimme früher endet, ohne dass die Prüfung das für einen Fehler hält
+(`src/omr/rhythmstrip.js`, `lengthMark` in `src/score/rhythmcheck.js`).
+
+**Gruppen über beide Zeilen.** Wechselt eine Quintole zwischen den Zeilen, braucht jede Zeile Pausen für die
+Töne der anderen, gedruckt sind sie nicht. Fehlt nur die letzte und ist die Lücke eindeutig, ergänzt Leggio
+sie (`completeTuplets`) und stuft den Vorschlag auf „Kurz ansehen“. Schlüsselwechsel und 8va-Linien bleiben beim
+Neuschreiben eines Takts vor derselben Note, auch wenn sich Notenwerte davor ändern.
+
 **Takt bearbeiten** (E, Doppelklick auf den Takt oder „Bearbeiten“ am Vorschlag): Der Takt erscheint groß mit
 den gelesenen Noten darüber. Klick oder ←/→ wählt eine Note oder Pause. 2 bis 7 setzt den Notenwert
 (32tel bis Ganze), `.` punktiert, `0` macht eine Pause daraus und zurück, ↑/↓ und Umschalt+↑/↓ ändern den Ton,

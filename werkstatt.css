@@ -405,3 +405,20 @@ body[data-stage="empty"] .ws-foot { display: none; }
 .ed-info .pchecks li.bad::before { content: "!"; left: 4px; color: var(--bad); }
 .ed-foot { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
 .ed-foot .muted { margin-right: auto; font-size: 12.5px; }
+
+/* ---------- Längenstreifen: ein Takt als Zeitachse ---------- */
+.rstrip { display: grid; gap: 5px; padding: 6px 0 2px; font-size: 11.5px; }
+.rs-row { display: grid; grid-template-columns: 52px minmax(120px, 1fr) 84px; gap: 8px; align-items: center; }
+.rs-name, .rs-row em { font-style: normal; color: var(--ws-muted); white-space: nowrap; }
+.rs-row em.bad { color: var(--bad); font-weight: 700; }
+.rs-bar { position: relative; height: 24px; }
+.rs-bar > i { position: absolute; top: 8px; bottom: 0; width: 1px; background: var(--line); }
+.rs-bar > i.end { width: 2px; top: 4px; background: var(--ink); z-index: 1; }
+.rs-bar > span { position: absolute; top: 11px; height: 12px; border-radius: 3px; border: 1px solid var(--paper); box-sizing: border-box; }
+.rs-bar > .note { background: var(--accent); }
+.rs-bar > .rest { background: color-mix(in srgb, #965f2d 38%, var(--paper)); }
+.rs-bar > .over { background: var(--bad); }
+.rs-bar > .gap { border: 1.5px dashed var(--ws-muted); }
+.rs-bar > .gap.bad { border-color: var(--bad); background: color-mix(in srgb, var(--bad) 14%, transparent); }
+.rs-bar > b { position: absolute; top: 0; height: 9px; font-size: 9.5px; line-height: 9px; text-align: center; color: var(--ws-muted); border-top: 1px solid var(--ws-muted); box-sizing: border-box; margin: 0 1px; }
+#inspStrip { flex: 1 1 100%; max-width: 760px; order: 1; }
