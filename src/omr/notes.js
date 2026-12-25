@@ -16,6 +16,23 @@ const txt = (n, name) => { const c = child(n, name); return c ? c.text.trim() : 
 const num = (n, name, d = NaN) => { const v = parseFloat(txt(n, name)); return Number.isFinite(v) ? v : d; };
 const SEMI = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
 
+/**
+ * 8va-Klammern ohne Ende: Audiveris verliert oft das „stop“ (vor allem bei Klammern über den Zeilenumbruch).
+ * Ohne Gegenmittel läge die Zeile bis zum Schluss des Stücks eine Oktave daneben und jede Note darin gälte
+ * als Fehler. Eine Klammer, der vor dem nächsten Beginn kein Ende folgt, gilt deshalb nur in ihrem Takt.
+ * @returns {Set<object>} die betroffenen <octave-shift>-Elemente
+ */
+function openShifts(partMeasures) {
+  const open = new Map(), bad = new Set();
+  for (const m of partMeasures) for (const d of kids(m, 'direction')) for (const t of kids(d, 'direction-type')) for (const o of kids(t, 'octave-shift')) {
+    const staff = txt(d, 'staff') || '1', type = o.attrs.type;
+    if (type === 'stop') open.delete(staff);
+    else if (type === 'down' || type === 'up') { if (open.has(staff)) bad.add(open.get(staff)); open.set(staff, o); }
+  }
+  for (const o of open.values()) bad.add(o);
+  return bad;
+}
+
 /** Unter 8va/8vb liest sich die Zeile wie mit einem oktavierten Schlüssel. */
 const withShift = (clef, shift) => ({ ...clef, octaveChange: (clef.octaveChange || 0) + shift });
 
@@ -52,6 +69,7 @@ export function extractNotes(text) {
   }
 
   const partMeasures = parts.map((p) => kids(p, 'measure'));
+  const endless = partMeasures.map(openShifts);
   const count = Math.max(0, ...partMeasures.map((m) => m.length));
   const state = partInfo.map((pi) => ({ divisions: 1, shift: Array(pi.staves).fill(0), fifths: 0, time: [4, 4], clefs: Array.from({ length: pi.staves }, (_, k) => (k === 1 ? { sign: 'F', line: 4, octaveChange: 0 } : { sign: 'G', line: 2, octaveChange: 0 })) }));
 
@@ -79,6 +97,7 @@ export function extractNotes(text) {
         }
       }
       let cursor = 0, lastOnset = 0, max = 0, clefsTaken = false;
+      const untilBar = new Set(); // Zeilen mit einer 8va-Klammer, die am Taktende aufhört
       const takeClefs = () => { if (clefsTaken) return; clefsTaken = true; for (let k = 0; k < info.staves; k++) clefsAtStart[info.firstStaff + k] = { ...st.clefs[k] }; };
       let seq = 0;
       for (const el of m.children) {
@@ -147,6 +166,8 @@ export function extractNotes(text) {
           for (const t of kids(el, 'direction-type')) for (const o of kids(t, 'octave-shift')) {
             const k = Math.min(info.staves, Math.max(1, parseInt(txt(el, 'staff') || '1', 10))) - 1;
             const oct = Math.round((parseInt(o.attrs.size || '8', 10) - 1) / 7);
+            untilBar.delete(k);
+            if (endless[pi].has(o)) untilBar.add(k);
             if (o.attrs.type === 'stop') st.shift[k] = 0;
             else if (o.attrs.type === 'down') st.shift[k] = oct; // 8va: tiefer gedruckt, als es klingt
             else if (o.attrs.type === 'up') st.shift[k] = -oct;
@@ -159,6 +180,7 @@ export function extractNotes(text) {
         }
       }
       takeClefs();
+      for (const k of untilBar) st.shift[k] = 0;
       lenBeats = Math.max(lenBeats, max);
     }
     const st0 = state[0] || { time: [4, 4], fifths: 0 };
