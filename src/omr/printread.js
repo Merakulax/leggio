@@ -1,0 +1,437 @@
+/**
+ * Leggio – Takte vollständig aus den Zeichen einer exportierten PDF lesen (siehe pdfglyphs.js), ohne KI.
+ *
+ * Köpfe, Hälse, Balken, Fähnchen, Punkte, Pausen, N-tolen-Ziffern, Haltebögen und 8va-Linien stehen mit genauer Lage
+ * in der PDF. Daraus folgt der Notenwert jedes Akkords; die Zählzeit steht nirgends und wird gesucht:
+ * Von links nach rechts beginnt jede Spalte dort, wo eine frühere Note endet. Nur eine Zuordnung, bei der der Takt
+ * aufgeht und jede Balkengruppe lückenlos ist, wird angenommen; sonst gibt es für den Takt keine Lesung.
+ *
+ * Läuft ohne DOM (Node und Browser).
+ */
+
+import { yToPitch } from './staffdetect.js';
+import { bySystem, clefsOf, keyAlter } from './printcheck.js';
+
+const QUARTERS = { whole: 4, half: 2, quarter: 1, eighth: 0.5, '16th': 0.25, '32nd': 0.125, '64th': 0.0625 };
+const NAMES = Object.keys(QUARTERS);
+const EPS = 1e-6, eq = (a, b) => Math.abs(a - b) < EPS;
+const normal = (n) => 2 ** Math.floor(Math.log2(n));
+const ACC = { '-2': 'bb', '-1': 'b', 0: '', 1: '#', 2: '##' };
+const median = (v) => [...v].sort((a, b) => a - b)[v.length >> 1];
+
+/** Pausen für eine Lücke ab Zählzeit t, größte Werte zuerst; in einer N-tole mit deren Werten. */
+function gapRests(from, to, tuplets) {
+  const out = [];
+  let t = from;
+  const rest = (duration, dots, tuplet) => out.push({ pitch: 'rest', duration, dots, chord: false, grace: false, tuplet, tie: 'none', hidden: true });
+  for (let guard = 0; t < to - EPS && guard < 200; guard++) {
+    const g = tuplets.find((x) => t >= x.t0 - EPS && t < x.t1 - EPS && !(eq(t, x.t0) && to >= x.t1 - EPS));
+    const next = Math.min(to, g ? g.t1 : Math.min(...tuplets.filter((x) => x.t0 > t + EPS && !(to >= x.t1 - EPS)).map((x) => x.t0), Infinity));
+    const f = g ? normal(g.n) / g.n : 1, left = next - t;
+    const name = NAMES.find((k) => QUARTERS[k] * f <= left + EPS);
+    if (!name) return null;
+    rest(name, 0, g ? g.n : 0);
+    t += QUARTERS[name] * f;
+  }
+  return out;
+}
+
+/** Alles, was in einem Takt gedruckt ist, zu Akkorden mit Notenwert zusammensetzen. */
+function chordsOf(marks, pm, s, headSize, headWidth) {
+  const x0 = pm.box.x0 - 0.3 * s, x1 = pm.box.x1 - 0.3 * s;
+  const mid = (g) => g.x + g.w / 2, inBox = (x) => x > x0 && x < x1;
+  const problems = [];
+  const heads = marks.filter((g) => g.type === 'head' && inBox(mid(g))).map((g) => ({ x: g.x + (headWidth * s * g.size) / headSize / 2, left: g.x, right: g.x + (headWidth * s * g.size) / headSize, y: g.y, shape: g.shape, small: g.size < 0.8 * headSize }));
+  const barline = (l) => pm.staves.some((st) => Math.min(l.y, l.y1) < st.top + 0.1 * s && Math.max(l.y, l.y1) > st.bottom - 0.1 * s) && (Math.abs(l.x - pm.box.x0) < 0.4 * s || Math.abs(l.x - pm.box.x1) < 0.4 * s);
+  const stems = marks.filter((g) => g.type === 'line' && Math.abs(g.x - g.x1) < 0.05 * s && Math.abs(g.y - g.y1) > 1.2 * s && inBox(g.x) && !barline(g))
+    .map((g) => ({ x: g.x, top: Math.min(g.y, g.y1), bottom: Math.max(g.y, g.y1), heads: [] }));
+  const beams = marks.filter((g) => g.type === 'beam' && g.x1 > x0 && g.x < pm.box.x1 + 0.5 * s && g.h < 1.2 * s);
+  const thick = median(beams.length ? beams.map((b) => b.h) : [0]);
+  const beamY = (b, x) => b.y + ((b.y1 - b.y) * (x - b.x)) / (b.x1 - b.x || 1);
+
+  // Kopf ↔ Hals: Hals nach oben sitzt rechts am Kopf, nach unten links; im engen Akkord auch auf der falschen Seite
+  for (const h of heads) {
+    if (h.shape === 'whole') continue;
+    const near = stems.filter((t) => h.y > t.top - 0.5 * s && h.y < t.bottom + 0.5 * s && Math.min(Math.abs(t.x - h.left), Math.abs(t.x - h.right)) < 0.3 * s);
+    const regular = near.filter((t) => (Math.abs(t.x - h.right) < 0.3 * s ? t.top < h.y - s : t.bottom > h.y + s));
+    for (const t of regular.length ? regular : near.slice(0, 1)) t.heads.push(h);
+    h.stemless = !near.length;
+  }
+  // Ein Kopf an zwei Hälsen ist nur dann doppelt gemeint, wenn beide auf ihrer richtigen Seite an ihm enden
+  const chords = [];
+  for (const t of stems) {
+    if (!t.heads.length) continue;
+    const ys = t.heads.map((h) => h.y), up = Math.min(...ys) - t.top > t.bottom - Math.max(...ys);
+    chords.push({ stem: t, up, heads: [...t.heads], small: t.heads.every((h) => h.small) });
+  }
+  for (const h of heads) {
+    const on = chords.filter((c) => c.heads.includes(h));
+    if (on.length < 2) continue;
+    const right = on.filter((c) => (c.up ? Math.abs(c.stem.x - h.right) : Math.abs(c.stem.x - h.left)) < 0.3 * s);
+    if (right.length === 1 || right.length === on.length) for (const c of on) { if (!right.includes(c) && c.heads.length > 1) c.heads.splice(c.heads.indexOf(h), 1); }
+  }
+  // Ganze (und Köpfe ohne Hals): untereinander stehende Köpfe derselben Zeile bilden einen Akkord
+  const loose = heads.filter((h) => h.shape === 'whole' || h.stemless).sort((a, b) => a.x - b.x || a.y - b.y);
+  for (const h of loose) {
+    if (h.shape !== 'whole') problems.push('stemless');
+    const c = chords.find((k) => !k.stem && k.shape === h.shape && Math.abs(k.heads[0].x - h.x) < 1.6 * s && staffNear(pm, k.heads[0].y) === staffNear(pm, h.y));
+    if (c) c.heads.push(h); else chords.push({ stem: null, shape: h.shape, up: false, heads: [h], small: h.small });
+  }
+
+  for (const c of chords) {
+    const shapes = new Set(c.heads.map((h) => h.shape));
+    if (shapes.size > 1) problems.push('mixed-heads');
+    c.heads.sort((a, b) => b.y - a.y);
+    const width = median(c.heads.map((h) => h.right - h.left));
+    c.x = c.stem ? c.stem.x + (c.up ? -width / 2 : width / 2) : Math.min(...c.heads.map((h) => h.x));
+    c.beams = c.stem ? beams.filter((b) => (beams.length < 2 || !c.small || b.h < 0.85 * thick || beams.every((o) => o.h === b.h)) && c.stem.x > b.x - 0.15 * s && c.stem.x < b.x1 + 0.15 * s && beamY(b, c.stem.x) > c.stem.top - 0.7 * s && beamY(b, c.stem.x) < c.stem.bottom + 0.7 * s) : [];
+    const flag = c.stem ? marks.find((g) => g.type === 'flag' && Math.abs(g.x - c.stem.x) < 0.5 * s && g.y > c.stem.top - 1.5 * s && g.y < c.stem.bottom + 1.5 * s) : null;
+    const shape = c.heads[0].shape, level = c.beams.length || flag?.value || 0;
+    c.duration = shape === 'whole' ? 'whole' : shape === 'half' ? 'half' : ['quarter', 'eighth', '16th', '32nd', '64th'][level] || 'quarter';
+    if (shape === 'half' && level) problems.push('beamed-half');
+    const right = Math.max(...c.heads.map((h) => h.right));
+    const dots = c.small ? [] : marks.filter((g) => g.type === 'dot' && g.x > right - 0.2 * s && g.x < right + 2.2 * s && c.heads.some((h) => Math.abs(g.y - h.y) < 0.75 * s));
+    c.dots = new Set(dots.map((g) => Math.round(g.x / (0.3 * s)))).size;
+    c.dotMarks = dots;
+  }
+  // Punkte eines Nachbarakkords in derselben Spalte nicht mitzählen: jeder Punkt gehört zum nächsten Kopf links davon
+  for (const c of chords) if (c.dots) {
+    const own = c.dotMarks.filter((g) => !chords.some((o) => o !== c && !o.small && o.heads.some((h) => h.right > Math.max(...c.heads.map((k) => k.right)) + 0.3 * s && g.x > h.right - 0.2 * s && Math.abs(g.y - h.y) < 0.75 * s)));
+    c.dots = Math.min(2, new Set(own.map((g) => Math.round(g.x / (0.6 * s)))).size);
+  }
+  const rests = marks.filter((g) => g.type === 'rest' && inBox(mid(g))).map((g) => {
+    const dots = marks.filter((d) => d.type === 'dot' && d.x > g.x + g.w - 0.2 * s && d.x < g.x + g.w + 1.5 * s && Math.abs(d.y - g.y) < 1.2 * s).length;
+    return { rest: true, x: mid(g), y: g.y, staff: staffNear(pm, g.y), duration: g.duration, dots: Math.min(2, dots), beams: [], heads: [] };
+  });
+
+  // Balkengruppen: Akkorde an einem gemeinsamen Balken
+  const main = chords.filter((c) => !c.small), groups = [];
+  for (const b of beams) {
+    const on = main.filter((c) => c.beams.includes(b));
+    if (!on.length) continue;
+    const hit = groups.filter((g) => g.some((c) => on.includes(c)));
+    const merged = [...new Set([...hit.flat(), ...on])];
+    for (const g of hit) groups.splice(groups.indexOf(g), 1);
+    groups.push(merged);
+  }
+  for (const g of groups) { g.sort((a, b) => a.x - b.x); for (const c of g) c.group = g; }
+  return { chords, main, grace: chords.filter((c) => c.small), rests, groups, beams, heads, problems };
+}
+
+/** Breite eines schwarzen Kopfs in Notenlinien-Abständen, gemessen an den Hälsen rechts; die Laufweite der Schrift ist größer. */
+function headWidthOf(sorted, pages) {
+  const d = [];
+  sorted.forEach((systems, pi) => systems.forEach((marks, k) => {
+    const s = pages[pi].systems[k].spacing, stems = marks.filter((g) => g.type === 'line' && Math.abs(g.x - g.x1) < 0.05 * s && Math.abs(g.y1 - g.y) > 2 * s);
+    for (const h of marks) if (h.type === 'head' && h.shape === 'head') for (const t of stems) {
+      const w = (t.x - h.x) / s;
+      if (w > 0.9 && w < 1.9 && Math.abs(Math.max(t.y, t.y1) - h.y) < 0.4 * s) d.push(w);
+    }
+  }));
+  return d.length ? median(d) : 1.3;
+}
+
+const staffNear = (pm, y) => pm.staves.reduce((b, st, i) => (Math.abs(y - (st.top + st.bottom) / 2) < Math.abs(y - (pm.staves[b].top + pm.staves[b].bottom) / 2) ? i : b), 0);
+
+/** Notenlinien genau aus der PDF statt aus dem Bild: Dort liegen sie auf Pixelgrenzen und die Hilfslinien laufen weg. */
+function exactStaff(st, marks, s) {
+  const ys = marks.filter((g) => g.type === 'line' && g.x1 - g.x > 12 * s && Math.abs(g.y1 - g.y) < 0.1 * s && g.y > st.top - 0.7 * s && g.y < st.bottom + 0.7 * s).map((g) => g.y).sort((a, b) => a - b);
+  const lines = ys.filter((y, i) => !i || y - ys[i - 1] > 0.3 * s);
+  if (lines.length !== 5) return { top: st.top, bottom: st.bottom, spacing: (st.bottom - st.top) / 4 };
+  return { top: lines[0], bottom: lines[4], spacing: (lines[4] - lines[0]) / 4 };
+}
+
+/** Zeilen der Köpfe eines Akkords: Zwischen zwei Zeilen entscheiden die Hilfslinien, und ein Akkord bleibt möglichst in einer Zeile. */
+function setStaves(pm, chord, marks, s) {
+  const can = chord.heads.map((h) => possibleStaves(pm, h, marks, s));
+  const common = can[0].filter((k) => can.every((c) => c.includes(k)));
+  chord.heads.forEach((h, i) => { h.staff = common.length ? common[0] : can[i][0]; });
+  chord.staff0 = chord.heads[0].staff;
+}
+function possibleStaves(pm, h, marks, s) {
+  const need = pm.staves.map((st) => {
+    const out = [];
+    for (let y = st.top - s; y > h.y - 0.3 * s; y -= s) out.push(y);
+    for (let y = st.bottom + s; y < h.y + 0.3 * s; y += s) out.push(y);
+    return out;
+  });
+  const has = (y) => marks.some((g) => g.type === 'line' && Math.abs(g.y - g.y1) < 0.05 * s && Math.abs(g.y - y) < 0.2 * s && g.x < h.x && g.x1 > h.x);
+  const ok = need.map((ys, i) => ({ i, n: ys.length, all: ys.every(has) })).filter((o) => o.all).sort((a, b) => a.n - b.n);
+  return ok.length ? ok.map((o) => o.i) : [staffNear(pm, h.y)];
+}
+
+/** N-tolen: Ziffer → Klammer oder Balkengruppe → die Noten, für die sie gilt. */
+function findTuplets(marks, pm, m, s) {
+  const inX = (x) => x > pm.box.x0 && x < pm.box.x1;
+  const digits = marks.filter((g) => g.type === 'digit' && inX(g.x)).sort((a, b) => a.x - b.x);
+  const numbers = [];
+  for (const d of digits) {
+    const last = numbers[numbers.length - 1];
+    if (last && d.x - last.x1 < 0.6 * s && Math.abs(d.y - last.y) < 0.8 * s) { last.n = last.n * 10 + d.value; last.x1 = d.x + d.w; } else numbers.push({ n: d.value, x0: d.x, x1: d.x + d.w, y: d.y });
+  }
+  const lines = marks.filter((g) => g.type === 'line' && !g.dashed && Math.abs(g.x1 - g.x) > 0.8 * s && Math.abs(g.y1 - g.y) < 0.5 * Math.abs(g.x1 - g.x));
+  const events = [...m.main, ...m.rests].sort((a, b) => a.x - b.x);
+  const out = [], problems = [];
+  const value = (e) => QUARTERS[e.duration] * (2 - 1 / 2 ** e.dots);
+  const fits = (run, n) => { const q = run.reduce((a, e) => a + value(e), 0) / n; return NAMES.some((k) => eq(QUARTERS[k], q)); };
+  for (const num of numbers) {
+    if (num.n < 3) continue;
+    const x = (num.x0 + num.x1) / 2, y = num.y - 0.5 * s;
+    const left = lines.filter((l) => l.x1 < num.x0 + 0.3 * s && num.x0 - l.x1 < 1.6 * s && Math.abs(l.y1 - y) < 1.3 * s).sort((a, b) => b.x1 - a.x1)[0];
+    const right = lines.filter((l) => l.x > num.x1 - 0.3 * s && l.x - num.x1 < 1.6 * s && Math.abs(l.y - y) < 1.3 * s).sort((a, b) => a.x - b.x)[0];
+    let run = null;
+    if (left && right) {
+      // Unter der Klammer können mehrere Stimmen stehen: die nächste, die aufgeht
+      const near = (e) => Math.min(...(e.rest ? [e.y] : [e.stem?.top ?? e.heads[0].y, e.stem?.bottom ?? e.heads[0].y, ...e.heads.map((h) => h.y)]).map((v) => Math.abs(v - y)));
+      const cands = [0.9, 0.5, 0.1].flatMap((tol) => {
+        const inside = events.filter((e) => !e.tuplet && e.x > left.x - tol * s && e.x < right.x1 + tol * s);
+        return [inside, ...m.groups.map((g) => inside.filter((e) => g.includes(e))), inside.filter((e) => e.up === true || e.rest), inside.filter((e) => e.up === false || e.rest), ...pm.staves.map((_, k) => inside.filter((e) => (e.rest ? e.staff : e.staff0) === k))];
+      });
+      run = cands.filter((r) => r.length > 1 && fits(r, num.n) && r.every((e, i) => !i || e.x - r[i - 1].x > 0.8 * s)).sort((a, b) => Math.min(...a.map(near)) - Math.min(...b.map(near)) || b.length - a.length)[0];
+    } else {
+      let best = Infinity;
+      for (const g of m.groups) {
+        const xs = g.map((c) => c.stem.x), yb = g.map((c) => c.beams.map((b) => b.y + ((b.y1 - b.y) * (x - b.x)) / (b.x1 - b.x || 1))).flat();
+        if (x < xs[0] - s || x > xs[xs.length - 1] + s) continue;
+        const dy = Math.min(...yb.map((v) => Math.abs(v - y)));
+        if (dy > 4 * s) continue;
+        const all = events.filter((e) => g.includes(e) || (e.rest && e.x > g[0].x && e.x < g[g.length - 1].x && g.some((c) => c.staff0 === e.staff)));
+        for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) {
+          const r = all.slice(i, j + 1);
+          if (r.some((e) => e.tuplet) || !fits(r, num.n)) continue;
+          const a = r[0].stem?.x ?? r[0].x, b = r[r.length - 1].stem?.x ?? r[r.length - 1].x, off = Math.abs((a + b) / 2 - x) / s + 0.3 * (dy / s) + (r.length === num.n ? 0 : 0.5);
+          if (off < best) { best = off; run = r; }
+        }
+      }
+      if (best > 3.5) run = null;
+    }
+    if (!run) { problems.push('tuplet'); continue; }
+    const t = { n: num.n, events: run };
+    for (const e of run) e.tuplet = t;
+    out.push(t);
+  }
+  return { tuplets: out, problems };
+}
+
+/**
+ * Einsätze suchen. Jede Spalte beginnt an einem Ende einer früheren Note (oder zugleich mit der Spalte davor,
+ * wenn zwei Stimmen aneinander vorbeigerückt sind). Kosten: Stimmen, die mitten im Takt anfangen oder abbrechen.
+ */
+function solveOnsets(events, total, s, open) {
+  const cols = [];
+  for (const e of [...events].sort((a, b) => a.x - b.x)) {
+    const c = cols[cols.length - 1];
+    if (c && e.x - c.x < 0.55 * s) c.events.push(e); else cols.push({ x: e.x, events: [e] });
+  }
+  if (!cols.length) return null;
+  const prevOf = new Map(); // Vorgänger in Balkengruppe oder N-tole
+  for (const chain of [...new Set(events.map((e) => e.group).filter(Boolean)), ...new Set(events.map((e) => e.tuplet?.events).filter(Boolean))]) {
+    for (let i = 1; i < chain.length; i++) prevOf.set(chain[i], [...(prevOf.get(chain[i]) || []), chain[i - 1]]);
+  }
+  let best = null, nodes = 0;
+  const T = new Map();
+  const rec = (k, now, cost) => {
+    if (nodes++ > 60000 || (best && cost >= best.cost)) return;
+    if (k === cols.length) {
+      const ends = events.map((e) => T.get(e) + e.q), end = Math.max(...ends);
+      if (!eq(end, total) && !(open && end < total)) return;
+      // Übergänge zählen: je Zeitpunkt Enden gegen Anfänge
+      const times = new Set([...ends, ...events.map((e) => T.get(e))].map((t) => Math.round(t * 1e6)));
+      let c = 0;
+      for (const t of times) {
+        const at = t / 1e6;
+        if (eq(at, 0) || eq(at, end)) continue;
+        const stop = ends.filter((q) => eq(q, at)).length, start = events.filter((e) => eq(T.get(e), at)).length;
+        c += Math.abs(stop - start) * 1;
+        if (!stop) c += 5;
+      }
+      // Abstand und Dauer sollen zusammenpassen: gleiche Dauern stehen etwa gleich weit auseinander
+      if (!best || c < best.cost) best = { cost: c, onsets: new Map(T), end };
+      return;
+    }
+    const col = cols[k];
+    const ends = [...new Set([...T].map(([e, t]) => Math.round((t + e.q) * 1e9) / 1e9))].filter((t) => t > now + EPS && t < total - EPS).sort((a, b) => a - b);
+    const options = k === 0 ? [0] : ends;
+    if (k > 0 && col.x - cols[k - 1].x < 1.7 * s) options.push(now);
+    const forced = col.events.flatMap((e) => (prevOf.get(e) || []).filter((p) => T.has(p)).map((p) => T.get(p) + p.q));
+    for (const t of options) {
+      if (forced.some((f) => t < f - EPS)) continue;
+      // In einer N-tole folgt Note auf Note ohne Lücke; in einer Balkengruppe nur mit einer Pause dazwischen
+      let bad = false;
+      for (const e of col.events) for (const p of prevOf.get(e) || []) {
+        const from = T.get(p) + p.q;
+        if (t > from + EPS && !events.some((r) => r.rest && r.x > p.x && r.x < e.x)) bad = true;
+      }
+      if (bad || col.events.some((e) => t + e.q > total + EPS)) continue;
+      for (const e of col.events) T.set(e, t);
+      // Wer jetzt schon beendet ist und übersprungen wurde, kostet beim Abschluss
+      rec(k + 1, t, cost);
+      for (const e of col.events) T.delete(e);
+    }
+  };
+  rec(0, 0, 0);
+  return best;
+}
+
+/** Akkorde einer Zeile auf Stimmen verteilen und Lücken mit Pausen füllen. */
+function voicesOf(events, tuplets, end) {
+  const lanes = [];
+  for (const e of [...events].sort((a, b) => a.t - b.t || (b.up ? 1 : 0) - (a.up ? 1 : 0))) {
+    const free = lanes.filter((l) => l.end <= e.t + EPS);
+    const pick = free.find((l) => e.src.group && l.last.src.group === e.src.group) || free.find((l) => eq(l.end, e.t) && l.last.up === e.up) || free.find((l) => eq(l.end, e.t)) || free.find((l) => l.last.up === e.up) || free[0];
+    const lane = pick || { end: 0, items: [] };
+    if (!pick) lanes.push(lane);
+    lane.items.push(e); lane.last = e; lane.end = e.t + e.q;
+  }
+  return lanes.map((l) => {
+    const out = [];
+    let t = 0;
+    const spans = tuplets.map((x) => ({ n: x.n, t0: x.t0, t1: x.t1 }));
+    for (const e of [...l.items, { t: end, tail: true }]) {
+      if (e.t > t + EPS) { const r = gapRests(t, e.t, spans); if (!r) return null; out.push(...r); }
+      if (e.tail) break;
+      out.push(...e.notes);
+      t = e.t + e.q;
+    }
+    return out;
+  });
+}
+
+/**
+ * @param {ReturnType<import('./notes.js').extractNotes>} extracted  für Taktart, Tonart und Schlüssel am Anfang
+ * @returns {Array<null|{reading:object|null, cost:number, problems:string[], heads:number}>} problems: Kennungen wie 'onsets' (Zählzeiten gehen nicht auf); je Takt; null = kein Kasten oder keine Zeichen
+ */
+export function readPrint(extracted, pages, placed, glyphs) {
+  const all = glyphs.flatMap((g) => g || []).filter((g) => g.type === 'head');
+  const out = extracted.measures.map(() => null);
+  if (all.length < 4 || !glyphs.some((g) => g?.some((m) => m.type === 'line'))) return out;
+  const headSize = median(all.map((g) => g.size));
+  const sorted = pages.map((p, i) => bySystem(p, glyphs[i] || []));
+  const headWidth = headWidthOf(sorted, pages);
+  const clefs = pages.map((p, i) => p.systems.map((sys, k) => clefsOf(p, sys, sorted[i][k])));
+  const notes = []; // alle gelesenen Noten in Reihenfolge, für Haltebögen
+  const drafts = new Map();
+
+  for (const at of placed) {
+    if (!at.box || at.status === 'staves') continue;
+    const m = extracted.measures[at.measureIndex], pi = at.page - 1, sys = pages[pi].systems[at.system];
+    const marks = sorted[pi][at.system], pm = { ...at, staves: at.staves.map((st) => exactStaff(st, marks, sys.spacing)) };
+    const s = pm.staves[0].spacing, total = (m.timeSig[0] * 4) / m.timeSig[1];
+    const c = chordsOf(marks, pm, s, headSize, headWidth), problems = [...c.problems];
+    for (const k of c.chords) setStaves(pm, k, marks, s);
+    const t = findTuplets(marks, pm, c, s);
+    problems.push(...t.problems);
+    // Eine einzelne Ganze Pause gilt für den ganzen Takt
+    const full = c.rests.filter((r) => r.duration === 'whole' && !c.main.some((k) => k.heads.some((h) => h.staff === r.staff)));
+    const events = [...c.main, ...c.rests.filter((r) => !full.includes(r))];
+    for (const e of events) e.q = QUARTERS[e.duration] * (2 - 1 / 2 ** e.dots) * (e.tuplet ? normal(e.tuplet.n) / e.tuplet.n : 1);
+    const sol = events.length ? solveOnsets(events, total, s, problems.length === 0 && m.lenBeats < total - EPS) : { cost: 0, onsets: new Map(), end: total };
+    if (!sol) { out[pm.measureIndex] = { reading: null, cost: Infinity, problems: [...problems, 'onsets'], heads: c.heads.length }; continue; }
+    for (const e of events) e.t = sol.onsets.get(e);
+    for (const x of t.tuplets) { x.t0 = x.events[0].t; const l = x.events[x.events.length - 1]; x.t1 = l.t + l.q; }
+
+    // Tonhöhen: Schlüssel, 8va, Vorzeichen im Takt
+    const signs = marks.filter((g) => g.type === 'accidental' && g.x > pm.box.x0 - 0.5 * s && g.x < pm.box.x1);
+    const ottavas = marks.filter((g) => g.type === 'ottava').map((g) => {
+      const line = marks.filter((l) => l.type === 'line' && l.dashed && Math.abs(l.y1 - l.y) < 0.2 * s && Math.abs(l.y - g.y) < 2.5 * s && l.x > g.x - s && l.x - g.x < 5 * s).sort((a, b) => b.x1 - a.x1)[0];
+      const above = pm.staves.findIndex((st) => g.y < st.top);
+      return { x0: g.x - 0.5 * s, x1: line ? line.x1 + 0.5 * s : g.x + 2 * s, staff: above < 0 ? pm.staves.length - 1 : above, value: g.value };
+    });
+    const inForce = new Map();
+    const pitchOf = (h) => {
+      const list = clefs[pi][pm.system][h.staff].filter((k) => k.x < h.x), clef = list[list.length - 1] || m.clefs[h.staff];
+      const ott = ottavas.find((o) => o.staff === h.staff && h.x > o.x0 && h.x < o.x1);
+      const p = yToPitch(pm.staves[h.staff], h.y, clef);
+      const sign = signs.filter((g) => g.x < h.x && Math.abs(g.y - h.y) < 0.35 * s && !c.heads.some((o) => o !== h && Math.abs(o.y - h.y) < 0.2 * s && o.x > g.x && o.x < h.x - 0.5 * s)).sort((a, b) => b.x - a.x)[0];
+      const key = `${h.staff}|${p.step}${p.octave}`;
+      h.key = key; h.step = p.step; h.octave = p.octave + (ott ? ott.value : 0); h.shift = ott ? ott.value : 0; h.signed = !!sign;
+      if (sign) inForce.set(key, sign.alter);
+      h.alter = inForce.get(key) ?? keyAlter(m.keyFifths || 0, p.step);
+      h.carried = inForce.has(key);
+    };
+    [...c.heads].sort((a, b) => a.x - b.x).forEach(pitchOf);
+    if (!clefs[pi][pm.system].every((l) => l.length)) problems.push('clef');
+
+    drafts.set(pm.measureIndex, { pm, c, t, sol, full, events, total, problems, s, sys });
+    for (const e of c.main) for (const h of e.heads) { h.chord = e; h.mi = pm.measureIndex; notes.push(h); }
+  }
+
+  ties(drafts, sorted);
+
+  for (const [mi, d] of drafts) {
+    const { pm, c, t, sol, full, events, total, problems } = d;
+    const staves = pm.staves.map((_, k) => {
+      const list = [];
+      for (const e of events) {
+        const base = { duration: e.duration, dots: e.dots, grace: false, tuplet: e.tuplet ? e.tuplet.n : 0 };
+        if (e.rest) { if (e.staff === k) list.push({ t: e.t, q: e.q, up: null, src: e, notes: [{ pitch: 'rest', chord: false, tie: 'none', ...base }] }); continue; }
+        const hs = e.heads.filter((h) => h.staff === k);
+        if (!hs.length) continue;
+        // Vorschläge direkt vor diesem Akkord
+        const before = c.grace.filter((g) => g.heads[0].staff === k && g.x < e.x && !events.some((o) => !o.rest && o !== e && o.x > g.x && o.x < e.x && o.heads.some((h) => h.staff === k))).sort((a, b) => a.x - b.x);
+        const upper = events.filter((o) => !o.rest && eq(o.t, e.t) && o.heads.some((h) => h.staff === k))[0] === e;
+        const pre = upper ? before.flatMap((g) => g.heads.map((h, i) => ({ pitch: name(h), duration: g.duration, dots: 0, chord: i > 0, grace: true, tuplet: 0, tie: 'none' }))) : [];
+        list.push({ t: e.t, q: e.q, up: e.up, src: e, notes: [...pre, ...hs.map((h, i) => ({ pitch: name(h), ...base, chord: i > 0, tie: h.tieIn && h.tieOut ? 'both' : h.tieIn ? 'stop' : h.tieOut ? 'start' : 'none' }))] });
+      }
+      if (full.some((r) => r.staff === k) || (!list.length && full.length)) return { staff: k + 1, voices: [[{ pitch: 'rest', duration: 'whole', dots: 0, chord: false, grace: false, tuplet: 0, tie: 'none' }]] };
+      return { staff: k + 1, voices: list.length ? voicesOf(list, t.tuplets, sol.end) : [] };
+    });
+    if (staves.some((x) => x.voices.some((v) => !v))) problems.push('gap');
+    const written = staves.reduce((a, x) => a + x.voices.reduce((b, v) => b + (v || []).filter((n) => n.pitch !== 'rest').length, 0), 0);
+    const want = new Set(c.chords.flatMap((k) => k.heads)).size;
+    if (written < want) problems.push('heads');
+    out[mi] = { reading: problems.includes('gap') ? null : { staves }, cost: sol.cost, problems, heads: c.heads.length, end: sol.end, total, marks: events.filter((e) => !e.rest).flatMap((e) => e.heads.map((h) => ({ staff: h.staff, onset: e.t, step: h.step, octave: h.octave, shift: h.shift, x: h.x, s: d.s }))),
+      graces: c.grace.flatMap((g) => g.heads.map((h) => ({ staff: h.staff, step: h.step, octave: h.octave, shift: h.shift, x: h.x, s: d.s }))).sort((a, b) => a.x - b.x),
+      rests: events.filter((e) => e.rest).map((e) => ({ staff: e.staff, onset: e.t, x: e.x, s: d.s })) };
+  }
+  return out;
+}
+
+const name = (h) => `${h.step}${ACC[h.alter]}${h.octave}`;
+
+/** Haltebögen: ein Bogen von einem Kopf zum nächsten Kopf derselben Tonhöhe. Über Zeilen- und Seitenwechsel sind es zwei Bögen. */
+function ties(drafts, sorted) {
+  const order = [...drafts.keys()].sort((a, b) => a - b), seen = new Set();
+  const headsOf = (mi) => drafts.get(mi)?.c.main.flatMap((c) => c.heads.map((h) => ({ h, c }))) || [];
+  const openEnds = [];
+  for (const mi of order) {
+    const { pm, s, sys } = drafts.get(mi), marks = sorted[pm.page - 1][pm.system];
+    const next = drafts.get(mi + 1), same = next && next.pm.page === pm.page && next.pm.system === pm.system;
+    const left = headsOf(mi), pool = same ? [...left, ...headsOf(mi + 1)] : left;
+    for (const k of marks) {
+      if (k.type !== 'curve' || seen.has(k)) continue;
+      const flat = Math.abs(k.y1 - k.y) < 0.6 * s;
+      if (!flat) continue;
+      const from = (o) => Math.abs(k.y - o.h.y) < 1.4 * s && k.x > o.h.x - 0.6 * s && k.x < o.h.right + 1.6 * s;
+      const to = (o) => Math.abs(k.y1 - o.h.y) < 1.4 * s && k.x1 < o.h.x + 0.6 * s && k.x1 > o.h.left - 1.6 * s;
+      const a = left.filter(from), b = pool.filter(to);
+      const start = (c, o) => o.c.t + (o.h.mi - mi) * 1000;
+      let best = null;
+      for (const p of a) for (const q of b) {
+        if (p.c === q.c || Math.abs(p.h.y - q.h.y) > 0.2 * s || p.h.staff !== q.h.staff || p.h.tieOut || q.h.tieIn) continue;
+        const gap = q.h.mi === mi ? q.c.t - (p.c.t + p.c.q) : q.c.t + (drafts.get(mi).sol.end - (p.c.t + p.c.q));
+        if (Math.abs(gap) > EPS || start(p.c, q) <= p.c.t) continue;
+        const side = k.up ? p.h.y - k.y : k.y - p.h.y; // Bogen oben: Enden über dem Kopf
+        const cost = Math.abs(side - 0.5 * s) + 0.3 * (Math.abs(k.x - p.h.right) + Math.abs(k.x1 - q.h.left));
+        if (!best || cost < best.cost) best = { cost, p, q };
+      }
+      if (best) { best.p.h.tieOut = best.q.h; best.q.h.tieIn = best.p.h; seen.add(k); continue; }
+      // Bogen bis zum Zeilenende oder vom Zeilenanfang
+      const end = !same && k.x1 > pm.box.x1 - 2.5 * s && a.length;
+      const begin = k.x < pm.box.x0 + 40 * s && b.length && !a.length && !drafts.get(mi - 1)?.pm.box === false && (drafts.get(mi - 1)?.pm.system !== pm.system || drafts.get(mi - 1)?.pm.page !== pm.page);
+      if (end) { openEnds.push({ mi, dir: 'out', heads: a.map((o) => o.h), k, s }); seen.add(k); } else if (begin) { openEnds.push({ mi, dir: 'in', heads: b.map((o) => o.h), k, s }); seen.add(k); }
+    }
+  }
+  const outs = openEnds.filter((o) => o.dir === 'out'), ins = openEnds.filter((o) => o.dir === 'in');
+  for (const o of outs) for (const i of ins) {
+    if (i.used || i.mi !== o.mi + 1) continue;
+    let best = null;
+    for (const p of o.heads) for (const q of i.heads) if (!p.tieOut && !q.tieIn && p.step === q.step && p.octave === q.octave && p.staff === q.staff) {
+      const cost = Math.abs(p.y - o.k.y) + Math.abs(q.y - i.k.y);
+      if (!best || cost < best.cost) best = { cost, p, q };
+    }
+    if (best) { best.p.tieOut = best.q; best.q.tieIn = best.p; i.used = true; break; }
+  }
+  // Übergebundene Noten übernehmen das Vorzeichen der ersten, auch über den Taktstrich
+  for (const mi of order) for (const { h } of headsOf(mi)) if (h.tieIn && !h.signed) h.alter = h.tieIn.alter;
+}

@@ -166,16 +166,25 @@ Bild-Beleg), danach jeder Takt auf seine Länge geprüft, und erst dann werden N
 PDFs aus Notensatzprogrammen enthalten Köpfe, Vorzeichen und Schlüssel als Zeichen mit genauer Lage. Leggio
 liest sie beim Öffnen (`src/omr/pdfglyphs.js`) und gleicht jede Note damit ab (`src/omr/printcheck.js`), ohne KI:
 
-- **Vorzeichen und Schlüssel** ergeben die gedruckte Tonhöhe. „N Noten nach der PDF korrigieren“ über der
-  Prüfliste übernimmt alle eindeutigen Abweichungen auf einmal und trägt übersehene Schlüsselwechsel ein.
+- **Vorzeichen und Schlüssel** ergeben die gedruckte Tonhöhe, auch bei übersehenen Schlüsselwechseln.
+- **Ganze Takte** liest `src/omr/printread.js` aus Hälsen, Balken, Fähnchen, Punkten, Pausen, N-tolen-Ziffern,
+  Haltebögen und 8va-Linien. Die Zählzeiten stehen nicht in der PDF und werden gesucht. Nur wenn der Takt dabei
+  aufgeht und jeder Kopf untergebracht ist, gilt die Lesung; sonst bleibt der Takt bei den einzelnen Prüfungen.
+- **„N Takte nach der PDF korrigieren“** über der Prüfliste trägt alles auf einmal ein (`src/omr/printapply.js`),
+  samt Lage neuer Noten und Umfang der 8va. Ausgenommen sind von Hand geänderte Takte, solche mit „Takt passt“ und
+  Einträge mit „Kein Fehler“. Ein Takt mit geändertem Rhythmus verliert Legatobögen und Balken.
 - **Einzeln gemeldet** werden gedruckte Köpfe ohne Note, Noten ohne Kopf, Noten unter einer 8va, die noch in
   Druckhöhe eingetragen sind, und Töne, bei denen ein Haltebogen über den Taktstrich entscheidet.
-- **Claudes Vorschläge** werden gegen die PDF geprüft und bleiben offen, wenn vorher nach der PDF korrigiert wurde.
+- **Claude** wird nur noch nach Takten gefragt, die sich nicht vollständig aus der PDF lesen lassen. Offene Vorschläge
+  zu Takten, in denen Partitur und PDF übereinstimmen, fallen weg.
 
 Ist dieser Abgleich möglich, ersetzt er die Pixelprüfung der Köpfe und Vorzeichen in der Prüfliste. Gelesen
 werden Schriften mit SMuFL-Belegung (Bravura, Leland …) und mit der alten Sonata-Belegung (Opus, Maestro,
 Petrucci). Bei Scans, in Pfade umgewandelten Noten oder anderen Schriften bleibt es bei der Pixelprüfung.
-Notenwerte und Stimmen werden nicht geprüft. Gemessen bisher nur an einer Sibelius-PDF (Opus).
+Gemessen bisher nur an einer Sibelius-PDF (Opus): alle 43 Takte vollständig gelesen, rund 0,1 s.
+
+Die Übersicht der Vorschläge lässt sich als eine Datei exportieren, alle oder nur die kritischen
+(`src/omr/proposalexport.js`): Bilder, Prüfungen, Änderungen und die Lesungen als JSON samt MusicXML.
 
 ### 4. KI-Prüfung (Validator)
 Pro System gehen drei Dinge an Claude: der Original-Ausschnitt, derselbe Ausschnitt mit Overlay und

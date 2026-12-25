@@ -9,12 +9,12 @@
 import { applyEdits, replaceClefs } from './edit.js';
 import { yToPitch } from './staffdetect.js';
 
-const keyAlter = (fifths, step) => (fifths > 0 && 'FCGDAEB'.slice(0, fifths).includes(step) ? 1 : fifths < 0 && 'BEADGCF'.slice(0, -fifths).includes(step) ? -1 : 0);
+export const keyAlter = (fifths, step) => (fifths > 0 && 'FCGDAEB'.slice(0, fifths).includes(step) ? 1 : fifths < 0 && 'BEADGCF'.slice(0, -fifths).includes(step) ? -1 : 0);
 const sameClef = (a, b) => a.sign === b.sign && a.line === b.line && (a.octaveChange || 0) === (b.octaveChange || 0);
 const median = (v) => [...v].sort((a, b) => a - b)[v.length >> 1];
 
 /** Zeichen den Systemen einer Seite zuordnen: das System mit der nächsten Notenzeile. */
-function bySystem(page, glyphs) {
+export function bySystem(page, glyphs) {
   const out = page.systems.map(() => []);
   for (const g of glyphs) {
     let best = -1, d = Infinity;
@@ -28,7 +28,7 @@ function bySystem(page, glyphs) {
 }
 
 /** Schlüssel eines Systems je Zeile, von links nach rechts; Linie aus der Höhe des Zeichens. */
-function clefsOf(page, sys, glyphs) {
+export function clefsOf(page, sys, glyphs) {
   const staves = sys.staffIdx.map((k) => page.staves[k]);
   const out = staves.map(() => []);
   for (const g of glyphs) {
