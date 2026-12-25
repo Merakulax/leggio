@@ -187,8 +187,9 @@ export function createApi(root, { cfgDir = configDir(), tablet = null, anthropic
   }
 
   async function validate(body) {
-    const { image, overlay, text, style = 'engraved', model, effort, pageInfo } = body;
+    const { image, overlay, text, style = 'engraved', model, effort, pageInfo, facts = [] } = body;
     if (!image) throw httpError(400, 'Bild fehlt');
+    if (!Array.isArray(facts)) throw httpError(400, 'Ungültige Angaben zum Takt');
     const content = [
       { type: 'text', text: 'Bild 1 – Original-Ausschnitt aus der PDF:' },
       imageBlock(image),
@@ -197,7 +198,7 @@ export function createApi(root, { cfgDir = configDir(), tablet = null, anthropic
       content.push({ type: 'text', text: 'Bild 2 – derselbe Ausschnitt mit eingeblendeter Erkennung (farbige Punkte = erkannte Notenköpfe, kleine Felder mit Pausenzeichen = erkannte Pausen, große Kästen = erkannte Takte):' });
       content.push(imageBlock(overlay));
     }
-    content.push({ type: 'text', text: validatePrompt({ text, style, pageInfo }) });
+    content.push({ type: 'text', text: validatePrompt({ text, style, pageInfo, facts }) });
     return askClaude({ model, lang: body.lang, effort: effortOf(effort), system: STYLE_HINTS.system, content, schema: VALIDATE_SCHEMA });
   }
 

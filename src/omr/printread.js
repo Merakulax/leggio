@@ -78,6 +78,16 @@ function chordsOf(marks, pm, s, headSize, headWidth) {
     if (c) c.heads.push(h); else chords.push({ stem: null, shape: h.shape, up: false, heads: [h], small: h.small });
   }
 
+  // Kleine Note am normalen Balken neben normalen Noten (etwa „l.h.“, von der anderen Hand gespielt): kein Vorschlag, sie zählt mit.
+  // Vorschläge haben eigene, dünnere Balken; ihr Hals endet nie am großen Balken.
+  const endsAt = (c, b) => c.stem.x > b.x - 0.15 * s && c.stem.x < b.x1 + 0.15 * s && Math.abs(beamY(b, c.stem.x) - (c.up ? c.stem.top : c.stem.bottom)) < 0.6 * s;
+  for (const c of chords) {
+    if (c.small && c.stem && !beams.some((b) => b.h <= 0.85 * thick && endsAt(c, b)) && beams.some((b) => b.h > 0.85 * thick && endsAt(c, b) && chords.some((o) => o.stem && !o.heads.every((h) => h.small) && o.up === c.up && endsAt(o, b)))) c.small = false;
+  }
+
+  // Staccatopunkt: mittig über oder unter einem Kopf. Dem Kopf links davon verlängert er nichts
+  const staccato = (g) => heads.some((h) => Math.abs(g.x + g.w / 2 - h.x) < 0.35 * s && Math.abs(g.y - h.y) > 0.6 * s && Math.abs(g.y - h.y) < 2.5 * s);
+  const dotted = marks.filter((g) => g.type === 'dot' && !staccato(g));
   for (const c of chords) {
     const shapes = new Set(c.heads.map((h) => h.shape));
     if (shapes.size > 1) problems.push('mixed-heads');
@@ -90,7 +100,7 @@ function chordsOf(marks, pm, s, headSize, headWidth) {
     c.duration = shape === 'whole' ? 'whole' : shape === 'half' ? 'half' : ['quarter', 'eighth', '16th', '32nd', '64th'][level] || 'quarter';
     if (shape === 'half' && level) problems.push('beamed-half');
     const right = Math.max(...c.heads.map((h) => h.right));
-    const dots = c.small ? [] : marks.filter((g) => g.type === 'dot' && g.x > right - 0.2 * s && g.x < right + 2.2 * s && c.heads.some((h) => Math.abs(g.y - h.y) < 0.75 * s));
+    const dots = c.small ? [] : dotted.filter((g) => g.x > right - 0.2 * s && g.x < right + 2.2 * s && c.heads.some((h) => Math.abs(g.y - h.y) < 0.75 * s));
     c.dots = new Set(dots.map((g) => Math.round(g.x / (0.3 * s)))).size;
     c.dotMarks = dots;
   }
@@ -100,7 +110,7 @@ function chordsOf(marks, pm, s, headSize, headWidth) {
     c.dots = Math.min(2, new Set(own.map((g) => Math.round(g.x / (0.6 * s)))).size);
   }
   const rests = marks.filter((g) => g.type === 'rest' && inBox(mid(g))).map((g) => {
-    const dots = marks.filter((d) => d.type === 'dot' && d.x > g.x + g.w - 0.2 * s && d.x < g.x + g.w + 1.5 * s && Math.abs(d.y - g.y) < 1.2 * s).length;
+    const dots = dotted.filter((d) => d.x > g.x + g.w - 0.2 * s && d.x < g.x + g.w + 1.5 * s && Math.abs(d.y - g.y) < 1.2 * s).length;
     return { rest: true, x: mid(g), y: g.y, staff: staffNear(pm, g.y), duration: g.duration, dots: Math.min(2, dots), beams: [], heads: [] };
   });
 
@@ -276,9 +286,11 @@ function solveOnsets(events, total, s, open) {
 /** Akkorde einer Zeile auf Stimmen verteilen und Lücken mit Pausen füllen. */
 function voicesOf(events, tuplets, end) {
   const lanes = [];
+  // Eine Pause gehört in die Stimme, die mit gleicher Halsrichtung an ihr Ende anschließt
+  const upOf = (e) => e.up ?? events.find((o) => o.up !== null && eq(o.t, e.t + e.q))?.up ?? null;
   for (const e of [...events].sort((a, b) => a.t - b.t || (b.up ? 1 : 0) - (a.up ? 1 : 0))) {
     const free = lanes.filter((l) => l.end <= e.t + EPS);
-    const pick = free.find((l) => e.src.group && l.last.src.group === e.src.group) || free.find((l) => eq(l.end, e.t) && l.last.up === e.up) || free.find((l) => eq(l.end, e.t)) || free.find((l) => l.last.up === e.up) || free[0];
+    const pick = free.find((l) => e.src.group && l.last.src.group === e.src.group) || free.find((l) => eq(l.end, e.t) && l.last.up === upOf(e)) || free.find((l) => eq(l.end, e.t)) || free.find((l) => l.last.up === e.up) || free[0];
     const lane = pick || { end: 0, items: [] };
     if (!pick) lanes.push(lane);
     lane.items.push(e); lane.last = e; lane.end = e.t + e.q;

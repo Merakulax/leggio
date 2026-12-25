@@ -22,7 +22,7 @@ immer nur der Schritt, der dran ist**, das Wichtigste zuerst. Einzelheiten öffn
 | 3 Prüfen | Wie viele Stellen sind offen, und die nächste davon | Claude prüfen lassen, So wurde verglichen (Pixel-Abgleich), Ansicht und Tasten |
 | 4 Übernehmen | Stimmt die Spielreihenfolge? Dann in Leggio öffnen | Taktgerüst mit allen Eckdaten, Als Datei sichern (MusicXML, Prüfbericht) |
 
-Die Haupttaste bietet den nächsten sinnvollen Handgriff an. Beim Prüfen ist das zuerst „… Takte nach der PDF
+Die Haupttaste bietet den nächsten sinnvollen Handgriff an. Beim Prüfen ist das, falls nicht schon von selbst geschehen, zuerst „… Takte nach der PDF
 korrigieren“ (kostenlos), dann die Übersicht der Vorschläge von Claude, dann eine offene Stelle nach der anderen und
 zuletzt „Weiter: Übernehmen“. Was sie wann anbietet, welcher Schritt offen steht und welcher einen Haken bekommt, regelt allein
 `src/omr/steps.js`. **Neue Funktion?** Sie gehört in den Schritt, in dem man sie braucht. Muss man sie dort nicht jedes
@@ -167,8 +167,8 @@ eines Takts (Vorankündigung am Zeilenende) gilt erst ab dem nächsten Takt.
 
 Nicht gemeldet werden erklärbare Teiltakte: Auftakt, Schlusstakt, zwei benachbarte Teiltakte, die
 zusammen einen Takt ergeben (jeder Takt nur einmal, nie mit Auftakt oder Schlusstakt), `implicit="yes"`
-und Teiltakte direkt an Wiederholungen, Volten oder Doppelstrichen (Strich rechts am Vortakt oder
-links am Folgetakt).
+und Teiltakte direkt an Wiederholungen oder Volten (Strich rechts am Vortakt oder links am Folgetakt).
+Ein Doppelstrich allein erklärt nur etwas, wenn ein anderer Teiltakt den fehlenden Rest hat; sonst fehlt eine Note.
 Gemessen an den 137 geprüften Stücken der MirrorMind Public Shelf (6 547 Takte, siehe Prüfstand
 unten): 1,0 % der Takte bekommen eine Meldung, obwohl die Noten stimmen (fast alle „Stimme zu kurz“
 und zwei Rezitativ-Takte bei Schumann). Von künstlich eingebauten Rhythmusfehlern findet die Prüfung
@@ -198,9 +198,13 @@ liest sie beim Öffnen (`src/omr/pdfglyphs.js`) und gleicht jede Note damit ab (
 - **Ganze Takte** liest `src/omr/printread.js` aus Hälsen, Balken, Fähnchen, Punkten, Pausen, N-tolen-Ziffern,
   Haltebögen und 8va-Linien. Die Zählzeiten stehen nicht in der PDF und werden gesucht. Nur wenn der Takt dabei
   aufgeht und jeder Kopf untergebracht ist, gilt die Lesung; sonst bleibt der Takt bei den einzelnen Prüfungen.
-- **„N Takte nach der PDF korrigieren“** über der Prüfliste trägt alles auf einmal ein (`src/omr/printapply.js`),
-  samt Lage neuer Noten und Umfang der 8va. Ausgenommen sind von Hand geänderte Takte, solche mit „Takt passt“ und
-  Einträge mit „Kein Fehler“. Ein Takt mit geändertem Rhythmus verliert Legatobögen und Balken.
+  Kleine Noten am normalen Balken (etwa „l.h.“) zählen voll mit, Vorschläge mit eigenem dünnerem Balken nicht.
+- **Von selbst** trägt Leggio das nach dem Erkennen und beim Öffnen eines gespeicherten Stands ein, noch vor Claude
+  (`correctByItself` in `studio.js`, `src/omr/printapply.js`). Ein Strg+Z nimmt alles zurück; danach und bei
+  selbst geladener MusicXML bleibt es beim Knopf „N Takte nach der PDF korrigieren“. Beides schreibt
+  auch Lage neuer Noten und Umfang der 8va. Ausgenommen sind von Hand geänderte Takte, solche mit „Takt passt“ und
+  Einträge mit „Kein Fehler“. Bindebögen kommen aus der PDF; bei geändertem Rhythmus werden Balken nach
+  Zählzeiten neu gesetzt, Balken über beide Zeilen gehen verloren.
 - **Einzeln gemeldet** werden gedruckte Köpfe ohne Note, Noten ohne Kopf, Noten unter einer 8va, die noch in
   Druckhöhe eingetragen sind, und Töne, bei denen ein Haltebogen über den Taktstrich entscheidet.
 - **Claude** wird nur noch nach Takten gefragt, die sich nicht vollständig aus der PDF lesen lassen. Offene Vorschläge
@@ -209,7 +213,7 @@ liest sie beim Öffnen (`src/omr/pdfglyphs.js`) und gleicht jede Note damit ab (
 Ist dieser Abgleich möglich, ersetzt er die Pixelprüfung der Köpfe und Vorzeichen in der Prüfliste. Gelesen
 werden Schriften mit SMuFL-Belegung (Bravura, Leland …) und mit der alten Sonata-Belegung (Opus, Maestro,
 Petrucci). Bei Scans, in Pfade umgewandelten Noten oder anderen Schriften bleibt es bei der Pixelprüfung.
-Gemessen bisher nur an einer Sibelius-PDF (Opus): alle 43 Takte vollständig gelesen, rund 0,1 s.
+Gemessen bisher an zwei Sibelius-PDFs (Opus): alle 43 und alle 25 Takte vollständig gelesen, je rund 0,1 s.
 
 Die Übersicht der Vorschläge lässt sich als eine Datei exportieren, alle oder nur die kritischen
 (`src/omr/proposalexport.js`): Bilder, Prüfungen, Änderungen und die Lesungen als JSON samt MusicXML.
@@ -227,8 +231,9 @@ Tonhöhenfehlern gibt es einen „Übernehmen“-Knopf.
   werden vorab geschätzt und mitgezählt; die Schätzung ist noch nicht an echten Läufen geeicht.
 - Opus 5.6 setzt voraus, dass Anthropic Anfragen 30 Tage aufbewahren darf. Ist für den API-Zugang
   „Zero Data Retention“ vereinbart, lehnt die API ab; dann bei Sonnet 5.6 bleiben.
-- „nur Systeme mit Pixel-Auffälligkeiten“ spart Geld, übersieht aber Rhythmusfehler, die die
-  Pixelprüfung nicht sehen kann.
+- „nur Zeilen, in denen noch etwas offen ist“ (Standard) lässt aus, was schon aus der PDF feststeht. Bei Scans
+  gehen Zeilen mit Verdacht oder offenem Befund an Claude; ausgeglichene Notenwert-Fehler findet nur die volle Prüfung.
+- Falsche Taktlängen bekommt Claude als Tatsache mitgeteilt. Sagt es trotzdem „passt“, bleibt der Befund offen.
 - Der Schlüssel liegt nur lokal in der Einstellungsdatei des Benutzers, außerhalb des
   Programmordners (Windows `%APPDATA%\Leggio\config.json`, macOS `~/Library/Application Support/Leggio/`,
   Linux `~/.config/leggio/`, Rechte 600), oder kommt aus `ANTHROPIC_API_KEY` bzw. `ant auth login`.

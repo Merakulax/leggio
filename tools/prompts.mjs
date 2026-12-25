@@ -77,7 +77,7 @@ export const VALIDATE_SCHEMA = {
   },
 };
 
-export function validatePrompt({ text, style, pageInfo }) {
+export function validatePrompt({ text, style, pageInfo, facts = [] }) {
   const s = STYLE_HINTS[style] || STYLE_HINTS.engraved;
   return [
     s.prompt,
@@ -90,7 +90,8 @@ export function validatePrompt({ text, style, pageInfo }) {
     '',
     'Task: list every discrepancy between image 1 and the transcription. Check pitches (including accidentals and octave), rhythms/durations, missing or extra notes, rests, ties, clef/key/time changes, and whether the measure boundaries match.',
     'If a measure in the transcription is completely different from the image, report one "measure_alignment" issue instead of many note issues.',
-    'Return an empty issues list if everything matches.',
+    facts.length ? `\nComputed from the transcription, not a guess: these measures do not add up, so something in them is misread. Find the wrong or missing note value, rest or tuplet and report it; never call such a measure correct.\n${facts.map((f) => `- ${f}`).join('\n')}` : '',
+    facts.length ? 'Return an empty issues list only if nothing is listed above and everything matches.' : 'Return an empty issues list if everything matches.',
   ].filter(Boolean).join('\n');
 }
 

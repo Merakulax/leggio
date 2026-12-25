@@ -72,6 +72,7 @@ const S = {
   corrections: [],      // Protokoll: übernommene und abgelehnte Vorschläge, eigene Änderungen (Takt, Einstufung, vorher/nachher)
   edited: new Set(),
   reviewed: new Set(),  // Takt-Indizes, die von Hand als passend markiert wurden
+  autoOff: false,       // selbsttätige Korrektur nach der PDF zurückgenommen: nicht noch einmal anwenden
   kiReviewed: new Set(), // Takt-Indizes, die die KI-Prüfung ohne Befund gesehen hat (schließt keine Regel-Befunde)
   skeletonError: '',    // Fehlertext, falls das Taktgerüst nicht bestimmt werden konnte
   skSystemsOpen: false, // „Takte je System“ aufgeklappt
@@ -196,11 +197,13 @@ function renderSteps() {
   // Prüfen: wie viel noch offen ist und was jetzt hilft
   $('#todoNum').textContent = st.open;
   $('#todoText').textContent = st.open === 1 ? tr('Stelle offen') : tr('Stellen offen');
+  const auto = new Set(S.corrections.filter((c) => c.how === 'von selbst').map((c) => c.measureIndex)).size;
+  const byItself = !auto ? '' : `${auto === 1 ? tr('1 Takt ist schon nach der PDF berichtigt, ohne KI.') : tr`${auto} Takte sind schon nach der PDF berichtigt, ohne KI.`} `;
   $('#todoSay').textContent = {
     printFix: tr('Am besten zuerst: Leggio liest diese Takte direkt aus der PDF. Kostenlos, ohne KI. Was du von Hand geändert hast, bleibt.'),
     overview: tr('Claude hat Korrekturen vorgeschlagen. Geändert wird erst, was du bestätigst.'),
-    nextIssue: tr('Geh sie einzeln durch. Rechts steht, was auffällt, im Blatt ist der Takt umrandet.'),
-    toApply: tr('Nichts mehr offen. Du kannst übernehmen.'),
+    nextIssue: byItself + tr('Geh sie einzeln durch. Rechts steht, was auffällt, im Blatt ist der Takt umrandet.'),
+    toApply: byItself + tr('Nichts mehr offen. Du kannst übernehmen.'),
   }[act] || '';
   // Übernehmen: offene Stellen halten niemanden auf, sollen aber nicht untergehen
   $('#stillOpen').hidden = !st.open;
@@ -534,8 +537,8 @@ async function openPdf(file) {
       S.corrections = saved.review?.corrections || [];
       for (const [k, v] of saved.review?.issueState || []) S.issueState.set(k, v);
       S.savedXml = saved.xml;
-      setXml(saved.xml, saved.source || 'gespeichert', saved.sourceName || '', { keepReview: true });
-      toast(tr`Gespeicherter Stand vom ${new Date(saved.updated).toLocaleString(locale())} geladen.`, { ms: 5000 });
+      S.autoOff = !!saved.review?.autoOff;
+      if (!setXml(saved.xml, saved.source || 'gespeichert', saved.sourceName || '', { keepReview: true })) toast(tr`Gespeicherter Stand vom ${new Date(saved.updated).toLocaleString(locale())} geladen.`, { ms: 5000 });
     }
   } catch (e) {
     console.error(e);
@@ -681,7 +684,8 @@ async function transcribe() {
 function confirmCost(text) { return window.confirm(text); }
 /** Neue Noten ersetzen den ganzen Stand. Steckt schon Arbeit darin, vorher fragen. */
 function mayReplace() {
-  const work = S.edited.size || S.corrections.length || S.reviewed.size || S.issueState.size || S.boxEdits.ignore.size || S.boxEdits.merge.size;
+  const own = [...S.edited].some((id) => lastChange(+id.split(':')[0])?.how !== 'von selbst'); // was Leggio selbst berichtigt hat, kommt beim Erkennen wieder
+  const work = own || S.corrections.some((c) => c.how !== 'von selbst') || S.reviewed.size || S.issueState.size || S.boxEdits.ignore.size || S.boxEdits.merge.size;
   return !(S.extracted && work) || window.confirm(tr('Dieses Stück hast du schon geprüft oder korrigiert. Neue Noten ersetzen den alten Stand samt deinen Korrekturen, sobald sie fertig sind. Fortfahren?'));
 }
 
@@ -711,7 +715,7 @@ function setXml(text, source, name = '', { keepReview = false } = {}) {
   let fresh = false;
   if (!keepReview) {
     S.undo = []; S.edited = new Set(); S.reviewed = new Set(); S.issueState = new Map();
-    S.kiReviewed = new Set(); S.skeletonConfirmed = null;
+    S.kiReviewed = new Set(); S.skeletonConfirmed = null; S.autoOff = false;
     S.proposals = new Map(); S.fixNotes = new Map(); S.corrections = []; S.fixFailed = 0; evalCache.clear();
     S.boxEdits = { ignore: new Set(), merge: new Set() };
     if (source !== 'ki') S.claudeIssues = [];
@@ -721,8 +725,10 @@ function setXml(text, source, name = '', { keepReview = false } = {}) {
   $('#srcMeta').innerHTML = sourceLine();
   recompute();
   goStep(3);
+  const corrected = correctByItself();
   updateButtons();
-  if (fresh) saveSoon({ beside: false }); // die Datei im Noten-Ordner ändert erst eine Korrektur oder das Übernehmen
+  if (fresh && !corrected) saveSoon({ beside: false }); // die Datei im Noten-Ordner ändert erst eine Korrektur oder das Übernehmen
+  return corrected;
 }
 
 /** Kasten-Korrekturen (ignorieren/verbinden) auf eine Kopie der Seitenanalyse anwenden. */
@@ -802,7 +808,13 @@ function readFromPrint() {
 }
 
 const readKey = (mi) => `pdf:${mi}:read`;
-const byHand = (mi) => S.corrections.findLast((c) => c.measureIndex === mi && c.how !== 'abgelehnt')?.source === 'hand';
+/** Zuletzt von Hand geändert? Einzelne Noten standen in älteren Ständen nur in S.edited. */
+const lastChange = (mi) => S.corrections.findLast((c) => c.measureIndex === mi && c.how !== 'abgelehnt');
+const byHand = (mi) => {
+  const last = lastChange(mi);
+  return last ? last.source === 'hand' : [...S.edited].some((id) => +id.split(':')[0] === mi);
+};
+const noteChange = (mi, changes, source = 'hand') => S.corrections.push({ measureIndex: mi, measure: S.extracted.measures[mi].number, at: new Date().toISOString(), source, how: source === 'hand' ? 'von Hand' : 'einzeln', changes });
 /** Der Takt steht in der PDF anders. Was von Hand geändert oder als richtig markiert ist, bleibt. */
 const readDiffers = (mi) => !!S.readDiff[mi] && !S.readDiff[mi].same && !S.reviewed.has(mi) && !byHand(mi);
 const readRejected = (mi) => ['done', 'ignored'].includes(S.issueState.get(readKey(mi)));
@@ -1043,42 +1055,68 @@ function printOfMeasure(extracted, pm, mi) {
 
 const printKey = (d) => { const n = S.extracted.measures[d.measureIndex].notes.find((x) => x.id === d.noteId); return `pdf:${d.measureIndex}:${d.noteId}:${n.step}${n.alter}${n.octave}`; };
 /** Eindeutige Abweichungen, ohne das, was von Hand als richtig markiert ist. Schlüssel gelten für alle Noten dahinter und bleiben ganz. */
-const printFixes = () => (S.print ? S.print.diffs.filter((d) => d.sure && (d.clef || !(S.reviewed.has(d.measureIndex) || (readDiffers(d.measureIndex) && readRejected(d.measureIndex)) || ['done', 'ignored'].includes(S.issueState.get(printKey(d)))))) : []);
+const printFixes = () => (S.print ? S.print.diffs.filter((d) => d.sure && (d.clef || !(S.reviewed.has(d.measureIndex) || byHand(d.measureIndex) || (readDiffers(d.measureIndex) && readRejected(d.measureIndex)) || ['done', 'ignored'].includes(S.issueState.get(printKey(d)))))) : []);
 
 /** Alle eindeutigen Abweichungen in einem Schritt übernehmen (ein Strg+Z nimmt alle zurück). */
 function acceptPrint() {
+  if (S.busy) return;
+  const count = applyPrintFixes();
+  if (!count) return;
+  updateInspector();
+  saveSoon();
+  toast(count === 1 ? tr('1 Takt nach der PDF korrigiert. Strg+Z nimmt es zurück.') : tr`${count} Takte nach der PDF korrigiert. Ein Strg+Z nimmt alles zurück.`);
+}
+
+/**
+ * Nach dem Erkennen und beim Öffnen eines gespeicherten Stands: alles, was sich berechnen lässt, ohne Knopf korrigieren.
+ * Nimmt man es zurück, bleibt es für dieses Stück beim Knopf (S.autoOff). Fremde MusicXML ändert Leggio nicht ungefragt.
+ */
+function correctByItself() {
+  if (S.autoOff || !['audiveris', 'ki'].includes(S.source)) return 0;
+  const count = applyPrintFixes({ auto: true });
+  if (!count) return 0;
+  saveSoon({ beside: false }); // die Datei im Noten-Ordner ändert erst, was man selbst tut
+  toast(count === 1 ? tr('Leggio hat 1 Takt nach der PDF berichtigt. Strg+Z nimmt es zurück.') : tr`Leggio hat ${count} Takte nach der PDF berichtigt. Strg+Z nimmt alles zurück.`, { ms: 7000 });
+  return count;
+}
+
+/** Eindeutige Abweichungen von der PDF eintragen, als ein Schritt zum Zurücknehmen. Liefert die Zahl der Takte. */
+function applyPrintFixes({ auto = false } = {}) {
   const fixes = printFixes(), reads = readFixes();
-  if (S.busy || !(fixes.length || reads.length)) return;
+  if (!(fixes.length || reads.length)) return 0;
+  const how = auto ? 'von selbst' : 'gesammelt';
   const old = S.extracted, whole = new Set(reads), measures = [...new Set(fixes.map((d) => d.measureIndex))].filter((mi) => !whole.has(mi));
-  const count = measures.length + reads.length;
+  let count = 0;
   const open = [...S.proposals].filter(([mi, p]) => !p.applied && !S.readDiff[mi] && old.measures[mi] && measurePrint(mi) === p.print).map(([mi]) => mi);
   pushUndo();
+  if (auto) S.undo.at(-1).auto = true;
   try {
     let xml = fixes.length ? applyPrint(S.xmlText, old, S.print, fixes) : S.xmlText;
     const free = S.readDiff.map((_, mi) => mi).filter((mi) => S.readDiff[mi] && !S.reviewed.has(mi) && !byHand(mi) && !readRejected(mi));
     const written = reads.length ? applyPrintReadings(xml, S.reads, free, S.placed) : { xml, changed: new Map() };
     xml = written.xml;
     const now = extractNotes(xml);
+    count = new Set([...measures, ...reads, ...written.changed.keys()]).size;
     for (const mi of new Set([...reads, ...written.changed.keys()])) {
       // gegenüber dem Stand vor dem Knopf; was erst durch die Nachbarn auffiel, steht nur in written
       const { lines, diff, before } = S.readDiff[mi].same ? written.changed.get(mi) : S.readDiff[mi];
       forgetMeasure(mi, changedNoteIds(diff, now, mi));
-      S.corrections.push({ measureIndex: mi, measure: old.measures[mi].number, at: new Date().toISOString(), source: 'pdf', how: 'gesammelt', changes: lines, before: readingToText(before), after: readingToText(S.reads[mi].reading) });
+      S.corrections.push({ measureIndex: mi, measure: old.measures[mi].number, at: new Date().toISOString(), source: 'pdf', how, changes: lines, before: readingToText(before), after: readingToText(S.reads[mi].reading) });
     }
     for (const mi of measures) {
       const ds = fixes.filter((d) => d.measureIndex === mi);
       S.corrections.push({
-        measureIndex: mi, measure: old.measures[mi].number, at: new Date().toISOString(), source: 'pdf', how: 'gesammelt',
+        measureIndex: mi, measure: old.measures[mi].number, at: new Date().toISOString(), source: 'pdf', how,
         changes: ds.map((d) => { const n = old.measures[mi].notes.find((x) => x.id === d.noteId); return tr`Zeile ${d.staff + 1}: ${noteLabel({ ...n, ...d.to })} statt ${noteLabel(n)}`; }),
       });
       S.fixNotes.delete(mi);
     }
     S.xmlText = xml; S.extracted = now;
-    for (const d of fixes) if (!whole.has(d.measureIndex)) S.edited.add(d.noteId);
+    if (!auto) for (const d of fixes) if (!whole.has(d.measureIndex)) S.edited.add(d.noteId);
   } catch (e) {
-    S.extracted = old; undo();
+    S.extracted = old; stepBack();
     toast(tr`Nichts übernommen: ${said(e)}`, { error: true });
-    return;
+    return 0;
   }
   // Offene Vorschläge von Claude gelten weiter, wo die PDF den Takt nicht vollständig hergibt; sie haben Geld gekostet
   evalCache.clear();
@@ -1095,9 +1133,8 @@ function acceptPrint() {
     const mine = fixes.filter((d) => d.measureIndex === ci.measureIndex);
     if (mine.length && !left.has(ci.measureIndex) && !S.issueState.has(ci.key) && (isClef(ci) ? mine.some((d) => d.clef) : ci.rawKind ? ci.rawKind === 'accidental' : ci.kind === 'Vorzeichen')) S.issueState.set(ci.key, 'done');
   }
-  rebuildIssues(); updateInspector(); draw();
-  saveSoon();
-  toast(count === 1 ? tr('1 Takt nach der PDF korrigiert. Strg+Z nimmt es zurück.') : tr`${count} Takte nach der PDF korrigiert. Ein Strg+Z nimmt alles zurück.`);
+  rebuildIssues(); draw();
+  return count;
 }
 function renderIssues() {
   renderFixMeta(); renderSteps();
@@ -1153,7 +1190,7 @@ $('#issueList').addEventListener('click', (e) => {
   if (act === 'accept') { acceptProposal(it.measureIndex); return; }
   if (act === 'edit') { editMeasure(it.measureIndex, it.proposal); return; }
   if (act === 'apply') {
-    applyPitch(it.noteId, it.suggest);
+    applyPitch(it.noteId, it.suggest, it.source === 'pdf' ? 'pdf' : 'hand');
     S.issueState.set(it.key, 'done');
     rebuildIssues();
     return;
@@ -1492,11 +1529,13 @@ function removesNoteElement(n) {
   return !!next?.chord;
 }
 
-function applyPitch(noteId, p) {
+function applyPitch(noteId, p, source = 'hand') {
   try {
     pushUndo();
     S.xmlText = applyEdits(S.xmlText, [{ id: noteId, op: 'pitch', step: p.step, alter: p.alter, octave: p.octave }]);
     S.edited.add(noteId);
+    const mi = +noteId.split(':')[0], n = S.extracted.measures[mi].notes.find((x) => x.id === noteId);
+    noteChange(mi, [`${noteLabel({ ...n, ...p })} ← ${noteLabel(n)}`], source);
     recompute(); updateInspector();
   } catch (e) { toast(said(e), { error: true }); }
 }
@@ -1527,6 +1566,7 @@ function editSelected(kind) {
     pushUndo();
     const removesElement = removesNoteElement(n);
     S.xmlText = applyEdits(S.xmlText, [{ id: n.id, op: 'delete' }]);
+    noteChange(mi, [`− ${noteLabel(cur)}`]);
     if (removesElement) shiftIdsAfterDelete(n.id);
     S.selected = { measureIndex: mi, noteId: null };
     recompute(); updateInspector();
@@ -1551,8 +1591,13 @@ $$('[data-box]').forEach((b) => (b.onclick = () => {
 $('#btnUndo').onclick = undo;
 function undo() {
   if (S.busy) { toast(tr('Bitte warten, bis die laufende Erkennung/Prüfung fertig ist.')); return; }
+  stepBack();
+}
+
+function stepBack() {
   const u = S.undo.pop();
   if (!u) return;
+  if (u.auto) S.autoOff = true;
   S.xmlText = u.xml; S.edited = u.edited; S.reviewed = u.reviewed; S.boxEdits = u.boxEdits;
   S.issueState = u.issueState; S.claudeIssues = u.claudeIssues;
   // Vorschläge, die erst nach diesem Schritt kamen, behalten (sie haben Geld gekostet); veraltete fallen in recompute weg
@@ -1669,12 +1714,13 @@ async function runCheck(pageNums) {
     S.adjPages[pn - 1].systems.forEach((sys, si) => {
       const placed = S.placed.filter((p) => p.page === pn && p.system === si);
       if (!placed.length) return;
-      const ruleOpen = (mi) => S.issues.some((i) => i.source === 'regel' && i.state === 'open' && i.measureIndex === mi);
-      if (onlySuspect && !placed.some((p) => p.status !== 'ok' || S.suspicion[p.measureIndex]?.level || ruleOpen(p.measureIndex))) return;
+      // Offen ist ein Befund, ein Takt, den die PDF nicht vollständig hergibt, oder (beim Scan) ein Verdacht
+      const undecided = (p) => S.issues.some((i) => i.state === 'open' && i.measureIndex === p.measureIndex) || (S.print ? !S.readDiff[p.measureIndex] : p.status !== 'ok' || S.suspicion[p.measureIndex]?.level);
+      if (onlySuspect && !placed.some(undecided)) return;
       jobs.push({ pn, pg, sys, si, placed });
     });
   }
-  if (!jobs.length) { toast(tr('Nichts zu prüfen.')); return; }
+  if (!jobs.length) { toast(onlySuspect ? tr('Hier ist nichts mehr offen, was Claude prüfen müsste.') : tr('Nichts zu prüfen.')); return; }
   const model = $('#selModel').value;
   const est = jobs.length * estimate(model, 2600, 1800);
   if (jobs.length > 3 && !confirmCost(tr`${jobs.length} Systeme mit ${model} prüfen: geschätzt ${euro(est)}. Fortfahren?`)) return;
@@ -1697,7 +1743,8 @@ async function runCheck(pageNums) {
       const over = cropSystem(j.pg, j.sys, { overlay: true, placed: j.placed });
       const text = j.placed.map((p) => measureToText(S.extracted.measures[p.measureIndex], staffNames)).join('\n');
       try {
-        const r = await api('/api/validate', { method: 'POST', json: { image: orig.dataUrl, overlay: over.dataUrl, text, style: $('#selStyle').value, model, effort: $('#selEffort').value, pageInfo: `page ${j.pn}, system ${j.si + 1}` } });
+        const facts = (S.rhythm?.issues || []).filter((i) => j.placed.some((p) => p.measureIndex === i.measureIndex)).map((i) => `${i.title}: ${i.description}`);
+        const r = await api('/api/validate', { method: 'POST', json: { image: orig.dataUrl, overlay: over.dataUrl, text, facts, style: $('#selStyle').value, model, effort: $('#selEffort').value, pageInfo: `page ${j.pn}, system ${j.si + 1}` } });
         addUsage(r);
         ingestClaude(j, orig, r.data);
       } catch (e) {
@@ -1716,6 +1763,9 @@ async function runCheck(pageNums) {
     const fin = document.createElement('div');
     fin.textContent = `${tr`Fertig: ${done} Systeme geprüft`}${failedText(failed)}.`;
     $('#checkMeta').append(fin);
+    // Claude übersieht falsche Taktlängen; gerechnet ist gerechnet
+    const wrong = [...checked].filter((mi) => lengthBad(S.rhythm?.measures[mi])).length;
+    if (wrong) fin.append(` ${wrong === 1 ? tr('1 Takt geht rechnerisch nicht auf und bleibt offen, egal was Claude dazu sagt.') : tr`${wrong} Takte gehen rechnerisch nicht auf und bleiben offen, egal was Claude dazu sagt.`}`);
   }
   // Gleich weiter: zu den betroffenen Takten Korrekturen vorschlagen lassen
   const fix = fixableMeasures().filter((mi) => checked.has(mi));
@@ -1867,7 +1917,7 @@ async function requestProposal(mi, model, effort) {
   try { v = evaluateProposal(mi, base); } catch (e) { say(tr`Claudes Vorschlag passt nicht zur Partitur: ${said(e)}`); return; }
   if (!v.lines.length) {
     S.proposals.delete(mi);
-    say(`${d.measure_match === 'other' ? tr('Claude meint, der Bildausschnitt zeigt einen anderen Takt. Bitte den Taktkasten prüfen.') : tr('Claude hat den Takt neu gelesen und würde nichts ändern.')} ${d.note}`);
+    say(`${d.measure_match === 'other' ? tr('Claude meint, der Bildausschnitt zeigt einen anderen Takt. Bitte den Taktkasten prüfen.') : tr('Claude hat den Takt neu gelesen und würde nichts ändern.')} ${d.note}${lengthBad(S.rhythm?.measures[mi]) ? ` ${tr('Das stimmt so nicht: Die Taktlänge geht nicht auf.')}` : ''}`);
     return;
   }
   S.proposals.set(mi, base);
@@ -2290,7 +2340,7 @@ async function save({ quiet = false, beside = true } = {}) {
       boxEdits: { ignore: [...S.boxEdits.ignore], merge: [...S.boxEdits.merge] }, claudeIssues: S.claudeIssues,
       open: S.issues.filter((i) => i.state === 'open').length,
       skeleton: S.skeletonConfirmed,
-      kiReviewed: [...S.kiReviewed],
+      kiReviewed: [...S.kiReviewed], autoOff: S.autoOff,
       proposals: [...S.proposals], corrections: S.corrections,
       rhythm: S.rhythm ? S.rhythm.summary : null,
     },
