@@ -157,6 +157,9 @@ test('extractNotes und Textfassung für den Validator', () => {
   assert.equal(measureToText(xml.measures[0]), 'T. 1 [Schlüssel: Zeile 1 Violinschlüssel; Tonart: keine Vorzeichen; Takt: 4/4] | Zeile 1: C4/4 D4/4 E4/4 F4/4');
   assert.equal(noteLabel({ step: 'B', alter: -1, octave: 3 }), 'b');
   assert.equal(noteLabel({ step: 'F', alter: 1, octave: 5 }), "fis''");
+  assert.equal(noteLabel({ step: 'E', alter: -2, octave: 5 }), "eses''");
+  assert.equal(noteLabel({ step: 'A', alter: -2, octave: 4 }), "ases'");
+  assert.equal(noteLabel({ step: 'B', alter: -2, octave: 3 }), 'heses');
 });
 
 test('applyEdits ändert Tonhöhe mit Vorzeichen und löscht Noten', () => {

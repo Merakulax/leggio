@@ -213,7 +213,7 @@ export function noteLabel(n) {
   if (n.alter === 1) base = n.step === 'E' ? 'eis' : n.step === 'B' ? 'his' : base + 'is';
   else if (n.alter === 2) base += 'isis';
   else if (n.alter === -1) base = n.step === 'B' ? 'b' : n.step === 'E' ? 'es' : n.step === 'A' ? 'as' : base + 'es';
-  else if (n.alter === -2) base = n.step === 'B' ? 'heses' : base + 'eses';
+  else if (n.alter === -2) base = n.step === 'E' ? 'eses' : n.step === 'A' ? 'ases' : base + 'eses';
   const o = n.octave;
   if (o >= 4) return base + "'".repeat(o - 3);
   if (o === 3) return base;
