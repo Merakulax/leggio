@@ -82,6 +82,8 @@ export const EN = {
   'Zählhilfe (danach anpassen)': 'Counting aid (then adjust)',
   'Laut und leise': 'Loud and soft',
   'Spielt p, f, Crescendo, Akzente, Staccato und Pedal, wie sie in den Noten stehen.': 'Plays p, f, crescendo, accents, staccato and pedal as written in the score.',
+  'Lebendig spielen': 'Play expressively',
+  'Hebt die Oberstimme etwas hervor und schlägt nicht maschinengenau an. Zeichen in den Noten gehen vor.': 'Brings out the top voice a little and is not machine-precise. Markings in the score come first.',
   'Klang': 'Sound',
   'Konzertflügel': 'Concert grand',
   'E-Piano': 'Electric piano',

@@ -14,6 +14,7 @@ const SMUFL = new Map([
   [0xe240, 'flag:1'], [0xe241, 'flag:1'], [0xe242, 'flag:2'], [0xe243, 'flag:2'], [0xe244, 'flag:3'], [0xe245, 'flag:3'], [0xe1e7, 'dot'],
   ...Array.from({ length: 10 }, (_, d) => [0xe080 + d, `time:${d}`]), [0xe08a, 'time:common'], [0xe08b, 'time:cut'],
   [0xe510, 'ottava:1'], [0xe511, 'ottava:1'], [0xe512, 'ottava:1'], [0xe4c0, 'fermata:1'], [0xe4c1, 'fermata:-1'], [0xe4c4, 'fermata:1'], [0xe4c5, 'fermata:-1'], [0xe4c6, 'fermata:1'], [0xe4c7, 'fermata:-1'], [0xe51c, 'ottava:-1'], [0xe514, 'ottava:2'], [0xe515, 'ottava:2'],
+  [0xeaa9, 'arpeggio:1'], [0xeaaa, 'arpeggio:-1'], [0xeaad, 'arpeggio:1'], [0xeaae, 'arpeggio:-1'],
   [0xe062, 'F'], [0xe064, 'F-8'], [0xe065, 'F+8'], [0xe07c, 'F'], [0xe05c, 'C'], [0xe07b, 'C'],
 ]);
 /** Belegung von Sonata, die Opus (Sibelius), Maestro (Finale) und Petrucci übernommen haben: als Unicode und als Mac-Zeichencode. */
@@ -27,8 +28,8 @@ const SONATA = new Map([
   [0x26, 'G'], [0x56, 'G-8'], [0x3f, 'F'], [0x42, 'C'],
 ]);
 const SONATA_FONT = /^(opus|maestro|petrucci|sonata|engraver)(std)?([-,].*)?$/i;
-/** Sibelius setzt Punkte und Oktavzeichen aus Opus Special, die Ziffern der N-tolen aus Opus Text. */
-const OPUS_SPECIAL = new Map([[0x2122, 'dot'], [0xaa, 'dot'], [0x201c, 'ottava:1'], [0xd2, 'ottava:1']]);
+/** Sibelius setzt Punkte, Oktavzeichen und die Wellen der Arpeggios aus Opus Special, die Ziffern der N-tolen aus Opus Text. */
+const OPUS_SPECIAL = new Map([[0x2122, 'dot'], [0xaa, 'dot'], [0x201c, 'ottava:1'], [0xd2, 'ottava:1'], [0x220f, 'arpeggio:1'], [0xb8, 'arpeggio:1']]);
 const ALTER = { dflat: -2, flat: -1, natural: 0, sharp: 1, dsharp: 2 };
 const LINE = { G: 2, F: 4, C: 3 };
 
@@ -36,7 +37,7 @@ const LINE = { G: 2, F: 4, C: 3 };
 export const isMusicFont = (fontName) => /^opusspecial/i.test(bare(fontName)) || SONATA_FONT.test(bare(fontName));
 const bare = (fontName) => String(fontName || '').replace(/^[A-Z]{6}\+/, '');
 
-/** Zeichen einordnen: { type:'head'|'accidental'|'clef'|'rest'|'flag'|'dot'|'digit'|'ottava'|'fermata'|'time', … } oder null. */
+/** Zeichen einordnen: { type:'head'|'accidental'|'clef'|'rest'|'flag'|'dot'|'digit'|'ottava'|'fermata'|'arpeggio'|'time', … } oder null. */
 export function classifyGlyph(fontName, code) {
   const name = bare(fontName);
   let k = SMUFL.get(code);
@@ -92,7 +93,7 @@ const mul = (a, b) => [
  * @param {object} OPS  pdfjs.OPS
  * @param {number[]} viewport  Umrechnung PDF → Pixel (viewport.transform)
  * @param {(id:string)=>string} fontName
- * @returns {Array<{type:string, x:number, y:number}>} Zeichen mit w und size: x = linker Rand, y = Bezugshöhe; Linien, Balken und Bögen von (x|y) nach (x1|y1)
+ * @returns {Array<{type:string, x:number, y:number}>} Zeichen mit w und size: x = linker Rand, y = Bezugshöhe; Linien, Balken und Bögen von (x|y) nach (x1|y1), Wellenstücke eines Arpeggios von y nach y1
  */
 export function glyphsFromOperators(list, OPS, viewport, fontName) {
   const out = [];
@@ -111,7 +112,7 @@ export function glyphsFromOperators(list, OPS, viewport, fontName) {
       if (kind) {
         const m = mul(ctm, mul(tm, [g.scale, 0, 0, 1, 0, g.rise]));
         const right = m[0] * w + m[4];
-        out.push({ ...kind, x: Math.min(m[4], right), y: m[5], w: Math.abs(right - m[4]), size: Math.abs(g.size) * Math.hypot(m[2], m[3]) });
+        out.push({ ...kind, x: Math.min(m[4], right), y: m[5], w: Math.abs(right - m[4]), size: Math.abs(g.size) * Math.hypot(m[2], m[3]), ...(kind.type === 'arpeggio' ? { y1: m[1] * w + m[5] } : {}) });
       }
       tm = mul(tm, [1, 0, 0, 1, (w + g.charSpace + (it.isSpace ? g.wordSpace : 0)) * g.scale, 0]);
     }
