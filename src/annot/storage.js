@@ -59,6 +59,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   chords: false,           // Akkordnamen zu den Noten zeigen
   chordPlace: 'under',     // 'over' | 'between' | 'under': wo sie stehen
   chordLook: 'band',       // 'name' | 'band' | 'tick'
+  chordTint: false,        // je Grundton eine Farbe
   chordGerman: false,      // H und B statt B und B♭
   fingerDraws: false,      // trotzdem auch mit dem Finger schreiben
 });
