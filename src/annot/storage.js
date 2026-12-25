@@ -1,6 +1,7 @@
 // Speicherung: Einstellungen und Annotationen (localStorage), Datei-Hash, Export/Import.
 
 import { sha256Hex } from '../core/sha256.js';
+import { normalizeSwing } from '../score/swing.js';
 
 const SETTINGS_KEY = 'leggio.settings.v1';
 const ANNOT_PREFIX = 'leggio.annot.v1.';
@@ -130,6 +131,8 @@ export function normalizeDoc(doc, file) {
   if (t) out.tempo = t;
   if (doc.skipRepeats === true) out.skipRepeats = true;
   if (doc.steadyTempo === true) out.steadyTempo = true;
+  const swing = normalizeSwing(doc.swing);
+  if (swing) out.swing = swing;
   // Takt-Layout (wo die Takte auf den Seiten stehen) – Inhalt prüft src/score/layout.js beim Benutzen
   if (doc.layout && typeof doc.layout === 'object' && Array.isArray(doc.layout.measures)) out.layout = doc.layout;
   return out;
