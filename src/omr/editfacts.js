@@ -3,7 +3,7 @@
  * für repairs.js). Marken, die nicht von der Lesung abhängen, werden je Takt einmal gelesen. Ohne DOM.
  */
 
-import { idsOf } from './readingedit.js';
+import { allNotes, idsOf, stepOf } from './readingedit.js';
 import { printedHeads } from './inkcheck.js';
 import { clefMarks, clefTemplates, dashedLines, exactStep, hollowHeads, ledgered, middleSigns, signAt, smallHead, smallHeads, stemBetween, tieArc } from './printmarks.js';
 import { staffAt } from './staffdetect.js';
@@ -49,7 +49,7 @@ export function readMarks({ pm, img, pg, starts }) {
   });
   out.hollow = out.hollow.filter((h) => !bare(h));
   for (const h of [...(pm.printed || []), ...out.far]) if (onBeamEnd(img, s, h.x, h.y) || bare(h)) out.beams.add(`${Math.round(h.x)}:${Math.round(h.y)}`);
-  out.small = smallHeads(img, staves, s, first ? from - 1.5 * s : box.x0, box.x1, [...pm.notes.filter((n) => !n.rest && !n.grace && n.check === 'ok').map((n) => ({ x: n.x, y: n.y, staff: n.staff, score: 1 })), ...(pm.printed || []), ...out.far].filter((h) => h.score >= 0.9 && !out.beams.has(`${Math.round(h.x)}:${Math.round(h.y)}`)));
+  out.small = smallHeads(img, staves, s, first ? from - 1.5 * s : box.x0, box.x1, [...pm.notes.filter((n) => !n.rest && !n.grace && n.check === 'ok').map((n) => ({ x: n.x, y: n.y, staff: n.staff, score: 1 })), ...(pm.printed || []), ...out.far].filter((h) => h.score >= 0.9 && !out.beams.has(`${Math.round(h.x)}:${Math.round(h.y)}`)), [...out.hollow, ...pm.notes.filter((n) => !n.rest && !n.grace)]);
   const mid = staves.map((st) => staffAt(st, (box.x0 + box.x1) / 2));
   for (const d of dashedLines(img, box.x0 - 2 * s, box.x1 + 2 * s, sys.top - 10 * s, sys.bottom + 8 * s, s)) {
     if (mid.some((m) => d.y > m.top - 0.6 * s && d.y < m.bottom + 0.6 * s)) continue;
@@ -72,6 +72,14 @@ export function gatherFacts({ reading, timeSig, fifths, pm, measure, img, marks 
     pos.set(n.u, { x: p.x, y: p.y, check: p.check || 'none', staff: st.staff, ...(p.grace ? { small: smallHead(img, marks.s, p.x - 5 * marks.s, mainX(v, i, st.staff, voice, p) - 0.6 * marks.s, p.y, printed) } : {}) });
     if (!p.rest && !p.grace && marks.staves[p.staff]) signs.set(n.u, signAt(img, marks.staves[p.staff], p.x, p.y, [...heads, ...printed.filter((h) => h.score >= 0.95 && h.clear)]));
   }));
+  // Vorschlagsnoten legt die Seitenlage nur ungefähr vor die Hauptnote: Steht dort ein kleiner Kopf auf ihrer Stufe, ist er es
+  const smalls = new Set(marks.small || []);
+  for (const { n, staff } of allNotes(reading)) {
+    const p = n.grace && pos.get(n.u);
+    if (!p) continue;
+    const h = [...smalls].filter((o) => o.staff === staff - 1 && o.k === stepOf(n.pitch, n.clef) && Math.abs(o.x - p.x) < 6 * marks.s).sort((a, b) => Math.abs(a.x - p.x) - Math.abs(b.x - p.x))[0];
+    if (h) { smalls.delete(h); pos.set(n.u, { ...p, x: h.x, y: h.y, small: true }); }
+  }
   return {
     reading, timeSig, fifths, s: marks.s, pos, signs, printed, hollow: marks.hollow, small: marks.small || [], clefs: marks.clefs, dashes: marks.dashes,
     arc: (staff, a, b) => !!marks.staves[staff] && tieArc(img, marks.staves[staff], a.x, b ? b.x : pm.box.x1, a.y, { open: !b }),

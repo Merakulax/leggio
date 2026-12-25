@@ -363,7 +363,8 @@ export function clefAt(ctx, staff, x) {
 /** Tonhöhe eines gedruckten Kopfs aus Schlüssel, Vorzeichnung und Vorzeichen (am Kopf oder früher im Takt). */
 export function pitchOfHead(ctx, h) {
   const clef = clefAt(ctx, h.staff + 1, h.x), own = ctx.signAt(h.staff, h.x, h.y);
-  let alter = own.alter !== null && (own.p > CLEAR || own.alter === -2) ? own.alter : null;
+  // Vor kleinen Köpfen sind die Zeichen zu klein für das Netz; dort gelten Vorzeichnung und frühere Zeichen
+  let alter = !h.small && own.alter !== null && (own.p > CLEAR || own.alter === -2) ? own.alter : null;
   if (alter === null) {
     let best = -Infinity;
     for (const { n, staff } of E.allNotes(ctx.reading)) {
@@ -701,10 +702,11 @@ export function graceRepairs(ctx) {
     if (!main) continue;
     const cols = [];
     for (const h of run) { const c = cols[cols.length - 1]; if (c && h.x - c[0].x < 0.6 * ctx.s) c.push(h); else cols.push([h]); }
-    const duration = cols.length > 2 ? '32nd' : cols.length > 1 ? '16th' : 'eighth';
+    const duration = cols.length > 1 ? '16th' : 'eighth';
     const add = cols.flatMap((c) => c.map((h, j) => { const p = pitchOfHead(ctx, h); return { pitch: p.pitch, clef: p.clef, duration, dots: 0, chord: j > 0, grace: true, tuplet: 0, tie: 'none' }; }));
+    const odd = run.some((h) => { const g = ctx.signAt(h.staff, h.x, h.y); return g.alter !== null || g.p < 0.9; }), note = odd ? ` ${tr('Davor steht vielleicht ein Vorzeichen, bitte selbst prüfen.')}` : '';
     const v = main.v.slice(); v.splice(v.indexOf(main.e.notes[0]), 0, ...add);
-    out.push({ kind: 'grace', staff, reading: E.tag(replaceVoice(ctx.reading, staff, main.voice, v)), rank: 81, sure: true, title: add.length > 1 ? tr`${add.length} Vorschlagsnoten vor ${name(main.e.notes[0].pitch)} ergänzen` : tr`Vorschlagsnote ${name(add[0].pitch)} vor ${name(main.e.notes[0].pitch)} ergänzen`, why: add.length > 1 ? tr`Kleine Köpfe im Druck: ${list(add.map((n) => name(n.pitch)))}` : tr`Kleiner Kopf im Druck: ${name(add[0].pitch)}` });
+    out.push({ kind: 'grace', staff, reading: E.tag(replaceVoice(ctx.reading, staff, main.voice, v)), rank: 81, sure: !odd && !run.some((h) => h.short) && main.e.notes.some((n) => ctx.pos.get(n.u)?.check === 'ok'), title: add.length > 1 ? tr`${add.length} Vorschlagsnoten vor ${name(main.e.notes[0].pitch)} ergänzen` : tr`Vorschlagsnote ${name(add[0].pitch)} vor ${name(main.e.notes[0].pitch)} ergänzen`, why: (add.length > 1 ? tr`Kleine Köpfe im Druck: ${list(add.map((n) => name(n.pitch)))}.` : tr`Kleiner Kopf im Druck: ${name(add[0].pitch)}.`) + note });
   }
   return out;
 }

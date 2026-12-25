@@ -994,6 +994,7 @@ export const EN = {
   '{0} Viertel': '{0} quarter',
 
   // ---- Takt-Editor: Werkzeuge und Reparaturvorschläge ----
+  'Vorschlagsnoten bitte selbst vergleichen.': 'Please compare the grace notes yourself.',
   'Kleiner Kopf, nicht gelesen. Klick ergänzt ihn als Vorschlagsnote {0}.': 'Small head, not recognized. Click to add it as grace note {0}.',
   '{0} Ganze': '{0} × whole',
   '{0} Halbe': '{0} × half',
@@ -1072,9 +1073,10 @@ export const EN = {
   'Kein kleiner Kopf deutlich zu erkennen': 'No small head clearly visible',
   'Kein weiterer auffälliger Takt.': 'No other suspicious bar.',
   'Keine Triole oder andere Gruppe': 'No triplet or other group',
-  'Kleine Köpfe im Druck: {0}': 'Small heads in print: {0}',
+  'Kleine Köpfe im Druck: {0}.': 'Small heads in print: {0}.',
   'Kleine Note ohne eigene Zeit, vor der nächsten': 'Small note without its own time, before the next one',
-  'Kleiner Kopf im Druck: {0}': 'Small head in print: {0}',
+  'Kleiner Kopf im Druck: {0}.': 'Small head in print: {0}.',
+  'Davor steht vielleicht ein Vorzeichen, bitte selbst prüfen.': 'There may be an accidental before it, please check yourself.',
   'Klick rückt {0} auf diesen Kopf ({1}).': 'Click to move {0} onto this head ({1}).',
   'Klick setzt {0}': 'Click adds {0}',
   'Klingt eine Oktave höher als gedruckt': 'Sounds one octave higher than printed',

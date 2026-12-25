@@ -428,7 +428,7 @@ export function createEditor({ begin, render, onAccept, onNext, toast }) {
   /** Zeile unter dem Bild: was von der Lesung noch nicht zum Druck passt. Antippen zeigt die Stellen. Sie gibt nie Entwarnung. */
   function openLine() {
     const { heads, lost, signs, length, order, none } = ed.points, chip = (k, cls, n, one, many, title) => (n ? `<button type="button" class="btn" data-open="${k}" title="${title}"><i class="${cls}"></i>${n} ${n === 1 ? one : many}</button>` : '');
-    $('#edOpen').innerHTML = (none ? !ed.fixes ? tr('Vergleiche mit dem Druck …') : ed.fixes.some((f) => f.sure || f.rank >= MIN_RANK) ? tr('Noch offen: siehe Vorschläge rechts.') : tr('Taktlänge, Einsätze, große Köpfe und Vorzeichen: keine Abweichung gefunden.') : tr('Noch offen:')
+    $('#edOpen').innerHTML = (none ? !ed.fixes ? tr('Vergleiche mit dem Druck …') : ed.fixes.some((f) => f.sure || f.rank >= MIN_RANK) ? tr('Noch offen: siehe Vorschläge rechts.') : tr('Taktlänge, Einsätze, große Köpfe und Vorzeichen: keine Abweichung gefunden.') + (E.allNotes(ed.reading).some((x) => x.n.grace) ? ` <b>${tr('Vorschlagsnoten bitte selbst vergleichen.')}</b>` : '') : tr('Noch offen:')
       + chip('heads', 'free', heads.length, tr('Kopf nicht gelesen'), tr('Köpfe nicht gelesen'), tr('Gedruckt, aber ohne gelesene Note. Den Kopf im Bild anklicken ergänzt ihn'))
       + chip('lost', 'bad', lost.length, tr('Note ohne Kopf'), tr('Noten ohne Kopf'), tr('Gelesen, aber an dieser Stelle ist kein Kopf zu erkennen. Antippen wählt aus'))
       + chip('signs', 'sign', signs.length, tr('Vorzeichen anders'), tr('Vorzeichen anders'), tr('Am Kopf steht das gedruckte Vorzeichen in Orange. Antippen wählt aus'))

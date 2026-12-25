@@ -1819,6 +1819,7 @@ const editor = createEditor({
       writeMeasure(mi, reading, { before, lines: lines.length ? lines : [tr('Schlüssel oder 8va geändert')], ids: changedNoteIds(diff, extracted, mi) },
         { source: 'hand', how: fromProposal ? 'Vorschlag bearbeitet' : 'von Hand', ...(fromProposal ? { model: p?.model, effort: p?.effort } : {}) });
       S.xmlText = xml;
+      S.issueState.set(`sus:${mi}`, 'done'); // eben selbst mit dem Druck verglichen; handfeste Befunde bleiben offen
       if (p && !p.applied) { S.proposals.set(mi, { ...p, applied: true }); S.issueState.set(`fix:${mi}`, 'done'); }
       recompute(); updateInspector(); saveSoon(); refreshOverview();
       toast(tr`Takt ${m.number} geändert. Strg+Z nimmt es zurück.`);

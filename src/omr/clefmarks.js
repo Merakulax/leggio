@@ -76,13 +76,15 @@ export function writeClefs(xml, mi, reading) {
         return !(c.name === 'direction' && shiftOf(c) && staffNo(c) === sn);
       });
       const notes = kids(measure, 'note'), out = [];
-      let lastNote = null;
+      let lastNote = null, atStart = null;
       for (const c of measure.children) {
         if (c.name === 'note') {
           const id = `${mi}:${pi}:${notes.indexOf(c)}`, w = want.get(id), n = byId.get(id);
           if (w && n?.staff === part.firstStaff + sn - 1 && !kids(c, 'chord').length) {
             if (w.sign !== cur.clef.sign || w.line !== cur.clef.line) {
-              out.push(el('attributes', {}, [clefNode(w, sn, own)]));
+              // Am Taktanfang vor alle Noten, auch die der oberen Zeile: Dann gilt er als Schlüssel des Takts
+              const node = el('attributes', {}, [clefNode(w, sn, own)]);
+              if (!lastNote && n.onset < 1e-6) atStart = node; else out.push(node);
               cur.clef = { ...w, octaveChange: own };
             }
             const by = (w.octaveChange || 0) - own;
@@ -94,6 +96,7 @@ export function writeClefs(xml, mi, reading) {
       }
       if (cur.shift && lastNote) out.splice(out.indexOf(lastNote) + 1, 0, shiftNode(0, sn));
       measure.children = out;
+      if (atStart) putFirst(measure, atStart);
       if (!next) continue;
       if (!tailClef && !kids(next, 'attributes').some((a) => next.children.indexOf(a) < next.children.findIndex(isMover) && kids(a, 'clef').some((c) => clefNo(c) === sn))
         && (outClef.sign !== cur.clef.sign || outClef.line !== cur.clef.line)) putFirst(next, el('attributes', {}, [clefNode(outClef, sn, outClef.octaveChange)]));

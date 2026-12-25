@@ -423,9 +423,9 @@ export function smallHead(img, s, xa, xb, y, heads = []) {
  * @param {Array<{x:number,y:number}>} printed normale Köpfe; dort wird nicht gesucht
  * Es zählt nur, was dicht vor einem normalen Kopf oder vor einer weiteren Vorschlagsnote steht (sonst sind es Pausen
  * und Schlüssel am Taktende).
- * @returns {Array<{staff:number, x:number, y:number, k:number, small:true}>}
+ * @returns {Array<{staff:number, x:number, y:number, k:number, small:true, short:boolean}>} short: nur ein kurzer Hals, weniger sicher
  */
-export function smallHeads(img, staves, s, x0, x1, printed) {
+export function smallHeads(img, staves, s, x0, x1, printed, notes = []) {
   const out = [], D = (x, y) => dark(img, x, y);
   staves.forEach((st, staff) => {
     // Außerhalb der Zeile steht ein echter Kopf auf oder über einer Hilfslinie
@@ -453,14 +453,15 @@ export function smallHeads(img, staves, s, x0, x1, printed) {
         if (tall > 0.8 || tall < 0.42) continue;
         // Der Hals (oben rechts oder unten links) ist einen Linienabstand weiter ein dünner Strich, kein Bogen eines Schlüssels
         const thinAt = (xx, yy) => { let l = xx, r = xx; while (xx - l < s && D(l - 1, yy)) l--; while (r - xx < s && D(r + 1, yy)) r++; return D(xx, yy) && (r - l + 1) / s < 0.24; };
-        const run = (from, to, dir) => { let best = 0; for (let xx = from; xx <= to; xx++) { let q = 0; while (q < 3 * s && D(xx, y + dir * (q + Math.round(0.1 * s)))) q++; if (thinAt(xx, y + dir * Math.round(s))) best = Math.max(best, q / s); } return best; };
-        if (Math.max(run(x + Math.round(0.2 * s), x + Math.round(0.62 * s), -1), run(x - Math.round(0.62 * s), x - Math.round(0.2 * s), 1)) < 1.3) continue;
+        const run = (a0, a1, dir) => { let best = 0; for (let xx = a0; xx <= a1; xx++) { let q = 0, from = Math.round(0.1 * s); while (from < 0.3 * s && !D(xx, y + dir * from)) from++; while (q < 3 * s && D(xx, y + dir * (q + from))) q++; if (thinAt(xx, y + dir * Math.round(s))) best = Math.max(best, q / s); else if (thinAt(xx, y + dir * Math.round(0.65 * s))) best = Math.max(best, Math.min(q / s, 1.29)); } return best; };
+        const stem = Math.max(run(x + Math.round(0.2 * s), x + Math.round(0.62 * s), -1), run(x - Math.round(0.62 * s), x - Math.round(0.2 * s), 1));
+        if (stem < 1.05) continue;
         if (!line(k, x)) continue;
         // Rundherum ist Platz: höchstens Linien und der eigene Hals
         let ring = 0, all = 0;
         for (let q = -0.55; q <= 0.56; q += 0.11) for (const [dx, dy] of [[-0.9, q], [0.9, q], [q, -0.75], [q, 0.75]]) { all++; if (D(Math.round(x + dx * s), Math.round(y + dy * s))) ring++; }
         if (ring > 0.24 * all) continue;
-        out.push({ staff, x, y, k, off: Math.abs(e) });
+        out.push({ staff, x, y, k, off: Math.abs(e), stem });
       }
     }
   });
@@ -469,9 +470,11 @@ export function smallHeads(img, staves, s, x0, x1, printed) {
   for (const h of out) { const g = groups.find((o) => Math.abs(o[0].x - h.x) < 0.8 * s && Math.abs(o[0].y - h.y) < 0.8 * s); if (g) g.push(h); else groups.push([h]); }
   const found = groups.map((g) => {
     const y = g.reduce((a, h) => a + h.y, 0) / g.length, h = g.reduce((a, b) => (Math.abs(b.y - y) + b.off < Math.abs(a.y - y) + a.off ? b : a)), xs = g.map((o) => o.x).sort((a, b) => a - b);
-    return { staff: h.staff, x: xs[xs.length >> 1], y, k: h.k, small: true };
+    return { staff: h.staff, x: xs[xs.length >> 1], y, k: h.k, small: true, short: Math.max(...g.map((o) => o.stem)) < 1.3 };
   }).sort((a, b) => b.x - a.x);
-  const kept = [];
-  for (const h of found) if (!printed.some((o) => o.staff === h.staff && Math.abs(o.x - h.x) < 1.1 * s) && [...printed.filter((o) => o.staff === h.staff && o.x - h.x > 0.8 * s && o.x - h.x < 4 * s && o.x < x1), ...kept.filter((o) => o.staff === h.staff && o.x - h.x < 3 * s)].length) kept.push(h);
+  const kept = [], main = [...printed, ...notes];
+  // Ein kurzer Hals kommt nur unter dem gemeinsamen Balken mehrerer kleiner Noten vor
+  const beamed = (h) => !h.short || found.some((o) => o !== h && !o.short && o.staff === h.staff && Math.abs(o.x - h.x) < 3 * s);
+  for (const h of found) if (beamed(h) && !printed.some((o) => o.staff === h.staff && Math.abs(o.x - h.x) < 1.1 * s) && [...main.filter((o) => o.staff === h.staff && o.x - h.x > 0.8 * s && o.x - h.x < 4 * s && o.x < x1), ...kept.filter((o) => o.staff === h.staff && o.x - h.x < 3 * s)].length) kept.push(h);
   return kept.reverse();
 }
