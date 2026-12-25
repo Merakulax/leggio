@@ -294,6 +294,11 @@ Stellen aus. Rechts stehen berechnete **Reparaturvorschläge**, ganz ohne KI:
 - „passt“ heißt, dass Druck und Rechnung den Vorschlag stützen. „Die … passenden übernehmen“ setzt sie gesammelt.
 - „unsicher“ ist nur eine Idee und **oft falsch**. Zeigen mit der Maus gibt eine Vorschau, Klick übernimmt.
 
+Sind alle Stimmen gleich viel zu kurz, fehlt die Zeit an einer einzigen Stelle. Dann gilt jeder Vorschlag für alle
+Stimmen zugleich, und unter dem Bild steht „Dem Takt fehlt …“. Ein klein gedruckter Kopf mitten in einer Gruppe (etwa
+„l.h.“) zählt mit, wenn er so weit weg steht wie die Noten daneben. Wurde er als Vorschlagsnote gelesen, gibt der
+Vorschlag ihm seinen Wert und rückt alles danach nach hinten (`smallNoteRepairs`).
+
 Von Hand geht es so:
 
 | Eingabe | Wirkung |
@@ -302,13 +307,24 @@ Von Hand geht es so:
 | 1 bis 7, `.` | Notenwert von 64tel bis Ganze; ein Punkt, zwei Punkte, keiner |
 | `0` | Pause daraus machen; bei Pausen: ausblenden oder zeigen (Füllpause, steht nicht im Druck) |
 | ↑/↓, mit Umschalt | eine Stufe, eine Oktave (oder den Kopf senkrecht ziehen) |
-| `T`, `N`, Entf | Haltebogen, Note ins Bild setzen, löschen |
+| `T` | Haltebogen zur nächsten Note, auch über den Taktstrich; noch einmal nimmt ihn weg |
+| `S` | Bindebogen vom ersten zum letzten ausgewählten Ton; bei nur einem Ton bis in den nächsten Takt. Noch einmal nimmt ihn weg |
+| `N`, Entf | Note ins Bild setzen, löschen |
 | orangen Kopf anklicken | gedruckte, nicht gelesene Note ergänzen |
 | Strg+Z, Strg+Y | zurück, wieder vor |
 | Enter, Umschalt+Enter | übernehmen, übernehmen und weiter zum nächsten Takt |
 
-N-tolen, Vorzeichen, Schlüssel, 8va und 8vb, Vorschlagsnoten und Stimmen haben Knöpfe. 8va gilt für die
+N-tolen, Vorzeichen, Schlüssel, 8va und 8vb, Vorschlagsnoten und Stimmen haben Knöpfe. „Vorschlagsnote“ nimmt der Auswahl ihre
+eigene Zeit, noch ein Klick gibt sie zurück; „Stimme“ legt sie in eine andere Stimme derselben Zeile. 8va gilt für die
 ausgewählten Noten: Die Köpfe bleiben, die Töne klingen eine Oktave höher; noch ein Klick nimmt die Linie weg. Geschrieben wird erst beim Übernehmen.
+
+**Bögen.** Das Overlay, die Vergleichsbilder und der Takt-Editor zeichnen Haltebögen (dick) und Bindebögen (dünner).
+Reicht ein Bogen in den Nachbartakt, läuft er über den Taktrand hinaus. Rot gestrichelt ist ein Haltebogen ohne zweites
+Ende; in „Jetzt in der Partitur“ heißt rot gestrichelt „fehlt“ und rot „zu viel“, in „Nach der Korrektur“ ist blau neu.
+Wer einen Haltebogen über den Taktstrich setzt oder wegnimmt, ändert den Nachbartakt mit (`src/omr/bows.js`). Bei
+exportierten PDFs liest `printread.js` alle Bögen aus der Datei: Was zwei gleiche Töne verbindet, ist ein Haltebogen, der
+Rest sind Bindebögen. „… nach der PDF korrigieren“ setzt fehlende und entfernt solche, die nicht gedruckt sind. Steht in
+einem Takt ein Bogen, der sich nicht zuordnen lässt, bleiben seine Bindebögen, wie sie sind. Erprobt nur an einer Sibelius-PDF.
 
 Code: Fenster `src/omr/editor.js`, Änderungen an der Lesung `readingedit.js`, Vorschläge `repairs.js`, Abgleich für die
 Zeile unter dem Bild `editcheck.js`, Schlüssel in der MusicXML `clefmarks.js`. Was gedruckt ist, sammelt
@@ -319,7 +335,7 @@ Zeile unter dem Bild `editcheck.js`, Schlüssel in der MusicXML `clefmarks.js`. 
 Grenzen: Eine fehlende zweite Stimme und fehlende Vorschlagsnoten werden oft nicht vorgeschlagen, Pausen und Bögen
 nicht geprüft. Ändern sich Rhythmus oder Notenzahl, wird der Takt neu geschrieben. Bindebögen
 bleiben dann an ihren Noten, Balken werden nach Zählzeiten neu gesetzt; Balken über beide Zeilen gehen verloren.
-Neue Bindebögen lassen sich nicht setzen. Vorzeichnung, Taktart, Taktstriche und Akkordsymbole lassen
+Ein Bindebogen über mehrere Takte lässt sich zeigen und entfernen, neu setzen nur bis in den nächsten Takt. Vorzeichnung, Taktart, Taktstriche und Akkordsymbole lassen
 sich hier nicht ändern.
 
 ### 5. Korrigieren und übernehmen

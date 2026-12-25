@@ -7,6 +7,7 @@
  * Zeichnet in Pixelkoordinaten des Analysebildes (gleiches Koordinatensystem wie geometry.js).
  */
 
+import { bowCurve, bowsOf } from './bows.js';
 import { noteLabel } from './notes.js';
 
 export const COLORS = {
@@ -26,12 +27,14 @@ const ACC = { 1: '♯', 2: '𝄪', '-1': '♭', '-2': '𝄫', 0: '♮' };
  * @param {CanvasRenderingContext2D} ctx
  * @param {Array} placed      layoutNotes(...) – nur Takte dieser Seite
  * @param {{opacity?:number, labels?:boolean, boxes?:boolean, selected?:string|null, flagged?:Map<number,string>,
- *          edited?:Set<string>, focusMeasure?:number|null, lengths?:Map<number,string>, hiddenChecks?:boolean}} opts
+ *          edited?:Set<string>, focusMeasure?:number|null, lengths?:Map<number,string>, hiddenChecks?:boolean,
+ *          bows?:{absent?:Array, extra?:Set<string>, fresh?:Set<string>}}} opts   bows: Vergleich mit der anderen Fassung (compareBows)
  */
 export function drawOverlay(ctx, placed, opts = {}) {
   const alpha = opts.opacity ?? 0.75;
   ctx.save();
   ctx.lineCap = 'round';
+  const where = new Map(placed.flatMap((pm) => (pm.box ? pm.notes.map((n) => [n.id, { n, pm }]) : [])));
   for (const pm of placed) {
     if (!pm.box) continue;
     const s = pm.staves[0]?.spacing || 10;
@@ -63,6 +66,7 @@ export function drawOverlay(ctx, placed, opts = {}) {
         ctx.fillText(len, x + s * 0.4, y + h / 2);
       }
     }
+    drawBows(ctx, pm, s, alpha, opts, where);
     for (const n of pm.notes) {
       const staff = pm.staves[n.staff];
       if (!staff) continue;
@@ -117,6 +121,33 @@ export function drawOverlay(ctx, placed, opts = {}) {
     }
   }
   ctx.restore();
+}
+
+/**
+ * Halte- und Bindebögen eines Takts, mit hellem Rand, damit man sie neben dem gedruckten Bogen sieht. Über den
+ * Taktstrich geht ein Bogen bis zur Note im Nachbartakt, am Zeilenende läuft er aus. Rot gestrichelt: ein Bogen
+ * ohne zweites Ende, oder einer, der in dieser Fassung fehlt.
+ */
+function drawBows(ctx, pm, s, alpha, opts, where) {
+  const stroke = (bow, col, dashed) => {
+    const c = bowCurve(bow, pm.box, s), w = bow.kind === 'tie' ? 0.24 : 0.17;
+    ctx.beginPath(); ctx.moveTo(c[0], c[1]); ctx.bezierCurveTo(...c.slice(2));
+    ctx.setLineDash([]);
+    ctx.lineWidth = s * (w + 0.22); ctx.strokeStyle = `rgba(255,255,255,${(alpha * 0.7).toFixed(3)})`; ctx.stroke();
+    if (dashed) ctx.setLineDash([s * 0.5, s * 0.42]);
+    ctx.lineWidth = Math.max(1.5, s * w); ctx.strokeStyle = rgba(col, Math.min(1, alpha + 0.15)); ctx.stroke();
+    ctx.setLineDash([]);
+  };
+  const near = (id) => { const o = where.get(id); return o && o.pm.page === pm.page && o.pm.system === pm.system ? o.n : null; };
+  for (const bow of bowsOf(pm)) {
+    let { a, b } = bow;
+    const slur = bow.kind === 'slur', far = (n, type) => (slur ? n.note.slurs.find((x) => x.type === type && !pm.notes.some((o) => o.id === x.other))?.other : type === 'start' ? n.note.tieTo : n.note.tieFrom);
+    if (!b) b = near(far(a, 'start'));
+    else if (!a && near(far(b, 'stop'))) continue; // zeichnet der Takt, in dem er anfängt
+    const wrong = opts.bows?.extra?.has(bow.key), kind = opts.bows?.fresh?.has(bow.key) || (!opts.bows && !slur && opts.edited?.has((a || b).id)) ? COLORS.edited : COLORS.ok;
+    stroke({ ...bow, a, b }, wrong || bow.loose ? COLORS.offstep : kind, bow.loose);
+  }
+  for (const bow of opts.bows?.absent || []) stroke(bow, COLORS.offstep, true);
 }
 
 /**

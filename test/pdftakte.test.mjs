@@ -129,3 +129,32 @@ test('Staccatopunkt über der nächsten Note verlängert nichts', () => {
   near.x = 230; for (const m of g[0]) { if (m.type === 'line' && m.x === 194 && m.x1 === 194) { m.x = m.x1 = 230; } if (m.type === 'beam') { m.x = 230; m.w = 24; } }
   assert.match(readingToText(readPrint(extractNotes(XML), pages, placed, g)[0].reading), /C5\/4 D5\/8 E5\/8 F6\/2/);
 });
+
+// Zwei Zeilen mit je einem Takt: C5 D5 E5 F5 (Viertel), dann F5 G5 A5 B5
+const row = (top) => ({ top, bottom: top + 40, spacing: S });
+const twoPages = [{ staves: [row(100), row(300)], systems: [100, 300].map((top, i) => ({ x0: 0, x1: 500, top, bottom: top + 40, spacing: S, staffIdx: [i] })) }];
+const twoPlaced = [100, 300].map((top, i) => ({ measureIndex: i, page: 1, system: i, box: { x0: 0, x1: 500, top, bottom: top + 40 }, status: 'ok', staves: [row(top)], notes: [] }));
+const bar = (top, ys) => [...[0, 10, 20, 30, 40].map((d) => line(0, top + d, 500, top + d)), { type: 'clef', sign: 'G', line: 2, octaveChange: 0, x: 5, y: top + 30, w: 20, size: 40 }, ...ys.flatMap((d, i) => [head(100 + 100 * i, top + d), down(100 + 100 * i, top + d)])];
+const curve = (x, y, x1, y1, up = true) => ({ type: 'curve', x, y, x1, y1, up });
+const twoBars = (...curves) => [[...bar(100, [15, 10, 5, 0]), ...bar(300, [0, -5, -10, -15]), ...curves]];
+const q = (step, extra = '') => n(step, 5, 2, 'quarter').replace('</note>', `${extra}</note>`);
+const TWO = score(q('C', '<notations><slur type="start"/></notations>') + q('D', '<notations><slur type="stop"/></notations>') + q('E') + q('F')).replace('</part>', `<measure number="2" width="500">${q('F') + q('G') + q('A') + q('B')}</measure></part>`);
+const bowsIn = (xml) => extractNotes(xml).measures.flatMap((m) => m.notes.flatMap((o) => [o.tieStart && `${o.id}~${o.tieTo}`, ...(o.slurs || []).filter((s) => s.type === 'start').map((s) => `${o.id}(${s.other}`)].filter(Boolean)));
+
+test('Haltebogen über den Zeilenwechsel, auch wenn nur die Hälfte am Zeilenende gedruckt ist; doppelt gezeichnet zählt einmal', () => {
+  const ex = extractNotes(TWO), half = curve(410, 94, 480, 94), slur = curve(200, 303 - 15, 400, 300 - 25);
+  const reads = readPrint(ex, twoPages, twoPlaced, twoBars(half, { ...half }, slur, { ...slur }));
+  assert.deepEqual(reads.map((r) => r.problems), [[], []]);
+  assert.match(readingToText(reads[0].reading), /F5\/4~/);
+  assert.match(readingToText(reads[1].reading), /~F5\/4/);
+  assert.deepEqual(reads.map((r) => r.slurs.length), [0, 1]);
+  // Der gelesene Bindebogen C–D ist nicht gedruckt, der von G nach B fehlt
+  const { xml } = applyPrintReadings(TWO, reads, [0, 1], twoPlaced);
+  assert.deepEqual(bowsIn(xml), ['0:0:3~1:0:0', '1:0:1(1:0:3']);
+  assert.ok(comparePrintReadings(xml, extractNotes(xml), reads, checkRhythm(xml)).every((r) => r.same));
+});
+
+test('Ohne lesbare Bögen in der PDF bleiben die Bindebögen der Partitur', () => {
+  const reads = readPrint(extractNotes(TWO), twoPages, twoPlaced, twoBars());
+  assert.deepEqual(bowsIn(applyPrintReadings(TWO, reads, [0, 1], twoPlaced).xml), ['0:0:0(0:0:1']);
+});

@@ -16,6 +16,7 @@
 import { applyReading, readingFromMeasure, tupletRests, validateReading } from '../score/takt.js';
 import { checkRhythm } from '../score/rhythmcheck.js';
 import { marked, num, tr } from '../i18n.js';
+import { joinTies } from './bows.js';
 import { applyEdits } from './edit.js';
 import { noteLabel } from './notes.js';
 
@@ -89,7 +90,7 @@ export function applyCorrection(xmlText, extracted, mi, reading) {
   if (extra) throw new Error(`Der Vorschlag hat Noten in Zeile ${extra.staff}, die Partitur hat nur ${extracted.staffCount}.`);
   const before = currentReading(xmlText, extracted, mi);
   const veiled = veilChanged(before, reading), edits = veiled ? null : pitchEdits(before, after, extracted, mi);
-  if (edits) return { xml: edits.length ? applyEdits(xmlText, edits) : xmlText, mode: 'pitch' };
+  if (edits) return { xml: edits.length ? joinTies(applyEdits(xmlText, edits), extracted, mi) : xmlText, mode: 'pitch' };
   let xml = xmlText;
   extracted.parts.forEach((part, pi) => {
     const next = partReading(after, part);
@@ -97,7 +98,7 @@ export function applyCorrection(xmlText, extracted, mi, reading) {
     if (!veiled && !diffReadings(partReading(before, part), next).length) return;
     xml = applyReading(xml, mi, next, { partIndex: pi, missingStaves: 'keep' });
   });
-  return { xml, mode: 'measure' };
+  return { xml: xml === xmlText ? xml : joinTies(xml, extracted, mi), mode: 'measure' };
 }
 
 // ---------------------------------------------------------------------------------------------

@@ -6,9 +6,10 @@
 import { parseXML } from '../score/musicxml.js';
 import { checkRhythm } from '../score/rhythmcheck.js';
 import { tr } from '../i18n.js';
+import { setSlurs } from './bows.js';
 import { applyCorrection, currentReading, describeDiff, diffReadings } from './correct.js';
 import { serializeXML } from './edit.js';
-import { extractNotes } from './notes.js';
+import { extractNotes, noteLabel } from './notes.js';
 
 const el = (name, text = '', children = [], attrs = {}) => ({ name, attrs, children, text: String(text) });
 const has = (n, name) => n.children.some((c) => c.name === name);
@@ -36,6 +37,35 @@ function changesOf(before, read, lengthBad) {
   return lengthBad || diff.some((d) => !restOnly(d)) ? diff : [];
 }
 
+const placeOf = (n) => `${n.staff}|${n.onset.toFixed(3)}|${n.step}${n.octave}${n.grace ? 'g' : ''}`;
+/**
+ * Bindebögen, die in Takt mi anfangen, im Vergleich zur PDF. Ende und Anfang zählen nach Zeile, Zählzeit und Tonstufe.
+ * @returns {{extra:Array, missing:Array}|null} null: die PDF gibt es für diesen Takt nicht sicher her
+ */
+function slurDiff(extracted, reads, mi) {
+  if (!complete(reads[mi]) || !reads[mi].slurs) return null;
+  const note = (id) => extracted.measures[+id.split(':')[0]].notes.find((n) => n.id === id), full = (a, b) => `${placeOf(a)}>${b.mi}|${placeOf(b)}`;
+  const want = new Map(reads[mi].slurs.filter(({ b }) => complete(reads[b.mi])).map(({ a, b }) => [full(a, b), { a, b }])), extra = [];
+  for (const n of extracted.measures[mi].notes) for (const s of n.slurs || []) {
+    if (s.type !== 'start') continue;
+    const o = s.other && note(s.other);
+    if (!o || !want.delete(full(n, { ...o, mi: +s.other.split(':')[0] }))) extra.push({ a: n, b: o || null });
+  }
+  return { extra, missing: [...want.values()] };
+}
+/** Bindebögen der genannten Takte nach der PDF setzen. */
+function applySlurs(xml, reads, measures) {
+  const ex = extractNotes(xml), gone = [], fresh = [];
+  const idOf = ({ mi, ...at }) => ex.measures[mi].notes.find((n) => !n.rest && placeOf(n) === placeOf(at))?.id;
+  for (const mi of measures) {
+    const d = slurDiff(ex, reads, mi);
+    if (!d) continue;
+    for (const { a, b } of d.extra) gone.push([a.id, b?.id || null]);
+    for (const { a, b } of d.missing) { const p = idOf(a), q = idOf(b); if (p && q) fresh.push([p, q]); }
+  }
+  return setSlurs(xml, ex, gone, fresh);
+}
+
 /**
  * Lesungen mit der Partitur vergleichen.
  * @param {string} xmlText
@@ -49,11 +79,15 @@ export function comparePrintReadings(xmlText, extracted, reads, rhythm, cache = 
   return extracted.measures.map((m, mi) => {
     const status = rhythm?.measures[mi]?.status, bad = LENGTH_BAD.has(status);
     if (!usable(reads?.[mi], status)) return null;
-    const key = JSON.stringify([m.timeSig, m.notes, bad, reads[mi].reading]);
+    const bows = slurDiff(extracted, reads, mi), key = JSON.stringify([m.timeSig, m.notes, bad, reads[mi].reading, bows]);
     if (cache.get(mi)?.key === key) return cache.get(mi).result;
     const before = currentReading(xmlText, extracted, mi), diff = changesOf(before, reads[mi], bad);
     const lines = describeDiff(diff, { timeSig: m.timeSig, staffCount: extracted.staffCount });
     if (!diff.length && [...pairs(m, reads[mi])].some(([n, h]) => !n.rest && (n.shift || 0) !== h.shift)) lines.push(tr('Die 8va reicht anders weit'));
+    // Ein übersehener oder zu viel gelesener Bindebogen allein ist auch ein Unterschied
+    const label = (n) => noteLabel({ alter: 0, ...m.notes.find((o) => !o.rest && placeOf(o) === placeOf(n)), ...n });
+    for (const { a } of bows?.extra || []) lines.push(tr`Zeile ${a.staff + 1}: Bindebogen ab ${label(a)} steht nicht im Druck`);
+    for (const { a } of bows?.missing || []) lines.push(tr`Zeile ${a.staff + 1}: Bindebogen ab ${label(a)} fehlt`);
     const result = { same: !lines.length, lines, diff, before };
     cache.set(mi, { key, result });
     return result;
@@ -80,7 +114,7 @@ export function applyPrintReadings(xmlText, reads, measures, placed) {
       extracted = extractNotes(xml);
     }
   }
-  return { xml: setMarks(xml, extracted, reads, placed), changed };
+  return { xml: applySlurs(setMarks(xml, extracted, reads, placed), reads, measures), changed };
 }
 
 function setMarks(xmlText, extracted, reads, placed) {
