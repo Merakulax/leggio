@@ -3,8 +3,9 @@
 
 import {
   loadSettings, saveSettings, hashBytes, loadAnnotationDoc, saveAnnotationDoc, deleteAnnotationDoc,
-  normalizeDoc, downloadJSON,
+  normalizeDoc, downloadJSON, storedAnnotationDoc, annotatedHashes,
 } from './annot/storage.js';
+import { createBackup } from './annot/backup.js';
 import { AnnotationManager } from './annot/annotations.js';
 import { InkLayer } from './annot/inklayer.js';
 import { INK_COLORS, INK_SIZES } from './annot/ink.js';
@@ -140,7 +141,24 @@ function saveNow() {
   if (!S.doc) return;
   if (tablet) { tablet.docChanged(); return; }
   saveAnnotationDoc(S.doc);
+  backup?.soon(S.doc.file.hash);
   host?.docChanged();
+}
+/** S.doc gehört erst nach dem Laden zur Ansicht. */
+const shownDoc = () => (S.view && S.doc && S.doc.file.hash === (S.files.pdf || S.files.xml)?.hash ? S.doc : null);
+let backupFailed = false;
+const backup = TABLET ? null : createBackup({
+  load: storedAnnotationDoc, save: saveAnnotationDoc, hashes: annotatedHashes, normalize: normalizeDoc, current: shownDoc,
+  changed: (c) => { onDocChanged(c); host?.docChanged(); },
+  failed: (e) => {
+    console.warn('Sicherung:', e);
+    if (!backupFailed) toast(tr`Deine Eintragungen ließen sich nicht im Noten-Ordner sichern, nur im Browser: ${said(e)}`, { error: true, ms: 7000 });
+    backupFailed = true; // einmal reicht, versucht wird es bei jedem Speichern wieder
+  },
+});
+/** Vor dem Laden: Stand im Noten-Ordner holen, falls er hier fehlt oder woanders weitergeschrieben wurde. */
+async function fetchBackup(hash) {
+  if (await backup?.sync(hash) === 'restored' && annotCount(hash)) toast(tr('Deine Eintragungen sind aus dem Noten-Ordner zurück.'));
 }
 function flushSave() {
   if (!saveTimer) return;
@@ -276,6 +294,8 @@ async function loadScore({ pdf, xml, xmlKeep = false, pageMapDefault = null, dem
       pult.sync(); // Platz und Tasten stehen, bevor die Seiten gezeichnet werden
       await view.load(pdf.bytes);
       if (token !== S.pending) return;
+      if (!remote) await fetchBackup(pdfFile.hash);
+      if (token !== S.pending) return;
       S.doc = remote ? normalizeDoc(remote, pdfFile) : loadAnnotationDoc(pdfFile.hash, pdfFile.name);
       // In der Werkstatt erkannte und geprüfte Noten zu genau dieser PDF? Dann gleich verbinden.
       if (!remote && !score && omrStore?.getEntry) {
@@ -309,6 +329,8 @@ async function loadScore({ pdf, xml, xmlKeep = false, pageMapDefault = null, dem
       S.view = view; S.kind = 'xml';
       body.dataset.view = 'xml';
       pult.sync();
+      if (!remote) await fetchBackup(xmlFile.hash);
+      if (token !== S.pending) return;
       S.doc = remote ? normalizeDoc(remote, xmlFile) : loadAnnotationDoc(xmlFile.hash, xmlFile.name);
       await view.load(xmlText, xml?.name?.replace(/\.[^.]+$/, ''));
       if (token !== S.pending) return;
@@ -434,13 +456,14 @@ const annotCount = (hash) => loadAnnotationDoc(hash).items.length;
 async function forgetPiece(hash) {
   await omrStore?.deleteEntry(hash);
   deleteAnnotationDoc(hash);
+  await backup.forget(hash);
   localStorage.removeItem(`leggio.ws.switches.${hash}`);
   libMod.forgetRecent(hash);
 }
 const shelf = TABLET || !libMod ? null : createShelf({
   host: $('#library'), box: $('#shelfHead'), scroll: $('#empty'), nav: $('#shelfNav'), navHome: $('#shelfNavHome'), search: $('#shelfSearch'),
   maps: $('#shelfMaps'), info: $('#shelfInfo'), bin: $('#btnBin'), binCount: $('#binCount'),
-}, { open: openPiece, read: (p) => { location.href = studioUrl(p); }, store: omrStore, written: annotCount, forget: forgetPiece, toast });
+}, { open: openPiece, read: (p) => { location.href = studioUrl(p); }, store: omrStore, written: async (hash) => { await backup.sync(hash); return annotCount(hash); }, forget: forgetPiece, toast });
 function refreshLibrary() {
   if (S.kind !== 'empty') return;
   const songs = TABLET ? [] : loadSongs().slice(0, 3);
@@ -2453,6 +2476,7 @@ if (!TABLET) navigator.mediaDevices?.addEventListener?.('devicechange', () => re
 }
 
 refreshLibrary();
+backup?.syncAll();
 window.addEventListener('focus', refreshLibrary);
 // Noten-Ordner in den Einstellungen (nur mit Node-Server)
 if (!TABLET) fetch('/api/status', { headers: { 'X-Leggio': '1' } }).then((r) => (r.ok ? r.json() : null)).then((st) => {
@@ -2461,7 +2485,7 @@ if (!TABLET) fetch('/api/status', { headers: { 'X-Leggio': '1' } }).then((r) => 
   $('#inpLibDir').value = st.library.dir;
 }).catch(() => { $('#libSettings').hidden = true; });
 $('#btnLibDir').onclick = async () => {
-  try { await libMod.setLibraryDir($('#inpLibDir').value); toast(tr('Noten-Ordner gespeichert.')); refreshLibrary(); }
+  try { await libMod.setLibraryDir($('#inpLibDir').value); toast(tr('Noten-Ordner gespeichert.')); refreshLibrary(); backup.reset(); backup.syncAll(); }
   catch (e) { toast(said(e), { error: true }); }
 }; // neue Dateien im Ordner nach Rückkehr ins Fenster zeigen
 
@@ -2477,13 +2501,12 @@ function onDocChanged({ items, fields }) {
   if (TABLET && fields.includes('layout')) resolveLayout(S.pending, null);
   if (TABLET && (fields.includes('pageMap') || fields.includes('pageMapAuto'))) { rebuildTurner(true); updateStatus(); }
   // Auf dem Laptop sofort speichern: das Tablet hält die Änderung schon für angekommen
-  if (!TABLET) saveAnnotationDoc(S.doc);
+  if (!TABLET) { saveAnnotationDoc(S.doc); backup.soon(S.doc.file.hash); }
 }
 
 function startHost() {
   host = createHost({
-    // S.doc gehört erst nach dem Laden zur Ansicht – vorher ist nichts anzumelden
-    getPiece: () => (S.view && S.doc && S.doc.file.hash === (S.files.pdf || S.files.xml)?.hash ? {
+    getPiece: () => (shownDoc() ? {
       kind: S.kind, title: S.score?.title || '', files: S.files, doc: S.doc, xmlText: S.xmlText, pdf: () => S.view.doc.getData(),
     } : null),
     getState: () => {

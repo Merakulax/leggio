@@ -71,6 +71,8 @@ Regal, am besten mit Kopien von Noten:
 - Drei Punkte am Stück: umbenennen, in eine neue Mappe legen, „Im Ordner zeigen“. Der Explorer soll die Datei
   markieren (auf echtem Windows noch ungetestet), Fingersätze und Noten sollen am Stück bleiben.
 - Löschen: Kommt immer erst die Rückfrage? Danach im Papierkorb „Zurück ins Regal“.
+- Fingersätze eintragen, zwei Sekunden warten, dann dasselbe Stück aus dem Noten-Ordner in einem anderen Browser
+  (Edge statt Firefox) öffnen: Sie sollen auch dort stehen, mit dem Hinweis, dass sie aus dem Noten-Ordner kommen.
 - Eine PDF umbenennen oder löschen, während sie in einem anderen Programm offen ist: Es soll eine Meldung kommen und
   nichts verloren gehen.
 
