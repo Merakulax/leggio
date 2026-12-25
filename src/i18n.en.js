@@ -566,7 +566,7 @@ export const EN = {
   'oben links im Pult': 'top left of the panel',
   'schließen startseite anderes stück': 'close home library another piece',
   'Haupttaste, wenn nur das Bild da ist': 'main key when there is only the picture',
-  'erkennen omr audiveris homr': 'read scan import omr audiveris homr',
+  'erkennen omr audiveris homr teil auszug band album einzelnes stück': 'read scan import omr audiveris homr part excerpt book album single piece',
   'Prüfen und verbessern': 'Check and improve',
   'Pult: Prüfen': 'panel: Check',
   'korrigieren fehler claude takte nachbessern': 'correct fix errors claude bars',
