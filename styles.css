@@ -697,6 +697,16 @@ body.tablet.offline .tablet-wait { display: none; }
 .chip-dot { position: absolute; right: 6px; top: 8px; width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid var(--muted); background: var(--bg); }
 .chip[data-on="true"] { color: var(--text); }
 .chip[data-on="true"] .chip-dot { border-color: var(--light); background: var(--light); }
+@media (max-aspect-ratio: 1/1) { #awakeChip .chip-dot { top: 14px; } }
+/* Sonne: hält Leggio den Bildschirm an? Quer rechts neben dem Zustand, hochkant neben dem Tempo */
+.p-now { position: relative; }
+@media (min-aspect-ratio: 1/1) {
+  #awakeChip:not([hidden]) { position: absolute; right: 0; bottom: 0; min-height: 0; height: 40px; }
+  .p-now:has(> #awakeChip:not([hidden])) .p-state { min-height: 42px; padding-right: 36px; }
+}
+.chip.alarm { color: var(--bad); }
+.chip.alarm .chip-dot { border-color: var(--bad); background: var(--bad); }
+.tab-count.bad { color: var(--bad); }
 
 /* ---------- Durchgang, Meldungen, Laden, Hineinziehen ---------- */
 .pass-menu { position: fixed; z-index: 45; max-width: calc(100vw - 16px); padding: 6px; background: var(--bg); border-radius: 4px 4px 8px 8px; box-shadow: 0 0 0 1px var(--line); }

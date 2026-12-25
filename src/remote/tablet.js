@@ -11,6 +11,9 @@ import { said, tr } from '../i18n.js';
 /** Hat der Server diese Seite fürs Tablet ausgeliefert (tools/tablet.mjs)? */
 export const isTablet = () => document.querySelector('meta[name="leggio-role"]')?.content === 'tablet';
 
+/** So lange bleibt der Bildschirm an, wenn weder jemand tippt noch der Laptop zuhört; sonst leert ein vergessenes Tablet seinen Akku. */
+export const REST_MS = 30 * 60e3;
+
 const boxKey = (hash) => `leggio.outbox.v1.${hash}`;
 
 /**
@@ -19,13 +22,14 @@ const boxKey = (hash) => `leggio.outbox.v1.${hash}`;
  * @param {() => void} app.closePiece
  * @param {() => object|null} app.getDoc
  * @param {(changed:object) => void} app.onDocChanged
- * @param {(state:object, jumped:boolean) => void} app.onState
+ * @param {(state:object, jumped:boolean, late:boolean) => void} app.onState  late: erste Meldung nach einer Pause (Bildschirm war aus, WLAN weg)
  * @param {(connected:boolean) => void} app.onConnection
  * @param {(msg:string, o?:object) => void} app.toast
  */
 export function createTablet(app) {
   const sync = new DocSync(randomId(), TABLET_FIELDS);
   let piece = null, ready = false, jump = null, connected = false, lastState = null;
+  let late = false, busyAt = Date.now();
 
   const link = new Link({
     streamUrl: '/tablet/stream', sendUrl: '/tablet/msg',
@@ -39,6 +43,7 @@ export function createTablet(app) {
   function setConnected(on) {
     if (connected === on) return;
     connected = on;
+    if (!on) late = true;
     app.onConnection(on);
   }
 
@@ -121,11 +126,19 @@ export function createTablet(app) {
     if (!ready) return;
     const jumped = jump !== null ? m.jump !== jump : !!m.st;
     jump = m.jump;
-    keepAwake(true);
-    app.onState(m, jumped);
+    if (m.listening) stayOn();
+    const wasLate = late;
+    late = false;
+    app.onState(m, jumped, wasLate);
   }
 
-  keepAwake(true);
+  function stayOn() { busyAt = Date.now(); keepAwake(true); }
+  const onShow = () => { if (document.visibilityState === 'visible') { late = true; stayOn(); } };
+  const restTimer = setInterval(() => { if (Date.now() - busyAt > REST_MS) keepAwake(false); }, 60e3);
+  document.addEventListener('visibilitychange', onShow);
+  for (const type of ['pointerdown', 'keydown']) document.addEventListener(type, stayOn, { passive: true, capture: true });
+
+  stayOn();
   link.open();
 
   return {
@@ -144,7 +157,11 @@ export function createTablet(app) {
     follow(m) { return !!piece && connected && link.send({ t: 'follow', piece: piece.id, ...m }); },
     /** Welche Takte hier gerade zu sehen sind; der Laptop sucht dort zuerst. */
     view(range, byHand) { if (piece && connected) link.send({ t: 'view', piece: piece.id, range, byHand }); },
-    close() { link.close(); keepAwake(false); },
+    close() {
+      link.close(); clearInterval(restTimer); keepAwake(false);
+      document.removeEventListener('visibilitychange', onShow);
+      for (const type of ['pointerdown', 'keydown']) document.removeEventListener(type, stayOn, { capture: true });
+    },
     get debug() { return { piece, ready, connected, outbox: sync.outbox.length }; },
   };
 }
