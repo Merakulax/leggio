@@ -39,6 +39,7 @@ export const ORTE = [
   ]],
   ['Noten', [
     ['Datei öffnen', 'Regal, oder ins Fenster ziehen', 'O', 'open', 'host', 'pdf musicxml midi laden'],
+    ['Liedtext mit Akkorden einfügen', 'Regal, oben: „Liedtext mit Akkorden“', 'Strg+V', 'chords', 'host', 'akkorde songtext lied chords tabs transponieren kapo kapodaster mitlaufen kopieren gitarre'],
     ['Stück suchen', 'Regal, Suchfeld', '', 'search', 'host', 'finden titel liste sortieren'],
     ['Umbenennen, in eine Mappe legen', 'Regal, drei Punkte am Stück', '', '', 'host', 'ordnen ordner verschieben titel name'],
     ['Stück löschen oder zurückholen', 'Regal, drei Punkte am Stück, Papierkorb', '', '', 'host', 'entfernen weg wiederherstellen'],

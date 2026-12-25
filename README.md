@@ -64,6 +64,7 @@ und Verfolgung bleiben am Laptop. Braucht Node.js und dasselbe WLAN. Details: [d
 | Blatt hell / sepia / dunkel, das Pult tritt beim Spielen zurück | ✅ |
 | **MIDI-Dateien** (.mid) laden: werden in MusicXML umgewandelt (Tonart geschätzt, 16tel-Raster) | ✅ |
 | **Noten einlesen** (`einlesen.html`, früher „Werkstatt“): PDF → MusicXML per Audiveris, Scans per homr, durchsichtiges Overlay über der PDF-Seite, Pixel-Abgleich, optional Prüfung durch Claude (eigener API-Key), Korrektur per Tastatur | ✅ gebaut, Audiveris und Claude-API live ungetestet, siehe [docs/WERKSTATT.md](docs/WERKSTATT.md) |
+| **Liedtext mit Akkorden** (`akkorde.html`): kopierte Songseite einfügen, aufräumen, transponieren, mitlaufen, einfache Begleitung; unklare Zeilen auf Wunsch per Claude (eigener API-Key) | ✅ erste Fassung, Claude-Weg nur mit nachgestellter Antwort getestet |
 | **Tablet im Heimnetz**: gleiche Noten, eigene Ansicht, Zuhören / „Hier bin ich“ / Annotationen / Tempo auch vom Tablet | ✅ gebaut, auf echtem Tablet ungetestet |
 | Taktweises Weiterschieben statt Seitenblättern | ❌ später (Logik `lineTurnTarget` ist vorbereitet) |
 
