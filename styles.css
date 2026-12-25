@@ -200,7 +200,7 @@ body:is([data-follow="lost"], [data-follow="offline"]) :is(#stateText, #nowState
 .deck { display: none; flex: none; flex-direction: column; gap: 2px; }
 body[data-deck="home"] .deck[data-for="home"], body[data-deck="listen"] .deck[data-for="listen"], body[data-deck="write"] .deck[data-for="write"],
 body[data-deck="jump"] .deck[data-for="jump"], body[data-deck="tempo"] .deck[data-for="tempo"], body[data-deck="view"] .deck[data-for="view"],
-body[data-deck="here"] .deck[data-for="here"], body[data-deck="range"] .deck[data-for="range"] { display: flex; }
+body[data-deck="chords"] .deck[data-for="chords"], body[data-deck="here"] .deck[data-for="here"], body[data-deck="range"] .deck[data-for="range"] { display: flex; }
 .back { padding: 4px 4px; font-weight: 600; gap: 6px; }
 .big { display: block; width: 100%; padding: 2px 0 8px; border: 0; background: transparent; text-align: center; font: 400 44px/1.1 var(--serif); font-variant-numeric: lining-nums; }
 .pad .key { font-size: 19px; }
@@ -208,6 +208,8 @@ body[data-deck="here"] .deck[data-for="here"], body[data-deck="range"] .deck[dat
 .units .key { font: 400 24px/28px var(--signs); }
 .steps .key { font-size: 18px; }
 .deck[data-for="view"] { gap: 8px; }
+.deck[data-for="chords"] { gap: 6px; }
+#btnHarmony small { margin-left: auto; color: var(--muted); }
 .slower .cell { background: transparent; color: var(--muted); font-size: 14px; }
 
 /* Eintragen */
@@ -341,6 +343,12 @@ body.listening .meter { display: block; }
   .deck .back { flex: none; padding: 4px 12px 4px 4px; white-space: nowrap; }
   .step { flex: none; grid-template-columns: 46px 66px 46px; }
   .big { flex: none; width: 96px; padding: 0; align-self: center; font-size: 34px; }
+  .deck[data-for="chords"] { overflow-x: auto; scrollbar-width: none; }
+  .deck[data-for="chords"] > * { flex: none; }
+  .deck[data-for="chords"] .g3 { width: 190px; }
+  .deck[data-for="chords"] .g2 { width: 110px; }
+  #chordFrom { width: 170px !important; }
+  #chordsSay { width: 190px; font-size: 13px; line-height: 1.25; }
   .p-pages { grid-area: pages; margin: 0 0 0 6px; grid-template-columns: 48px auto 48px; justify-content: end; }
   .p-pages .cell { padding: 0 10px; background: transparent; }
   body[data-deck="write"] .p-pages { grid-template-columns: 44px 44px; }
@@ -460,6 +468,30 @@ body.no-highlight .hl-layer { display: none; }
 .hl-pdf-beat { bottom: 0; height: 22%; opacity: 0.6; }
 .hl-layer.uncertain :is(.hl-measure, .hl-pdf) { background: transparent; box-shadow: inset 0 -2px 0 color-mix(in srgb, var(--hl-border) 55%, transparent); }
 .hl-layer.uncertain :is(.hl-beat, .hl-pdf-beat) { opacity: 0.15; }
+
+/* Akkordnamen (src/view/chordband.js); die Griffkarte dazu steht in griffkarte.css */
+.grip-card .say { margin: 0; padding: 0; }
+.chord-layer { position: absolute; inset: 0; pointer-events: none; font-family: var(--font); }
+.chord { position: absolute; padding: 0; border: 0; background: none; color: var(--annot); font: 600 1em/1.2 var(--font); white-space: nowrap; border-radius: 3px; cursor: pointer; pointer-events: auto; text-shadow: 0 0 2px var(--paper), 0 0 3px var(--paper), 0 0 4px var(--paper); }
+.chord::after { content: ""; position: absolute; inset: -9px -5px; }
+body:not([data-annot-mode="none"]) .chord { pointer-events: none; }
+@media (hover: hover) { .chord:hover { background: color-mix(in srgb, var(--annot) 14%, var(--paper)); } }
+.chord:focus-visible { outline: 2px solid var(--hl-border); outline-offset: 2px; }
+.chord.unsure { text-decoration: underline dotted 1.5px; text-underline-offset: 3px; opacity: 0.72; }
+.chord.goes-on { opacity: 0.55; font-weight: 500; }
+.chord.tight::after { inset: -4px auto -4px -2px; width: 12px; }
+.chord.on { z-index: 2; background: var(--light); color: var(--deep); text-shadow: none; text-decoration: none; opacity: 1; box-shadow: 0 0 0 3px var(--light); }
+.chord-band { position: absolute; height: 2px; border-radius: 1px; background: color-mix(in srgb, var(--annot) 40%, var(--paper)); }
+.chord-band::after { content: ""; position: absolute; right: 0; bottom: 0; width: 2px; height: 7px; background: inherit; }
+.chord-band.on { height: 3px; background: var(--light-2); }
+.chord-span { display: none; position: absolute; }
+.chord-span.on { display: block; background: rgba(242, 181, 75, 0.2); }
+.chord-span.also { display: block; background: rgba(242, 181, 75, 0.09); }
+:is(.tick .chord, .chord.tight):not(.on, :hover) { color: transparent; text-shadow: none; text-decoration: none; }
+:is(.tick .chord, .chord.tight):not(.on, :hover)::before { content: ""; position: absolute; left: 0; top: 8%; width: 3px; height: 84%; border-radius: 2px; background: var(--annot); }
+:is(.tick .chord, .chord.tight):hover:not(.on) { z-index: 1; background: var(--paper); box-shadow: 0 0 0 3px var(--paper); }
+.chord-layer:not(.tick) .chord.tight:not(.on, :hover)::before { top: 84%; height: 44%; } /* unter dem Namen davor */
+.tick .chord.goes-on { display: none; }
 
 /* Übebereich: alles davor und danach tritt zurück */
 .range-layer { position: absolute; inset: 0; pointer-events: none; }

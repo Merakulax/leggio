@@ -96,7 +96,8 @@ export function shiftFor(key, semitones) {
 }
 
 const SIGN = { 1: '♯', '-1': '♭', 2: '𝄪', '-2': '𝄫' };
-function noteName({ step, alter }, german) {
+/** Ein Ton, wie er auf dem Blatt heißt: B♭, oder B und H mit german. */
+export function noteName({ step, alter }, german = false) {
   if (german && step === 'B' && alter === 0) return 'H';
   if (german && step === 'B' && alter === -1) return 'B';
   return step + (SIGN[alter] || '');
@@ -134,6 +135,32 @@ export function voicing(chord) {
   if (!tones.length) return [];
   return [36 + pitchClass(chord.bass || chord.root), ...tones.map((p) => (p < 7 ? 60 : 48) + p).sort((a, b) => a - b)];
 }
+
+/**
+ * Griff mit beiden Händen: Bass links, der Akkord rechts um das eingestrichene c in der gewünschten Umkehrung.
+ * @param {number} [turn]  0 = Grundstellung, 1 = erste Umkehrung …
+ * @returns {{midi:number, role:string}[]}  Bass zuerst, dann aufsteigend
+ */
+export function gripOf(chord, turn = 0) {
+  const notes = chordNotes(chord), tones = notes.filter((n) => n.role !== 'bass');
+  if (!tones.length) return [];
+  const low = notes.find((n) => n.pc === pitchClass(chord.bass || chord.root));
+  const out = [{ midi: low.pc + (low.pc < 4 ? 48 : 36), role: low.role }];
+  // aufsteigend nach dem Klang, damit die None neben dem Grundton liegt statt eine Oktave darüber
+  const order = tones.map((t) => ({ ...t, up: mod(t.pc - tones[0].pc, 12) })).sort((a, b) => a.up - b.up);
+  let last = -1;
+  order.forEach((_, i) => {
+    const t = order[(i + turn) % order.length];
+    let midi = 60 + t.pc;
+    if (!i && midi > 66) midi -= 12;
+    if (i) { midi = t.pc; while (midi <= last) midi += 12; }
+    out.push({ midi, role: t.role });
+    last = midi;
+  });
+  return out;
+}
+/** So viele Umkehrungen hat der Akkord (mit der Grundstellung). */
+export const turnsOf = (chord) => new Set(chordTones(chord)).size;
 
 /**
  * Tonart aus den Akkorden: leitereigene zählen, der erste und der letzte besonders.
