@@ -299,14 +299,14 @@ function voicesOf(events, tuplets, end) {
 
 /**
  * @param {ReturnType<import('./notes.js').extractNotes>} extracted  für Taktart, Tonart und Schlüssel am Anfang
- * @returns {Array<null|{reading:object|null, cost:number, problems:string[], heads:number}>} problems: Kennungen wie 'onsets' (Zählzeiten gehen nicht auf); je Takt; null = kein Kasten oder keine Zeichen
+ * @returns {Array<null|{reading:object|null, cost:number, problems:string[], heads:number, slurs:Array|null}>} slurs: Bindebögen, die in diesem Takt anfangen, [{a, b}] mit {mi, staff, onset, step, octave, grace}; null: nicht sicher; problems: Kennungen wie 'onsets' (Zählzeiten gehen nicht auf); je Takt; null = kein Kasten oder keine Zeichen
  */
 export function readPrint(extracted, pages, placed, glyphs) {
   const all = glyphs.flatMap((g) => g || []).filter((g) => g.type === 'head');
   const out = extracted.measures.map(() => null);
   if (all.length < 4 || !glyphs.some((g) => g?.some((m) => m.type === 'line'))) return out;
   const headSize = median(all.map((g) => g.size));
-  const sorted = pages.map((p, i) => bySystem(p, glyphs[i] || []));
+  const sorted = pages.map((p, i) => bySystem(p, onceDrawn(glyphs[i] || [])));
   const headWidth = headWidthOf(sorted, pages);
   const clefs = pages.map((p, i) => p.systems.map((sys, k) => clefsOf(p, sys, sorted[i][k])));
   const notes = []; // alle gelesenen Noten in Reihenfolge, für Haltebögen
@@ -356,7 +356,7 @@ export function readPrint(extracted, pages, placed, glyphs) {
     for (const e of c.main) for (const h of e.heads) { h.chord = e; h.mi = pm.measureIndex; notes.push(h); }
   }
 
-  ties(drafts, sorted);
+  const slurs = slursFrom(drafts, sorted, ties(drafts, sorted));
 
   for (const [mi, d] of drafts) {
     const { pm, c, t, sol, full, events, total, problems } = d;
@@ -380,7 +380,7 @@ export function readPrint(extracted, pages, placed, glyphs) {
     const written = staves.reduce((a, x) => a + x.voices.reduce((b, v) => b + (v || []).filter((n) => n.pitch !== 'rest').length, 0), 0);
     const want = new Set(c.chords.flatMap((k) => k.heads)).size;
     if (written < want) problems.push('heads');
-    out[mi] = { reading: problems.includes('gap') ? null : { staves }, cost: sol.cost, problems, heads: c.heads.length, end: sol.end, total, marks: events.filter((e) => !e.rest).flatMap((e) => e.heads.map((h) => ({ staff: h.staff, onset: e.t, step: h.step, octave: h.octave, shift: h.shift, x: h.x, s: d.s }))),
+    out[mi] = { reading: problems.includes('gap') ? null : { staves }, cost: sol.cost, problems, slurs: slurs.get(mi) || null, heads: c.heads.length, end: sol.end, total, marks: events.filter((e) => !e.rest).flatMap((e) => e.heads.map((h) => ({ staff: h.staff, onset: e.t, step: h.step, octave: h.octave, shift: h.shift, x: h.x, s: d.s }))),
       graces: c.grace.flatMap((g) => g.heads.map((h) => ({ staff: h.staff, step: h.step, octave: h.octave, shift: h.shift, x: h.x, s: d.s }))).sort((a, b) => a.x - b.x),
       rests: events.filter((e) => e.rest).map((e) => ({ staff: e.staff, onset: e.t, x: e.x, s: d.s })) };
   }
@@ -388,6 +388,16 @@ export function readPrint(extracted, pages, placed, glyphs) {
 }
 
 const name = (h) => `${h.step}${ACC[h.alter]}${h.octave}`;
+
+/** Manche Programme zeichnen jeden Bogen zweimal übereinander; er zählt nur einmal. */
+function onceDrawn(marks) {
+  const seen = new Set();
+  return marks.filter((g) => {
+    if (g.type !== 'curve') return true;
+    const key = [g.x, g.y, g.x1, g.y1].map((v) => v.toFixed(1)).join('|');
+    return !seen.has(key) && seen.add(key);
+  });
+}
 
 /** Haltebögen: ein Bogen von einem Kopf zum nächsten Kopf derselben Tonhöhe. Über Zeilen- und Seitenwechsel sind es zwei Bögen. */
 function ties(drafts, sorted) {
@@ -398,24 +408,39 @@ function ties(drafts, sorted) {
     const { pm, s, sys } = drafts.get(mi), marks = sorted[pm.page - 1][pm.system];
     const next = drafts.get(mi + 1), same = next && next.pm.page === pm.page && next.pm.system === pm.system;
     const left = headsOf(mi), pool = same ? [...left, ...headsOf(mi + 1)] : left;
-    for (const k of marks) {
-      if (k.type !== 'curve' || seen.has(k)) continue;
-      const flat = Math.abs(k.y1 - k.y) < 0.6 * s;
-      if (!flat) continue;
-      const from = (o) => Math.abs(k.y - o.h.y) < 1.4 * s && k.x > o.h.x - 0.6 * s && k.x < o.h.right + 1.6 * s;
-      const to = (o) => Math.abs(k.y1 - o.h.y) < 1.4 * s && k.x1 < o.h.x + 0.6 * s && k.x1 > o.h.left - 1.6 * s;
-      const a = left.filter(from), b = pool.filter(to);
-      const start = (c, o) => o.c.t + (o.h.mi - mi) * 1000;
-      let best = null;
-      for (const p of a) for (const q of b) {
+    const flat = marks.filter((k) => k.type === 'curve' && !seen.has(k) && Math.abs(k.y1 - k.y) < 0.6 * s).sort((a, b) => a.x - b.x || a.y - b.y);
+    const from = (k) => (o) => Math.abs(k.y - o.h.y) < 1.4 * s && k.x > o.h.x - 0.6 * s && k.x < o.h.right + 1.6 * s;
+    const to = (k) => (o) => Math.abs(k.y1 - o.h.y) < 1.4 * s && k.x1 < o.h.x + 0.6 * s && k.x1 > o.h.left - 1.6 * s;
+    /** Mögliche Notenpaare für einen Bogen mit ihren Kosten. */
+    const options = (k) => {
+      const list = [], b = pool.filter(to(k));
+      for (const p of left.filter(from(k))) for (const q of b) {
         if (p.c === q.c || Math.abs(p.h.y - q.h.y) > 0.2 * s || p.h.staff !== q.h.staff || p.h.tieOut || q.h.tieIn) continue;
         const gap = q.h.mi === mi ? q.c.t - (p.c.t + p.c.q) : q.c.t + (drafts.get(mi).sol.end - (p.c.t + p.c.q));
-        if (Math.abs(gap) > EPS || start(p.c, q) <= p.c.t) continue;
+        if (Math.abs(gap) > EPS || q.c.t + (q.h.mi - mi) * 1000 <= p.c.t) continue;
         const side = k.up ? p.h.y - k.y : k.y - p.h.y; // Bogen oben: Enden über dem Kopf
-        const cost = Math.abs(side - 0.5 * s) + 0.3 * (Math.abs(k.x - p.h.right) + Math.abs(k.x1 - q.h.left));
-        if (!best || cost < best.cost) best = { cost, p, q };
+        list.push({ k, p, q, cost: Math.abs(side - 0.5 * s) + 0.3 * (Math.abs(k.x - p.h.right) + Math.abs(k.x1 - q.h.left)) });
       }
-      if (best) { best.p.h.tieOut = best.q.h; best.q.h.tieIn = best.p.h; seen.add(k); continue; }
+      return list.sort((x, y) => x.p.h.y - y.p.h.y);
+    };
+    // Bögen eines Akkords gemeinsam zuordnen: Von oben nach unten stehen sie in derselben Reihenfolge wie die Köpfe
+    for (let i = 0, n; i < flat.length; i = n) {
+      for (n = i + 1; n < flat.length && flat[n].x - flat[i].x < 0.1 * s && Math.abs(flat[n].x1 - flat[i].x1) < 0.1 * s;) n++;
+      const group = flat.slice(i, n).sort((a, b) => a.y - b.y);
+      let best = [{ cost: 0, y: -Infinity, picks: [] }]; // je unterstem vergebenem Kopf der günstigste Stand
+      for (const k of group) {
+        const now = new Map(), keep = (o) => { if (!(now.get(o.y)?.cost <= o.cost)) now.set(o.y, o); };
+        for (const o of best) {
+          keep({ ...o, cost: o.cost + 4 * s }); // ohne Paar
+          for (const x of options(k)) if (x.p.h.y > o.y + 0.2 * s) keep({ cost: o.cost + x.cost, y: x.p.h.y, picks: [...o.picks, x] });
+        }
+        best = [...now.values()];
+      }
+      for (const { k, p, q } of best.sort((a, b) => a.cost - b.cost)[0].picks) { p.h.tieOut = q.h; q.h.tieIn = p.h; seen.add(k); }
+    }
+    for (const k of flat) {
+      if (seen.has(k)) continue;
+      const a = left.filter(from(k)), b = pool.filter(to(k));
       // Bogen bis zum Zeilenende oder vom Zeilenanfang
       const end = !same && k.x1 > pm.box.x1 - 2.5 * s && a.length;
       const begin = k.x < pm.box.x0 + 40 * s && b.length && !a.length && !drafts.get(mi - 1)?.pm.box === false && (drafts.get(mi - 1)?.pm.system !== pm.system || drafts.get(mi - 1)?.pm.page !== pm.page);
@@ -430,8 +455,63 @@ function ties(drafts, sorted) {
       const cost = Math.abs(p.y - o.k.y) + Math.abs(q.y - i.k.y);
       if (!best || cost < best.cost) best = { cost, p, q };
     }
-    if (best) { best.p.tieOut = best.q; best.q.tieIn = best.p; i.used = true; break; }
+    if (best) { best.p.tieOut = best.q; best.q.tieIn = best.p; i.used = o.used = true; break; }
   }
+  // Manche Programme drucken nur die Hälfte am Zeilenende: dann zählt der gleiche Ton am Anfang des nächsten Takts
+  for (const o of outs) {
+    if (o.used) continue;
+    const { sol } = drafts.get(o.mi), last = new Set(headsOf(o.mi).filter(({ c }) => Math.abs(c.t + c.q - sol.end) < EPS).map(({ h }) => h));
+    const first = headsOf(o.mi + 1).filter(({ c }) => c.t < EPS).map(({ h }) => h);
+    let best = null;
+    for (const p of o.heads) for (const q of first) if (last.has(p) && !p.tieOut && !q.tieIn && p.step === q.step && p.octave === q.octave && p.staff === q.staff) {
+      const cost = Math.abs(p.y - o.k.y);
+      if (!best || cost < best.cost) best = { cost, p, q };
+    }
+    if (best) { best.p.tieOut = best.q; best.q.tieIn = best.p; o.used = true; }
+  }
+  for (const o of openEnds) if (!o.used) seen.delete(o.k);
   // Übergebundene Noten übernehmen das Vorzeichen der ersten, auch über den Taktstrich
   for (const mi of order) for (const { h } of headsOf(mi)) if (h.tieIn && !h.signed) h.alter = h.tieIn.alter;
+  return seen;
+}
+
+/**
+ * Bindebögen: was nach den Haltebögen an Bögen übrig ist und an zwei verschiedenen Tönen ansetzt. Über einen
+ * Zeilenwechsel gehören ein auslaufender und ein einlaufender Bogen zusammen.
+ * @param {Set} held Zeichen, die Haltebögen sind
+ * @returns {Map<number, Array|null>} je Takt; null, wenn dort ein Bogen steht, der sich nicht zuordnen lässt. Leer, wenn
+ *   die PDF gar keine lesbaren Bögen enthält: Dann sagt ihr Fehlen nichts.
+ */
+function slursFrom(drafts, sorted, held) {
+  const out = new Map();
+  if (!held.size) return out;
+  for (const mi of drafts.keys()) out.set(mi, []);
+  const outs = [], ins = [], fail = (list) => { for (const mi of list) if (out.has(mi)) out.set(mi, null); };
+  const add = (a, b) => { const list = out.get(a.mi); if (list) list.push({ a, b }); };
+  sorted.forEach((systems, pi) => systems.forEach((marks, si) => {
+    const bars = [...drafts].filter(([, d]) => d.pm.page === pi + 1 && d.pm.system === si).sort((p, q) => p[0] - q[0]);
+    if (!bars.length) return;
+    const { s } = bars[0][1], right = Math.max(...bars.map(([, d]) => d.pm.box.x1)), left = Math.min(...bars.map(([, d]) => d.pm.box.x0));
+    const heads = bars.flatMap(([mi, d]) => [
+      ...d.c.main.flatMap((c) => c.heads.map((h) => ({ h, x: (h.left + h.right) / 2, at: { mi, staff: h.staff, onset: c.t, step: h.step, octave: h.octave, grace: false } }))),
+      ...d.c.grace.flatMap((g) => { const next = d.c.main.filter((c) => c.x > g.x && c.heads.some((h) => h.staff === g.heads[0].staff)).sort((a, b) => a.x - b.x)[0]; return g.heads.map((h) => ({ h, x: h.x, at: { mi, staff: h.staff, onset: next?.t ?? d.sol.end, step: h.step, octave: h.octave, grace: true } })); }),
+    ]);
+    // Ende am Kopf oder, auf der Halsseite, bis eine Halslänge davon entfernt
+    const end = (x, y, up) => heads.map((o) => { const dy = up ? o.h.y - y : y - o.h.y; return { ...o, dy, d: Math.abs(o.x - x) + 0.5 * Math.abs(dy) }; }).filter((o) => Math.abs(o.x - x) < 1.4 * s && o.dy > -0.8 * s && o.dy < 5 * s).sort((a, b) => a.d - b.d)[0];
+    for (const k of marks) {
+      if (k.type !== 'curve' || held.has(k)) continue;
+      const a = end(k.x, k.y, k.up), b = end(k.x1, k.y1, k.up), over = bars.filter(([, d]) => k.x < d.pm.box.x1 && k.x1 > d.pm.box.x0).map(([mi]) => mi);
+      const same = a && b && a.at.step === b.at.step && a.at.octave === b.at.octave && a.at.staff === b.at.staff;
+      if (a && b && a.x < b.x - 0.5 * s && !same) add(a.at, b.at);
+      else if (a && !b && k.x1 > right - 2.5 * s) outs.push({ pi, si, at: a.at, over });
+      else if (b && !a && k.x < left + 12 * s) ins.push({ pi, si, at: b.at, over });
+      else fail(over);
+    }
+  }));
+  for (const o of outs) {
+    const last = o.si === sorted[o.pi].length - 1, i = ins.find((x) => !x.used && x.at.staff === o.at.staff && (last ? x.pi === o.pi + 1 && x.si === 0 : x.pi === o.pi && x.si === o.si + 1));
+    if (i) { i.used = true; add(o.at, i.at); } else fail(o.over);
+  }
+  for (const i of ins) if (!i.used) fail(i.over);
+  return out;
 }
