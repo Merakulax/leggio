@@ -70,7 +70,9 @@ export function gatherFacts({ reading, timeSig, fifths, pm, measure, img, marks 
   const heads = pm.notes.filter((n) => !n.rest), printed = marks.exact ? marks.printed : [...(pm.printed || []), ...marks.far].filter((h) => h.score >= 0.93 && marks.staves[h.staff] && !marks.beams.has(`${Math.round(h.x)}:${Math.round(h.y)}`));
   /** Aus den Zeichen der PDF: Sitzt die Note auf einem gedruckten Kopf? */
   const exactPos = (p) => {
-    const h = [...marks.printed, ...marks.hollow].filter((o) => o.staff === p.staff && Math.abs(o.y - p.y) < 0.3 * marks.s && Math.abs(o.x - p.x) < 1.2 * marks.s).sort((a, b) => Math.abs(a.x - p.x) - Math.abs(b.x - p.x))[0];
+    const near = (list, d) => list.filter((o) => o.staff === p.staff && Math.abs(o.y - p.y) < 0.3 * marks.s && Math.abs(o.x - p.x) < d * marks.s).sort((a, b) => Math.abs(a.x - p.x) - Math.abs(b.x - p.x))[0];
+    // Auch ein kleiner Kopf kann eine zählende Note sein (etwa „l.h.“ am normalen Balken), wenn er genau dort steht
+    const h = near([...marks.printed, ...marks.hollow], 1.2) || near(marks.small || [], 0.6);
     return h ? { x: h.x, y: h.y, check: 'ok' } : { x: p.x, y: p.y, check: 'nohead' };
   };
   const sign = (staff, x, y, others) => (marks.exact ? glyphSign(marks, x, y, marks.s) : signAt(img, marks.staves[staff], x, y, others));

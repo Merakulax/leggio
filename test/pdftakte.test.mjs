@@ -5,6 +5,8 @@ import { applyPrintReadings, comparePrintReadings } from '../src/omr/printapply.
 import { extractNotes } from '../src/omr/notes.js';
 import { currentReading } from '../src/omr/correct.js';
 import { readingToText, applyReading } from '../src/score/takt.js';
+import { gatherFacts } from '../src/omr/editfacts.js';
+import * as E from '../src/omr/readingedit.js';
 import { checkRhythm } from '../src/score/rhythmcheck.js';
 
 // Eine Zeile, ein Takt 4/4 im Violinschlüssel. Gedruckt: Viertel C5, zwei Achtel D5 E5 am Balken, Halbe F5 unter einer 8va.
@@ -26,6 +28,7 @@ const n = (step, octave, dur, type, x) => `<note${x ? ` default-x="${x}"` : ''}>
 const score = (body) => `<score-partwise><part-list><score-part id="P1"><part-name/></score-part></part-list><part id="P1"><measure number="1" width="500"><attributes><divisions>2</divisions><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>${body}</measure></part></score-partwise>`;
 // erkannt: Achtel als Viertel, 8va übersehen
 const XML = score(n('C', 5, 2, 'quarter', 94) + n('D', 5, 2, 'quarter', 194) + n('E', 5, 2, 'quarter', 254) + n('F', 5, 4, 'half', 334));
+const readingToTagged = (voice) => { const r = { staves: [{ staff: 1, voices: [voice] }] }; E.tag(r, [E.TREBLE]); return r; };
 const text = (xml) => readingToText(currentReading(xml, extractNotes(xml), 0));
 
 test('Takt aus der PDF: Notenwerte aus Balken und Hälsen, Oktave aus der 8va-Linie', () => {
@@ -157,4 +160,17 @@ test('Haltebogen über den Zeilenwechsel, auch wenn nur die Hälfte am Zeilenend
 test('Ohne lesbare Bögen in der PDF bleiben die Bindebögen der Partitur', () => {
   const reads = readPrint(extractNotes(TWO), twoPages, twoPlaced, twoBars());
   assert.deepEqual(bowsIn(applyPrintReadings(TWO, reads, [0, 1], twoPlaced).xml), ['0:0:0(0:0:1']);
+});
+
+test('Takt-Editor: eine zählende kleine Note gilt nicht als Note ohne Kopf', () => {
+  const s = 10, staves = [{ top: 100, bottom: 140, spacing: s }], small = { staff: 0, k: 4, x: 200, y: 120, small: true };
+  const r = readingToTagged([{ pitch: 'B4', duration: '16th', dots: 0, chord: false, grace: false, tuplet: 0, tie: 'none' }]);
+  const ex = extractNotes(score(n('B', 4, 1, 'eighth', 190))), note = ex.measures[0].notes[0];
+  const check = (x) => gatherFacts({
+    reading: r, timeSig: [4, 4], fifths: 0, measure: ex.measures[0], img: null,
+    pm: { box: placed[0].box, notes: [{ ...note, x, y: 120, staff: 0, check: 'ok' }] },
+    marks: { exact: true, s, staves, printed: [], hollow: [], small: [small], clefs: [], signs: [], dashes: [], far: [], beams: new Set() },
+  }).pos.get(r.staves[0].voices[0][0].u).check;
+  assert.equal(check(203), 'ok');
+  assert.equal(check(230), 'nohead');
 });
