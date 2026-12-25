@@ -2,7 +2,7 @@
 // Dateien laden → Ansicht (PDF | MusicXML) → NoteBus → ScoreFollower → PageTurner → Ansicht.
 
 import {
-  loadSettings, saveSettings, hashBytes, loadAnnotationDoc, saveAnnotationDoc,
+  loadSettings, saveSettings, hashBytes, loadAnnotationDoc, saveAnnotationDoc, deleteAnnotationDoc,
   normalizeDoc, downloadJSON,
 } from './annot/storage.js';
 import { AnnotationManager } from './annot/annotations.js';
@@ -422,10 +422,32 @@ async function openPiece(p, act) {
   } catch (e) { toast(tr`Konnte „${p.name}“ nicht öffnen: ${said(e)}`, { error: true }); }
 }
 const studioUrl = (p) => `einlesen.html?${p.path ? `lib=${encodeURIComponent(p.path)}` : `stueck=${p.stored}`}`;
+const annotCount = (hash) => loadAnnotationDoc(hash).items.length;
+/** Alles löschen, was Leggio zu einem Stück gespeichert hat. Dateien im Noten-Ordner bleiben, die gehören dem Menschen. */
+async function removePiece(p) {
+  const n = annotCount(p.hash);
+  const lost = [
+    p.stored && tr('die PDF im Browser (deine Datei auf der Festplatte bleibt)'),
+    p.saved && tr('die eingelesenen Noten mit allen Korrekturen'),
+    n && (n === 1 ? tr('1 Eintragung (Fingersatz, Notiz oder Zeichnung)') : tr`${n} Eintragungen (Fingersätze, Notizen, Zeichnungen)`),
+    tr('Tempo und Seitenanfänge'),
+  ].filter(Boolean);
+  const stays = p.path ? `\n\n${p.score ? tr`Im Noten-Ordner bleiben „${p.path}“ und „${p.score}“, das Stück steht also weiter im Regal, mit den Noten aus dieser MusicXML. Ganz weg ist es, wenn du beide Dateien dort löschst.` : tr`Im Noten-Ordner bleibt „${p.path}“, das Stück steht also weiter im Regal. Ganz weg ist es, wenn du die Datei dort löschst.`}` : '';
+  if (!confirm(tr`„${p.name}“ löschen? Verloren gehen:\n\n– ${lost.join('\n– ')}\n\nDas lässt sich nicht zurücknehmen.` + stays)) return;
+  try {
+    await omrStore?.deleteEntry(p.hash);
+    deleteAnnotationDoc(p.hash);
+    localStorage.removeItem(`leggio.ws.switches.${p.hash}`);
+    libMod.forgetRecent(p.hash);
+    toast(tr`„${p.name}“ gelöscht.`);
+  } catch (e) { toast(tr`„${p.name}“ ließ sich nicht löschen: ${said(e)}`, { error: true }); }
+  refreshLibrary();
+}
 function refreshLibrary() {
   if (TABLET || !libMod || S.kind !== 'empty') return;
   libMod.renderLibrary($('#library'), {
-    open: openPiece, read: (p) => { location.href = studioUrl(p); },
+    open: openPiece, read: (p) => { location.href = studioUrl(p); }, remove: removePiece,
+    removable: (p) => !!p.hash && !p.demo && (!!p.stored || p.saved || annotCount(p.hash) > 0),
     listStored: omrStore?.listEntries, getStored: omrStore?.getEntry, drop: $('#dropCard'), info: $('#shelfInfo'),
   }).catch((e) => console.warn(e));
 }

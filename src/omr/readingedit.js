@@ -130,6 +130,8 @@ export const removeNotes = (reading, sel, keepTime = false) => each(reading, (v)
   if (left.length) return [{ ...g, notes: left }];
   return keepTime && !g.grace ? [{ notes: [{ ...g.notes[0], pitch: 'rest', tie: 'none' }] }] : [];
 })));
+/** Pause nur als Füllung (steht nicht im Druck) oder sichtbar. */
+export const setHidden = (reading, sel, on) => each(reading, (v) => v.map((n) => (sel.has(n.u) && isRest(n) ? { ...n, hidden: on } : n)));
 /** Vorschlagsnote ↔ normale Note. */
 export const setGrace = (reading, sel, grace) => each(reading, (v) => { for (const g of groups(v)) if (!isRest(g.notes[0]) && g.notes.some((n) => sel.has(n.u))) for (const n of g.notes) Object.assign(n, { grace }, grace ? { tuplet: 0, dots: 0, tie: 'none' } : {}); });
 

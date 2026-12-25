@@ -26,8 +26,8 @@ const SHORT = marked({ whole: 'Ganze', half: 'Halbe', quarter: 'Viertel', eighth
 const FRAC = { whole: '1/1', half: '1/2', quarter: '1/4', eighth: '1/8', '16th': '1/16', '32nd': '1/32', '64th': '1/64' };
 const ACC = { '-2': '♭♭', '-1': '♭', 0: '♮', 1: '♯', 2: '×' };
 const FIRST = 6, MIN_RANK = 50; // so viele Vorschläge zeigt die Liste gleich; schwächer belegte erst auf Wunsch
-const valueText = (n) => { const d = tr(SHORT[n.duration]); return `${n.dots ? tr`${d} punktiert` : d}${n.grace ? `, ${tr('Vorschlag')}` : n.tuplet ? `, ${R.tupletName(n.tuplet)}` : ''}`; };
-const print = (n) => [n.pitch, n.duration, n.dots, n.grace, n.tuplet, n.tie, n.clef?.sign, n.clef?.octaveChange || 0].join('|');
+const valueText = (n) => { const d = tr(SHORT[n.duration]); return `${n.dots > 1 ? tr`${d} doppelt punktiert` : n.dots ? tr`${d} punktiert` : d}${n.grace ? `, ${tr('Vorschlag')}` : n.tuplet ? `, ${R.tupletName(n.tuplet)}` : ''}`; };
+const print = (n) => [n.pitch, n.duration, n.dots, n.grace, n.tuplet, n.tie, n.clef?.sign, n.clef?.octaveChange || 0, !!n.hidden].join('|');
 const plain = (r) => JSON.stringify(r.staves.map((s) => s.voices.map((v) => v.map((n) => `${print(n)}|${n.chord}`))));
 
 export function createEditor({ begin, render, onAccept, onNext, toast }) {
@@ -126,9 +126,10 @@ export function createEditor({ begin, render, onAccept, onNext, toast }) {
     down: () => change((r, s) => E.moveSteps(r, s, -1, ed.fifths)),
     octUp: () => change((r, s) => E.moveOctave(r, s, 1)),
     octDown: () => change((r, s) => E.moveOctave(r, s, -1)),
-    dot: () => { if (ed.insert) { ed.insert.dots = ed.insert.dots ? 0 : 1; if (ed.insert.value === 'auto') ed.insert.value = 'quarter'; tools(); } else { const on = chosen().every((x) => x.n.dots); change((r, s) => E.setValues(r, s, { dots: on ? 0 : 1 })); } },
+    dot: () => { if (ed.insert) { ed.insert.dots = ed.insert.dots ? 0 : 1; if (ed.insert.value === 'auto') ed.insert.value = 'quarter'; tools(); } else { const all = chosen(), d = all.length && all.every((x) => x.n.dots === all[0].n.dots) ? (all[0].n.dots + 1) % 3 : 1; change((r, s) => E.setValues(r, s, { dots: d })); } },
     tie: () => { const on = tones().every((x) => tied(x.n)); change((r, s) => E.setTies(r, s, !on)); },
-    rest: () => { if (tones().length) commit(E.removeNotes(ed.reading, whole(), true)); },
+    // Bei Pausen: im Druck sichtbar oder nur Füllung
+    rest: () => { if (tones().length) commit(E.removeNotes(ed.reading, whole(), true)); else change((r, s) => E.setHidden(r, s, !chosen().every((x) => x.n.hidden))); },
     delete: () => { if (!ed.sel.size) return; ed.caret = E.allNotes(ed.reading).findIndex((x) => ed.sel.has(x.n.u)) - 1; change((r, s) => E.removeNotes(r, s)); },
     multi: () => { ed.multi = !ed.multi; if (ed.multi) ed.insert = null; tools(); },
     insert: () => { ed.insert = ed.insert ? null : { value: 'auto', dots: 0, grace: false, rest: false }; if (ed.insert) { ed.multi = false; ed.sel = new Set(); } ghost(null); update(false); },
@@ -141,9 +142,11 @@ export function createEditor({ begin, render, onAccept, onNext, toast }) {
   }
   function readAs(how) {
     if (!ed.sel.size) return;
-    if (how === 'G' || how === 'F') change((r, s) => E.readWithClef(r, s, (n) => ({ ...(how === 'G' ? E.TREBLE : E.BASS), octaveChange: n.clef?.octaveChange || 0 }), ed.fifths));
-    else change((r, s) => E.setOttava(r, s, Math.sign(Number(how)), ed.fifths));
+    change((r, s) => E.readWithClef(r, s, (n) => ({ ...(how === 'G' ? E.TREBLE : E.BASS), octaveChange: n.clef?.octaveChange || 0 }), ed.fifths));
   }
+  const shifted = (n, by) => (n.clef?.octaveChange || 0) === by;
+  /** 8va (1) oder 8vb (−1) über die Auswahl; liegt die Linie schon dort, verschwindet sie. */
+  const ottava = (by) => { const on = tones().every((x) => shifted(x.n, by)); change((r, s) => E.setOttava(r, s, on ? 0 : by, ed.fifths)); };
   /** Auswahl in eine andere Stimme, als Vorschlag oder zurück. */
   const xOf = (u) => ed.now.ctx.pos.get(u)?.x;
   function voiceAct(what) {
@@ -355,7 +358,7 @@ export function createEditor({ begin, render, onAccept, onNext, toast }) {
         if (!p) continue;
         const fresh = old.get(n.u) !== print(n), on = !ed.preview && ed.sel.has(n.u);
         if (E.isRest(n)) {
-          out.push(`<rect class="rest${fresh ? ' new' : ''}" x="${p.x - 0.8 * s}" y="${p.y - 1.4 * s}" width="${1.6 * s}" height="${2.8 * s}" rx="${0.4 * s}"/>`);
+          out.push(`<rect class="rest${n.hidden ? ' unseen' : ''}${fresh ? ' new' : ''}" x="${p.x - 0.8 * s}" y="${p.y - 1.4 * s}" width="${1.6 * s}" height="${2.8 * s}" rx="${0.4 * s}"/>`);
           if (on) over.push(`<rect class="sel" x="${p.x - 1.1 * s}" y="${p.y - 1.7 * s}" width="${2.2 * s}" height="${3.4 * s}" rx="${0.5 * s}"/>`);
           continue;
         }
@@ -396,8 +399,8 @@ export function createEditor({ begin, render, onAccept, onNext, toast }) {
     const total = Math.max(want, ...v.ctx.voices.map((x) => x.sum)), pct = (q) => `${((100 * q) / total).toFixed(3)}%`, [beats, type] = ed.timeSig;
     const marks = Array.from({ length: beats }, (_, i) => `<span style="left:${pct((i * 4) / type)}">${i + 1}</span>`).join('');
     const cell = (g, cls, style) => {
-      const n = g[0], names = g.map((m) => R.name(m.pitch)).join(' '), c = [...cls, E.isRest(n) && 'rest', g.some((m) => old.get(m.u) !== print(m)) && 'new', !ed.preview && g.some((m) => ed.sel.has(m.u)) && 'on'].filter(Boolean).join(' ');
-      return `<button type="button" tabindex="-1" class="${c}" data-cell="${g.map((m) => m.u).join(' ')}" style="${style}" title="${esc(`${names}, ${valueText(n)}`)}">${esc(names)}<small>${FRAC[n.duration]}${n.dots ? '.' : ''}</small></button>`;
+      const n = g[0], names = g.map((m) => R.name(m.pitch)).join(' '), c = [...cls, E.isRest(n) && 'rest', n.hidden && 'unseen', g.some((m) => old.get(m.u) !== print(m)) && 'new', !ed.preview && g.some((m) => ed.sel.has(m.u)) && 'on'].filter(Boolean).join(' ');
+      return `<button type="button" tabindex="-1" class="${c}" data-cell="${g.map((m) => m.u).join(' ')}" style="${style}" title="${esc(`${names}, ${valueText(n)}${n.hidden ? `, ${tr('nicht gedruckt')}` : ''}`)}">${esc(names)}<small>${FRAC[n.duration]}${'.'.repeat(n.dots)}</small></button>`;
     };
     const row = (x, many) => {
       const cells = [], d = x.sum - want;
@@ -445,7 +448,7 @@ export function createEditor({ begin, render, onAccept, onNext, toast }) {
 
   function describe(x) {
     const n = x.n, on = onsets(ed.reading.staves.find((s) => s.staff === x.staff).voices[x.voice])[x.index];
-    return [R.name(n.pitch), valueText(n), tr`Zählzeit ${beat(on)}`, n.clef?.octaveChange && (n.clef.octaveChange > 0 ? '8va' : '8vb'), ed.signs.has(n.u) && tr`im Druck ${ACC[ed.signs.get(n.u)]}`].filter(Boolean).join(' · ');
+    return [R.name(n.pitch), valueText(n), n.hidden && tr('nicht gedruckt'), tr`Zählzeit ${beat(on)}`, n.clef?.octaveChange && (n.clef.octaveChange > 0 ? '8va' : '8vb'), ed.signs.has(n.u) && tr`im Druck ${ACC[ed.signs.get(n.u)]}`].filter(Boolean).join(' · ');
   }
   function idle() {
     if (ed.insert) $('#edSel').innerHTML = `${tr('Neue Note')} <small>${esc(ed.ghost ? tr`Klick setzt ${ed.say}` : ed.sel.size ? tr`Eben gesetzt: ${chosen().map((x) => R.name(x.n.pitch)).join(', ')}. Vorzeichen und Höhe lassen sich gleich ändern` : ed.insert.rest ? tr('Ins Bild klicken, wo die Pause hin soll') : ed.insert.grace ? tr('Ins Bild klicken: kleine Note vor der nächsten') : tr('Ins Bild klicken. Über oder unter einer Note entsteht ein Akkordton, mit anderem Wert eine eigene Stimme'))}</small>`;
@@ -465,13 +468,15 @@ export function createEditor({ begin, render, onAccept, onNext, toast }) {
     for (const b of dlg.querySelectorAll('[data-value]')) b.classList.toggle('active', b.dataset.value === value);
     for (const b of dlg.querySelectorAll('[data-tuplet]')) b.classList.toggle('active', tup !== null && Number(b.dataset.tuplet) === tup && tup > 0);
     for (const b of dlg.querySelectorAll('[data-alter]')) { b.classList.toggle('active', alt !== null && Number(b.dataset.alter) === alt); b.disabled = !notes.length; }
+    for (const b of dlg.querySelectorAll('[data-ottava]')) { b.disabled = !notes.length; b.classList.toggle('active', !!notes.length && notes.every((x) => shifted(x.n, Number(b.dataset.ottava)))); }
     const on = { dot: ins ? !!ins.dots : any && sel.every((x) => x.n.dots), tie: !!notes.length && notes.every((x) => tied(x.n)), multi: ed.multi, insert: !!ins, newGrace: !!ins?.grace, newRest: !!ins?.rest };
     for (const b of dlg.querySelectorAll('[data-ed]')) {
       const a = b.dataset.ed;
       b.classList.toggle('active', !!on[a]);
       if (a in on) b.setAttribute('aria-pressed', String(!!on[a]));
       if (a === 'undo' || a === 'redo') b.disabled = !ed[a].length;
-      else if (['up', 'down', 'octUp', 'octDown', 'tie', 'rest'].includes(a)) b.disabled = !notes.length;
+      else if (['up', 'down', 'octUp', 'octDown', 'tie'].includes(a)) b.disabled = !notes.length;
+      else if (a === 'rest') b.textContent = !sel.length || notes.length ? tr('Zu Pause') : sel.every((x) => x.n.hidden) ? tr('Pause zeigen') : tr('Pause ausblenden');
     }
     const sign = one((n) => n.clef?.sign, notes), oct = one((n) => Math.sign(n.clef?.octaveChange || 0), notes);
     for (const b of dlg.querySelectorAll('[data-clef]')) b.classList.toggle('active', !!notes.length && (b.dataset.clef === sign || (oct !== null && Math.sign(Number(b.dataset.clef)) === oct)));
@@ -558,6 +563,7 @@ export function createEditor({ begin, render, onAccept, onNext, toast }) {
     else if (d.tuplet) change((r, s) => E.setTupletAcross(r, s, Number(d.tuplet), xOf, 0.95 * ed.view.s, ed.now.ctx.want));
     else if (d.alter) change((r, s) => E.setAlter(r, s, Number(d.alter)));
     else if (d.clef) readAs(d.clef);
+    else if (d.ottava) ottava(Number(d.ottava));
     else if (d.voice) voiceAct(d.voice);
     else if (d.gap) { const [s, v] = at2(d.gap); commit(E.fillVoice(ed.reading, s, v, ed.now.ctx.want)); }
     else if (d.merge) { ed.insert = null; const st = Number(d.merge), r = E.mergeVoices(ed.reading, st, xOf, 0.95 * ed.view.s, ed.now.ctx.want); commit(r, new Set(E.allNotes(r).filter((x) => x.staff === st && !E.isRest(x.n) && !x.n.grace).map((x) => x.n.u))); }
