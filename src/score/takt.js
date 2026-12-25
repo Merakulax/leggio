@@ -53,8 +53,11 @@
  *    bleiben Lage (default-x …), Fingersatz, Artikulation, Verzierungen, Fermaten, Notenkopf und
  *    Liedtext erhalten (keepNotations, Standard an).
  *
- * Grenzen: Balken und Hälse werden nicht geschrieben (die Anzeige setzt Fähnchen), Bögen (<slur>)
- * fallen im ersetzten Takt weg; eine Stimme, die die Zeile wechselt (Kreuznotation, Balken über beide
+ *  - Bindebögen (<slur>) gehen auf dieselben Noten über, auch wenn sich ihr Einsatz verschiebt; fehlt eine,
+ *    nimmt die nächste Note der Zeile den Bogen. Balken bleiben, wo Noten und Werte gleich bleiben, sonst
+ *    reichen sie über eine Zählzeit oder eine N-tolen-Gruppe. Hat das Stück keine Balken, kommen keine dazu.
+ *
+ * Grenzen: Hälse werden nicht geschrieben; eine Stimme, die die Zeile wechselt (Kreuznotation, Balken über beide
  * Zeilen), wird je Zeile als eigene Stimme gelesen (jede Note bleibt in ihrer Zeile, die Lücken werden
  * Pausen); Akkordtöne landen in der Zeile ihrer Hauptnote; Vorschläge mit Schrägstrich
  * (<grace slash="yes"/>) werden als normale Vorschläge geschrieben; Schlüsselwechsel mitten im Takt, deren Zeit es in
@@ -416,12 +419,15 @@ function timeCapacity(time) {
   return q;
 }
 
+/** Zählzeit in Vierteln, über die ein Balken höchstens reicht: Dreiergruppen bei 3/8, 6/8, 9/8 …, sonst ein Viertel. */
+const beatOf = (t) => (Number(txt(t, 'beat-type')) >= 8 && Number(txt(t, 'beats')) % 3 === 0 ? F(12, Number(txt(t, 'beat-type'))) : F(1));
+
 /**
  * Was zu Beginn eines Takts gilt: divisions davor und nach dem Taktkopf, Tonart je Zeile, Taktart,
  * Zahl der Zeilen. Taktkopf = alles vor der ersten Note/backup/forward.
  */
 function stateAt(measures, mi) {
-  const st = { divisions: 1, keyAll: 0, keyStaff: new Map(), capacity: F(4), staves: 1 };
+  const st = { divisions: 1, keyAll: 0, keyStaff: new Map(), capacity: F(4), beat: F(1), staves: 1 };
   const apply = (a) => {
     const d = Number(txt(a, 'divisions'));
     if (d > 0) st.divisions = d;
@@ -432,7 +438,7 @@ function stateAt(measures, mi) {
       else { st.keyAll = f; st.keyStaff.clear(); }
     }
     const t = kid(a, 'time');
-    if (t) st.capacity = timeCapacity(t);
+    if (t) { st.capacity = timeCapacity(t); st.beat = beatOf(t); }
     const s = parseInt(txt(a, 'staves'), 10);
     if (s > 0) st.staves = s;
   };
@@ -806,6 +812,90 @@ function tupletMarks(voice) {
   return marks;
 }
 
+const BEAMS = { eighth: 1, '16th': 2, '32nd': 3, '64th': 4, '128th': 5, '256th': 6 };
+const plainOrder = (a, b) => fCmp(a.onset, b.onset) || (b.grace ? 1 : 0) - (a.grace ? 1 : 0) || a.midi - b.midi;
+
+/** Zu jeder neuen Note die alte: dieselbe Stelle und Tonhöhe, sonst dieselbe Tonfolge der Zeile (Rhythmus geändert). */
+function matchOld(orig, entries) {
+  const from = new Map(entries.filter((e) => e.carry).map((e) => [e, orig.notes.find((o) => o.node === e.carry)])), taken = new Set(from.values());
+  for (const staff of new Set(entries.map((e) => e.staff))) for (const grace of [false, true]) {
+    const old = orig.notes.filter((o) => o.staff === staff && !o.rest && o.grace === grace && !taken.has(o)).map((o, i) => ({ step: o.step, alter: o.alter, onset: o.onset, midi: o.midi, o, i })).sort(plainOrder);
+    const now = entries.filter((e) => e.staff === staff && !e.n.rest && !!e.n.grace === grace && !from.has(e)).map((e) => ({ step: e.n.step, alter: e.n.alter, onset: e.onset, midi: midiOf(e.n.step, e.n.alter, e.n.octave), e })).sort(plainOrder);
+    for (const [a, b] of matchNotes(old, now)) from.set(b.e, a.o);
+  }
+  return from;
+}
+
+/** Bindebögen auf die neuen Noten setzen. Gibt es die Note nicht mehr, nimmt die zeitlich nächste der Zeile den Bogen. */
+function keepSlurs(orig, entries, from) {
+  const to = new Map([...from].map(([e, o]) => [o, e])), open = new Map();
+  const put = (e, node) => (e.slurs ||= []).push(node);
+  const items = orig.notes.flatMap((o) => (o.rest ? [] : kids(o.node, 'notations').flatMap((nt) => kids(nt, 'slur')).map((node) => ({ o, node }))));
+  // Anfang vor Ende, auch wenn beides in verschiedenen Stimmen steht
+  items.sort((a, b) => fCmp(a.o.onset, b.o.onset) || a.o.index - b.o.index);
+  for (const { o, node } of items) {
+    const near = () => entries.filter((e) => e.staff === o.staff && !e.n.rest && !e.n.chord && !e.n.grace).sort((a, b) => Math.abs(fNum(a.onset) - fNum(o.onset)) - Math.abs(fNum(b.onset) - fNum(o.onset)))[0];
+    const e = to.get(o) || near(), key = node.attrs.number || '1';
+    if (node.attrs.type === 'start') open.set(key, { e, node });
+    else {
+      const a = open.get(key);
+      if (a && node.attrs.type === 'stop') {
+        open.delete(key);
+        // Anfang und Ende auf demselben Anschlag oder vertauscht: Der Bogen hat keinen Sinn mehr
+        if (!a.e || !e || (a.e.voiceIdx === e.voiceIdx ? a.e.main === e.main || a.e.seq > e.seq : fCmp(a.e.onset, e.onset) >= 0)) continue;
+        put(a.e, a.node);
+      }
+      if (e) put(e, node);
+    }
+  }
+  for (const { e, node } of open.values()) if (e) put(e, node); // Ende in einem späteren Takt
+}
+
+/**
+ * Balken einer Stimme. Wo eine alte Balkengruppe mit denselben Noten und Werten noch dasteht, bleibt sie wie
+ * gedruckt; sonst reicht ein Balken über eine Zählzeit oder eine N-tolen-Gruppe.
+ */
+function setBeams(voice, from, marks, beat, oldGroups) {
+  const level = (e) => (e.n.rest ? 0 : BEAMS[e.n.duration] || 0), mains = voice.filter((e) => !e.n.chord), done = new Set();
+  const at = new Map(mains.map((e, i) => [from.get(e), i]));
+  for (const g of oldGroups) {
+    const i0 = at.get(g[0]);
+    if (i0 === undefined || !g.every((o, i) => at.get(o) === i0 + i && o.type === mains[i0 + i].n.duration && !done.has(mains[i0 + i]))) continue;
+    g.forEach((o, i) => { mains[i0 + i].beams = kids(o.node, 'beam'); done.add(mains[i0 + i]); });
+  }
+  let run = [], key = null, tuplet = 0;
+  const flush = () => {
+    if (run.length > 1) run.forEach((e, i) => {
+      e.beams = [];
+      for (let l = 1; l <= level(e); l++) {
+        const a = i > 0 && level(run[i - 1]) >= l, b = i < run.length - 1 && level(run[i + 1]) >= l;
+        e.beams.push(el('beam', { number: l }, [], a && b ? 'continue' : b ? 'begin' : a ? 'end' : i ? 'backward hook' : 'forward hook'));
+      }
+    });
+    run = [];
+  };
+  for (const e of mains) {
+    if (marks.get(e.n)?.start) tuplet++;
+    const k = e.n.grace ? 'grace' : e.n.tuplet ? `t${tuplet}` : `b${Math.floor(fNum(e.onset) / fNum(beat) + 1e-9)}`;
+    if (k !== key || !level(e) || done.has(e)) flush();
+    key = k;
+    if (level(e) && !done.has(e)) run.push(e);
+  }
+  flush();
+}
+
+/** Balkengruppen eines Takts als Listen von Hauptnoten. */
+function beamGroups(notes) {
+  const out = [], open = new Map();
+  for (const o of notes) {
+    if (o.chord || o.rest) continue;
+    const key = `${o.voice}|${o.grace}`, first = kids(o.node, 'beam').find((b) => (b.attrs.number || '1') === '1')?.text.trim();
+    if (first === 'begin') open.set(key, [o]);
+    else if (first && open.has(key)) { open.get(key).push(o); if (first === 'end') { out.push(open.get(key)); open.delete(key); } }
+  }
+  return out;
+}
+
 function noteNode(e, D) {
   const { n, carry } = e;
   const ch = [];
@@ -825,16 +915,18 @@ function noteNode(e, D) {
   const notehead = carry && kid(carry, 'notehead');
   if (notehead) ch.push(notehead);
   ch.push(el('staff', {}, [], e.staff));
+  if (e.beams) ch.push(...e.beams);
   const nots = [];
   if (stop) nots.push(el('tied', { type: 'stop' }));
   if (start) nots.push(el('tied', { type: 'start' }));
   if (e.mark?.start) nots.push(el('tuplet', { type: 'start' }));
   if (e.mark?.stop) nots.push(el('tuplet', { type: 'stop' }));
+  if (e.slurs) nots.push(...e.slurs);
   if (carry) for (const nt of kids(carry, 'notations')) for (const c of nt.children) if (KEEP_NOTATIONS.has(c.name)) nots.push(c);
   if (nots.length) ch.push(el('notations', {}, nots));
   if (carry) ch.push(...kids(carry, 'lyric'));
   const attrs = {};
-  if (carry) for (const [k, v] of Object.entries(carry.attrs)) if (KEEP_ATTRS.has(k)) attrs[k] = v;
+  if (carry) for (const [k, v] of Object.entries(carry.attrs)) if (KEEP_ATTRS.has(k) && !(e.moved && /-[xy]$/.test(k))) attrs[k] = v;
   if (n.hidden) attrs['print-object'] = 'no'; // Füllpause, steht nicht im Druck
   return el('note', attrs, ch);
 }
@@ -899,7 +991,7 @@ export function applyReading(xmlText, measureIndex, reading, { partIndex = 0, mi
   for (const m of orig.middle) D = lcm(D, m.t.d);
 
   // Stimmen hintereinander, jede ab Taktanfang; Grenzen merken (für die übrigen Elemente)
-  const stream = [], bounds = [], entries = [];
+  const stream = [], bounds = [], entries = [], voices = [];
   let cursor = ZERO, extraVoice = 4 * staffCount + 1, voiceIdx = 0;
   for (const s of staves) {
     let k = 0;
@@ -909,13 +1001,16 @@ export function applyReading(xmlText, measureIndex, reading, { partIndex = 0, mi
       k++; voiceIdx++;
       if (cursor.n > 0) stream.push({ node: el('backup', {}, [el('duration', {}, [], (cursor.n * D) / cursor.d)]) });
       cursor = ZERO;
-      const marks = tupletMarks(v);
-      let prevGrace = false, mainOnset = ZERO;
+      const marks = tupletMarks(v), own = [];
+      voices.push({ own, marks });
+      let prevGrace = false, mainOnset = ZERO, main = null;
       v.forEach((n, seq) => {
         if (!n.chord && !prevGrace) bounds.push({ at: stream.length, t: cursor, staff: s.staff });
         const onset = n.chord && !n.grace ? mainOnset : cursor;
         const e = { n, staff: s.staff, voiceNo, voiceIdx, seq, onset, mark: marks.get(n) };
-        entries.push(e);
+        entries.push(e); own.push(e);
+        if (!n.chord) main = e;
+        e.main = main;
         stream.push({ entry: e });
         if (!n.grace && !n.chord) { mainOnset = cursor; cursor = fAdd(cursor, n.q); }
         if (!n.chord) prevGrace = n.grace;
@@ -949,6 +1044,12 @@ export function applyReading(xmlText, measureIndex, reading, { partIndex = 0, mi
         && (n.rest || x.midi === midiOf(n.step, n.alter, n.octave)) && fCmp(x.onset, e.onset) === 0);
       if (o) { o.used = true; e.carry = o.node; }
     }
+    const from = matchOld(orig, entries);
+    keepSlurs(orig, entries, from);
+    // Artikulation und Fingersatz wandern mit, wenn sich nur der Einsatz geändert hat (die Lage im Druck nicht, sie gehört zum alten Einsatz)
+    for (const [e, o] of from) if (!e.carry) { e.carry = o.node; e.moved = true; }
+    // Ohne Balken im Stück setzt die Anzeige überall Fähnchen; dann bleibt es einheitlich dabei
+    if (xmlText.includes('<beam')) { const groups = beamGroups(orig.notes); for (const { own, marks } of voices) setBeams(own, from, marks, st.beat, groups); }
   }
   const nodes = stream.map((x) => x.node || noteNode(x.entry, D));
 

@@ -270,15 +270,16 @@ Von Hand geht es so:
 | Eingabe | Wirkung |
 |---|---|
 | Kopf anklicken, Rahmen ziehen, ←/→ | auswählen; Umschalt erweitert, Strg+A nimmt alle Noten |
-| 1 bis 7, `.` | Notenwert von 64tel bis Ganze, punktiert |
-| `0` | Pause daraus machen und zurück |
+| 1 bis 7, `.` | Notenwert von 64tel bis Ganze; ein Punkt, zwei Punkte, keiner |
+| `0` | Pause daraus machen; bei Pausen: ausblenden oder zeigen (Füllpause, steht nicht im Druck) |
 | ↑/↓, mit Umschalt | eine Stufe, eine Oktave (oder den Kopf senkrecht ziehen) |
 | `T`, `N`, Entf | Haltebogen, Note ins Bild setzen, löschen |
 | orangen Kopf anklicken | gedruckte, nicht gelesene Note ergänzen |
 | Strg+Z, Strg+Y | zurück, wieder vor |
 | Enter, Umschalt+Enter | übernehmen, übernehmen und weiter zum nächsten Takt |
 
-N-tolen, Vorzeichen, Schlüssel, 8va, Vorschlagsnoten und Stimmen haben Knöpfe. Geschrieben wird erst beim Übernehmen.
+N-tolen, Vorzeichen, Schlüssel, 8va und 8vb, Vorschlagsnoten und Stimmen haben Knöpfe. 8va gilt für die
+ausgewählten Noten: Die Köpfe bleiben, die Töne klingen eine Oktave höher; noch ein Klick nimmt die Linie weg. Geschrieben wird erst beim Übernehmen.
 
 Code: Fenster `src/omr/editor.js`, Änderungen an der Lesung `readingedit.js`, Vorschläge `repairs.js`, Abgleich für die
 Zeile unter dem Bild `editcheck.js`, Schlüssel in der MusicXML `clefmarks.js`. Was gedruckt ist, sammelt
@@ -287,8 +288,9 @@ Zeile unter dem Bild `editcheck.js`, Schlüssel in der MusicXML `clefmarks.js`. 
 `node tools/reparaturen.mjs <ordner>` misst die Vorschläge der Bildsuche an Stücken mit bekannter MusicXML.
 
 Grenzen: Eine fehlende zweite Stimme und fehlende Vorschlagsnoten werden oft nicht vorgeschlagen, Pausen und Bögen
-nicht geprüft. Reine Tonhöhen-Änderungen lassen Bögen und Balken stehen; ändern sich Rhythmus oder Notenzahl, wird der
-Takt neu geschrieben und **verliert Bögen und Balken**. Vorzeichnung, Taktart, Taktstriche und Akkordsymbole lassen
+nicht geprüft. Ändern sich Rhythmus oder Notenzahl, wird der Takt neu geschrieben. Bindebögen
+bleiben dann an ihren Noten, Balken werden nach Zählzeiten neu gesetzt; Balken über beide Zeilen gehen verloren.
+Neue Bindebögen lassen sich nicht setzen. Vorzeichnung, Taktart, Taktstriche und Akkordsymbole lassen
 sich hier nicht ändern.
 
 ### 5. Korrigieren und übernehmen

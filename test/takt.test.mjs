@@ -418,7 +418,7 @@ test('applyReading: Fingersatz und Lage unveränderter Noten bleiben, geänderte
   const out = applyReading(xml, 0, reading);
   const [b4, e5] = notesOf(measuresOf(out)[0]);
   assert.equal(b4.attrs['default-x'], '80');
-  assert.deepEqual(kid(b4, 'notations').children.map((c) => c.name), ['technical']); // Bogen fällt weg
+  assert.deepEqual(kid(b4, 'notations').children.map((c) => c.name), ['slur', 'technical']); // Bogen bleibt
   assert.equal(kid(e5, 'notations'), null);
   assert.equal(kid(kid(e5, 'pitch'), 'step').text, 'E');
   const plain = applyReading(xml, 0, reading, { keepNotations: false });
@@ -472,4 +472,29 @@ test('Fehlerhafte Lesung: deutsche Meldung, Eingaben unverändert', () => {
   assert.equal(compareScores(MINUET, applyReading(MINUET, 0, readingFromMeasure(MINUET, 0))).notes.f1, 1);
   assert.deepEqual(validateReading({ staves: [{ staff: 1, voices: [[{ pitch: 'c#5', duration: 'half' }]] }] }),
     { staves: [{ staff: 1, voices: [[N('C#5', 'half')]] }] });
+});
+
+/** Ein Takt 4/4 mit acht Achteln, Balken zu vieren und einem Bogen von der 2. zur 5. Note. */
+const beamed = () => {
+  const steps = ['C', 'D', 'E', 'F', 'G', 'A', 'B', 'C'];
+  return `<score-partwise version="4.0"><part-list><score-part id="P1"><part-name>K</part-name></score-part></part-list><part id="P1"><measure number="1"><attributes><divisions>4</divisions><key><fifths>0</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time></attributes>${steps.map((st, i) => `<note><pitch><step>${st}</step><octave>${i === 7 ? 5 : 4}</octave></pitch><duration>2</duration><voice>1</voice><type>eighth</type><beam number="1">${['begin', 'continue', 'continue', 'end'][i % 4]}</beam>${i === 1 || i === 4 ? `<notations><slur number="1" type="${i === 1 ? 'start' : 'stop'}"/></notations>` : ''}</note>`).join('')}</measure></part></score-partwise>`;
+};
+const beamsOf = (n) => n.children.filter((c) => c.name === 'beam').map((b) => b.text);
+const slursOf = (xml) => notesOf(measuresOf(xml)[0]).map((n) => (kid(n, 'notations')?.children || []).filter((c) => c.name === 'slur').map((c) => c.attrs.type).join()).map((t, i) => t && `${i}:${t}`).filter(Boolean);
+
+test('applyReading: Bogen wandert mit, Balken bleiben, wo nichts anders ist', () => {
+  const xml = beamed(), r = readingFromMeasure(xml, 0), v = r.staves[0].voices[0];
+  v[0].duration = '16th'; v.splice(1, 0, { ...v[0], pitch: 'B3' }); // C wird zu C B als Sechzehntel
+  const out = applyReading(xml, 0, r), notes = notesOf(measuresOf(out)[0]);
+  assert.deepEqual(slursOf(out), ['2:start', '5:stop']);
+  assert.deepEqual(notes.map(beamsOf), [['begin', 'begin'], ['continue', 'end'], ['end'], ['begin'], ['end'], ['begin'], ['continue'], ['continue'], ['end']]);
+});
+
+test('applyReading: Bogen verschwindet, wenn nur eine seiner Noten übrig ist, und Balken kommen nicht neu ins Stück', () => {
+  const xml = beamed(), r = readingFromMeasure(xml, 0), n = r.staves[0].voices[0][1];
+  r.staves[0].voices[0] = [{ ...n, duration: 'whole' }];
+  assert.deepEqual(slursOf(applyReading(xml, 0, r)), []);
+  const plain = xml.replace(/<beam.*?<\/beam>/g, ''), p = readingFromMeasure(plain, 0);
+  p.staves[0].voices[0].reverse();
+  assert.ok(!applyReading(plain, 0, p).includes('<beam'));
 });
