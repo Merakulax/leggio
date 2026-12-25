@@ -58,10 +58,10 @@ async function serveStatic(root, req, res, urlPath) {
   res.end(req.method === 'HEAD' ? undefined : await readFile(file));
 }
 
-/** opts: cfgDir, lanPort (Port fürs Tablet, Standard port + 1), addresses (Tests) */
+/** opts: cfgDir, lanPort (Port fürs Tablet, Standard port + 1), addresses und windows (Tests) */
 export function createServer(root, port, opts = {}) {
   // Freigabe fürs Tablet: eigener Server auf eigenem Port, läuft erst nach Knopfdruck (tools/tablet.mjs)
-  const tablet = createTabletShare({ root, cfgDir: opts.cfgDir || configDir(), port: opts.lanPort ?? port + 1, addresses: opts.addresses, serveStatic, readBody });
+  const tablet = createTabletShare({ root, cfgDir: opts.cfgDir || configDir(), port: opts.lanPort ?? port + 1, addresses: opts.addresses, windows: opts.windows, serveStatic, readBody });
   const api = createApi(root, { ...opts, tablet });
   const server = http.createServer(async (req, res) => {
     try {

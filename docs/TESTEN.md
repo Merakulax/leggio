@@ -82,6 +82,9 @@ Code von Hand eingeben), am Laptop ein Stück öffnen. Darauf achten:
 - Tablet mit der Seitentaste ausschalten, am Laptop ein paar Seiten weiterspielen, wieder einschalten: Steht sofort die richtige Seite da?
 - Fingersatz auf dem Tablet setzen: erscheint er am Laptop? „Hier bin ich“ und Zuhören/Stopp vom Tablet aus.
 - WLAN am Tablet kurz aus und wieder an: Anzeige „getrennt“, danach geht es von selbst weiter.
+- **Im WLAN eines Repeaters:** QR-Code dort neu scannen. Klappt es nicht, „Das Tablet findet den Laptop nicht?“ öffnen, die IP-Adresse des
+  Tablets eintippen und das Ergebnis notieren. Danach dasselbe mit dem „Mobilen Hotspot“ von Windows.
+
 Seite lädt nicht: siehe [TABLET.md](TABLET.md#wenn-die-seite-nicht-lädt).
 
 ### A5. Wischen und Schreiben auf dem Tablet

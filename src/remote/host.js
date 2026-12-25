@@ -7,6 +7,7 @@
 import { Link, randomId } from './link.js';
 import { DocSync, HOST_FIELDS } from './docsync.js';
 import { keepAwake } from './awake.js';
+import { addressHint, addressLabel, choices, firewallText, knockText, reachText } from './netzhilfe.js';
 import { onLang, said, tr } from '../i18n.js';
 
 const STATE_MS = 60; // höchstens so oft wird die Position gemeldet
@@ -90,7 +91,7 @@ export function createHost(app) {
     tablets = n || 0;
     if (!tablets) seen = null;
     keepAwake(tablets > 0, 'tablet'); // sonst geht der Laptop mitten im Stück schlafen
-    renderChip(); renderPanel();
+    renderChip(); renderPanel(); watch();
   }
 
   // ---- Stück, Position, Annotationen --------------------------------------
@@ -178,14 +179,22 @@ export function createHost(app) {
     const n = tablets;
     $('#tabCount').textContent = n ? (n === 1 ? tr('Ein Tablet ist verbunden.') : tr`${n} Tablets sind verbunden.`) : tr('Noch kein Tablet verbunden.');
     $('#tabCount').classList.toggle('ok', n > 0);
-    const urls = status.urls;
+    const all = choices(status.urls), urls = all.shown;
     const sel = $('#tabAddr');
-    const cur = urls.some((u) => u.url === sel.value) ? sel.value : urls[0]?.url || '';
-    sel.textContent = '';
-    for (const u of urls) sel.appendChild(new Option(`${u.url.replace(/^http:\/\/|\/$/g, '')} (${u.name})`, u.url));
+    // Selbst gewählt bleibt gewählt; sonst gilt die erste, auch wenn erst später ein Hotspot dazukommt
+    const news = urls[0]?.kind === 'hotspot' && !sel.dataset.labels?.includes(urls[0].url); // gerade eingeschaltet, also fürs Tablet
+    if (news || !urls.some((u) => u.url === picked)) { if (picked) reached = null; picked = ''; }
+    const at = urls.find((u) => u.url === picked) || urls[0];
+    const cur = at?.url || '';
+    const labels = JSON.stringify(urls.map((u) => [u.url, addressLabel(u)]));
+    if (sel.dataset.labels !== labels) { // sonst klappt die offene Liste bei jeder Abfrage zu
+      sel.dataset.labels = labels;
+      sel.replaceChildren(...urls.map((u) => new Option(addressLabel(u), u.url)));
+    }
     sel.value = cur;
     $('#tabAddrRow').hidden = urls.length < 2;
     $('#tabNoNet').hidden = urls.length > 0;
+    renderHelp(all, at);
     const pair = status.pairing;
     $('#tabPair').hidden = !cur || !pair;
     if (cur && pair) {
@@ -193,6 +202,33 @@ export function createHost(app) {
       $('#tabCode').textContent = `${pair.code.slice(0, 3)} ${pair.code.slice(3)}`;
       drawQr(cur + pair.path);
     }
+  }
+
+  let picked = '';     // von Hand gewählte Adresse
+  let reached = null;  // Ergebnis der letzten Prüfung: { ip, via, answers } | { error } | { busy }
+
+  function renderHelp(all, at) {
+    const show = (el, text) => { el.textContent = text; el.hidden = !text; };
+    const wall = at && !tablets ? firewallText(at, status.exe) : null;
+    show($('#tabAddrHint'), addressHint(all));
+    show($('#netFirewall'), wall?.bad ? wall.text : '');
+    show($('#netOk'), wall && !wall.bad ? wall.text : '');
+    show($('#netKnock'), tablets ? '' : knockText(status));
+    $('#netHelp').hidden = !at || tablets > 0;
+    $('#netGo').disabled = !!reached?.busy;
+    show($('#netReach'), !reached || !at ? '' : reached.busy ? tr('Wird geprüft …') : reached.error ? said(reached.error) : reachText(reached, at));
+    show($('#netHidden'), all.hidden.length ? tr`Nicht angeboten, weil sie zu virtuellen Adaptern gehören: ${all.hidden.map((u) => `${u.address} (${u.name})`).join(', ')}` : '');
+  }
+
+  async function checkReach(ip) {
+    reached = { busy: true }; renderPanel();
+    try {
+      [reached] = await Promise.all([api(`/reach?ip=${encodeURIComponent(ip)}`), api('/check', { method: 'POST' }).then((s) => { status = s; })]);
+      // Liegt das Tablet im Netz einer anderen Adresse, gleich deren QR-Code zeigen
+      const fit = choices(status.urls).shown.find((u) => u.address === reached.via);
+      if (fit) picked = fit.url;
+    } catch (e) { reached = { error: e }; }
+    renderPanel();
   }
 
   function renderChip() {
@@ -208,6 +244,14 @@ export function createHost(app) {
   }
 
   /** Der angezeigte Code läuft ab; solange das Panel offen ist, rechtzeitig einen neuen holen. */
+  let watchTimer = 0;
+  /** Solange das Panel offen und noch kein Tablet da ist: Netzwechsel, Hotspot und Anklopfen mitbekommen. */
+  function watch() {
+    clearTimeout(watchTimer);
+    if (!panelShown() || !status?.running || tablets) return;
+    watchTimer = setTimeout(async () => { if (panelShown()) await refresh(); watch(); }, 2500);
+  }
+
   let renewTimer = 0;
   function renew() {
     clearTimeout(renewTimer);
@@ -224,14 +268,15 @@ export function createHost(app) {
       status = await api(path, { method: 'POST' });
       if (status.running) connect(); else disconnect();
     } catch (e) { app.toast(said(e), { error: true, ms: 6000 }); }
-    renderPanel(); renew();
+    renderPanel(); renew(); watch();
   }
 
   onLang(() => { renderPanel(); renderChip(); });
   $('#tabStart').onclick = () => act('/start');
   $('#tabStop').onclick = () => act('/stop');
   $('#tabUnpair').onclick = () => { if (confirm(tr('Alle gekoppelten Tablets vergessen? Sie müssen danach neu gekoppelt werden.'))) act('/unpair'); };
-  $('#tabAddr').onchange = (e) => { e.target.blur(); renderPanel(); };
+  $('#tabAddr').onchange = (e) => { picked = e.target.value; e.target.blur(); renderPanel(); };
+  $('#netForm').onsubmit = (e) => { e.preventDefault(); const ip = $('#netIp').value.trim(); if (ip) checkReach(ip); };
 
   // Nach dem Neuladen der Seite: läuft die Freigabe noch und versorgt sie kein anderes Fenster?
   // (Zweimal fragen: die Verbindung der alten Seite kann noch einen Moment als offen gelten.)
@@ -256,7 +301,7 @@ export function createHost(app) {
       if (!panelShown()) return;
       await refresh();
       if (!panelShown()) return;
-      if (status?.running && !status.pairing) await act('/pair'); else { renderPanel(); renew(); }
+      if (status?.running && !status.pairing) await act('/pair'); else { renderPanel(); renew(); watch(); }
     },
     get debug() { return { id, pieceId, published, tablets, outbox: sync.outbox.length }; },
   };

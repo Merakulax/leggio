@@ -57,10 +57,24 @@ Annotationen aus dieser Zeit werden nachgereicht.
 
 ## Wenn die Seite nicht lädt
 
-- Beide Geräte im selben WLAN? Gastnetze trennen Geräte oft voneinander.
-- Windows: Einstellungen → Netzwerk → WLAN-Eigenschaften → **Privates Netzwerk**.
-- Windows-Sicherheit → Firewall → App zulassen → **Node.js** für *Privat* anhaken.
-- Zeigt der Laptop mehrere Adressen (VPN, WSL, virtuelle Maschinen), die andere probieren.
+Am Laptop unter „Tablet verbinden“ hilft **„Das Tablet findet den Laptop nicht?“**. Dort steht, ob überhaupt ein Gerät bei
+Leggio angekommen ist und ob die Windows-Firewall im gewählten Netz sperrt. Nach Eintippen der IP-Adresse des Tablets
+sagt Leggio, ob beide im selben Netz sind und das Tablet antwortet.
+
+| Ursache | Abhilfe |
+|---|---|
+| Anderes WLAN als beim letzten Mal | QR-Code neu scannen: in jedem Netz hat der Laptop eine andere Adresse, die alte Seite lädt dort nicht. |
+| Windows hält das WLAN für öffentlich | Gilt je WLAN einzeln, auch für das des Repeaters: Einstellungen → Netzwerk und Internet → Eigenschaften → **Privates Netzwerk**. |
+| Firewall sperrt Node.js, obwohl das Netz privat ist (ihre Frage wurde einmal weggeklickt) | Windows-Sicherheit → Firewall → Zugriff von App zulassen → bei jedem Eintrag **Node.js** *Privat* anhaken. |
+| Repeater macht ein eigenes Netz auf, oder ein Gerät ist im Gastnetz | Beide Geräte mit demselben WLAN verbinden, beide am Repeater oder beide am Router. |
+| Repeater oder Router trennt seine Geräte voneinander | „AP-Isolation“ ausschalten; FRITZ!Box: „WLAN-Geräte dürfen untereinander kommunizieren“ einschalten. |
+
+**„Weg zum Laptop“:** Hängt der Laptop am WLAN und am Kabel, hat er zwei Adressen. WLAN ist vorgewählt. Das Kabel gilt, wenn das Tablet
+im WLAN des Routers ist, an dem das Kabel steckt. Adressen virtueller Adapter (WSL, VirtualBox, VPN …) bietet Leggio nicht an.
+
+**Ohne gemeinsames WLAN:** In Windows den „Mobilen Hotspot“ einschalten und das Tablet damit verbinden; Leggio zeigt dann von selbst
+dessen QR-Code. Windows behandelt den Hotspot als öffentliches Netz, dafür braucht Node.js dort auch den Haken bei *Öffentlich*.
+Den danach wieder entfernen.
 
 ## Sicherheit
 
@@ -94,6 +108,8 @@ Laptop-Browser ── localhost:8765 ──► Node ◄── 192.168.x.x:8766 �
   Seiten, die das Tablet zeigt.
 - Annotationen: je Eintrag (`id`) werden Änderungen verschickt. Der Server legt die Reihenfolge fest und schickt sie
   an alle zurück; es gilt die zuletzt angekommene. Neue Eintragsarten brauchen hier keine Anpassung.
+- `tools/netz.mjs` liest Adressen, Netztyp und Firewall-Regeln (nur lesend, über PowerShell, ohne Administratorrechte) und pingt auf Wunsch das
+  Tablet an; `src/remote/netzhilfe.js` macht daraus Sätze.
 - Kein *secure context* auf dem Tablet: `crypto.subtle`, Wake Lock, Mikrofon und Web MIDI fehlen dort. Der Bildschirm bleibt
   über ein stummes, unsichtbares Video an (`src/remote/awake.js`, Anzeige in `src/ui/wach.js`). Alle vier Sekunden wird geprüft, ob es
   noch läuft. Lehnt der Browser am Laptop den Wake Lock ab, springt dort dasselbe Video ein.

@@ -627,6 +627,11 @@ body.drawer-open { --drawer: 424px; }
 .tab-count { margin-bottom: 10px; color: var(--muted); }
 .tab-count.ok { color: var(--text); font-weight: 600; }
 #tabletPanel .field { padding: 0; margin: 0 0 10px; }
+#tabletPanel .net-bad { margin: 0 0 12px; padding: 8px 12px; border-left: 3px solid var(--bad); color: var(--text); }
+.net-help { margin-top: 12px; }
+.net-help summary { padding: 8px 0; cursor: pointer; }
+.net-help .ask { margin: 8px 0 4px; }
+.net-help .net-result { color: var(--text); }
 .search { position: relative; margin: 12px 0; }
 .search .i { position: absolute; left: 10px; top: 11px; color: var(--muted); pointer-events: none; }
 .search input { min-height: 44px; padding-left: 42px; font-size: 16px; }
