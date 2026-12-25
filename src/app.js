@@ -22,6 +22,8 @@ import { createPult } from './ui/pult.js';
 import { createWhere } from './ui/wo.js';
 import { createHost } from './remote/host.js';
 import { createTablet, isTablet } from './remote/tablet.js';
+import { keepAwake } from './remote/awake.js';
+import { createScreenUi } from './ui/wach.js';
 import { LANGS, lang, setLang, onLang, num, tr, marked, said, translatePage } from './i18n.js';
 
 translatePage();
@@ -1144,7 +1146,7 @@ function showRemoteListening(on) {
 function updateListenLabel() { $('#btnListen .label').textContent = S.listening ? tr('Stopp') : tr('Zuhören'); }
 
 /** Zustand vom Laptop (nur Tablet): läuft durch dieselbe Blätter- und Markierungslogik wie dort. */
-function onRemoteState(m, jumped) {
+function onRemoteState(m, jumped, late) {
   showRemoteListening(m.listening);
   if (!!m.skip !== !!S.score?.skipRepeats) return; // anderer Ablauf: Stellen nicht vergleichbar, gleich kommt der passende
   S.heardNote = m.heard;
@@ -1154,7 +1156,9 @@ function onRemoteState(m, jumped) {
   // Uhrzeit des Tablets eintragen: die Blättersperre rechnet mit der eigenen Uhr
   const st = m.st ? { ...m.st, timeMs: performance.now() } : null;
   if (!st) { S.state = null; updateStatus(); return; }
-  if (jumped) { S.state = st; showPosition(st.measureIndex); updateStatus(); } else onFollowerState(st);
+  // Nach einer Pause (Bildschirm aus, WLAN weg) kann das Stück Seiten weiter sein: hinspringen statt weiterblättern
+  const behind = late && m.listening && m.heard && !st.lost && settings.autoTurn && !S.view?.busy;
+  if (jumped || behind) { S.state = st; showPosition(st.measureIndex); updateStatus(); } else onFollowerState(st);
 }
 
 let starting = false; // verhindert zwei Eingaben bei schnellem Doppelklick
@@ -1175,6 +1179,7 @@ async function startListening() {
     starting = false;
   }
   S.listening = true;
+  keepAwake(true, 'listen'); // sonst schläft der Laptop ein, während niemand ihn berührt
   body.classList.add('listening');
   updateListenLabel();
   unsubNotes = S.bus.subscribe((ev) => {
@@ -1210,6 +1215,7 @@ function stopListening() {
   if (!S.listening) return;
   if (TABLET) { showRemoteListening(false); updateStatus(); return; }
   S.listening = false;
+  keepAwake(false, 'listen');
   clearInterval(tickTimer);
   unsubNotes?.(); unsubNotes = null;
   unsubLevel?.(); unsubLevel = null;
@@ -2291,6 +2297,8 @@ updateUndoUi();
 setDigit(settings.fingerDigit || '1');
 updateViewUi();
 if (TABLET) startTablet(); else startHost();
+$('#awakeChip').onclick = () => pult.topic('app', 'screen');
+createScreenUi({ tablet: TABLET, toast, tellTablet: (text) => host?.note(text, true), listening: () => S.listening });
 renderInputPanel();
 if (!TABLET) refreshDevices();
 updateStatus();

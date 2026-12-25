@@ -8,6 +8,8 @@
 const HEAD = { 'X-Leggio': '1' };
 const SILENCE_MS = 12000; // der Server meldet sich alle 5 s – länger still heißt: Verbindung tot
 const RETRY_MS = [300, 700, 1500, 3000, 5000];
+// Nach dem Aufwachen nicht so lange warten: die alte Verbindung ist dann meist tot, ohne dass es jemand gemerkt hat
+const STALE_UP_MS = 6000, STALE_TRY_MS = 2500;
 
 export class Link {
   /**
@@ -19,7 +21,12 @@ export class Link {
     this.closed = true;
     this.queue = [];
     this._try = 0;
-    this._wake = () => { if (document.visibilityState === 'visible' && !this.closed && !this.up) this._retryNow(); };
+    this._heard = 0; // Uhrzeit des letzten Lebenszeichens; Date.now(), weil performance.now() im Tiefschlaf stehen bleiben kann
+    this._wake = () => {
+      if (document.visibilityState !== 'visible' || this.closed) return;
+      if (Date.now() - this._heard > (this.up ? STALE_UP_MS : STALE_TRY_MS)) { this._hurry = true; this._abort?.abort(); }
+      if (!this.up) this._retryNow();
+    };
   }
 
   open() {
@@ -51,7 +58,9 @@ export class Link {
       if (this.closed) return;
       if (was || status) this.o.onDown?.(status);
       if (this.closed) return;
-      const wait = RETRY_MS[Math.min(this._try++, RETRY_MS.length - 1)];
+      const hurry = this._hurry;
+      this._hurry = false;
+      const wait = hurry ? 0 : RETRY_MS[Math.min(this._try++, RETRY_MS.length - 1)];
       await new Promise((r) => { const t = setTimeout(r, wait); this._skipWait = () => { clearTimeout(t); r(); }; });
       this._skipWait = null;
     }
@@ -60,7 +69,7 @@ export class Link {
   async _stream() {
     const ac = (this._abort = new AbortController());
     let dog = 0;
-    const alive = () => { clearTimeout(dog); dog = setTimeout(() => ac.abort(), SILENCE_MS); };
+    const alive = () => { this._heard = Date.now(); clearTimeout(dog); dog = setTimeout(() => ac.abort(), SILENCE_MS); };
     alive();
     try {
       const res = await fetch(this.o.streamUrl, { headers: HEAD, signal: ac.signal, cache: 'no-store' });

@@ -55,7 +55,7 @@ export function createHost(app) {
     link?.close(); link = null;
     if (tablets) app.onTabletView(null, false);
     tablets = 0; published = false;
-    keepAwake(false);
+    keepAwake(false, 'tablet');
     renderChip();
   }
 
@@ -89,7 +89,7 @@ export function createHost(app) {
     if (tablets && !n) app.onTabletView(null, false);
     tablets = n || 0;
     if (!tablets) seen = null;
-    keepAwake(tablets > 0); // sonst geht der Laptop mitten im Stück schlafen
+    keepAwake(tablets > 0, 'tablet'); // sonst geht der Laptop mitten im Stück schlafen
     renderChip(); renderPanel();
   }
 
