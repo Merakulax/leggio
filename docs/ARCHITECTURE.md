@@ -34,6 +34,8 @@ Follower kennt nur `NoteEvent`s und weiß über `source`/`confidence`, wie sehr 
 | `einlesen.html`, `werkstatt.css` | Werkstatt-Oberfläche (Details: `docs/WERKSTATT.md`) | Import |
 | `tools/api.mjs`, `tools/audiveris.mjs`, `tools/homr.mjs`, `tools/prompts.mjs` | lokale API: Audiveris- und homr-Jobs, Claude-Prüfung/-Abschrift, Konfiguration | Import |
 | `src/score/chords.js` | ein Akkord als Daten: lesen, transponieren, benennen (B oder H), Töne mit Rolle, Lage auf der Tastatur; ohne DOM | alle |
+| `src/score/harmony.js` | Akkorde aus den Noten rechnen, Notentext für Claude, dessen Antwort lesen und verbinden; ohne DOM | UI |
+| `src/ui/chords.js`, `src/view/chordband.js`, `src/ui/chordcard.js`, `griffkarte.css`, `tools/akkordfrage.mjs` | Akkorde in der Notenansicht: Ablauf und Deck, Namen auf dem Blatt, Griffkarte, Frage an Claude | UI |
 | `src/chords/*`, `akkorde.html`, `akkorde.css` | kopierter Liedtext mit Akkorden: Zeilen sortieren (`sheet.js`), Längen und Tonart (`song.js`), Ablage im Browser (`store.js`), Seite (`page.js`) | UI |
 | `src/follow/follower.js` | `ScoreFollower` | Following |
 | `src/turn/pageturner.js` | Blätterlogik (Seiten-Mapping, Vorlauf, Halten bei Unsicherheit) | Following |
@@ -257,7 +259,7 @@ Eine Leiste für Laptop und Tablet. `pult.js` entscheidet nur, was zu sehen ist,
 | Attribut | Werte |
 |---|---|
 | `data-activity` | `play` · `practice` · `write`, abgeleitet aus Werkzeug und Mithören-Stufe (`activity()` in `app.js`) |
-| `data-deck` | `home` · `listen` · `write` · `jump` · `tempo` · `view` · `here` · `range` · `more`: Mitte des Pults |
+| `data-deck` | `home` · `listen` · `write` · `jump` · `tempo` · `view` · `chords` · `here` · `range` · `more`: Mitte des Pults |
 | `data-main` | `listen` · `done` · `back` · `read`: die Haupttaste, immer an derselben Stelle |
 
 - **Eine Tätigkeit ist kein eigener Zustand.** Spielen ist die Stufe `hier`, Üben `ueben` oder `frei`, Eintragen ein
@@ -304,6 +306,45 @@ Ziel: Der Hauptthread bleibt frei, solange jemand wischt, schreibt oder spielt.
   seine Tasten unsichtbar, der Platz bleibt frei. Nur die Schublade „Zuhören“ macht `#stage` schmaler, solange sie offen ist.
 - **Kein secure context voraussetzen:** Das Tablet lädt die Seite über `http://192.168…`. Dort fehlen u. a.
   `getCoalescedEvents`, `crypto.randomUUID` und Wake Lock.
+
+## Akkorde zu den Noten
+
+Ab Werk aus (`settings.chords`), Taste **C** oder Pult „Ansicht → Akkorde“. Es gibt drei Quellen, in dieser Reihenfolge:
+
+1. **Gedruckt:** `<harmony>` in der MusicXML, sobald es mindestens zwei und einer je acht Takte sind (sonst sind es Verleser).
+2. **Claude:** auf Knopfdruck ein Aufruf für das ganze Stück (`POST /api/chords`, Sonnet 5.6, Noten als Text, kein Bild). Der
+   Knopf nennt vorher die geschätzten Kosten, die Meldung danach die echten.
+3. **Gerechnet:** `findChords` in `src/score/harmony.js`, sofort und offline.
+
+```js
+fund = { from: { measureIndex, beat }, to: { measureIndex, beat },   // beat in Vierteln ab Taktanfang
+         chord,                                                      // wie in src/score/chords.js
+         sure }                                                      // false = gepunktet anzeigen
+doc.chords = { model, off, bars: [[kennung, [beat, name], …] | null] }  // Claudes Antwort je Takt; off = Rechnung zeigen
+```
+
+- **Gerechnetes wird nie gespeichert,** Claudes Antwort schon, denn sie hat Geld gekostet. Die Kennung (`barKeys`) hängt an den
+  Noten des Takts: Ändert sich eine, gilt für diesen Takt wieder die Rechnung, und der Knopf erscheint erneut.
+- **`sure`** heißt bei der Rechnung: Alle vier Gewichtssätze nennen denselben Grundton. Bei Claude: Die Rechnung nennt denselben.
+- **`chordLines()`** ist der Vertrag mit den Ansichten (`Line` in `src/view/chordband.js`): Jede nennt ihre Zeilen, die Takte
+  darin und mit `hit()`, wo schon etwas gedruckt ist. Danach wählt `placeNames` je Zeile eine gemeinsame Höhe. Wo zwischen zwei
+  Nachbarn kein Platz ist, bleibt ein Strich, der beim Zeigen oder Antippen seinen Namen nennt.
+- **Die Griffkarte** (`createChordCard`) kennt weder Noten noch Ansicht und lässt sich auf anderen Seiten verwenden.
+
+Gemessen im Dezember 2026, Anteil der Zeit mit richtigem Grundton:
+
+| Stücke | Regeln von Hand | Mehrheit nach Hill-Climb (eingebaut) | Sonnet 5.6 allein |
+|---|---|---|---|
+| 3 zurückgehaltene Bach-Choräle | 72 % | 91 % | 94 % |
+| 4 schwere erzeugte Stücke | 80 % | 77 % | 100 % |
+| 2 Klavierarrangements, Maßstab ist Claudes eigene Deutung | 85 % / 80 % | 81 % / 80 % | 100 % / 95 % |
+
+- Der Hill-Climb hilft bei Chorälen, sonst nicht. Bei den Arrangements ist der Vergleich zu freundlich für Claude.
+- Sind sich alle vier Gewichtssätze einig, stimmt der Grundton zu 97 % (erzeugt), 94 % (Choräle), 89 % (Arrangements), sonst zu
+  52, 77 und 46 %. Nennen Rechnung und Claude denselben, stimmt er zu 99 %, sonst hat Claude zu 90 % recht.
+- Vorschläge der Rechnung im Prompt machten Claude nicht besser, deshalb bekommt es nur die Noten.
+- Der Wortlaut in `tools/akkordfrage.mjs` ist nach der Messung leicht zusammengezogen, die Antwort als JSON kam dazu. Diese
+  Fassung lief noch nicht gegen die echte API.
 
 ## Liedtext mit Akkorden
 

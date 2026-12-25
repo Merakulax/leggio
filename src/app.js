@@ -23,6 +23,7 @@ import { normalizeTempo } from './annot/storage.js';
 import { createFollowPanel, MODE_TEXT } from './view/followpanel.js';
 import { createPult } from './ui/pult.js';
 import { createWhere } from './ui/wo.js';
+import { createChords } from './ui/chords.js';
 import { askStore, createShelf } from './ui/regal.js';
 import { createHost } from './remote/host.js';
 import { createTablet, isTablet } from './remote/tablet.js';
@@ -285,7 +286,7 @@ async function loadScore({ pdf, xml, xmlKeep = false, pageMapDefault = null, dem
 
     let savedEntry = null;
     if (pdf) {
-      const view = new PdfView(stage, { onRendered: onViewRendered, onPageChange: onPageChanged, onUserTurn });
+      const view = new PdfView(stage, { onRendered: onViewRendered, onDrawn: (page) => chords.pageDrawn(page), onPageChange: onPageChanged, onUserTurn });
       view.labelFor = (mi) => measureLabel(mi);
       view.setLayout({ fit: settings.fit, spread: settings.spread, zoom: settings.fit === 'rows' ? settings.rowZoom || 1 : settings.pdfZoom || 1 });
       S.view = view; S.kind = 'pdf';
@@ -401,7 +402,7 @@ async function loadDemo(withPdf = false) {
 
 function destroyView() {
   flushSave(); // solange S.doc noch zu dieser Ansicht gehört
-  if (S.view) { S.view.destroy(); S.view = null; }
+  if (S.view) { S.view.destroy(); S.view = null; chords.refresh(); }
   stage.textContent = '';
 }
 
@@ -736,6 +737,7 @@ function applyLayout(lay) {
   if (cov < 0.9) toast(tr`Nur ${Math.round(cov * 100)} % der Takte im Notenbild gefunden, die Markierung kann stellenweise fehlen.`, { ms: 5000 });
   updateLayoutUi();
   annots.render();
+  chords.refresh();
   updateStatus();
 }
 
@@ -1678,11 +1680,13 @@ function manualShow(page) {
 function onPageChanged() {
   reportView(false);
   annots.select(null);
+  chords.moved();
   updatePageIndicator();
 }
 
 function onViewRendered() {
   annots.render();
+  if (S.kind === 'xml' || S.layout) chords.refresh();
   rebuildTurner();
   updateStatus();
   updateViewUi(); // nach dem Drehen passen mehr oder weniger Seiten nebeneinander
@@ -1961,6 +1965,7 @@ function tapStage(ev) {
   const tool = body.dataset.annotMode;
   if (/jump|tempo|view/.test(pult.deck)) pult.show(null);
   if (passDismissed && tool === 'none') return;
+  if (tool === 'none' && chords.tap(ev)) return;
   if (tool === 'finger' || tool === 'text') { annots.handleScoreClick(ev); return; }
   if (tool === 'select') { annots.select(null); return; } // daneben getippt
   if (tool === 'position') { handlePositionClick(ev); return; }
@@ -2123,9 +2128,14 @@ const where = createWhere({ list: $('#whereList'), search: $('#whereSearch') }, 
     ({
       listen: toggleListening, here: () => setTool('position'), range: () => setTool('range'), tool: () => setTool(a),
       jump: () => pult.show('jump'), tempo: () => pult.show('tempo'), view: () => pult.show('view'), listenSetup: () => pult.openDrawer(true),
-      open: () => openDialog(), close: showEmpty, read: openStudio, chords: () => { location.href = 'akkorde.html'; }, search: () => { if (S.kind !== 'empty') showEmpty(); shelf?.focusSearch(); },
+      open: () => openDialog(), close: showEmpty, read: openStudio, chords: () => { location.href = 'akkorde.html'; }, harmony: () => pult.show('chords'), search: () => { if (S.kind !== 'empty') showEmpty(); shelf?.focusSearch(); },
     })[what]();
   },
+});
+
+const chords = createChords({
+  state: () => S, settings, persist: persistSettings, saveDoc: scheduleSave, labelFor: (mi) => measureLabel(mi), toast, tablet: TABLET,
+  reveal: (mi) => { if (!S.view.visiblePages().includes(S.kind === 'xml' ? S.view.pageOfMeasure(mi) : S.layout?.systems[S.layout.measures[mi]?.system]?.page) || S.view.continuous) showPosition(mi); },
 });
 
 // Sprache: Was im HTML steht, übersetzt i18n.js; hier kommt alles neu, was app.js selbst schreibt.
@@ -2147,6 +2157,7 @@ onLang(() => {
   updateListenLabel();
   updateJumpTitle();
   updateViewUi();
+  chords.refresh();
   updateInkUi();
   updateAutoTurnUi();
   pickStamp();
@@ -2322,7 +2333,7 @@ window.addEventListener('keydown', (e) => {
   const k = e.key;
   const has = !!S.view;
   if (!$('#passMenu').hidden && /^[1-9]$/.test(k)) { $('#passRow').children[k - 1]?.click(); return; }
-  if (pult.jumpKey(k)) { e.preventDefault(); return; }
+  if (pult.jumpKey(k) || chords.key(k)) { e.preventDefault(); return; }
   if (pult.more && /^(Arrow|Page|Home|End|Enter| )/.test(k)) return; // blättert und scrollt auf der Seite „Mehr“
   if (/^(ArrowRight|ArrowDown|PageDown| )$/.test(k)) {
     if (!has) return;
@@ -2354,6 +2365,7 @@ window.addEventListener('keydown', (e) => {
   else if (lower === 'r') toggleHelper('erase');
   else if (lower === 'a') toggleHelper('select');
   else if (lower === 'h' && S.score) toggleTool('position');
+  else if (lower === 'c' && S.score) chords.toggle();
   else if (lower === 'd') setDebug(!S.debug);
   else if (k === '+' || k === '=') zoomBy(1.15);
   else if (k === '-') zoomBy(1 / 1.15);
@@ -2453,6 +2465,7 @@ backup?.syncAll();
 window.addEventListener('focus', refreshLibrary);
 // Noten-Ordner in den Einstellungen (nur mit Node-Server)
 if (!TABLET) fetch('/api/status', { headers: { 'X-Leggio': '1' } }).then((r) => (r.ok ? r.json() : null)).then((st) => {
+  chords.setClaude(!!st?.claude?.configured);
   if (!st?.library) { $('#libSettings').hidden = true; return; }
   $('#inpLibDir').value = st.library.dir;
 }).catch(() => { $('#libSettings').hidden = true; });
@@ -2469,6 +2482,7 @@ function onDocChanged({ items, fields }) {
   if (items) annots.render();
   if (['tempo', 'steadyTempo', 'swing'].some((f) => fields.includes(f))) initTempo();
   if (fields.includes('skipRepeats')) playOrderChanged();
+  if (fields.includes('chords')) chords.refresh();
   if (TABLET && fields.includes('layout')) resolveLayout(S.pending, null);
   if (TABLET && (fields.includes('pageMap') || fields.includes('pageMapAuto'))) { rebuildTurner(true); updateStatus(); }
   // Auf dem Laptop sofort speichern: das Tablet hält die Änderung schon für angekommen

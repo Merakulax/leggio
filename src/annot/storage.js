@@ -55,6 +55,10 @@ export const DEFAULT_SETTINGS = Object.freeze({
   ink: null,               // zuletzt benutzter Stift { tool, color, pen, marker }
   penSeen: false,          // ein Eingabestift war schon da: Finger wischen dann, statt zu schreiben
   annotSize: 1,            // Größe neuer Fingersätze und Notizen
+  chords: false,           // Akkordnamen zu den Noten zeigen
+  chordPlace: 'under',     // 'over' | 'between' | 'under': wo sie stehen
+  chordLook: 'band',       // 'name' | 'band' | 'tick'
+  chordGerman: false,      // H und B statt B und B♭
   fingerDraws: false,      // trotzdem auch mit dem Finger schreiben
 });
 
@@ -151,6 +155,8 @@ export function normalizeDoc(doc, file) {
   if (t) out.tempo = t;
   if (doc.skipRepeats === true) out.skipRepeats = true;
   if (doc.steadyTempo === true) out.steadyTempo = true;
+  // Von Claude bestimmte Akkorde (src/ui/chords.js); welche noch gelten, zeigt die Kennung je Takt
+  if (Array.isArray(doc.chords?.bars)) out.chords = doc.chords;
   const swing = normalizeSwing(doc.swing);
   if (swing) out.swing = swing;
   // Takt-Layout (wo die Takte auf den Seiten stehen) – Inhalt prüft src/score/layout.js beim Benutzen

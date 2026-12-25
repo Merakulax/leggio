@@ -10,7 +10,7 @@
  */
 
 /** Felder neben den Einträgen; das Tablet ändert davon nur Tempo, Spielweise und „ohne Wiederholungen“. */
-export const HOST_FIELDS = ['tempo', 'steadyTempo', 'swing', 'skipRepeats', 'layout', 'pageMap', 'pageMapAuto'];
+export const HOST_FIELDS = ['tempo', 'steadyTempo', 'swing', 'skipRepeats', 'layout', 'pageMap', 'pageMapAuto', 'chords'];
 export const TABLET_FIELDS = ['tempo', 'steadyTempo', 'swing', 'skipRepeats'];
 const MAX_ITEMS = 20000;
 
