@@ -58,6 +58,27 @@ export function signAt(img, st, x, y, others) {
 }
 
 /**
+ * Zeichen in den beiden mittleren Zwischenräumen einer Zeile zwischen x0 und x1: So hoch liegt jede Pause.
+ * Hälse und Taktstriche sind zu schmal, Punkte ebenso. Die Zeilenhöhe folgt der Seite.
+ * @returns {Array<{x0:number,x1:number}>}
+ */
+export function middleSigns(img, st, x0, x1) {
+  const s = st.spacing, out = [];
+  let a = null;
+  for (let x = Math.round(x0); x <= x1 + 1; x++) {
+    const m = staffAt(st, x), step = (m.bottom - m.top) / 4;
+    let on = false;
+    for (const gap of [1, 2]) for (let f = 0.3; f <= 0.71 && !on; f += 0.1) on = dark(img, x, Math.round(m.top + (gap + f) * step));
+    if (on && x <= x1) { a ??= x; continue; }
+    if (a === null) continue;
+    const last = out[out.length - 1];
+    if (last && a - last.x1 < 0.25 * s) last.x1 = x - 1; else out.push({ x0: a, x1: x - 1 });
+    a = null;
+  }
+  return out.filter((o) => o.x1 - o.x0 > 0.5 * s && o.x1 - o.x0 < 2 * s);
+}
+
+/**
  * Gestrichelte waagerechte Linien ober- oder unterhalb der Notenzeilen (8va). Ziffer und Haken gehören nicht dazu.
  * Verlangt werden gleich lange, gleich dünne Striche in gleichen Abständen mit freiem Raum darüber und darunter:
  * Gesangstext, Pedalzeichen und zerfallene Notenlinien haben auch viele kurze Stücke auf einer Höhe.

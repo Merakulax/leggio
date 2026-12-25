@@ -55,7 +55,7 @@ export function makeContext(o) {
   const want = (o.timeSig[0] * 4) / o.timeSig[1];
   const voices = o.reading.staves.flatMap((s) => s.voices.map((v, voice) => ({ staff: s.staff, voice, v, sum: lone(v) ? want : sumOf(v), lone: lone(v) })));
   const pos = lineUp(o);
-  return { hollow: [], small: [], dashes: [], clefs: [], signs: new Map(), signAt: () => ({ alter: null, p: 0 }), arc: () => false, stem: () => true, exact: () => true, ...o, pos, want, voices, beat: (q) => String(Math.round((1 + (q * o.timeSig[1]) / 4) * 100) / 100).replace('.', ',') };
+  return { hollow: [], small: [], dashes: [], clefs: [], signs: new Map(), signAt: () => ({ alter: null, p: 0 }), arc: () => false, rests: () => 0, stem: () => true, exact: () => true, ...o, pos, want, voices, beat: (q) => String(Math.round((1 + (q * o.timeSig[1]) / 4) * 100) / 100).replace('.', ',') };
 }
 
 /**
@@ -259,8 +259,8 @@ export function valueRepairs(ctx) {
         let done = false;
         for (const e of evs) { if (!done && !e.grace && near(t, at)) { v.push(...fill); done = true; } v.push(...e.notes); t += e.q; }
         if (!done) v.push(...fill);
-        const end = near(at, x.sum);
-        add(E.tag(replaceVoice(ctx.reading, x.staff, x.voice, v)), { rank: end ? 58 : 56, title: end ? `Am Ende mit Pause auffüllen (${amount(diff)})` : `Pause (${amount(diff)}) auf Zählzeit ${ctx.beat(at)} einfügen`, why: `${where(ctx, x)} ist ${amount(diff)} zu kurz` });
+        const end = near(at, x.sum), printed = end && restPrinted(ctx, x, evs);
+        add(E.tag(replaceVoice(ctx.reading, x.staff, x.voice, v)), { rank: printed ? 82 : end ? 58 : 56, printed, title: end ? `Am Ende mit Pause auffüllen (${amount(diff)})` : `Pause (${amount(diff)}) auf Zählzeit ${ctx.beat(at)} einfügen`, why: `${where(ctx, x)} ist ${amount(diff)} zu kurz${printed ? ', hinter der letzten Note steht im Bild noch eine Pause' : ''}` });
       }
     }
     cands.sort((a, b) => a.conflicts - b.conflicts || b.rank - a.rank);
@@ -269,7 +269,43 @@ export function valueRepairs(ctx) {
     // Sicher nur, wenn genau eine Lösung zur Reihenfolge der Köpfe passt und die anderen nicht
     // Viele gleich gute Lösungen, keine davon vom Bild gestützt: nur geraten, hinten einreihen
     const guess = best.length > 2 && low >= now ? 15 : 0;
-    out.push(...best.slice(0, 2).map((c) => ({ ...c, rank: c.rank - guess, sure: !c.many && best.length === 1 && low === 0 && now > 0 })));
+    out.push(...best.slice(0, 2).map((c) => ({ ...c, rank: c.rank - guess, sure: (c.printed && c.conflicts === 0 && fullBeside(ctx, x.staff)) || !c.many && best.length === 1 && low === 0 && now > 0 })));
+  }
+  return out;
+}
+
+/** Füllt eine andere Zeile den Takt? Sonst kann es ein Auftakt sein, oder die Taktart stimmt nicht. */
+const fullBeside = (ctx, staff) => ctx.voices.some((y) => y.staff !== staff && (y.lone || near(y.sum, ctx.want)));
+
+/** Stehen hinter der letzten Note mehr Zeichen in der Zeile, als dort Pausen gelesen sind, und kein weiterer Kopf? */
+function restPrinted(ctx, x, evs) {
+  if (ctx.voices.some((y) => y !== x && y.staff === x.staff)) return false;
+  const own = evs.filter((e) => !e.grace), last = own.findLastIndex((e) => !e.rest);
+  if (last < 0) return false;
+  const at = own[last].notes.map((n) => ctx.pos.get(n.u)).filter((p) => p?.check === 'ok').map((p) => p.x);
+  if (!at.length) return false;
+  const right = Math.max(...at), heads = [...ctx.printed.filter((h) => h.score >= 0.95 && h.clear), ...ctx.hollow];
+  if (heads.some((h) => h.staff === x.staff - 1 && h.x > right + 1.3 * ctx.s)) return false;
+  return ctx.rests(x.staff - 1, right + 1.9 * ctx.s) === own.length - 1 - last + 1;
+}
+
+/**
+ * Zwei zu kurze Stimmen einer Zeile, die hintereinander genau den Takt füllen, sind eine Stimme: Der hintere Teil
+ * wurde als zweite Stimme gelesen und begänne sonst am Taktanfang.
+ */
+export function joinRepairs(ctx) {
+  const out = [];
+  for (const st of ctx.reading.staves) {
+    const [a, b, more] = ctx.voices.filter((x) => x.staff === st.staff);
+    if (!b || more || a.lone || b.lone || a.sum < EPS || b.sum < EPS || !near(a.sum + b.sum, ctx.want)) continue;
+    const cols = printedColumns(ctx, st.staff - 1);
+    const both = [[a, b], [b, a]].map((o) => {
+      const v = o.flatMap((x) => x.v), evs = events(v).filter((e) => !e.rest && !e.grace).map((e) => ({ ks: e.notes.map((n) => E.stepOf(n.pitch, n.clef)) }));
+      return { v, hits: matchColumns(evs, cols).reduce((p, q) => p + q, 0) };
+    });
+    const best = both[1].hits > both[0].hits ? both[1] : both[0], reading = structuredClone(ctx.reading);
+    reading.staves.find((s) => s.staff === st.staff).voices = [structuredClone(best.v)];
+    out.push({ kind: 'join', staff: st.staff, reading, rank: 96, sure: fullBeside(ctx, st.staff), title: `Zeile ${st.staff}: beide Stimmen aneinanderhängen`, why: 'Jede für sich ist zu kurz, hintereinander füllen sie genau den Takt' });
   }
   return out;
 }
@@ -682,9 +718,9 @@ export function settle(repair, facts) {
 /** Alle Vorschläge, der am besten belegte zuerst. Vorschläge, die zum selben Ergebnis führen, nur einmal. */
 export function findRepairs(input) {
   const ctx = makeContext(input), all = [];
-  for (const f of [clefRepairs, accidentalRepairs, ottavaRepairs, tupletRepairs, rebuildRepairs, octaveRepairs, voiceRepairs, headRepairs, graceRepairs, valueRepairs, tieRepairs]) all.push(...f(ctx));
+  for (const f of [clefRepairs, accidentalRepairs, ottavaRepairs, joinRepairs, tupletRepairs, rebuildRepairs, octaveRepairs, voiceRepairs, headRepairs, graceRepairs, valueRepairs, tieRepairs]) all.push(...f(ctx));
   // Liegt eine ganze Zeile daneben, sind fehlende und überzählige Einzelköpfe nur Folgen davon
-  const big = new Set(all.filter((r) => r.sure && ['ottava', 'octave', 'clef', 'rebuild'].includes(r.kind)).map((r) => r.staff));
+  const big = new Set(all.filter((r) => r.sure && ['ottava', 'octave', 'clef', 'rebuild', 'join'].includes(r.kind)).map((r) => r.staff));
   for (let i = all.length - 1; i >= 0; i--) if (['add', 'delete', 'move'].includes(all[i].kind) && big.has(all[i].staff)) all.splice(i, 1);
   const same = JSON.stringify(plain(ctx.reading)), seen = new Set([same]), out = [];
   for (const r of all.sort((a, b) => (b.sure ? 100 : 0) + b.rank - (a.sure ? 100 : 0) - a.rank)) {

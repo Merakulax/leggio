@@ -5,7 +5,7 @@
 
 import { idsOf } from './readingedit.js';
 import { printedHeads } from './inkcheck.js';
-import { clefMarks, clefTemplates, dashedLines, exactStep, hollowHeads, ledgered, signAt, smallHead, smallHeads, stemBetween, tieArc } from './printmarks.js';
+import { clefMarks, clefTemplates, dashedLines, exactStep, hollowHeads, ledgered, middleSigns, signAt, smallHead, smallHeads, stemBetween, tieArc } from './printmarks.js';
 import { staffAt } from './staffdetect.js';
 
 const DARK = 128;
@@ -76,6 +76,7 @@ export function gatherFacts({ reading, timeSig, fifths, pm, measure, img, marks 
     reading, timeSig, fifths, s: marks.s, pos, signs, printed, hollow: marks.hollow, small: marks.small || [], clefs: marks.clefs, dashes: marks.dashes,
     arc: (staff, a, b) => tieArc(img, marks.staves[staff], a.x, b ? b.x : pm.box.x1, a.y, { open: !b }),
     exact: (h) => { const e = exactStep(img, marks.staves[h.staff], h); return e.k === h.k && Math.abs(e.off) < 0.3; },
+    rests: (staff, x) => middleSigns(img, marks.staves[staff], x, pm.box.x1 - 0.6 * marks.s).length,
     stem: (a, b) => stemBetween(img, marks.s, a, b),
     signAt: (staff, x, y) => signAt(img, marks.staves[staff], x, y, [...heads, ...printed.filter((h) => h.clear)].filter((h) => h.x !== x || h.y !== y)),
   };
