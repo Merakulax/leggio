@@ -152,10 +152,25 @@ export function glyphsFromOperators(list, OPS, viewport, fontName) {
 /** Notenzeichen einer Seite, [] bei Scans oder unbekannter Notenschrift. */
 export async function readPageGlyphs(page, viewport, OPS) {
   const list = await page.getOperatorList();
-  return glyphsFromOperators(list, OPS, viewport.transform, (id) => fontNameOf(page, id));
+  return onSheet(glyphsFromOperators(list, OPS, viewport.transform, (id) => fontNameOf(page, id)), viewport);
 }
 
 /** Name einer Schrift; erst bekannt, wenn die Seite gezeichnet oder ihre Zeichenbefehle geladen sind. */
 export function fontNameOf(page, id) {
   try { return (id.startsWith('g_') ? page.commonObjs : page.objs).get(id)?.name || ''; } catch { return ''; }
+}
+
+/** Nur was auf dem sichtbaren Teil der Seite steht: Beschnittene Seiten (cutpdf.js) enthalten die Nachbarstücke weiter, nur unsichtbar. */
+const onSheet = (marks, vp) => marks.filter((m) => m.y >= 0 && m.y <= vp.height && m.x >= -vp.width && m.x <= 2 * vp.width);
+
+/** Textstücke einer Seite, x und y sind die Mitte in Pixeln der Seitenanalyse, x0 und x1 die Ränder, size die Schrifthöhe. */
+export async function pageTexts(page, vp) {
+  try {
+    const { items } = await page.getTextContent();
+    return onSheet(items.filter((t) => t.str !== undefined).map((t) => {
+      const [x, y] = vp.convertToViewportPoint(t.transform[4] + t.width / 2, t.transform[5] + t.height / 2);
+      const half = (t.width * vp.scale) / 2;
+      return { text: t.str, x, y, x0: x - half, x1: x + half, size: t.height * vp.scale, music: isMusicFont(fontNameOf(page, t.fontName)), eol: t.hasEOL };
+    }), vp);
+  } catch (e) { console.warn('Text der PDF:', e); return []; }
 }
