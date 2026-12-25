@@ -61,9 +61,11 @@ test('Doppel-b gilt auf seiner Stufe bis zum Taktende, nicht davor und nicht auf
   assert.deepEqual(pitches(best.reading), ['B4', 'Bbb4', 'B5', 'Bbb4']);
 });
 
-test('Undeutliches Vorzeichen führt zu keinem Vorschlag', () => {
+test('Undeutliches Vorzeichen ist nur ein Hinweis, nie „passt“', () => {
   const p = ['B4', 'C5', 'D5', 'E5'], f = facts(reading([p.map((x) => n(x))]), row(0, p), { signs: { [`1:100:${E.stepOf('B4', E.TREBLE)}`]: -1 } });
   for (const [u, s] of f.signs) f.signs.set(u, { ...s, p: s.alter === null ? 1 : 0.6 });
+  assert.ok(R.findRepairs(f).every((r) => !r.sure));
+  for (const [u, s] of f.signs) f.signs.set(u, { ...s, p: s.alter === null ? 1 : 0.45 });
   assert.equal(R.findRepairs(f).length, 0);
 });
 

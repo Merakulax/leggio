@@ -54,6 +54,11 @@ export function signAt(img, st, x, y, others) {
   const stems = flatStems(img, st.spacing, x, y);
   const pair = stems.some((a) => stems.some((b) => b - a > 0.55 && b - a < 1.15 && b < -1.5));
   if (pair && p[0] < 0.6 && p[1] < 0.5) return { alter: -2, p: Math.min(1, p[3] + p[2] + 0.4) };
+  // Halb sicher: Bleibt es dasselbe Zeichen, wenn der Ausschnitt ein wenig wandert, ist es eins
+  if (top && p[top] > 0.4 && p[top] <= 0.8) {
+    const d = 0.15 * st.spacing, moved = [[d, 0], [-d, 0], [0, d], [0, -d]].map(([a, b]) => readAccidental(accidentalPatch(img, st, x + a, y + b, others)));
+    if (moved.every((q) => q[top] === Math.max(...q))) return { alter: [null, 1, 0, -1][top], p: 0.81 };
+  }
   return { alter: [null, 1, 0, -1][top], p: p[top] };
 }
 
@@ -174,7 +179,7 @@ export function clefTemplates(img, starts) {
 }
 
 /** Schlüssel innerhalb eines Bereichs einer Zeile. @returns {Array<{x:number, sign:'G'|'F', score:number}>} */
-export function clefMarks(img, st, x0, x1, templates, min = 0.78) {
+export function clefMarks(img, st, x0, x1, templates, min = 0.67) {
   const s = st.spacing, hits = [];
   for (const [sign, tpl] of Object.entries(templates)) {
     const c = CLEFS[sign];
