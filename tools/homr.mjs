@@ -1,41 +1,27 @@
 /**
  * Leggio – homr (Open-Source-Notenerkennung, Python, Vision-Transformer) finden und seitenweise aufrufen.
- * Zweites, anders gebautes OMR neben Audiveris für den Benchmark: Wo beide in einem Takt
- * auseinanderliegen, entscheidet später ein Vision-LLM.
+ * „Noten einlesen“ liest damit Scans (tools/api.mjs), der Benchmark vergleicht es mit Audiveris.
  *
  * Aufruf laut README (github.com/liebharc/homr):  homr [--no-title] <bild.png>
  * Ergebnis: <bild>.musicxml im selben Ordner wie das Bild (dazu <bild>_teaser.png).
  * Beim ersten Start lädt homr seine ONNX-Modelle (~230 MB) von github.com/liebharc/homr/releases
  * in den eigenen Paketordner (site-packages/homr/...); der muss also beschreibbar sein.
+ *
+ * Belegt an Version 1.0.0 (README, pyproject, PyPI und echte Läufe):
+ *  - Python >=3.11,<3.16. Code AGPL-3.0 (LICENSE_EXCEPTION.md erlaubt auch geschlossene Apps), Modellgewichte CC BY-SA 4.0.
+ *  - Jede Seite hat eigene Taktnummern ab 1 und vollständige <attributes>; mergePages verbindet die Seiten.
+ *  - Exitcode 2 = keine Notenzeilen gefunden, 1 = sonstiger Fehler (die Meldung steht vorher im Protokoll).
+ *  - Keine Oktavierungslinien, Oktavschlüssel und Glissandi, keine Metronomangaben; Mehrtaktpausen höchstens 10 Takte.
  */
 
 import { spawn } from 'node:child_process';
 import { readdirSync, statSync } from 'node:fs';
 import { copyFile, mkdir, readFile, readdir, stat } from 'node:fs/promises';
 import { basename, extname, join, resolve } from 'node:path';
-import { parseXML } from '../../src/score/musicxml.js';
-import { serializeXML } from '../../src/omr/edit.js';
-import { spawnSpec } from '../audiveris.mjs';
-
-/** Was über homr belegt ist (README, pyproject, PyPI-JSON und ein echter Lauf am 17.12.2026). */
-export const HOMR_INFO = {
-  version: '1.0.0', // PyPI, hochgeladen am 10.12.2026
-  install: 'pip install "homr[cpu]"',
-  installGpu: 'pip install "homr[cuda]"  (NVIDIA, CUDA 12)',
-  python: '>=3.11,<3.16 (pyproject); README nennt 3.11 oder 3.12, getestet mit 3.13',
-  license: 'Code AGPL-3.0 (homr/ mit Zusatzerlaubnis für Closed-Source-Apps, LICENSE_EXCEPTION.md); Modellgewichte CC BY-SA 4.0',
-  hinweise: [
-    'Eingabe: Bild einer Seite (PNG/JPG) oder PDF (homr rendert selbst mit 300 dpi). Mehrere Bilder/PDF-Seiten fügt homr selbst zu <erstes Bild>.musicxml zusammen (README sagt merged_…, 1.0.0 schreibt ohne Präfix).',
-    'Ausgabe: <bild>.musicxml neben dem Bild (MusicXML 4.0, unkomprimiert), dazu <bild>_teaser.png.',
-    'Pro Seite ein Part (Klavier: <staves>2</staves>), Taktnummern beginnen auf jeder Seite bei 1, jede Seite hat vollständige <attributes>.',
-    'Erster Start lädt 6 ONNX-Modelle (~230 MB) von github.com in site-packages/homr; Vorabladen mit „homr --init“.',
-    'CPU reicht (onnxruntime); GPU wird automatisch genutzt, wenn CUDA/ROCm da ist. Im Test ca. 8 s pro Seite auf 4 CPU-Kernen.',
-    'Fehler: Exitcode 2 = keine Notenzeilen gefunden; Exitcode 1 = sonstiger Fehler (Meldung steht vorher im Log).',
-    'Notenpositionen stehen als Kommentar <!-- imgpos: x, y --> in jeder Note (gehen beim Zusammenfügen verloren).',
-    'Grenzen laut IDEAS_FOR_CONTRIBUTORS.md: keine Oktavierungslinien, keine Oktav-Schlüssel, keine Glissandi; Mehrtaktpausen höchstens 10 Takte.',
-    'Tempoangaben (Metronom) werden nicht ausgegeben.',
-  ],
-};
+import { tr } from '../src/i18n.js';
+import { parseXML } from '../src/score/musicxml.js';
+import { serializeXML } from '../src/omr/edit.js';
+import { spawnSpec } from './audiveris.mjs';
 
 const isFile = (p) => { try { return statSync(p).isFile(); } catch { return false; } };
 const isDir = (p) => { try { return statSync(p).isDirectory(); } catch { return false; } };
@@ -59,6 +45,7 @@ function inVenv(dir, platform) {
  *     (dann „python -m homr.main“) oder zum venv-Ordner selbst.
  *  2. homr im PATH (Windows: homr.exe, homr.cmd, homr.bat).
  *  3. Übliche Orte von pip --user, pipx und „uv tool install“.
+ *  4. Eine venv namens homr-venv im Benutzerordner oder unter %LOCALAPPDATA% (docs/TESTEN.md).
  * @returns {{file:string, args:string[]}|null}
  */
 export function homrCommand({ env = process.env, platform = process.platform } = {}) {
@@ -92,6 +79,10 @@ export function homrCommand({ env = process.env, platform = process.platform } =
       if (isFile(p)) return { file: p, args: [] };
     }
   }
+  for (const base of [home, win && env.LOCALAPPDATA]) {
+    const exe = base && inVenv(join(base, 'homr-venv'), platform);
+    if (exe) return { file: exe, args: [] };
+  }
   return null;
 }
 
@@ -120,23 +111,23 @@ function killTree(child) {
 function explain(code, log) {
   const text = log.join('\n');
   if (/Failed to download file|Error downloading file/i.test(text))
-    return 'homr konnte seine Modelle nicht herunterladen (github.com erreichbar? Einmal „homr --init“ mit Internet ausführen).';
+    return tr('homr konnte seine Modelle nicht herunterladen (github.com erreichbar? Einmal „homr --init“ mit Internet ausführen).');
   if (code === 2 || /No staff|NoStaffDetected|Skipping empty page/i.test(text))
-    return 'homr hat auf der Seite keine Notenzeilen gefunden.';
+    return tr('homr hat auf der Seite keine Notenzeilen gefunden.');
   if (/Permission denied|PermissionError/i.test(text))
-    return 'homr darf nicht in seinen Ordner schreiben (Modelle liegen im Python-Paketordner; homr in eine eigene venv installieren).';
+    return tr('homr darf nicht in seinen Ordner schreiben (Modelle liegen im Python-Paketordner; homr in eine eigene venv installieren).');
   if (/ModuleNotFoundError|No module named/i.test(text))
-    return 'homr ist unvollständig installiert (pip install "homr[cpu]").';
+    return tr('homr ist unvollständig installiert (pip install "homr[cpu]").');
   const last = [...log].reverse().find((l) => /error|exception/i.test(l));
-  return `homr endete mit Code ${code}${last ? `: ${last}` : ''}`;
+  return tr`homr endete mit Code ${code}` + (last ? `: ${last}` : '');
 }
 
 /**
  * Eine Seite (PNG) erkennen. Das Bild wird nach outDir kopiert, weil homr neben das Bild schreibt.
- * @param {{imagePath:string, outDir:string, cmd:{file:string,args:string[]}|null, log?:string[], timeoutMs?:number, title?:boolean}} o
+ * @param {{imagePath:string, outDir:string, cmd:{file:string,args:string[]}|null, log?:string[], timeoutMs?:number, title?:boolean, onKill?:(kill:()=>void)=>void}} o
  * @returns {Promise<string>} MusicXML-Text
  */
-export async function runHomr({ imagePath, outDir, cmd, log = [], timeoutMs = 10 * 60e3, title = false }) {
+export async function runHomr({ imagePath, outDir, cmd, log = [], timeoutMs = 10 * 60e3, title = false, onKill }) {
   if (!cmd) throw Object.assign(new Error('homr wurde nicht gefunden. Installieren (pip install "homr[cpu]") oder den Pfad in HOMR eintragen.'), { status: 503 });
   if (!isFile(imagePath)) throw new Error(`Bild nicht gefunden: ${imagePath}`);
   await mkdir(outDir, { recursive: true });
@@ -148,18 +139,21 @@ export async function runHomr({ imagePath, outDir, cmd, log = [], timeoutMs = 10
 
   const spec = homrSpawnSpec(cmd, img, { title });
   log.push(`$ ${basename(cmd.file)} ${[...cmd.args, ...(title ? [] : ['--no-title']), img].join(' ')}`);
+  const own = []; // nur dieser Lauf; log sammelt womöglich mehrere Seiten
   const code = await new Promise((res, rej) => {
     const child = spawn(spec.file, spec.args, {
       ...spec.options, shell: false, windowsHide: true, cwd: outDir,
       // Python soll UTF-8 schreiben (Titel mit Umlauten), auch in eine Windows-Pipe
       env: { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1' },
     });
+    onKill?.(() => killTree(child));
     let timedOut = false;
     const timer = setTimeout(() => { timedOut = true; killTree(child); }, timeoutMs);
     const onData = (d) => {
       for (const line of String(d).split(/\r?\n/)) {
         if (!line.trim()) continue;
-        log.push(line.length > 400 ? line.slice(0, 400) + '…' : line);
+        const short = line.length > 400 ? line.slice(0, 400) + '…' : line;
+        own.push(short); log.push(short);
         if (log.length > 400) log.splice(1, log.length - 400);
       }
     };
@@ -175,7 +169,7 @@ export async function runHomr({ imagePath, outDir, cmd, log = [], timeoutMs = 10
       else res(c);
     });
   });
-  if (code !== 0) throw new Error(explain(code, log));
+  if (code !== 0) throw new Error(explain(code, own));
 
   let file = isFile(expected) ? expected : null;
   if (!file) {

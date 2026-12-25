@@ -236,7 +236,7 @@ export async function makeEnv(opts, deps = {}) {
   });
   let homr = deps.homr !== undefined ? deps.homr : null;
   if (deps.homr === undefined) {
-    try { const m = await import('./bench/homr.mjs'); const cmd = await m.homrCommand?.(); homr = cmd ? { ...m, cmd } : null; } catch { homr = null; }
+    try { const m = await import('./homr.mjs'); const cmd = await m.homrCommand?.(); homr = cmd ? { ...m, cmd } : null; } catch { homr = null; }
   }
   const audiverisExe = deps.audiverisExe !== undefined ? deps.audiverisExe : findAudiveris(config.audiverisPath);
   const env = {

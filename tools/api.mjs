@@ -5,6 +5,7 @@
  *   POST /api/config            Audiveris-Pfad, API-Schlüssel, Modell speichern (tools/config.mjs: außerhalb des Programmordners)
  *   POST /api/prescan           Seitenausschnitte → erkannte Merkmale + vorgeschlagene Audiveris-Schalter (Claude, Standard Haiku)
  *   POST /api/omr?switches=…    PDF (Rohbytes) → Audiveris-Auftrag starten → { job }; switches = JSON {smallHeads:true,…}
+ *   POST /api/homr?seiten=1,2   Seitenbilder (je 4 Byte Länge, dann PNG) → homr-Auftrag für Scans → { job }; ohne=2: dort fand Leggio keine Notenlinien
  *   GET  /api/omr/<job>         Fortschritt/Ergebnis { state, log, musicxml? }
  *   POST /api/validate          Ausschnitt + Overlay + erkannte Noten → Auffälligkeiten (Claude)
  *   POST /api/correct           Ein Takt (Ausschnitt, Overlay, jetzige Noten, Befunde) → Korrekturvorschlag (Claude)
@@ -32,6 +33,7 @@ import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { findAudiveris as findAud, runAudiveris as runAud, collectOutput, checkAudiverisPath } from './audiveris.mjs';
+import { homrCommand, mergePages, runHomr } from './homr.mjs';
 import { configDir, loadConfig as readConfig, saveConfig } from './config.mjs';
 import { defaultLibraryDir, listLibrary, readLibraryFile, writeScoreBeside, revealLibrary, validLibraryDir } from './library.mjs';
 import { VALIDATE_SCHEMA, CORRECT_SCHEMA, CORRECT_SYSTEM, TRANSCRIBE_SCHEMA, validatePrompt, correctPrompt, transcribePrompt, inLanguage, STYLE_HINTS, SONG_SYSTEM, SONG_SCHEMA, songPrompt } from './prompts.mjs';
@@ -104,25 +106,18 @@ export function createApi(root, { cfgDir = configDir(), tablet = null, anthropic
 
   const running = () => [...jobs.values()].some((j) => j.state === 'running');
 
-  async function startOmr(bytes, name, style, switches = {}) {
+  /** @param {(job:object, dir:string) => Promise<Array<{name:string, musicxml:string}>>} work liest die Noten; dir ist ein eigener Ordner, der danach verschwindet */
+  function startJob(props, work) {
     const id = randomUUID();
-    const job = { id, state: 'running', log: [], started: Date.now(), name, style, switches };
+    const job = { id, state: 'running', log: [], started: Date.now(), ...props };
     jobs.set(id, job);
     (async () => {
       let dir = null, timer = null;
       try {
         dir = await mkdtemp(join(tmpdir(), 'leggio-omr-'));
-        // Fester, harmloser Dateiname: der echte Name kann Leer- und Sonderzeichen enthalten.
-        const pdfPath = join(dir, 'input.pdf');
-        await writeFile(pdfPath, bytes);
-        const outDir = join(dir, 'out');
-        await mkdir(outDir);
         timer = setTimeout(() => { job.timedOut = true; job.kill?.(); }, OMR_TIMEOUT_MS);
-        await runAudiveris(job, pdfPath, outDir, style);
+        const results = job.results = await work(job, dir);
         if (job.cancelled) throw new Error('Abgebrochen');
-        const results = await collectOutput(outDir);
-        if (!results.length) throw new Error('Audiveris hat keine MusicXML exportiert (Seite nicht erkannt? Auflösung zu gering?). Details im Protokoll.');
-        job.results = results;
         if (results.length > 1) job.log.push(tr`Hinweis: ${results.length} Sätze/Teile exportiert, der erste wird verwendet.`);
         job.state = 'done';
       } catch (e) {
@@ -139,6 +134,37 @@ export function createApi(root, { cfgDir = configDir(), tablet = null, anthropic
     })();
     return job;
   }
+
+  const startOmr = (bytes, name, style, switches = {}) => startJob({ name, style, switches }, async (job, dir) => {
+    // Fester, harmloser Dateiname: der echte Name kann Leer- und Sonderzeichen enthalten.
+    const pdfPath = join(dir, 'input.pdf');
+    await writeFile(pdfPath, bytes);
+    const outDir = join(dir, 'out');
+    await mkdir(outDir);
+    await runAudiveris(job, pdfPath, outDir, style);
+    const results = await collectOutput(outDir);
+    if (!results.length && !job.cancelled) throw new Error('Audiveris hat keine MusicXML exportiert (Seite nicht erkannt? Auflösung zu gering?). Details im Protokoll.');
+    return results;
+  });
+
+  /** homr liest Seite für Seite. Ohne Noten darf nur eine Seite bleiben, auf der auch Leggio keine Notenlinien fand (Titelblatt). */
+  const startHomr = (pages, name) => startJob({ name }, async (job, dir) => {
+    const cmd = homrCommand(), texts = [];
+    for (const { num, empty, png } of pages) {
+      if (job.cancelled || job.timedOut) throw new Error('Abgebrochen');
+      job.sheet = num;
+      const imagePath = join(dir, `seite-${num}.png`);
+      await writeFile(imagePath, png);
+      try {
+        texts.push(await runHomr({ imagePath, outDir: join(dir, String(num)), cmd, log: job.log, timeoutMs: OMR_TIMEOUT_MS, onKill: (k) => { job.kill = k; } }));
+      } catch (e) {
+        if (!empty) throw new Error(tr`Seite ${num}: ${e.message}`);
+        job.log.push(tr`Seite ${num}: ${e.message}`);
+      }
+    }
+    if (!texts.length) throw new Error('homr hat auf keiner Seite Noten gefunden.');
+    return [{ name: 'homr', musicxml: mergePages(texts) }];
+  });
 
   // ------------------------------------------------------------------------------------------
   // Claude
@@ -265,6 +291,7 @@ export function createApi(root, { cfgDir = configDir(), tablet = null, anthropic
         const exe = findAudiveris();
         return sendJson(res, 200, {
           audiveris: { found: !!exe, path: exe, configured: config.audiverisPath || null },
+          homr: { found: !!homrCommand() },
           library: { dir: config.libraryDir || defaultLibraryDir() },
           claude: { configured: !!claudeSource(), source: claudeSource(), sdk: !!(await getSdk()), model: isModel(config.model) ? config.model : DEFAULT_MODEL, correctModel: DEFAULT_CORRECT_MODEL, prescanModel: isModel(config.prescanModel) ? config.prescanModel : DEFAULT_PRESCAN_MODEL },
           switches: Object.fromEntries(Object.entries(SWITCHES).map(([k, v]) => [k, { label: v.label, audiveris: v.audiveris }])),
@@ -308,8 +335,15 @@ export function createApi(root, { cfgDir = configDir(), tablet = null, anthropic
         if (url.searchParams.has('switches')) {
           try { switches = sanitizeSwitches(JSON.parse(url.searchParams.get('switches'))); } catch { throw httpError(400, 'Ungültige Schalter'); }
         }
-        const job = await startOmr(bytes, url.searchParams.get('name') || 'noten.pdf', url.searchParams.get('style') || 'engraved', switches);
+        const job = startOmr(bytes, url.searchParams.get('name') || 'noten.pdf', url.searchParams.get('style') || 'engraved', switches);
         return sendJson(res, 202, { job: job.id });
+      }
+      if (req.method === 'POST' && p === '/api/homr') {
+        const nums = (k) => (url.searchParams.get(k) || '').split(',').filter(Boolean).map(Number);
+        const pages = splitPages(await readBody(req, 500e6), nums('seiten'), new Set(nums('ohne')));
+        if (running()) throw httpError(409, 'Es läuft bereits eine Erkennung. Bitte warten oder abbrechen.');
+        if (!homrCommand()) throw httpError(503, 'homr wurde nicht gefunden. So richtest du es ein: docs/TESTEN.md.');
+        return sendJson(res, 202, { job: startHomr(pages, url.searchParams.get('name') || 'noten.pdf').id });
       }
       const jm = /^\/api\/omr\/([\w-]+)$/.exec(p);
       if (jm) {
@@ -378,6 +412,21 @@ function finalText(content = []) {
 function antConfigDirs(env = process.env) {
   const home = env.HOME || env.USERPROFILE || homedir();
   return [env.ANTHROPIC_CONFIG_DIR, env.APPDATA && join(env.APPDATA, 'Anthropic'), env.XDG_CONFIG_HOME && join(env.XDG_CONFIG_HOME, 'anthropic'), join(home, '.config', 'anthropic')].filter(Boolean);
+}
+/** Seitenbilder aus einem Anfragekörper: je Seite 4 Byte Länge (big endian), dann das PNG. */
+export function splitPages(body, nums, empty = new Set()) {
+  const bad = () => httpError(400, 'Ungültige Seitenbilder');
+  const pages = [];
+  let at = 0;
+  for (const num of nums) {
+    if (!Number.isInteger(num) || num < 1 || at + 4 > body.length) throw bad();
+    const len = body.readUInt32BE(at), png = body.subarray(at + 4, at + 4 + len);
+    if (png.length !== len || len < 8 || png.readUInt32BE(0) !== 0x89504e47) throw bad();
+    pages.push({ num, empty: empty.has(num), png });
+    at += 4 + len;
+  }
+  if (!pages.length || at !== body.length || new Set(nums).size !== nums.length) throw bad();
+  return pages;
 }
 function httpError(status, message) { const e = new Error(message); e.status = status; return e; }
 function sendJson(res, status, obj) {

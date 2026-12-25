@@ -206,7 +206,7 @@ export async function runBenchmark({ dir, opts = {} }, deps = {}) {
   let homr = deps.homr !== undefined ? deps.homr : null;
   if (deps.homr === undefined && variants.includes('homr')) {
     try {
-      const mod = await import('./bench/homr.mjs');
+      const mod = await import('./homr.mjs');
       const cmd = await mod.homrCommand?.();
       homr = cmd ? { ...mod, cmd } : null;
       if (!cmd) notes.push('homr nicht installiert – Variante homr, homr-Abgleich und Schiedsrichter übersprungen (Installation: docs/BENCHMARK.md).');
