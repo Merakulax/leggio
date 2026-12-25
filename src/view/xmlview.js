@@ -223,7 +223,9 @@ export class XmlView {
       const sl = sys.StaffLines;
       const staffTop = sl.length ? (sl[0].PositionAndShape.AbsolutePosition.y) * z : top;
       const staffBottom = sl.length ? (sl[sl.length - 1].PositionAndShape.AbsolutePosition.y + 4) * z : bottom;
-      this.systems.push({ top, bottom, staffTop, staffBottom, measures: [] });
+      const lower = sl[sl.length > 2 ? sl.length >> 1 : 1];
+      const gap = lower ? [(sl[0].PositionAndShape.AbsolutePosition.y + 4) * z, lower.PositionAndShape.AbsolutePosition.y * z] : null;
+      this.systems.push({ top, bottom, staffTop, staffBottom, gap, measures: [] });
       sysIndex.set(sys, i);
     });
     gs.MeasureList.forEach((staves, mi) => {
@@ -476,6 +478,31 @@ export class XmlView {
         if (inside[inside.length - 1] === b) { box('range-veil', m1.x + m1.w, y, this.width - m1.x - m1.w, h); box('range-mark to', m1.x + m1.w, my, null, mh, tr`bis ${this.labelFor(b)}`); }
       });
     });
+  }
+
+  /** Zeilen für die Akkordnamen, wie in pdfview.js. @returns {import('./chordband.js').Line[]} */
+  chordLines() {
+    return this.pages.flatMap((p, i) => {
+      const sheet = this.sheets[i];
+      return p.systems.map((si, k) => {
+        const s = this.systems[si], ms = s.measures.map((mi) => this.measures[mi]);
+        if (!ms.length) return null;
+        return {
+          el: sheet.el, before: sheet.hl, page: i + 1, sp: UNIT * this.effectiveZoom, top: s.staffTop, bottom: s.staffBottom, gap: s.gap,
+          room: [k ? this.systems[p.systems[k - 1]].staffBottom : p.top - PAD_TOP, k + 1 < p.systems.length ? this.systems[p.systems[k + 1]].staffTop : p.bottom + PAD_BOTTOM],
+          left: ms[0].beats[0]?.x ?? ms[0].x, right: ms.at(-1).x + ms.at(-1).w,
+          bars: ms.map((m) => ({ mi: m.index, x0: m.x, x1: m.x + m.w, at: (beat) => this.beatX(m, beat) })),
+          ready: true,
+          hit: (x0, y0, x1, y1) => this._boxes(sheet).some((b) => b.x < x1 && b.x + b.w > x0 && b.y < y1 && b.y + b.h > y0),
+        };
+      }).filter(Boolean);
+    });
+  }
+  /** Rahmen um alles Gezeichnete einer Seite, einmal je Satz gemessen. */
+  _boxes(sheet) {
+    const k = this._k;
+    sheet.boxes ||= [...sheet.svg.querySelectorAll('path, rect, text')].map((n) => { const b = n.getBBox(); return { x: b.x * k, y: b.y * k, w: b.width * k, h: b.height * k }; }).filter((b) => b.w + b.h > 0);
+    return sheet.boxes;
   }
 
   destroy() {

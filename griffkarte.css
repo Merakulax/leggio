@@ -1,0 +1,35 @@
+/* Leggio – Griffkarte (src/ui/chordcard.js). Eigene Farben, damit sie auf jeder Seite gleich aussieht. */
+.grip-card {
+  --root: #c9851c; --third: #2f58d0; --fifth: #14804a; --seventh: #a8327a; --added: #6d5bd0; --other: #8a8379;
+  position: fixed; z-index: 25; width: 380px; max-width: calc(100vw - 16px); max-height: calc(100vh - 12px); overflow: auto; padding: 12px;
+  display: flex; flex-direction: column; gap: 10px;
+  background: #1d1b19; color: #f0ebdf; border-radius: 6px; box-shadow: 0 0 0 1px #575044, 0 12px 34px rgba(0, 0, 0, 0.36); font-size: 15px; line-height: 1.35;
+}
+.grip-card[hidden] { display: none; }
+.grip-card.docked { left: 8px; right: 8px; bottom: calc(var(--pult-h, 0px) + 8px); width: auto; margin-inline: auto; }
+.grip-card button { min-height: 40px; padding: 5px 10px; border: 0; border-radius: 4px; background: #2b2825; color: inherit; font: inherit; cursor: pointer; }
+.grip-card button:hover { background: #3a3631; }
+.grip-card button:focus-visible { outline: 2px solid #f2b54b; outline-offset: 1px; }
+.grip-card header { display: flex; align-items: center; gap: 6px; }
+.grip-name { flex: 1; min-width: 0; font-size: 25px; line-height: 1.1; font-weight: 600; }
+.grip-name sup, .chord sup, .grip-card footer sup { font-size: 0.7em; line-height: 0; vertical-align: 0.42em; }
+.grip-card .grip-x { width: 40px; padding: 0; }
+.grip-turns { display: flex; gap: 2px; }
+.grip-turns button { flex: 1; padding: 4px 3px; font-size: 14px; white-space: nowrap; }
+.grip-turns button[aria-pressed="true"] { background: #f0ebdf; color: #15120d; font-weight: 600; }
+.grip-keys { display: block; width: 100%; max-height: 150px; }
+.grip-keys .white { fill: #fbf8f0; } .grip-keys .black { fill: #15120d; }
+.grip-keys .root { fill: var(--root); } .grip-keys .third { fill: var(--third); } .grip-keys .fifth { fill: var(--fifth); }
+.grip-keys .seventh { fill: var(--seventh); } .grip-keys .added { fill: var(--added); } .grip-keys :is(.bass, .other) { fill: #6b655c; }
+.grip-keys .black:is(.root, .third, .fifth, .seventh, .added, .bass, .other) { stroke: #fff; }
+.grip-keys text { fill: #fff; text-anchor: middle; font-weight: 600; font-family: inherit; }
+.grip-tones { display: flex; flex-wrap: wrap; gap: 3px 12px; margin: 0; font-size: 14px; color: #cfc8b9; }
+.grip-tones b { color: #f0ebdf; font-weight: 600; }
+.grip-tones i { display: inline-block; width: 10px; height: 10px; margin-right: 5px; border-radius: 50%; background: #8a8379; }
+.grip-tones .root { background: var(--root); } .grip-tones .third { background: #5b80ea; } .grip-tones .fifth { background: #2ca467; } .grip-tones .seventh { background: #d05aa4; } .grip-tones .added { background: #8d7df0; }
+.grip-also { display: flex; flex-wrap: wrap; align-items: center; gap: 3px; max-height: 78px; overflow: auto; font-size: 14px; color: #aca495; }
+.grip-also span { margin-right: 4px; }
+.grip-card .grip-also button { min-height: 32px; padding: 3px 9px; font-size: 14px; }
+.grip-card .grip-also [aria-current] { background: #f2b54b; color: #15120d; }
+.grip-card footer { display: flex; gap: 2px; }
+.grip-card footer button { flex: 1; font-size: 14px; }

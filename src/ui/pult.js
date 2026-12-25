@@ -6,13 +6,13 @@
  * aus. Was die Tasten bewirken, steht in app.js.
  *
  *   data-activity  play | practice | write   was du gerade tust (kommt von app.js)
- *   data-deck      home | listen | write | jump | tempo | view | here | range | more   Mitte des Pults
+ *   data-deck      home | listen | write | jump | tempo | view | chords | here | range | more   Mitte des Pults
  *   data-main      listen | done | back | read | ''                                    die Haupttaste
  */
 
 import { tr } from '../i18n.js';
 
-const DECKS = { jump: 'btnMeasure', tempo: 'btnTempo', view: 'btnView', here: 'btnHere', range: 'btnRange' }; // Deck → Taste, die es öffnet
+const DECKS = { jump: 'btnMeasure', tempo: 'btnTempo', view: 'btnView', chords: 'btnHarmony', here: 'btnHere', range: 'btnRange' }; // Deck → Taste, die es öffnet
 
 /**
  * @param {object} app
@@ -98,12 +98,13 @@ export function createPult(app) {
   $('#btnMeasure').onclick = () => toggle('jump');
   $('#btnTempo').onclick = () => toggle('tempo');
   $('#btnView').onclick = () => toggle('view');
+  $('#btnHarmony').onclick = () => toggle('chords');
   $('#btnListenSetup').onclick = () => openDrawer(!drawer);
   $('#btnTitle').onclick = () => (more === 'piece' ? closeMore() : openMore('piece'));
   $('#btnApp').onclick = () => (more && more !== 'piece' ? closeMore() : openMore('app'));
   $('#btnBack').onclick = $('#btnMoreClose').onclick = closeMore;
   for (const b of document.querySelectorAll('.more-tabs [data-part]')) b.onclick = () => openMore(b.dataset.part);
-  for (const b of document.querySelectorAll('[data-back]')) b.onclick = () => show(null);
+  for (const b of document.querySelectorAll('[data-back]')) b.onclick = () => show(deck === 'chords' ? 'view' : null);
   for (const b of document.querySelectorAll('[data-close]')) b.onclick = () => openDrawer(false);
 
   sync();

@@ -27,6 +27,7 @@ const GAP = 6;         // Abstand zwischen zwei Seiten (px), wie in styles.css (
 const PAD = 8;         // Rand um die Seiten (px)
 const MAX_SPREAD = 3;  // höchstens so viele Seiten nebeneinander (Seiten: auto)
 const USER_SCROLL_HOLD_MS = 2500; // nach eigenem Scrollen so lange nicht automatisch mitscrollen
+const INK_W = 760;     // Breite der Schwarzkarte einer Seite (Bildpunkte): fein genug für Notenhälse, klein genug für lange Stücke
 
 export class PdfView {
   /**
@@ -60,6 +61,7 @@ export class PdfView {
     this._epoch = 0;
     this._userScrollAt = -Infinity;
     this._visibleKey = '';
+    this._inkMaps = new Map(); // Seite → { w, h, dark }, nur wenn Akkordnamen an sind
 
     this.stage = document.createElement('div');
     this.stage.className = 'pdf-stage';
@@ -436,6 +438,7 @@ export class PdfView {
           await this._renderEntry(entry);
           entry.done = true;
           entry.resolve(entry.canvas);
+          if (!entry.thumb) this.opts.onDrawn?.(entry.page);
         } catch (e) {
           if (entry.thumb) this.thumbs.delete(entry.page); else this.cache.delete(entry.key);
           entry.reject(e);
@@ -558,6 +561,14 @@ export class PdfView {
     this.spreads = []; this.slots = [];
     const avail = this._avail();
     const rows = flowRows(this.layoutData, (p) => this._rowPageSize(p), avail.w);
+    if (this._chordRoom === 'over' || this._chordRoom === 'under') {
+      for (const r of rows) {
+        const c = r.cells.find((x) => x.kind === 'measure');
+        const extra = Math.round(c ? 4 * this.layoutData.systems[this.layoutData.measures[c.mi].system].spacing * this._rowPageSize(c.page).h : 0);
+        r.height += extra;
+        if (this._chordRoom === 'over') for (const x of r.cells) x.y += extra;
+      }
+    }
     const inner = document.createElement('div');
     inner.className = 'pdf-rows';
     this.rows = rows.map((r, i) => {
@@ -879,6 +890,84 @@ export class PdfView {
         mk(s.dbg, 'dbg-box', m.x0 * s.w, sys.top * s.h, (m.x1 - m.x0) * s.w, (sys.bottom - sys.top) * s.h, this.labelFor(mi));
       });
     }
+  }
+
+  // ---- Akkordnamen: Zeilen auf dem Blatt und was dort schon gedruckt ist (chordband.js) ----
+
+  /** @returns {import('./chordband.js').Line[]} */
+  chordLines() {
+    const L = this.layoutData;
+    if (!L) return [];
+    const staffs = (s) => (s.staves?.length > 1 ? [s.staves[0].bottom, s.staves[s.staves.length > 2 ? s.staves.length >> 1 : 1].top] : null);
+    if (this.continuous) {
+      return this.rows.map((row) => {
+        const cells = row.cells.filter((c) => c.kind === 'measure' && L.measures[c.mi]);
+        if (!cells.length) return null;
+        const s = L.systems[L.measures[cells[0].mi].system], c0 = cells[0], k = c0.h / (c0.sy1 - c0.sy0), y = (v) => c0.y + (v - c0.sy0) * k;
+        const gap = staffs(s);
+        return {
+          el: row.el, before: row.hl, page: c0.page, sp: s.spacing * k, top: y(s.top), bottom: y(s.bottom), gap: gap && gap.map(y), room: [0, row.height],
+          left: c0.x, right: cells.at(-1).x + cells.at(-1).w,
+          bars: cells.map((c) => ({ mi: c.mi, x0: c.x, x1: c.x + c.w })),
+          ready: cells.every((c) => this._ink(c.page)),
+          hit: (x0, y0, x1, y1) => row.cells.some((c) => {
+            const a = Math.max(x0, c.x), b = Math.min(x1, c.x + c.w), top = Math.max(y0, c.y), low = Math.min(y1, c.y + c.h);
+            if (a >= b || top >= low) return false; // daneben ist das Blatt leer
+            const fx = (x) => c.sx0 + ((x - c.x) / c.w) * (c.sx1 - c.sx0), fy = (v) => c.sy0 + ((v - c.y) / c.h) * (c.sy1 - c.sy0);
+            return this._inked(c.page, fx(a), fy(top), fx(b), fy(low));
+          }),
+        };
+      }).filter(Boolean);
+    }
+    const bySystem = measuresBySystem(L), slots = new Map(this.slots.map((s) => [s.page, s]));
+    return L.systems.map((s, k) => {
+      const slot = slots.get(s.page);
+      if (!slot || !bySystem[k].length) return null;
+      const { w, h } = slot, gap = staffs(s);
+      const above = L.systems[k - 1]?.page === s.page ? L.systems[k - 1].bottom : 0, below = L.systems[k + 1]?.page === s.page ? L.systems[k + 1].top : 1;
+      const bars = bySystem[k].map((mi) => ({ mi, x0: L.measures[mi].x0 * w, x1: L.measures[mi].x1 * w }));
+      return {
+        el: slot.el, before: slot.hl, page: s.page, sp: s.spacing * h, top: s.top * h, bottom: s.bottom * h, gap: gap && gap.map((v) => v * h),
+        room: [above * h, below * h], left: Math.max(bars[0].x0, s.headerX1 * w), right: bars.at(-1).x1, bars, ready: !!this._ink(s.page),
+        hit: (x0, y0, x1, y1) => this._inked(s.page, x0 / w, y0 / h, x1 / w, y1 / h),
+      };
+    }).filter(Boolean);
+  }
+
+  /** Zeilenmodus: Platz für Akkordnamen über oder unter jeder Zeile lassen. true = es wird gerade neu umbrochen. */
+  setChordRoom(place) {
+    if ((place || null) === (this._chordRoom || null)) return false;
+    this._chordRoom = place || null;
+    if (!this.continuous || this._dead) return false;
+    const mi = this._firstVisibleMeasure();
+    this.layout();
+    if (mi !== null) this._scrollToMeasure(mi, { smooth: false });
+    return true;
+  }
+
+  /** Grobe Schwarzkarte einer Seite aus einem schon gezeichneten Bild; null, solange es keins gibt. */
+  _ink(page) {
+    const known = this._inkMaps.get(page);
+    if (known) return known;
+    const src = [...this.cache.values()].find((e) => e.page === page && e.done && e.canvas.width);
+    if (!src) return null;
+    const w = INK_W, h = Math.round((INK_W * src.canvas.height) / src.canvas.width);
+    const c = document.createElement('canvas');
+    c.width = w; c.height = h;
+    const ctx = c.getContext('2d', { alpha: false, willReadFrequently: true });
+    ctx.drawImage(src.canvas, 0, 0, w, h);
+    const px = ctx.getImageData(0, 0, w, h).data, dark = new Uint8Array(w * h);
+    for (let i = 0; i < dark.length; i++) dark[i] = px[4 * i + 1] < 215 ? 1 : 0;
+    const map = { w, h, dark };
+    this._inkMaps.set(page, map);
+    return map;
+  }
+  _inked(page, x0, y0, x1, y1) {
+    const m = this._ink(page);
+    if (!m) return false;
+    const a = Math.max(0, Math.floor(x0 * m.w)), b = Math.min(m.w - 1, Math.ceil(x1 * m.w)), d = Math.min(m.h - 1, Math.ceil(y1 * m.h));
+    for (let y = Math.max(0, Math.floor(y0 * m.h)); y <= d; y++) for (let x = a; x <= b; x++) if (m.dark[y * m.w + x]) return true;
+    return false;
   }
 
   // ---- Annotationen ------------------------------------------------------

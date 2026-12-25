@@ -9,6 +9,7 @@
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230e0d0c'/%3E%3Cpath d='M40 12v28a8 8 0 1 1-4-7V18l-14 4v22a8 8 0 1 1-4-7V18z' fill='%23f2b54b'/%3E%3C/svg%3E">
   <link rel="preload" href="vendor/fonts/instrument-sans.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="griffkarte.css">
 </head>
 <body data-theme="light" data-view="empty" data-annot-mode="none" data-palette="none" data-activity="" data-deck="home" data-main="">
   <!-- Zeichen für die Tasten (Strichzeichnungen, Farbe = Schriftfarbe) -->
@@ -212,6 +213,21 @@
         <div class="step"><button class="key mid" id="btnFewer" aria-label="Weniger Takte pro Zeile"><svg class="i" aria-hidden="true"><use href="#i-minus"/></svg></button><span class="cell" id="perLine">automatisch</span><button class="key mid" id="btnMore" aria-label="Mehr Takte pro Zeile"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg></button></div>
       </div>
       <div class="step"><button class="key mid" id="btnZoomOut" title="Verkleinern (−)" aria-label="Verkleinern"><svg class="i" aria-hidden="true"><use href="#i-minus"/></svg></button><span class="cell" id="zoomText">100 %</span><button class="key mid" id="btnZoomIn" title="Vergrößern (+, Strg + Mausrad)" aria-label="Vergrößern"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg></button></div>
+      <button class="key score-only" id="btnHarmony" title="Akkordnamen zu den Noten (C schaltet sie ein und aus)"><span>Akkorde</span><small id="chordsText">aus</small></button>
+    </div>
+
+    <!-- Akkorde -->
+    <div class="deck" data-for="chords">
+      <button class="key quiet back" data-back><svg class="i s" aria-hidden="true"><use href="#i-back"/></svg>Akkorde</button>
+      <label class="key switch"><span>Anzeigen</span><input type="checkbox" id="chkChords"></label>
+      <div class="stack" id="chordSet">
+        <div class="g3" role="group" aria-label="Stelle"><button class="key mid" data-chord-place="over">Über</button><button class="key mid" data-chord-place="between" aria-label="Zwischen den Notenzeilen">Mitte</button><button class="key mid" data-chord-place="under">Unter</button></div>
+        <div class="g3" role="group" aria-label="Aussehen"><button class="key mid" data-chord-look="name">Name</button><button class="key mid" data-chord-look="band">Band</button><button class="key mid" data-chord-look="tick">Strich</button></div>
+        <div class="g2" role="group" aria-label="Schreibweise"><button class="key mid" data-chord-german="0">B, B♭</button><button class="key mid" data-chord-german="1">H, B</button></div>
+        <div class="g2" role="group" aria-label="Herkunft" id="chordFrom"><button class="key mid" id="btnChordsAuto">Gerechnet</button><button class="key mid" id="btnChordsClaude">Claude</button></div>
+        <button class="key two" id="btnChordsAsk"><span>Genau bestimmen</span><small id="chordsAskText"></small></button>
+      </div>
+      <p class="say" id="chordsSay" role="status"></p>
     </div>
 
     <!-- Hier bin ich -->
@@ -268,6 +284,10 @@
           <svg class="i" aria-hidden="true"><use href="#i-out"/></svg>
           <div><h2>Noten hier hineinziehen</h2><p>PDF, MusicXML oder MIDI, auch mehrere auf einmal</p></div>
           <button class="key lift" id="btnOpenEmpty">Datei auswählen …</button>
+        </div>
+        <div class="drop song" id="songCard">
+          <div><h2>Liedtext mit Akkorden</h2><p id="songsHint">Kopieren und hier mit Strg+V einfügen</p><p class="songs" id="songsRecent"></p></div>
+          <a class="key lift" id="btnChords" href="akkorde.html">Einfügen …</a>
         </div>
       </header>
       <div id="library"></div>
