@@ -16,7 +16,7 @@ export const ORTE = [
     ['Durchgang wählen', 'fragt „Hier bin ich“ bei Wiederholungen', '', '', 'score', 'wiederholung mal'],
     ['Nur einen Bereich üben', 'Üben: Nur hier üben', 'B', 'range', 'score', 'übebereich schleife loop takte'],
     ['Wie weit Leggio dir folgt', 'Zuhören einstellen', '', 'listenSetup', 'score', 'springen stufe folgen mithören'],
-    ['Tempo und Bezugsnote', 'auf das Tempo tippen', '', 'tempo', 'score', 'bpm metronom achtel punktiert schneller langsamer'],
+    ['Tempo und Bezugsnote', 'auf das Tempo tippen', '', 'tempo', 'score', 'bpm metronom achtel punktiert schneller langsamer ritardando fermate tempowechsel'],
     ['Von selbst umblättern, Vorlauf', 'Zuhören einstellen', '', 'listenSetup', 'score', 'automatisch blättern'],
     ['Takt markieren', 'Zuhören einstellen', '', 'listenSetup', 'score', 'markierung hervorheben'],
     ['Blättern', 'Pfeile im Pult, Pedal, Wischen', '← →', '', 'piece', 'umblättern fußpedal seite'],

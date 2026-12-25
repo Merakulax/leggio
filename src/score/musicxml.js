@@ -7,6 +7,9 @@
  * Läuft ohne DOM in Node und im Browser (eigener kleiner XML-Parser, eigener ZIP-Leser).
  */
 
+import { quartersPerMinute } from './tempo.js';
+import { readTempoWord } from './tempomap.js';
+
 // ---------------------------------------------------------------------------------------------
 // Minimal XML parser
 // ---------------------------------------------------------------------------------------------
@@ -225,6 +228,8 @@ export function parseMusicXML(text, opts = {}) {
   let timeSig = [4, 4];
   let startBeat = 0;
   let tempoBpm = null;
+  const tempoMarks = [];       // tempo changes and fermatas where they are written, see tempomap.js
+  const dashes = new Map();    // open dashed lines after a tempo word: number → its mark
   let openEnding = null;       // ending numbers currently open (spans measures)
   let endingGroup = -1;
   let prevHadEnding = false;
@@ -239,6 +244,7 @@ export function parseMusicXML(text, opts = {}) {
     let maxLen = 0;
     let number = String(mi + 1);
     let implicit = false;
+    let endHold = false, sectionEnd = false;
 
     for (let pi = 0; pi < parts.length; pi++) {
       const mNode = partMeasures[pi][mi];
@@ -266,6 +272,29 @@ export function parseMusicXML(text, opts = {}) {
         if (isYes(a.dalsegno)) info.dalsegno = true;
       };
 
+      const mark = (beat, x) => { const m = { measureIndex: mi, beat: Math.max(0, beat), ...x }; tempoMarks.push(m); return m; };
+      const readTempo = (el) => {
+        const beat = cursor + numOf(el, 'offset', 0) / st.divisions;
+        const types = childrenOf(el, 'direction-type');
+        const metronome = types.map((t) => child(t, 'metronome')).find(Boolean);
+        const said = [el, ...childrenOf(el, 'sound')].map((s) => Number(s.attrs.tempo)).find((t) => t > 0);
+        const bpm = said || (metronome && quartersPerMinute(textOf(metronome, 'beat-unit'), childrenOf(metronome, 'beat-unit-dot').length, textOf(metronome, 'per-minute')));
+        if (bpm) mark(beat, { kind: 'bpm', bpm });
+        const read = readTempoWord(types.flatMap((t) => childrenOf(t, 'words')).map((w) => w.text).join(' '));
+        const wordMark = read && mark(beat, read);
+        for (const d of types.flatMap((t) => childrenOf(t, 'dashes'))) {
+          const key = `${pi}/${d.attrs.number || 1}`;
+          if (d.attrs.type === 'start') {
+            // the line may be a direction of its own right after the word
+            const word = wordMark || tempoMarks.findLast((x) => x.kind === 'ramp' && x.measureIndex === mi && Math.abs(x.beat - beat) < 1e-6);
+            if (word?.kind === 'ramp') dashes.set(key, word); else dashes.delete(key);
+          } else if (d.attrs.type === 'stop' && dashes.has(key)) {
+            dashes.get(key).until = { measureIndex: mi, beat: Math.max(0, beat) };
+            dashes.delete(key);
+          }
+        }
+      };
+
       for (const el of mNode.children) {
         switch (el.name) {
           case 'attributes': {
@@ -289,6 +318,7 @@ export function parseMusicXML(text, opts = {}) {
             const isChord = !!child(el, 'chord');
             const onset = isChord ? lastOnset : cursor;
             if (!isChord) { lastOnset = cursor; cursor += dur; }
+            if (childrenOf(el, 'notations').some((n) => child(n, 'fermata'))) mark(onset, { kind: 'hold', len: dur });
             if (cursor > partMax) partMax = cursor;
             if (isChord && onset + dur > partMax) partMax = onset + dur;
             if (child(el, 'rest') || child(el, 'cue')) break;
@@ -323,6 +353,10 @@ export function parseMusicXML(text, opts = {}) {
             if (cursor > partMax) partMax = cursor;
             break;
           case 'barline': {
+            if (el.attrs.location !== 'left' && el.attrs.location !== 'middle') {
+              if (child(el, 'fermata')) endHold = true;
+              if (['light-light', 'light-heavy'].includes(textOf(el, 'bar-style'))) sectionEnd = true;
+            }
             const rep = child(el, 'repeat');
             if (rep) {
               if (rep.attrs.direction === 'forward') info.repeatForward = true;
@@ -341,9 +375,11 @@ export function parseMusicXML(text, opts = {}) {
           }
           case 'direction':
             for (const s of childrenOf(el, 'sound')) handleSound(s);
+            readTempo(el);
             break;
           case 'sound':
             handleSound(el);
+            readTempo(el);
             break;
           default:
             break;
@@ -354,6 +390,9 @@ export function parseMusicXML(text, opts = {}) {
 
     const nominal = timeSig[0] * 4 / timeSig[1];
     const beats = maxLen > 1e-9 ? Math.round(maxLen * BEAT_KEY) / BEAT_KEY : nominal;
+
+    if (sectionEnd) tempoMarks.push({ measureIndex: mi, beat: beats, kind: 'section' });
+    if (endHold) tempoMarks.push({ measureIndex: mi, beat: beats, kind: 'hold', len: 0 });
 
     // endings (voltas) may span several measures
     if (info.endingStart && info.endingStart.length) {
@@ -401,6 +440,7 @@ export function parseMusicXML(text, opts = {}) {
     measures,
     events,
     ...performanceFrom(measures, events, unfoldSteps(measures, opts)),
+    tempoMarks,
     tempoBpm: tempoBpm || opts.defaultTempo || 100,
   };
 }

@@ -15,6 +15,7 @@ import { validLayout, hitMeasure, pageMapFromLayout, layoutCoverage, describeLay
 import {
   BEAT_UNITS, quarterBpm, convertTempo, unitKey, unitGlyph, unitName, unitQuarters, defaultTempo, roundBpm,
 } from './score/tempo.js';
+import { tempoWarp } from './score/tempomap.js';
 import { applyPlayOrder, hasRepeats, passesOf, nearestPass } from './score/passes.js';
 import { normalizeTempo } from './annot/storage.js';
 import { createFollowPanel, MODE_TEXT } from './view/followpanel.js';
@@ -775,12 +776,22 @@ function applyTempo(save = true) {
   S.score.tempoBpm = q; // Follower, Simulator und Blätterer rechnen in Vierteln pro Minute
   // auch während des Hörens: eine bewusste Tempoänderung soll der Follower sofort erwarten
   if (S.follower) S.follower.tempo = q;
-  S.input?.sim?.setTempo?.(q);
+  S.input?.sim?.setTempo?.(q, !!S.doc?.steadyTempo);
   if (save && S.doc) { S.doc.tempo = { ...S.tempo }; scheduleSave(); }
   updateTempoUi();
 }
 
+/** „Tempowechsel mitspielen“ steht im Dokument des Stücks, damit Laptop und Tablet dasselbe zeigen. */
+function toggleSteadyTempo() {
+  if (!S.score || !S.doc) return;
+  if (S.doc.steadyTempo) delete S.doc.steadyTempo; else S.doc.steadyTempo = true;
+  saveNow();
+  applyTempo(false);
+}
+
 function updateTempoUi() {
+  $('#tempoChanges').hidden = !(S.score && tempoWarp(S.score));
+  $('#chkTempoChanges').checked = !S.doc?.steadyTempo;
   if (!S.tempo) return;
   const { beatUnit, dots, bpm } = S.tempo;
   const text = num(bpm);
@@ -1293,6 +1304,7 @@ async function createInput(kind) {
     const sim = new Sim(S.score, bus, {
       tempoBpm: S.tempo ? quarterBpm(S.tempo) : (S.score.tempoBpm || 100),
       wrongNoteRate: err, dropRate: err / 2, extraNoteRate: err / 2,
+      steady: !!S.doc?.steadyTempo,
       tempoDrift: 0.01,
       seed: (Date.now() & 0xffff) + 1,
       onEnd: () => {
@@ -2073,6 +2085,7 @@ onLang(() => {
   refreshLibrary();
 });
 
+$('#chkTempoChanges').onchange = (e) => { e.target.blur(); toggleSteadyTempo(); };
 $('#chkSkipRepeats').onchange = (e) => { e.target.blur(); toggleSkipRepeats(); };
 $('#chkDebug').onchange = (e) => { e.target.blur(); setDebug(e.target.checked); };
 $('#chkFull').onchange = (e) => { e.target.blur(); toggleFullscreen(); };
@@ -2358,7 +2371,7 @@ $('#btnLibDir').onclick = async () => {
 /** Fremde Änderungen am Dokument (Annotationen, Tempo, Layout, Seitenzuordnung) anzeigen. */
 function onDocChanged({ items, fields }) {
   if (items) annots.render();
-  if (fields.includes('tempo')) initTempo();
+  if (fields.includes('tempo') || fields.includes('steadyTempo')) initTempo();
   if (fields.includes('skipRepeats')) playOrderChanged();
   if (TABLET && fields.includes('layout')) resolveLayout(S.pending, null);
   if (TABLET && (fields.includes('pageMap') || fields.includes('pageMapAuto'))) { rebuildTurner(true); updateStatus(); }

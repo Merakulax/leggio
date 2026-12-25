@@ -40,6 +40,12 @@ export function convertTempo(t, beatUnit, dots = 0) {
   return { bpm: roundBpm(quarterBpm(t) / unitQuarters(beatUnit, dots)), beatUnit, dots: dots ? 1 : 0 };
 }
 
+/** Gedruckte Metronomzahl („80“, „ca. 80“) in Vierteln pro Minute; null, wenn sie nicht zu lesen ist. */
+export function quartersPerMinute(beatUnit, dots, perMinute) {
+  const n = parseFloat(/\d+(?:[.,]\d+)?/.exec(String(perMinute))?.[0]?.replace(',', '.'));
+  return QUARTERS[beatUnit] && n > 0 ? n * unitQuarters(beatUnit, dots) : null;
+}
+
 export function roundBpm(v) { return Math.round(v * 2) / 2; }
 
 /** Schlüssel für <select>: "eighth.1" */
