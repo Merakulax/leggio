@@ -11,6 +11,7 @@
  *   POST /api/correct           Ein Takt (Ausschnitt, Overlay, jetzige Noten, Befunde) → Korrekturvorschlag (Claude)
  *   POST /api/transcribe        Ausschnitt → Noten als JSON (Claude; für handschriftliche Lead Sheets)
  *   POST /api/song              Kopierte Zeilen eines Songtexts → was jede Zeile ist (Claude Haiku), nie der Text selbst
+ *   POST /api/chords            Noten eines Stücks als Text → Akkordnamen je Takt (Claude Sonnet, ein Aufruf)
  *   GET  /api/library           Noten-Ordner auflisten (tools/library.mjs)
  *   GET  /api/library/file?path Datei aus dem Noten-Ordner
  *   POST /api/library/score?pdf MusicXML als <name>.musicxml neben die PDF legen
@@ -41,6 +42,7 @@ import { homrCommand, mergePages, runHomr } from './homr.mjs';
 import { configDir, loadConfig as readConfig, saveConfig } from './config.mjs';
 import { defaultLibraryDir, listLibrary, readLibraryFile, writeScoreBeside, revealLibrary, validLibraryDir, writeNewFile, libraryHashes, movePiece, trashPiece, listTrash, restorePiece, purgePiece, revealPiece } from './library.mjs';
 import { VALIDATE_SCHEMA, CORRECT_SCHEMA, CORRECT_SYSTEM, TRANSCRIBE_SCHEMA, validatePrompt, correctPrompt, transcribePrompt, inLanguage, STYLE_HINTS, SONG_SYSTEM, SONG_SCHEMA, songPrompt } from './prompts.mjs';
+import { CHORDS_SYSTEM, CHORDS_SCHEMA, chordsPrompt } from './akkordfrage.mjs';
 import { marked, tr } from '../src/i18n.js';
 import { PRESCAN_SCHEMA, PRESCAN_SYSTEM, prescanPrompt, switchesFromFeatures, sanitizeSwitches, SWITCHES } from './prescan.mjs';
 
@@ -62,6 +64,9 @@ const PRESCAN_MAX_IMAGES = 16;
 // Zeilen sortieren ist leicht und soll sofort da sein: immer das kleinste Modell, wenig Nachdenken
 const SONG_MODEL = 'claude-haiku-5-5';
 const SONG_MAX = { lines: 2000, chars: 80000 };
+// Akkorde bestimmen: mit Sonnet ausprobiert (Messwerte in docs/ARCHITECTURE.md), deshalb nicht wählbar
+const CHORDS_MODEL = 'claude-sonnet-5-6';
+const CHORDS_MAX = { lines: 1500, chars: 150000 };
 const isModel = (m) => typeof m === 'string' && Object.hasOwn(MODELS, m);
 const OMR_TIMEOUT_MS = 30 * 60e3;
 
@@ -279,6 +284,12 @@ export function createApi(root, { cfgDir = configDir(), tablet = null, anthropic
     return askClaude({ model: SONG_MODEL, lang, effort: 'low', system: SONG_SYSTEM, content: [{ type: 'text', text: songPrompt(lines) }], schema: SONG_SCHEMA, maxTokens: 12000 });
   }
 
+  async function chords({ lines, lang }) {
+    if (!Array.isArray(lines) || !lines.length || !lines.every((l) => typeof l === 'string')) throw httpError(400, 'Noten fehlen');
+    if (lines.length > CHORDS_MAX.lines || lines.join('').length > CHORDS_MAX.chars) throw httpError(413, 'Das Stück ist zu lang, um die Akkorde in einem Aufruf zu bestimmen.');
+    return askClaude({ model: CHORDS_MODEL, lang, effort: 'medium', system: CHORDS_SYSTEM, content: [{ type: 'text', text: chordsPrompt(lines) }], schema: CHORDS_SCHEMA, maxTokens: 16000 + lines.length * 40 });
+  }
+
   // ------------------------------------------------------------------------------------------
   // HTTP
 
@@ -411,6 +422,7 @@ export function createApi(root, { cfgDir = configDir(), tablet = null, anthropic
       if (req.method === 'POST' && p === '/api/validate') return sendJson(res, 200, await validate(await readJson(req)));
       if (req.method === 'POST' && p === '/api/correct') return sendJson(res, 200, await correct(await readJson(req)));
       if (req.method === 'POST' && p === '/api/prescan') return sendJson(res, 200, await prescan(await readJson(req)));
+      if (req.method === 'POST' && p === '/api/chords') return sendJson(res, 200, await chords(await readJson(req)));
       if (req.method === 'POST' && p === '/api/song') return sendJson(res, 200, await song(await readJson(req)));
       if (req.method === 'POST' && p === '/api/transcribe') return sendJson(res, 200, await transcribe(await readJson(req)));
       throw httpError(404, 'Unbekannter Endpunkt');

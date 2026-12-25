@@ -24,6 +24,7 @@ export const ORTE = [
     ['Seiten nebeneinander', 'Ansicht', '', 'view', 'pdf', 'doppelseite zwei drei'],
     ['Ganze Höhe, ganze Breite, Zeilen', 'Ansicht', '', 'view', 'pdf', 'größe einpassen umbrechen'],
     ['Größer und kleiner', 'Ansicht, Strg + Mausrad, zwei Finger', '+ −', 'view', 'piece', 'zoom'],
+    ['Akkorde anzeigen, Griffe', 'Ansicht: Akkorde, dann einen Namen antippen', 'C', 'harmony', 'score', 'akkord akkordnamen harmonie umkehrung griff klaviatur chords band'],
     ['Ohne Wiederholungen spielen', 'Stücktitel', '', 'topic:piece:repeats', 'score', 'klammer da capo'],
     ['Mikrofon, MIDI oder Simulator', 'Zuhören einstellen', '', 'listenSetup', 'score host', 'eingabe klavier gerät pegel test empfindlichkeit lautstärke ausgabe lautsprecher spielfehler klang flügel e-piano forte crescendo pedal'],
   ]],
