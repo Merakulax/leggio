@@ -663,18 +663,24 @@ body.drawer-open { --drawer: 424px; }
 body:not([data-view="empty"]) .shelf { display: none; }
 @media (min-aspect-ratio: 1/1) { body[data-view="empty"]:not(.tablet) { --pult-w: 232px; } }
 .shelf-in { max-width: 2400px; min-height: 100%; padding: 20px 32px 48px 20px; }
-.shelf-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 32px; margin-bottom: 20px; }
+.shelf-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; margin-bottom: 20px; }
 .shelf-head > div:first-child { flex: 1 0 180px; }
 .shelf-head h1 { font: 400 34px/38px var(--serif); }
 .shelf-head p { font-size: 14px; line-height: 20px; color: var(--muted); }
 /* Hier hinein ziehen: gestrichelt, damit man es als Ablage erkennt; im leeren Regal groß */
-.drop { flex: 0 1 620px; display: flex; align-items: center; gap: 14px; min-height: 72px; padding: 10px 12px 10px 18px; border: 2px dashed var(--edge); border-radius: 6px; }
+.drop { flex: 3 1 440px; max-width: 620px; display: flex; align-items: center; gap: 14px; min-height: 72px; padding: 10px 12px 10px 18px; border: 2px dashed var(--edge); border-radius: 6px; }
 .drop > div { flex: 1; min-width: 0; }
 .drop > .i { width: 28px; height: 28px; color: var(--light); }
 .drop h2 { font: 400 20px/26px var(--serif); }
 .drop .key { flex: none; width: auto; padding: 4px 16px; }
-.shelf-head.first .drop { flex: 1 0 100%; min-height: 34vh; padding: 24px 5vw; }
-.shelf-head.first .drop h2 { font-size: 30px; line-height: 38px; }
+/* Liedtext einfügen: gleicher Platz, durchgezogener Rand, denn hier wird nichts hineingezogen */
+.drop.song { flex: 1 1 320px; max-width: 440px; border: 1px solid var(--line); }
+.song a { text-decoration: none; }
+.songs { display: flex; gap: 14px; overflow: hidden; }
+.songs a { min-width: 0; overflow: hidden; color: var(--light); line-height: 24px; text-overflow: ellipsis; white-space: nowrap; }
+.songs a:hover, .songs a:focus-visible { text-decoration: underline; }
+.shelf-head.first .drop:not(.song) { flex: 1 0 100%; max-width: none; min-height: 34vh; padding: 24px 5vw; }
+.shelf-head.first .drop:not(.song) h2 { font-size: 30px; line-height: 38px; }
 
 .recent { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); grid-auto-rows: 250px; gap: 20px 24px; margin-bottom: 32px; }
 .shelf article { min-width: 0; min-height: 0; }
@@ -701,7 +707,7 @@ body:not([data-view="empty"]) .shelf { display: none; }
 .hero .acts { flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 2px; }
 .hero .dots { position: absolute; right: 8px; top: 10px; }
 .hero { grid-column: 1 / -1; grid-row: span 2; }
-@media (max-aspect-ratio: 1/1) { .shelf-head .drop { flex: 1 0 100%; } }
+@media (max-aspect-ratio: 1/1) { .shelf-head .drop { flex: 1 0 100%; max-width: none; } }
 @media (min-width: 1000px) and (min-aspect-ratio: 1/1) {
   .recent { grid-template-columns: minmax(0, 1.15fr) repeat(2, minmax(0, 1fr)); grid-auto-rows: max(220px, calc((100vh - 270px) / 2)); }
   .hero { grid-column: auto; grid-row: 1 / span 2; }
@@ -725,7 +731,7 @@ body:not([data-view="empty"]) .shelf { display: none; }
 @media (max-width: 1080px) { .shelf .row:not(.in-bin) { grid-template-columns: 40px minmax(0, 1fr) 150px 104px 44px; } .shelf .row:not(.in-bin) .where-in { display: none; } }
 @media (max-width: 720px) {
   .shelf-in { padding: 14px 14px 32px; }
-  .drop, .shelf-head.first .drop { flex-wrap: wrap; flex: 1 0 100%; padding: 12px; }
+  .drop, .shelf-head.first .drop:not(.song) { flex-wrap: wrap; flex: 1 0 100%; padding: 12px; }
   .shelf .row:not(.in-bin) { grid-template-columns: 40px minmax(0, 1fr) 96px 44px; gap: 10px; } .shelf .row .state { display: none; }
   .shelf .row.in-bin { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); padding: 10px 0; }
 }

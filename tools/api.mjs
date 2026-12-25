@@ -10,6 +10,7 @@
  *   POST /api/validate          Ausschnitt + Overlay + erkannte Noten → Auffälligkeiten (Claude)
  *   POST /api/correct           Ein Takt (Ausschnitt, Overlay, jetzige Noten, Befunde) → Korrekturvorschlag (Claude)
  *   POST /api/transcribe        Ausschnitt → Noten als JSON (Claude; für handschriftliche Lead Sheets)
+ *   POST /api/song              Kopierte Zeilen eines Songtexts → was jede Zeile ist (Claude Haiku), nie der Text selbst
  *   GET  /api/library           Noten-Ordner auflisten (tools/library.mjs)
  *   GET  /api/library/file?path Datei aus dem Noten-Ordner
  *   POST /api/library/score?pdf MusicXML als <name>.musicxml neben die PDF legen
@@ -39,7 +40,7 @@ import { findAudiveris as findAud, runAudiveris as runAud, collectOutput, checkA
 import { homrCommand, mergePages, runHomr } from './homr.mjs';
 import { configDir, loadConfig as readConfig, saveConfig } from './config.mjs';
 import { defaultLibraryDir, listLibrary, readLibraryFile, writeScoreBeside, revealLibrary, validLibraryDir, writeNewFile, libraryHashes, movePiece, trashPiece, listTrash, restorePiece, purgePiece, revealPiece, dropAnnotations, listAnnotations, readAnnotations, writeAnnotations } from './library.mjs';
-import { VALIDATE_SCHEMA, CORRECT_SCHEMA, CORRECT_SYSTEM, TRANSCRIBE_SCHEMA, validatePrompt, correctPrompt, transcribePrompt, inLanguage, STYLE_HINTS } from './prompts.mjs';
+import { VALIDATE_SCHEMA, CORRECT_SCHEMA, CORRECT_SYSTEM, TRANSCRIBE_SCHEMA, validatePrompt, correctPrompt, transcribePrompt, inLanguage, STYLE_HINTS, SONG_SYSTEM, SONG_SCHEMA, songPrompt } from './prompts.mjs';
 import { marked, tr } from '../src/i18n.js';
 import { PRESCAN_SCHEMA, PRESCAN_SYSTEM, prescanPrompt, switchesFromFeatures, sanitizeSwitches, SWITCHES } from './prescan.mjs';
 
@@ -58,6 +59,9 @@ const effortOf = (e) => (typeof e === 'string' && Object.hasOwn(EFFORTS, e) ? e 
 // Der Vorabscan fragt nur „kommt X vor?“ – dafür reicht das kleinste Modell meist (siehe docs/WERKSTATT.md).
 const DEFAULT_PRESCAN_MODEL = 'claude-haiku-5-5';
 const PRESCAN_MAX_IMAGES = 16;
+// Zeilen sortieren ist leicht und soll sofort da sein: immer das kleinste Modell, wenig Nachdenken
+const SONG_MODEL = 'claude-haiku-5-5';
+const SONG_MAX = { lines: 2000, chars: 80000 };
 const isModel = (m) => typeof m === 'string' && Object.hasOwn(MODELS, m);
 const OMR_TIMEOUT_MS = 30 * 60e3;
 
@@ -269,6 +273,12 @@ export function createApi(root, { cfgDir = configDir(), tablet = null, anthropic
     return askClaude({ model, lang: body.lang, effort: effortOf(effort), system: STYLE_HINTS.system, content, schema: TRANSCRIBE_SCHEMA, maxTokens: 32000 });
   }
 
+  async function song({ lines, lang }) {
+    if (!Array.isArray(lines) || !lines.every((l) => typeof l === 'string') || !lines.some((l) => l.trim())) throw httpError(400, 'Text fehlt');
+    if (lines.length > SONG_MAX.lines || lines.join('').length > SONG_MAX.chars) throw httpError(413, 'Der Text ist zu lang für ein Lied. Kopiere nur den Teil mit dem Lied.');
+    return askClaude({ model: SONG_MODEL, lang, effort: 'low', system: SONG_SYSTEM, content: [{ type: 'text', text: songPrompt(lines) }], schema: SONG_SCHEMA, maxTokens: 12000 });
+  }
+
   // ------------------------------------------------------------------------------------------
   // HTTP
 
@@ -418,6 +428,7 @@ export function createApi(root, { cfgDir = configDir(), tablet = null, anthropic
       if (req.method === 'POST' && p === '/api/validate') return sendJson(res, 200, await validate(await readJson(req)));
       if (req.method === 'POST' && p === '/api/correct') return sendJson(res, 200, await correct(await readJson(req)));
       if (req.method === 'POST' && p === '/api/prescan') return sendJson(res, 200, await prescan(await readJson(req)));
+      if (req.method === 'POST' && p === '/api/song') return sendJson(res, 200, await song(await readJson(req)));
       if (req.method === 'POST' && p === '/api/transcribe') return sendJson(res, 200, await transcribe(await readJson(req)));
       throw httpError(404, 'Unbekannter Endpunkt');
     } catch (e) {

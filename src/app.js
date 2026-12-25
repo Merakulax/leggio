@@ -28,6 +28,7 @@ import { createHost } from './remote/host.js';
 import { createTablet, isTablet } from './remote/tablet.js';
 import { keepAwake } from './remote/awake.js';
 import { createScreenUi } from './ui/wach.js';
+import { clipTexts, handPaste, loadSongs } from './chords/store.js';
 import { LANGS, lang, setLang, onLang, num, tr, marked, said, translatePage } from './i18n.js';
 
 translatePage();
@@ -463,7 +464,11 @@ const shelf = TABLET || !libMod ? null : createShelf({
   maps: $('#shelfMaps'), info: $('#shelfInfo'), bin: $('#btnBin'), binCount: $('#binCount'),
 }, { open: openPiece, read: (p) => { location.href = studioUrl(p); }, store: omrStore, written: async (hash) => { await backup.sync(hash); return annotCount(hash); }, forget: forgetPiece, toast });
 function refreshLibrary() {
-  if (S.kind === 'empty') shelf?.refresh().catch((e) => console.warn(e));
+  if (S.kind !== 'empty') return;
+  const songs = TABLET ? [] : loadSongs().slice(0, 3);
+  $('#songsRecent').replaceChildren(...songs.map((s) => Object.assign(document.createElement('a'), { href: `akkorde.html?lied=${encodeURIComponent(s.id)}`, textContent: s.title })));
+  $('#songsHint').hidden = songs.length > 0;
+  shelf?.refresh().catch((e) => console.warn(e));
 }
 
 /**
@@ -2118,7 +2123,7 @@ const where = createWhere({ list: $('#whereList'), search: $('#whereSearch') }, 
     ({
       listen: toggleListening, here: () => setTool('position'), range: () => setTool('range'), tool: () => setTool(a),
       jump: () => pult.show('jump'), tempo: () => pult.show('tempo'), view: () => pult.show('view'), listenSetup: () => pult.openDrawer(true),
-      open: () => openDialog(), close: showEmpty, read: openStudio, search: () => { if (S.kind !== 'empty') showEmpty(); shelf?.focusSearch(); },
+      open: () => openDialog(), close: showEmpty, read: openStudio, chords: () => { location.href = 'akkorde.html'; }, search: () => { if (S.kind !== 'empty') showEmpty(); shelf?.focusSearch(); },
     })[what]();
   },
 });
@@ -2399,6 +2404,18 @@ window.addEventListener('drop', (e) => {
   if (!hasFiles(e)) return;
   e.preventDefault(); dragDepth = 0; $('#dropOverlay').hidden = true;
   takeIn(e.dataTransfer.files);
+});
+
+// Im Regal eingefügter Text: ein Lied mit Akkorden? Dann weiter auf der Seite „Akkorde“
+window.addEventListener('paste', async (e) => {
+  if (TABLET || S.kind !== 'empty' || /INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return;
+  const texts = clipTexts(e.clipboardData);
+  if (!texts.length) return;
+  const { bestOf, countChords } = await import('./chords/sheet.js');
+  const best = bestOf(texts);
+  if (!best || countChords(best.song) < 2) { toast(tr('In dem eingefügten Text sind keine Akkorde zu finden.'), { error: true }); return; }
+  try { handPaste(texts); } catch { /* zu groß: dann dort noch einmal einfügen */ }
+  location.href = 'akkorde.html';
 });
 
 // ---------------------------------------------------------------------------
