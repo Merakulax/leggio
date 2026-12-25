@@ -17,6 +17,7 @@ import { drawOverlay, drawSigns, hitTest } from './overlay.js';
 import { applyEdits, shiftStep } from './edit.js';
 import { createEditor } from './editor.js';
 import { idsOf, tag } from './readingedit.js';
+import { compareBows, describeSlurs, slursOf, writeSlurs } from './bows.js';
 import { gatherFacts, readMarks } from './editfacts.js';
 import { writeClefs } from './clefmarks.js';
 import { JUMPS, looseSigns, printedJumps, signsOf, writeSigns, writeTempo } from './signs.js';
@@ -2075,7 +2076,7 @@ function placeMeasure(xmlText, mi) {
  * Ausschnitt eines Takts mit blauen Marken an den Taktgrenzen, optional mit Systemanfang (für Claude)
  * und eingezeichneten Noten. Der Rand zeigt etwas vom Nachbartakt: So sieht man, ob der Kasten sitzt.
  */
-function cropMeasure(pm, { header = false, overlay = null, edited = null, selected = null, width = 1500 } = {}) {
+function cropMeasure(pm, { header = false, overlay = null, edited = null, selected = null, bows = undefined, width = 1500 } = {}) {
   const pg = S.pages[pm.page - 1];
   const sys = S.adjPages[pm.page - 1].systems[pm.system];
   const s = sys.spacing, W = pg.width;
@@ -2102,7 +2103,7 @@ function cropMeasure(pm, { header = false, overlay = null, edited = null, select
   for (const x of [pm.box.x0, pm.box.x1]) for (const [a, b] of [[y0, sys.top - 3 * s], [sys.bottom + 3 * s, y1]]) { ctx.beginPath(); ctx.moveTo(x, a); ctx.lineTo(x, b); ctx.stroke(); }
   if (overlay) {
     ctx.beginPath(); ctx.rect(x0, y0, x1 - x0, h); ctx.clip();
-    drawOverlay(ctx, [overlay], { opacity: 0.8, boxes: false, selected, edited: edited || undefined });
+    drawOverlay(ctx, [overlay], { opacity: 0.8, boxes: false, selected, edited: edited || undefined, bows });
   }
   return { canvas: c, get dataUrl() { return c.toDataURL('image/png'); }, header: !!hw, toPage: (fx, fy) => ({ x: fx * w - hw - bar + x0, y: fy * h + y0 }) };
 }
@@ -2171,10 +2172,13 @@ function evaluateProposal(mi, p) {
     checks: verdict.checks, diff, before, filled: p.filled, confidence: p.confidence, rhythmBefore: S.rhythm?.measures[mi]?.status,
     placedAfter: pm, ids, suspicionBefore: S.suspicion[mi], suspicionAfter: suspicion,
   });
+  // Bögen im Vergleich: „Jetzt“ zeigt fehlende und überzählige, „Nach der Korrektur“ die neuen
+  const bows = pm?.box && placedBefore?.box ? compareBows(placedBefore, pm) : null;
   const v = {
     lines, ids, before, ...verdict, trust: safe,
     strips: { now: rhythmStrip(before, m.timeSig, { bad: lengthBad(S.rhythm?.measures[mi]) }), then: rhythmStrip(p.reading, m.timeSig, { bad: verdict.checks.some((c) => c.kind === 'length' && !c.ok) }) }, suspicion: [S.suspicion[mi]?.p, suspicion?.p],
-    images: pm?.box ? { orig: cropMeasure(pm, { width: 900 }).dataUrl, now: cropMeasure(pm, { width: 900, overlay: placedBefore }).dataUrl, then: cropMeasure(pm, { width: 900, overlay: pm, edited: ids }).dataUrl } : null,
+    images: pm?.box ? { orig: cropMeasure(pm, { width: 900 }).dataUrl, now: cropMeasure(pm, { width: 900, overlay: placedBefore, bows: bows ? { absent: bows.absent, extra: bows.extra } : undefined }).dataUrl, then: cropMeasure(pm, { width: 900, overlay: pm, edited: ids, bows: bows ? { fresh: bows.fresh } : undefined }).dataUrl } : null,
+    bows: !!bows && (bows.absent.length > 0 || bows.extra.size > 0),
   };
   evalCache.set(mi, { p: p.at, v });
   return v;
@@ -2279,6 +2283,7 @@ function proposalCard(it, cls) {
       ${trustBadge(v)}
       ${checks(bad)}
       <div class="pfigs">${fig('orig', tr('Original'))}${fig('then', tr('Nach der Korrektur'))}</div>
+      ${v.bows && v.images ? `<p class="idesc">${tr('Bögen: rot gestrichelt fehlt, rot ist zu viel, blau ist neu.')}</p>` : ''}
       ${v.lines.length <= 3 ? diff(v.lines) : more(tr`${v.lines.length} Änderungen im Einzelnen`, diff(v.lines))}
       ${v.images ? more(tr('Jetzt in der Partitur'), `<div class="pfigs">${fig('now', tr('Jetzt in der Partitur'))}</div>`) : ''}
       ${more(tr('Warum dieser Vorschlag'), `${it.description ? `<p class="idesc">${esc(it.description)}</p>` : ''}${found}${checks(good)}<div class="iact"><button class="btn" data-act="again"${dis} title="${tr('Claude liest den Takt noch einmal')}">${tr('Neu fragen')}</button></div>`)}
@@ -2442,9 +2447,9 @@ function rejectProposal(it) {
 // ---------------------------------------------------------------------------------------------
 // Takt von Hand bearbeiten (editor.js)
 
-/** Lesung in die Partitur schreiben, samt Schlüssel und 8va der Noten (clefmarks.js), und nur diesen Takt auf die Seite legen. */
+/** Lesung in die Partitur schreiben, samt Schlüssel und 8va der Noten (clefmarks.js) und Bindebögen (bows.js), und nur diesen Takt auf die Seite legen. */
 function layReading(mi, reading) {
-  const xml = writeClefs(applyCorrection(S.xmlText, S.extracted, mi, reading).xml, mi, reading), extracted = extractNotes(xml);
+  const xml = writeSlurs(writeClefs(applyCorrection(S.xmlText, S.extracted, mi, reading).xml, mi, reading), mi, reading), extracted = extractNotes(xml);
   const boxes = S.assignment.boxes.map((b, i) => (i === mi ? b : null));
   return { xml, extracted, measure: extracted.measures[mi], pm: layoutNotes(extracted, S.adjPages, S.pages.map((p) => p.gray), { ...S.assignment, boxes })[mi] };
 }
@@ -2468,7 +2473,10 @@ const editor = createEditor({
       const o = here.find((q) => q.id === id) || here.filter((q) => q.onset <= on[i] + 1e-6).sort((p, q) => q.onset - p.onset)[0] || here[0];
       if (o?.clef) n.clef = { ...o.clef };
     }); });
-    const { pm } = layReading(mi, reading);
+    const { pm, measure } = layReading(mi, reading);
+    reading.slurs = slursOf(reading, measure);
+    // Erster Ton jeder Zeile im nächsten Takt: Dorthin geht ein Bogen über den Taktstrich
+    const after = S.extracted.measures[mi + 1]?.notes || [], next = Array.from({ length: S.extracted.staffCount }, (_, k) => after.filter((n) => n.staff === k && !n.rest && !n.chord && !n.grace).sort((a, b) => a.onset - b.onset)[0]?.id || null);
     const pg = S.pages[pm.page - 1], adj = S.adjPages[pm.page - 1], sys = adj.systems[pm.system], s = sys.spacing;
     const marks = readMarks({ pm, img: pg.gray, pg: adj, starts: () => systemClefs(pm.page), glyphs: S.print ? systemGlyphs(S.adjPages, S.pages.map((p) => p.glyphs), pm.page - 1, pm.system) : null });
     // Hoch genug für alle Hilfslinien und die 8va-Linie dieses Takts
@@ -2478,7 +2486,7 @@ const editor = createEditor({
     const canvas = document.createElement('canvas');
     canvas.width = (x1 - x0) * 2; canvas.height = (y1 - y0) * 2;
     canvas.getContext('2d').drawImage(pageCanvas(pg), x0, y0, x1 - x0, y1 - y0, 0, 0, canvas.width, canvas.height);
-    return { reading, marks, canvas, view: { x0, y0, x1, y1, box: pm.box, s, top: sys.top, bottom: sys.bottom }, staves: marks.staves };
+    return { reading, next, marks, canvas, view: { x0, y0, x1, y1, box: pm.box, s, top: sys.top, bottom: sys.bottom }, staves: marks.staves };
   },
   /** Lesung legen und mit dem Bild vergleichen. Wirft mit deutscher Meldung, wenn sie sich nicht schreiben lässt. */
   render(mi, reading, marks) {
@@ -2490,7 +2498,9 @@ const editor = createEditor({
     if (fromProposal && !changed) { acceptProposal(mi, { stay: !$('#dlgOverview').hidden }); refreshOverview(); return true; }
     try {
       const before = currentReading(S.xmlText, S.extracted, mi), diff = diffReadings(before, reading), m = S.extracted.measures[mi];
-      const { xml, extracted } = layReading(mi, reading), p = S.proposals.get(mi), lines = describeDiff(diff, { timeSig: m.timeSig, staffCount: S.extracted.staffCount });
+      const { xml, extracted } = layReading(mi, reading), p = S.proposals.get(mi), where = { timeSig: m.timeSig, staffCount: S.extracted.staffCount }, old = tag(structuredClone(before));
+      old.slurs = slursOf(old, m);
+      const lines = [...describeDiff(diff, where), ...describeSlurs(old, reading, where)];
       pushUndo();
       writeMeasure(mi, reading, { before, lines: lines.length ? lines : [tr('Schlüssel, 8va oder Sichtbarkeit einer Pause geändert')], ids: changedNoteIds(diff, extracted, mi) },
         { source: 'hand', how: fromProposal ? 'Vorschlag bearbeitet' : 'von Hand', ...(fromProposal ? { model: p?.model, effort: p?.effort } : {}) });

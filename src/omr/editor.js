@@ -5,13 +5,14 @@
  *
  * Hier stehen nur Anzeige und Bedienung. Gerechnet wird in readingedit.js und repairs.js, geschrieben erst mit
  * „Übernehmen“. Aus studio.js kommen
- *   begin(mi, reading) → { reading, marks, canvas, view: {x0, y0, x1, y1, box, s, top, bottom}, staves }
+ *   begin(mi, reading) → { reading, next, marks, canvas, view: {x0, y0, x1, y1, box, s, top, bottom}, staves }
  *   render(mi, reading, marks) → { pm, measure, facts }; wirft mit deutscher Meldung, wenn es nicht geht
  *   onNext(mi) öffnet den nächsten auffälligen Takt
  */
 
 import * as E from './readingedit.js';
 import * as R from './repairs.js';
+import { addSlur, bowCurve, curvePath, dropSlurs, followSlurs, slursIn } from './bows.js';
 import { applyShown, openPoints, signDiffs } from './editcheck.js';
 import { onsets, parsePitch, quarters } from './correct.js';
 import { tupletSpans } from './rhythmstrip.js';
@@ -21,14 +22,16 @@ import { marked, said, tr } from '../i18n.js';
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const icon = (name) => `<svg class="i" aria-hidden="true"><use href="#i-${name}"/></svg>`;
 const EPS = 1e-6;
 const SHORT = marked({ whole: 'Ganze', half: 'Halbe', quarter: 'Viertel', eighth: 'Achtel', '16th': '16tel', '32nd': '32tel', '64th': '64tel' });
 const FRAC = { whole: '1/1', half: '1/2', quarter: '1/4', eighth: '1/8', '16th': '1/16', '32nd': '1/32', '64th': '1/64' };
 const ACC = { '-2': '♭♭', '-1': '♭', 0: '♮', 1: '♯', 2: '×' };
 const FIRST = 6, MIN_RANK = 50; // so viele Vorschläge zeigt die Liste gleich; schwächer belegte erst auf Wunsch
-const valueText = (n) => { const d = tr(SHORT[n.duration]); return `${n.dots > 1 ? tr`${d} doppelt punktiert` : n.dots ? tr`${d} punktiert` : d}${n.grace ? `, ${tr('Vorschlag')}` : n.tuplet ? `, ${R.tupletName(n.tuplet)}` : ''}`; };
+const valueText = (n) => { if (n.grace) return tr('Vorschlagsnote ohne eigene Zeit'); const d = tr(SHORT[n.duration]); return `${n.dots > 1 ? tr`${d} doppelt punktiert` : n.dots ? tr`${d} punktiert` : d}${n.tuplet ? `, ${R.tupletName(n.tuplet)}` : ''}`; };
 const print = (n) => [n.pitch, n.duration, n.dots, n.grace, n.tuplet, n.tie, n.clef?.sign, n.clef?.octaveChange || 0, !!n.hidden].join('|');
-const plain = (r) => JSON.stringify(r.staves.map((s) => s.voices.map((v) => v.map((n) => `${print(n)}|${n.chord}`))));
+const bowKey = (s) => [s.from, s.to, s.far].join('>');
+const plain = (r) => JSON.stringify([r.staves.map((s) => s.voices.map((v) => v.map((n) => `${print(n)}|${n.chord}`))), (r.slurs || []).map(bowKey).sort()]);
 
 export function createEditor({ begin, render, onAccept, onNext, toast }) {
   const dlg = $('#dlgEdit'), stage = $('#edStage'), page = $('#edPage'), side = $('#edFixes');
@@ -88,7 +91,7 @@ export function createEditor({ begin, render, onAccept, onNext, toast }) {
     for (const [u, x] of ed.spots) { const p = facts.pos.get(u); if (p) facts.pos.set(u, { ...p, x, small: true }); }
     return facts;
   }
-  function look(reading) { const facts = factsOf(reading); return { reading, facts, ctx: R.makeContext(facts) }; }
+  function look(next) { const reading = followSlurs(ed.now?.reading, next), facts = factsOf(reading); return { reading, facts, ctx: R.makeContext(facts) }; }
 
   // -------------------------------------------------------------------------------------------
   // Ändern
@@ -128,6 +131,13 @@ export function createEditor({ begin, render, onAccept, onNext, toast }) {
     octDown: () => change((r, s) => E.moveOctave(r, s, -1)),
     dot: () => { if (ed.insert) { ed.insert.dots = ed.insert.dots ? 0 : 1; if (ed.insert.value === 'auto') ed.insert.value = 'quarter'; tools(); } else { const all = chosen(), d = all.length && all.every((x) => x.n.dots === all[0].n.dots) ? (all[0].n.dots + 1) % 3 : 1; change((r, s) => E.setValues(r, s, { dots: d })); } },
     tie: () => { const on = tones().every((x) => tied(x.n)); change((r, s) => E.setTies(r, s, !on)); },
+    /** Bindebogen über die Auswahl; liegt dort schon einer, verschwindet er. */
+    slur: () => {
+      if (!tones().length) return;
+      const have = slursIn(ed.reading, ed.sel), next = have.length ? dropSlurs(ed.reading, have) : addSlur(ed.reading, ed.sel, ed.next);
+      if (next) commit(next); else toast(tr('Für einen Bindebogen den ersten und den letzten Ton auswählen.'));
+    },
+    grace: () => graceAct(),
     // Bei Pausen: im Druck sichtbar oder nur Füllung
     rest: () => { if (tones().length) commit(E.removeNotes(ed.reading, whole(), true)); else change((r, s) => E.setHidden(r, s, !chosen().every((x) => x.n.hidden))); },
     delete: () => { if (!ed.sel.size) return; ed.caret = E.allNotes(ed.reading).findIndex((x) => ed.sel.has(x.n.u)) - 1; change((r, s) => E.removeNotes(r, s)); },
@@ -147,11 +157,16 @@ export function createEditor({ begin, render, onAccept, onNext, toast }) {
   const shifted = (n, by) => (n.clef?.octaveChange || 0) === by;
   /** 8va (1) oder 8vb (−1) über die Auswahl; liegt die Linie schon dort, verschwindet sie. */
   const ottava = (by) => { const on = tones().every((x) => shifted(x.n, by)); change((r, s) => E.setOttava(r, s, on ? 0 : by, ed.fifths)); };
-  /** Auswahl in eine andere Stimme, als Vorschlag oder zurück. */
+  /** Auswahl in eine andere Stimme. */
   const xOf = (u) => ed.now.ctx.pos.get(u)?.x;
+  /** Vorschlagsnote oder zählende Note. Weiß ein Vorschlag rechts schon, wie lang die Note ist und was danach rückt, gilt der. */
+  function graceAct() {
+    if (chosen().some((x) => !E.isRest(x.n) && !x.n.grace)) { change((r, s) => E.setGrace(r, s, true)); return; }
+    const f = ed.fixes?.find((x) => x.kind === 'small' && x.notes.every((u) => ed.sel.has(u)) && x.notes.length === ed.sel.size);
+    if (f) commit(settled(f), new Set(ed.sel)); else change((r, s) => E.setGrace(r, s, false));
+  }
   function voiceAct(what) {
-    if (what === 'grace' || what === 'normal') change((r, s) => E.setGrace(r, s, what === 'grace'));
-    else change((r, s) => E.toVoice(r, s, Number(what)));
+    change((r, s) => E.toVoice(r, s, Number(what)));
   }
 
   // -------------------------------------------------------------------------------------------
@@ -348,7 +363,8 @@ export function createEditor({ begin, render, onAccept, onNext, toast }) {
 
   /** Gelesene Noten über das Bild legen. In der Vorschau zählt der Unterschied zur jetzigen Lesung als „geändert“. */
   function draw() {
-    const v = ed.preview || ed.now, { s, box, x0, x1, y0, y1, top, bottom } = ed.view, old = changedFrom(ed.preview ? ed.reading : ed.start), out = [], over = [];
+    const v = ed.preview || ed.now, { s, box, x0, x1, y0, y1, top, bottom } = ed.view, from = ed.preview ? ed.reading : ed.start, old = changedFrom(from), out = [], over = [], bows = [];
+    const tieOf = new Map(E.allNotes(from).map((x) => [x.n.u, x.n.tie])), arc = (b, fresh) => { const d = curvePath(bowCurve(b, box, s)); return `<path class="halo" d="${d}"/><path class="${b.kind}${fresh ? ' new' : ''}" d="${d}"/>`; };
     out.push(`<rect class="beyond" x="${x0}" y="${y0}" width="${Math.max(0, box.x0 - x0 - 0.3 * s)}" height="${y1 - y0}"/><rect class="beyond" x="${box.x1 + 0.3 * s}" y="${y0}" width="${Math.max(0, x1 - box.x1)}" height="${y1 - y0}"/>`);
     for (const x of [box.x0, box.x1]) out.push(`<path class="edge" d="M${x} ${y0}V${top - 3 * s}M${x} ${bottom + 3 * s}V${y1}"/>`);
     for (const st of v.reading.staves) for (const voice of st.voices) {
@@ -367,12 +383,23 @@ export function createEditor({ begin, render, onAccept, onNext, toast }) {
         const a = parsePitch(n.pitch), key = E.keyAlter(a.step, ed.fifths);
         const print1 = ed.preview ? undefined : ed.signs.get(n.u); // im Druck gilt ein anderes: das gedruckte in Orange
         if (print1 !== undefined || a.alter !== key) over.push(`<text class="acc${print1 !== undefined ? ' diff' : fresh ? ' new' : ''}" x="${p.x + 0.65 * s}" y="${p.y - 0.55 * s}" font-size="${1.25 * s}">${ACC[print1 ?? a.alter]}</text>`);
-        if (tied(n)) {
-          const i = gs.findIndex((g) => g.notes.includes(n)), q = v.ctx.pos.get(gs[i + 1]?.notes.find((m) => m.pitch === n.pitch)?.u), xb = q ? q.x : box.x1 + s, dir = E.stepOf(n.pitch, n.clef) > 4 ? 1 : -1;
-          out.push(`<path class="tie${fresh ? ' new' : ''}" d="M${p.x + 0.5 * s} ${p.y + dir * 0.8 * s}Q${(p.x + xb) / 2} ${p.y + dir * 2 * s} ${xb - 0.5 * s} ${p.y + dir * 0.8 * s}"/>`);
-        }
+        const i = gs.findIndex((g) => g.notes.includes(n)), chord = gs[i]?.notes || [n], held = chord.filter((m) => m.tie !== 'none').sort((a, b) => v.ctx.pos.get(a.u)?.y - v.ctx.pos.get(b.u)?.y);
+        const up = held.length > 1 ? held.indexOf(n) < held.length / 2 : E.stepOf(n.pitch, n.clef) <= 4, mate = (g, t) => g?.notes.find((m) => m.pitch === n.pitch && (m.tie === t || m.tie === 'both'));
+        const was = tieOf.get(n.u) || 'none', bow = (a, b, t) => bows.push(arc({ kind: 'tie', a, b, up }, was !== t && was !== 'both'));
+        if (tied(n)) bow(p, v.ctx.pos.get(mate(gs[i + 1], 'stop')?.u) || null, 'start');
+        // Das Ende eines Bogens aus dem vorigen Takt
+        if ((n.tie === 'stop' || n.tie === 'both') && !mate(gs[i - 1], 'start')) bow(null, p, 'stop');
       }
     }
+    // Bindebögen: über alle Köpfe dazwischen hinweg, auf der Seite, auf der die Köpfe liegen
+    const slurs = new Set((from.slurs || []).map(bowKey)), staffOf = new Map(E.allNotes(v.reading).map((x) => [x.n.u, x]));
+    for (const sl of v.reading.slurs || []) {
+      const a = v.ctx.pos.get(sl.from), b = v.ctx.pos.get(sl.to), rows = new Set([sl.from, sl.to].map((u) => staffOf.get(u)?.staff));
+      if (!a && !b) continue;
+      const between = [...staffOf.values()].filter((x) => rows.has(x.staff) && !E.isRest(x.n) && v.ctx.pos.has(x.n.u)).map((x) => ({ x: v.ctx.pos.get(x.n.u).x, y: v.ctx.pos.get(x.n.u).y, k: E.stepOf(x.n.pitch, x.n.clef) })).filter((o) => o.x > (a ? a.x - 1 : -Infinity) && o.x < (b ? b.x + 1 : Infinity));
+      bows.push(arc({ kind: 'slur', a: a || null, b: b || null, up: between.reduce((sum, o) => sum + o.k - 4, 0) <= 0, over: between }, !slurs.has(bowKey(sl))));
+    }
+    out.push(...bows);
     // 8va-Klammern der Lesung, je zusammenhängendem Bereich
     for (const st of v.reading.staves) {
       const row = E.allNotes(v.reading).filter((x) => x.staff === st.staff && !E.isRest(x.n) && v.ctx.pos.has(x.n.u)).map((x) => ({ ...v.ctx.pos.get(x.n.u), by: Math.sign(x.n.clef?.octaveChange || 0) })).sort((a, b) => a.x - b.x);
@@ -400,7 +427,7 @@ export function createEditor({ begin, render, onAccept, onNext, toast }) {
     const marks = Array.from({ length: beats }, (_, i) => `<span style="left:${pct((i * 4) / type)}">${i + 1}</span>`).join('');
     const cell = (g, cls, style) => {
       const n = g[0], names = g.map((m) => R.name(m.pitch)).join(' '), c = [...cls, E.isRest(n) && 'rest', n.hidden && 'unseen', g.some((m) => old.get(m.u) !== print(m)) && 'new', !ed.preview && g.some((m) => ed.sel.has(m.u)) && 'on'].filter(Boolean).join(' ');
-      return `<button type="button" tabindex="-1" class="${c}" data-cell="${g.map((m) => m.u).join(' ')}" style="${style}" title="${esc(`${names}, ${valueText(n)}${n.hidden ? `, ${tr('nicht gedruckt')}` : ''}`)}">${esc(names)}<small>${FRAC[n.duration]}${'.'.repeat(n.dots)}</small></button>`;
+      return `<button type="button" tabindex="-1" class="${c}" data-cell="${g.map((m) => m.u).join(' ')}" style="${style}" title="${esc(`${names}, ${valueText(n)}${n.hidden ? `, ${tr('nicht gedruckt')}` : ''}`)}">${esc(names)}<small>${n.grace ? tr('klein') : FRAC[n.duration] + '.'.repeat(n.dots)}</small></button>`;
     };
     const row = (x, many) => {
       const cells = [], d = x.sum - want;
@@ -413,9 +440,9 @@ export function createEditor({ begin, render, onAccept, onNext, toast }) {
         cells.push(cell(g.notes, [on + q > want + EPS && 'over'], `left:${pct(on)};width:${pct(q)}${lead ? `;padding-left:${28 * lead}px` : ''}`));
         on += q; lead = 0;
       }
-      if (d < -EPS) cells.push(`<button type="button" tabindex="-1" class="gap${side ? ' calm' : ''}" data-gap="${x.staff}:${x.voice}" style="left:${pct(x.sum)};width:${pct(-d)}" title="${side ? tr('Diese Nebenstimme hört früher auf. Das ist erlaubt. Klick füllt mit Pausen auf.') : tr('Hier fehlt etwas. Klick füllt mit Pausen auf.')}">${side ? tr`${quarterText(-d)} frei` : tr`${quarterText(-d)} fehlen`}<small>${tr('mit Pause füllen')}</small></button>`);
+      if (d < -EPS) cells.push(`<button type="button" tabindex="-1" class="gap${side ? ' calm' : ''}" data-gap="${x.staff}:${x.voice}" style="left:${pct(x.sum)};width:${pct(-d)}" title="${side ? tr('Diese Nebenstimme hört früher auf. Das ist erlaubt. Klick füllt mit Pausen auf.') : tr('Hier fehlt etwas. Klick füllt mit Pausen auf.')}">${side ? tr('frei') : tr('fehlt')}<small>${quarterText(-d)}</small></button>`);
       const t = tupletSpans(x.v).map((o) => `<i style="left:calc(${pct(o.from)} + 2px);width:calc(${pct(o.to - o.from)} - 4px)"><b>${o.tuplet}</b></i>`).join('');
-      return `<button type="button" tabindex="-1" class="btn${bad ? ' bad' : ''}" data-row="${x.staff}:${x.voice}" title="${tr('Alle Noten dieser Stimme auswählen')}">${many ? tr`St. ${x.voice + 1}` : tr('alle')}${d > EPS ? ` +${quarterText(d)}` : ''}</button><div class="ed-cells">${cells.join('')}${t}${d > EPS ? `<u style="left:${pct(want)}" title="${tr('Taktende')}"></u>` : ''}</div>${many ? `<button type="button" tabindex="-1" class="btn" data-drop="${x.staff}:${x.voice}" title="${tr('Diese Stimme löschen')}" aria-label="${tr`Stimme ${x.voice + 1} in Zeile ${x.staff} löschen`}">✕</button>` : '<span></span>'}`;
+      return `<button type="button" tabindex="-1" class="btn${bad ? ' bad' : ''}" data-row="${x.staff}:${x.voice}" title="${tr('Alle Noten dieser Stimme auswählen')}">${many ? tr`St. ${x.voice + 1}` : tr('alle')}${d > EPS ? ` +${quarterText(d)}` : ''}</button><div class="ed-cells">${cells.join('')}${t}${d > EPS ? `<u style="left:${pct(want)}" title="${tr('Taktende')}"></u>` : ''}</div>${many ? `<button type="button" tabindex="-1" class="btn" data-drop="${x.staff}:${x.voice}" title="${tr('Diese Stimme löschen')}" aria-label="${tr`Stimme ${x.voice + 1} in Zeile ${x.staff} löschen`}">${icon('close')}</button>` : '<span></span>'}`;
     };
     const box = $('#edStrip');
     box.classList.toggle('dense', v.ctx.voices.length > 4);
@@ -431,11 +458,12 @@ export function createEditor({ begin, render, onAccept, onNext, toast }) {
   /** Zeile unter dem Bild: was von der Lesung noch nicht zum Druck passt. Antippen zeigt die Stellen. Sie gibt nie Entwarnung. */
   function openLine() {
     const { heads, lost, signs, length, order, none } = ed.points, chip = (k, cls, n, one, many, title) => (n ? `<button type="button" class="btn" data-open="${k}" title="${title}"><i class="${cls}"></i>${n} ${n === 1 ? one : many}</button>` : '');
+    const all = length.length > 1 && R.sharedGap(ed.now.ctx); // allen Stimmen fehlt dasselbe: ein Fehler, nicht einer je Stimme
     $('#edOpen').innerHTML = (none ? !ed.fixes ? tr('Vergleiche mit dem Druck …') : ed.fixes.some((f) => f.sure || f.rank >= MIN_RANK) ? tr('Noch offen: siehe Vorschläge rechts.') : tr('Taktlänge, Einsätze, große Köpfe und Vorzeichen: keine Abweichung gefunden.') + (E.allNotes(ed.reading).some((x) => x.n.grace) ? ` <b>${tr('Vorschlagsnoten bitte selbst vergleichen.')}</b>` : '') : tr('Noch offen:')
       + chip('heads', 'free', heads.length, tr('Kopf nicht gelesen'), tr('Köpfe nicht gelesen'), tr('Gedruckt, aber ohne gelesene Note. Den Kopf im Bild anklicken ergänzt ihn'))
       + chip('lost', 'bad', lost.length, tr('Note ohne Kopf'), tr('Noten ohne Kopf'), tr('Gelesen, aber an dieser Stelle ist kein Kopf zu erkennen. Antippen wählt aus'))
       + chip('signs', 'sign', signs.length, tr('Vorzeichen anders'), tr('Vorzeichen anders'), tr('Am Kopf steht das gedruckte Vorzeichen in Orange. Antippen wählt aus'))
-      + chip('length', 'len', length.length, tr('Stimme falsch lang'), tr('Stimmen falsch lang'), tr('Zu kurz oder zu lang für die Taktart. Antippen wählt aus'))
+      + (all ? `<button type="button" class="btn" data-open="length" title="${tr('Alle Stimmen sind gleich viel zu kurz: Die Zeit fehlt an einer einzigen Stelle. Antippen wählt alles aus')}"><i class="len"></i>${tr`Dem Takt fehlt ${quarterText(all)}`}</button>` : chip('length', 'len', length.length, tr('Stimme falsch lang'), tr('Stimmen falsch lang'), tr('Zu kurz oder zu lang für die Taktart. Antippen wählt aus')))
       + (order ? `<span title="${tr('Im Druck steht nacheinander, was hier gleichzeitig klingt, oder umgekehrt. Meist stimmt ein Notenwert oder eine Gruppe nicht')}"><i class="len"></i>${tr('Einsätze passen nicht zum Bild')}</span>` : ''))
       + `<small>${tr('Nicht geprüft: Vorschlagsnoten, Bögen, Pausen')}</small>`;
   }
@@ -469,25 +497,25 @@ export function createEditor({ begin, render, onAccept, onNext, toast }) {
     for (const b of dlg.querySelectorAll('[data-tuplet]')) b.classList.toggle('active', tup !== null && Number(b.dataset.tuplet) === tup && tup > 0);
     for (const b of dlg.querySelectorAll('[data-alter]')) { b.classList.toggle('active', alt !== null && Number(b.dataset.alter) === alt); b.disabled = !notes.length; }
     for (const b of dlg.querySelectorAll('[data-ottava]')) { b.disabled = !notes.length; b.classList.toggle('active', !!notes.length && notes.every((x) => shifted(x.n, Number(b.dataset.ottava)))); }
-    const on = { dot: ins ? !!ins.dots : any && sel.every((x) => x.n.dots), tie: !!notes.length && notes.every((x) => tied(x.n)), multi: ed.multi, insert: !!ins, newGrace: !!ins?.grace, newRest: !!ins?.rest };
+    const on = { dot: ins ? !!ins.dots : any && sel.every((x) => x.n.dots), tie: !!notes.length && notes.every((x) => tied(x.n)), slur: !ins && !!notes.length && slursIn(ed.reading, ed.sel).length > 0, multi: ed.multi, grace: !ins && !!notes.length && notes.every((x) => x.n.grace), insert: !!ins, newGrace: !!ins?.grace, newRest: !!ins?.rest };
     for (const b of dlg.querySelectorAll('[data-ed]')) {
       const a = b.dataset.ed;
       b.classList.toggle('active', !!on[a]);
       if (a in on) b.setAttribute('aria-pressed', String(!!on[a]));
       if (a === 'undo' || a === 'redo') b.disabled = !ed[a].length;
-      else if (['up', 'down', 'octUp', 'octDown', 'tie'].includes(a)) b.disabled = !notes.length;
+      else if (['up', 'down', 'octUp', 'octDown', 'tie', 'slur', 'grace'].includes(a)) b.disabled = !notes.length;
       else if (a === 'rest') b.textContent = !sel.length || notes.length ? tr('Zu Pause') : sel.every((x) => x.n.hidden) ? tr('Pause zeigen') : tr('Pause ausblenden');
     }
     const sign = one((n) => n.clef?.sign, notes), oct = one((n) => Math.sign(n.clef?.octaveChange || 0), notes);
     for (const b of dlg.querySelectorAll('[data-clef]')) b.classList.toggle('active', !!notes.length && (b.dataset.clef === sign || (oct !== null && Math.sign(Number(b.dataset.clef)) === oct)));
-    dlg.querySelector('[data-ed="insert"]').textContent = ins ? tr('Fertig') : tr('＋ Note setzen');
+    dlg.querySelector('[data-ed="insert"]').innerHTML = ins ? tr('Fertig') : icon('plus') + tr('Note setzen');
     if (sel.length) {
       const staff = one0(sel.map((x) => x.staff)), count = staff ? ed.reading.staves.find((s) => s.staff === staff).voices.length : 0, voice = one0(sel.map((x) => x.voice));
-      $('#edVoices').innerHTML = `<button class="btn" data-back title="${tr('Zurück zu den Werkzeugen')}" aria-label="${tr('Zurück')}">‹</button>` + (notes.some((x) => x.n.grace) ? `<button class="btn" data-voice="normal">${tr('Normale Note daraus machen')}</button>` : '') + (notes.some((x) => !x.n.grace) ? `<button class="btn" data-voice="grace">${tr('Vorschlagsnote daraus machen')}</button>` : '')
+      $('#edVoices').innerHTML = `<button class="btn" data-back title="${tr('Zurück zu den Werkzeugen')}" aria-label="${tr('Zurück')}">${icon('back')}</button>`
         + (staff ? Array.from({ length: count }, (_, i) => (i === voice ? '' : `<button class="btn" data-voice="${i}">${tr`In Stimme ${i + 1} legen`}</button>`)).join('') + `<button class="btn" data-voice="${count}">${tr('In eine neue Stimme legen')}</button>` : `<small>${tr('Für einen Stimmwechsel nur Noten einer Zeile auswählen.')}</small>`);
     }
     $('#edAccept').disabled = !writes();
-    $('#edNext').textContent = writes() ? tr('Übernehmen, weiter ›') : tr('Weiter ›');
+    $('#edNext').innerHTML = (writes() ? tr('Übernehmen, weiter') : tr('Weiter')) + icon('next');
     page.classList.toggle('inserting', !!ins);
     if (!any) idle();
   }
@@ -599,7 +627,7 @@ export function createEditor({ begin, render, onAccept, onNext, toast }) {
     if (mod && k === 'a') { e.preventDefault(); ed.insert = null; ed.sel = new Set(E.allNotes(ed.reading).filter((x) => !E.isRest(x.n)).map((x) => x.n.u)); update(false); return; }
     if (mod || e.altKey) return;
     if ((k === 'Enter' || k === ' ') && e.target.closest?.('button')) return;
-    const act = { ArrowUp: e.shiftKey ? 'octUp' : 'up', ArrowDown: e.shiftKey ? 'octDown' : 'down', '.': 'dot', 0: 'rest', Delete: 'delete', Backspace: 'delete', t: 'tie', n: 'insert' }[k];
+    const act = { ArrowUp: e.shiftKey ? 'octUp' : 'up', ArrowDown: e.shiftKey ? 'octDown' : 'down', '.': 'dot', 0: 'rest', Delete: 'delete', Backspace: 'delete', t: 'tie', s: 'slur', n: 'insert' }[k];
     if (E.DURATIONS_BY_KEY[k]) setValue(E.DURATIONS_BY_KEY[k]);
     else if (act) actions[act]();
     else if (k === 'ArrowLeft' || k === 'ArrowRight') walk(k === 'ArrowLeft' ? -1 : 1, e.shiftKey);

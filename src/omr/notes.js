@@ -130,16 +130,18 @@ export function extractNotes(text) {
           const grace = !!child(el, 'grace');
           const dur = grace ? 0 : Math.max(0, num(el, 'duration', 0)) / st.divisions;
           const chord = !!child(el, 'chord');
-          const onset = chord ? lastOnset : cursor;
+          const onset = chord && !grace ? lastOnset : cursor;
           if (!chord && !grace) { lastOnset = cursor; cursor += dur; }
           max = Math.max(max, cursor, onset + dur);
           const staffNo = Math.min(info.staves, Math.max(1, parseInt(txt(el, 'staff') || '1', 10)));
           const p = child(el, 'pitch');
           const rest = !!child(el, 'rest');
-          let tieStop = false;
-          for (const t of el.children) {
-            if (t.name === 'tie' && t.attrs.type === 'stop') tieStop = true;
-            if (t.name === 'notations') for (const td of t.children) if (td.name === 'tied' && td.attrs.type === 'stop') tieStop = true;
+          let tieStop = false, tieStart = false;
+          const slurs = [];
+          for (const t of el.children) for (const td of t.name === 'tie' ? [t] : t.name === 'notations' ? t.children : []) {
+            if ((td.name === 'tie' || td.name === 'tied') && td.attrs.type === 'stop') tieStop = true;
+            if ((td.name === 'tie' || td.name === 'tied') && td.attrs.type === 'start') tieStart = true;
+            if (td.name === 'slur' && (td.attrs.type === 'start' || td.attrs.type === 'stop')) slurs.push({ type: td.attrs.type, number: td.attrs.number || '1', other: null });
           }
           const dx = parseFloat(el.attrs['default-x']);
           const n = {
@@ -148,6 +150,8 @@ export function extractNotes(text) {
             defaultX: Number.isFinite(dx) ? dx : null,
             clef: withShift(st.clefs[staffNo - 1], st.shift[staffNo - 1]), shift: st.shift[staffNo - 1], fifths: st.fifths,
           };
+          if (tieStart) n.tieStart = true;
+          if (slurs.length) n.slurs = slurs;
           if (p) {
             n.step = txt(p, 'step').toUpperCase();
             n.alter = num(p, 'alter', 0);
@@ -206,7 +210,35 @@ export function extractNotes(text) {
       },
     });
   }
+  linkBows(measures, parts.length);
   return { staffCount, parts: partInfo, measures };
+}
+
+/**
+ * Bogenenden verbinden: tieTo/tieFrom und slurs[].other nennen die Note am anderen Ende. Fehlt die Angabe,
+ * hängt der Bogen in der Luft.
+ */
+function linkBows(measures, partCount) {
+  measures.forEach((m, mi) => {
+    for (const n of m.notes) {
+      if (!n.tieStart) continue;
+      const fits = (o, at) => o !== n && o.tieStop && !o.tieFrom && o.staff === n.staff && o.midi === n.midi && Math.abs(o.onset - at) < 1e-3;
+      const part = n.id.split(':')[1], end = n.onset + n.dur;
+      const o = m.notes.find((x) => fits(x, end)) || (end > m.lenBeats - 1e-3 && measures[mi + 1]?.notes.find((x) => x.id.split(':')[1] === part && fits(x, 0)));
+      if (o) { n.tieTo = o.id; o.tieFrom = n.id; }
+    }
+  });
+  for (let pi = 0; pi < partCount; pi++) {
+    const open = new Map();
+    for (const m of measures) {
+      const mine = m.notes.filter((n) => n.slurs && +n.id.split(':')[1] === pi).sort((a, b) => a.onset - b.onset || a.id.split(':')[2] - b.id.split(':')[2]);
+      for (const n of mine) for (const type of ['stop', 'start']) for (const s of n.slurs.filter((x) => x.type === type)) {
+        const a = open.get(s.number);
+        if (type === 'start') open.set(s.number, { n, s });
+        else if (a) { s.other = a.n.id; a.s.other = n.id; open.delete(s.number); }
+      }
+    }
+  }
 }
 
 /** Zahl der N-tole (3, 5 …), 0 ohne. */
