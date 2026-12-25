@@ -5,7 +5,7 @@ import * as E from '../src/omr/readingedit.js';
 import * as R from '../src/omr/repairs.js';
 import { glyphMarks, glyphSign } from '../src/omr/glyphmarks.js';
 import { writeClefs } from '../src/omr/clefmarks.js';
-import { applyCorrection, currentReading } from '../src/omr/correct.js';
+import { applyCorrection, currentReading, quarters } from '../src/omr/correct.js';
 import { extractNotes } from '../src/omr/notes.js';
 
 const S = 10;
@@ -227,4 +227,42 @@ test('Steht laut PDF kein Vorzeichen da, gilt die Vorzeichnung, außer an einem 
   assert.deepEqual(pitches(fix.reading), p);
   const tied = r(); tied.staves[0].voices[0][1].tie = 'stop';
   assert.equal(signOnly(facts(tied, row(0, p), { glyphs: true, signAt: () => ({ alter: null, p: 1 }) })).length, 0);
+});
+
+/** Wie „Violet city“, Takt 17: kleiner Kopf mitten in der Sechzehntelgruppe, als Vorschlag gelesen; alle Stimmen sind 1/16 zu kurz. */
+function smallHead(gap = 40) {
+  const x = [100, 140, 140 + gap, 220, 260, 340, 380, 420, 500, 580, 620], up = ['G5', 'E5', 'B4', 'E5', 'G5', 'G5', 'A5', 'B5', 'rest', 'D6', 'E6'];
+  const dur = ['16th', '16th', 'quarter', '16th', 'eighth', '16th', '16th', 'quarter', 'eighth', '16th', '16th'], hid = { hidden: true };
+  const lx = [100, 340, 420, 460, 500, 580, 620], low = ['E3', 'E3', 'E3', 'E3', 'B3', 'G3', 'F3'];
+  const r = reading(
+    [[n('F6', 'half', { dots: 1 }), n('rest', 'eighth', hid), n('rest', '16th', hid)], up.map((p, i) => n(p, dur[i], { grace: i === 2 }))],
+    [[n('E3', 'quarter', { dots: 1 }), n('rest', 'half', hid)], [n('rest', 'quarter', hid), n('rest', '16th', hid), ...low.slice(1).map((p, i) => n(p, i < 4 ? 'eighth' : '16th'))]]);
+  r.staves[1].voices[0].push(n('rest', '16th', hid));
+  const small = [{ staff: 0, x: x[2], y: E.stepOf('B4', E.TREBLE) * 5, k: E.stepOf('B4', E.TREBLE) }];
+  const printed = [head(0, 100, 'F6'), ...up.flatMap((p, i) => (p === 'rest' || i === 2 ? [] : [head(0, x[i], p)])), ...low.map((p, i) => head(1, lx[i], p))];
+  const f = facts(r, printed, { cols: [[[100, 0, 0], x], [[100, 0, 0], [0, 0, ...lx.slice(1)]]], small });
+  for (const st of r.staves) for (const v of st.voices) for (const m of v) if (m.grace) f.pos.set(m.u, { ...f.pos.get(m.u), check: 'ok', small: true });
+  return f;
+}
+const lengths = (r) => r.staves.flatMap((s) => s.voices.map((v) => v.reduce((q, m) => q + (m.chord ? 0 : quarters(m)), 0)));
+
+test('Kleiner Kopf mit eigenem Platz zählt mit, und alle Stimmen rücken an derselben Stelle nach', () => {
+  const all = R.findRepairs(smallHead()), [best] = all;
+  assert.equal(best.kind, 'small');
+  assert.ok(best.sure);
+  assert.deepEqual(lengths(best.reading), [4, 4, 4, 4]);
+  const b = best.reading.staves[0].voices[1][2];
+  assert.deepEqual([b.pitch, b.duration, b.grace], ['B4', '16th', false]);
+  // Zeile 2: das zweite e steht im Druck unter der 5. Sechzehntel nach dem Kopf, also auf 1,5 und nicht mehr auf 1,25
+  const v = best.reading.staves[1].voices[1];
+  assert.equal(v.slice(0, v.findIndex((m) => m.pitch !== 'rest')).reduce((q, m) => q + quarters(m), 0), 1.5);
+  assert.ok(!all.some((r) => r.kind === 'value'), 'keine Füllpausen am Ende mehr');
+});
+
+test('Klebt der kleine Kopf an der nächsten Note, bleibt er Vorschlag; Füllen gilt dann für alle Stimmen', () => {
+  const all = R.findRepairs(smallHead(66));
+  assert.ok(!all.some((r) => r.kind === 'small'));
+  const values = all.filter((r) => r.kind === 'value');
+  assert.ok(values.length);
+  for (const r of values) assert.deepEqual(lengths(r.reading), [4, 4, 4, 4], r.title);
 });
