@@ -185,7 +185,7 @@ body[data-run="2"] .at[data-at="2"] > :not(.stack), body[data-run="2"] .at[data-
 .runs { counter-reset: run; list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; line-height: 1.35; }
 .runs li { counter-increment: run; display: flex; gap: 9px; }
 .runs li::before { content: counter(run); flex: none; min-width: 11px; font: 400 18px/19px var(--serif); color: var(--light); }
-.runs a, .signs a, .skeleton a, .order .more { color: var(--ink); text-decoration: underline; text-decoration-color: #6d6557; text-underline-offset: 3px; }
+.runs a, .signs a, .skeleton a, .order a { color: var(--ink); text-decoration: underline; text-decoration-color: #6d6557; text-underline-offset: 3px; }
 .order .more { font-size: 13.5px; color: var(--muted); }
 .side-body :is(.runs, .warn) + .warn { margin-top: 8px; }
 .tempo { display: flex; flex-direction: column; gap: 6px; padding: 0 10px; font-size: 14px; }

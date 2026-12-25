@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { looseSigns, signsOf, writeSigns, writeTempo } from '../src/omr/signs.js';
+import { looseSigns, printedJumps, signsOf, writeSigns, writeTempo } from '../src/omr/signs.js';
 import { parseMusicXML, unfoldMeasureOrder } from '../src/score/musicxml.js';
 import { extractNotes } from '../src/omr/notes.js';
 import { buildSkeleton, playRuns, compressRanges, runText } from '../src/score/skeleton.js';
@@ -146,4 +146,37 @@ test('Tempo aus dem Text der PDF: Notenzeichen, Buchstaben der Sibelius-Schrift,
   assert.deepEqual(tempoFromText('Tempo che=90', [3, 4]), { bpm: 90, beatUnit: 'quarter', dots: 0 });
   assert.equal(tempoFromText('Opus = 12'), null);
   assert.equal(tempoFromText('Moderato'), null);
+});
+
+test('„To Coda“ ohne D.C. und D.S.: Der Sprung gilt beim letzten Mal in der Wiederholung', () => {
+  // Violet City: Takt 1 bis 20 mit Wiederholung ab 5, beim zweiten Mal nach Takt 12 zum Outro in Takt 21
+  const xml = change(piece(25), (s) => { s[4].start = true; s[19].end = true; s[11].tocoda = true; s[20].coda = true; });
+  assert.equal(order(xml), '1–20, 5–12, 21–25');
+  assert.deepEqual(runs(xml), ['Takt 1 bis 20', 'noch einmal Takt 5 bis 12', 'Coda: Takt 21 bis zum Schluss']);
+  assert.deepEqual(looseSigns(signsOf(parseMusicXML(xml))), []);
+  // Ohne Wiederholungen läuft es einmal durch
+  assert.equal(unfoldMeasureOrder(parseMusicXML(xml).measures, { skipRepeats: true }).length, 25);
+  // Dreimal gespielt: erst beim dritten Mal
+  assert.equal(order(change(xml, (s) => { s[19].times = 3; })), '1–20, 5–20, 5–12, 21–25');
+  // Mit D.C. gilt der Sprung wie bisher erst danach
+  assert.equal(order(change(xml, (s) => { s[19].dacapo = true; })), '1–20, 5–20, 1–12, 21–25');
+  // Außerhalb einer Wiederholung bewirkt er nichts, das sagt Leggio
+  const alone = change(piece(25), (s) => { s[4].start = true; s[9].end = true; s[11].tocoda = true; s[20].coda = true; });
+  assert.equal(order(alone), '1–10, 5–25');
+  assert.deepEqual(looseSigns(signsOf(parseMusicXML(alone))), [{ kind: 'noReturn', measureIndex: 11 }]);
+});
+
+test('Sprünge als Wort im Druck: nächstes System, darin der nächste Takt; Titel und Vortragswörter zählen nicht', () => {
+  const bar = (measureIndex, page, system, x0, x1, top, bottom) => ({ measureIndex, page, system, box: { x0, x1, top, bottom } });
+  const placed = [bar(9, 1, 3, 100, 700, 1660, 1910), bar(10, 1, 3, 700, 1227, 1660, 1910), bar(11, 1, 3, 1227, 1657, 1663, 1908), bar(12, 1, 4, 100, 700, 2080, 2330), bar(18, 2, 1, 100, 1290, 580, 842), bar(20, 2, 1, 1290, 1711, 580, 841)];
+  const texts = (...list) => list.map(([text, x, y]) => ({ text, x, y }));
+  const pages = [
+    { num: 1, texts: texts(['Outro', 900, 200], ['(to Outro)', 1667, 1912], ['dolce', 400, 1900], ['da', 300, 1900]) },
+    { num: 2, texts: texts(['(Outro)', 1349, 534], ['rit.', 1258, 934], ['Fine', 1600, 860], ['D.C. al Fine', 1690, 850]) },
+  ];
+  assert.deepEqual(printedJumps(pages, placed), [
+    { kind: 'tocoda', measureIndex: 11, text: 'to Outro' }, { kind: 'coda', measureIndex: 20, text: 'Outro' },
+    { kind: 'fine', measureIndex: 20, text: 'Fine' }, { kind: 'dacapo', measureIndex: 20, text: 'D.C. al Fine' },
+  ]);
+  assert.deepEqual(printedJumps([{ num: 1 }], placed), []);
 });

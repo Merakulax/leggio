@@ -60,7 +60,7 @@ export function playRuns(score) {
     const jumped = p.after && !prev?.after;
     if (last && i === last.to + 1 && !jumped) last.to = i;
     else {
-      const how = !last ? 'first' : jumped ? p.after : i <= last.to ? 'again' : p.after && !ms[i].ending ? 'coda' : 'on';
+      const how = !last ? 'first' : jumped ? p.after : i <= last.to ? 'again' : (p.after && !ms[i].ending) || (ms[last.to].jump?.tocoda && ms[i].jump?.coda) ? 'coda' : 'on';
       out.push({ from: i, to: i, how, ending: how === 'on' ? ms[i].ending : null });
     }
     prev = p;

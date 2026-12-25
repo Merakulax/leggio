@@ -193,6 +193,11 @@ ein Schild) öffnet rechts den Takt: Wiederholung beginnt oder endet hier, wie o
 Fine. Jede Änderung steht sofort in der MusicXML (`writeSigns` in `src/omr/signs.js`, in allen Stimmen) und lässt sich
 zurücknehmen. Fehlt einem Zeichen sein Gegenstück, etwa das Ende zu einer Wiederholung, sagt Leggio das (`looseSigns`).
 
+Sprünge stehen oft nur als Wort im Druck („D.C. al Fine“, „To Coda“, „(to Outro)“ und „(Outro)“) und fehlen nach dem Erkennen.
+Steht so ein Wort im Text der PDF und würde es die Reihenfolge ändern, nennt Schritt 4 die Stelle und baut den Sprung auf
+Wunsch ein (`printedJumps`). Ein „To Coda“ ohne D.C. und D.S. gilt beim letzten Mal in der Wiederholung, die es umschließt
+(`unfoldSteps` in `src/score/musicxml.js`): „Takt 1 bis 20“, „noch einmal Takt 5 bis 12“, „Coda: Takt 21 bis zum Schluss“.
+
 **Tempo** steht in Schritt 4 unter der Spielreihenfolge, mit Notenwert und Zahl. Es kommt aus der MusicXML oder, wenn dort nichts
 steht, aus dem Text der PDF („♩ = 120“, `tempoFromText` in `src/score/tempo.js`). Eine Änderung landet als Metronomangabe in der
 MusicXML und gilt danach auch beim Spielen.

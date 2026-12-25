@@ -461,6 +461,16 @@ export function unfoldSteps(measures, opts = {}) {
   let afterJump = null; // 'dacapo' | 'dalsegno'
   const once = !!opts.skipRepeats;
   let codaTaken = false;
+  const timesAt = (m) => {
+    const times = m.repeat.times > 0 ? m.repeat.times : 2;
+    return m.ending ? Math.max(times, Math.max(...m.ending) + (m.endingIsLast ? 0 : 1)) : times;
+  };
+  // "To Coda" without any D.C./D.S. belongs to the repeat around it: the jump is taken the last time through
+  const returns = measures.some((m) => m.jump && (m.jump.dacapo || m.jump.dalsegno));
+  const isLastPass = (from) => {
+    for (let k = from; k < M && (k === from || !measures[k].repeat?.forward); k++) if (measures[k].repeat?.backward) return pass > 1 && pass >= timesAt(measures[k]);
+    return false;
+  };
   while (i < M && order.length < maxLen) {
     const m = measures[i];
     const rep = m.repeat || {};
@@ -473,10 +483,9 @@ export function unfoldSteps(measures, opts = {}) {
     order.push(afterJump ? { measureIndex: i, after: afterJump } : { measureIndex: i });
     if (afterJump && jump.fine) break;
     if (afterJump && jump.tocoda && codaIndex >= 0 && !codaTaken) { codaTaken = true; i = codaIndex; continue; }
+    if (!returns && jump.tocoda && codaIndex > i && !codaTaken && isLastPass(i)) { codaTaken = true; i = repStart = codaIndex; pass = 1; continue; }
     if (rep.backward && !afterJump && !once) {
-      let times = rep.times > 0 ? rep.times : 2;
-      if (m.ending) times = Math.max(times, Math.max(...m.ending) + (m.endingIsLast ? 0 : 1));
-      if (pass < times) { pass++; i = repStart; continue; }
+      if (pass < timesAt(m)) { pass++; i = repStart; continue; }
       pass = 1;
       repStart = i + 1;
     } else if (m.ending && m.endingEnd && m.endingIsLast) {

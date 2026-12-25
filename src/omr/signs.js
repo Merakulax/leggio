@@ -168,10 +168,11 @@ function addJump(m, k) {
 
 /**
  * Unfertiges, das die Reihenfolge anders ausfallen lässt, als man es meint.
- * @returns {Array<{kind:'noEnd'|'noEndingRepeat'|'noSegno'|'noCoda', measureIndex:number}>}
+ * @returns {Array<{kind:'noEnd'|'noEndingRepeat'|'noSegno'|'noCoda'|'noReturn', measureIndex:number}>}
  */
 export function looseSigns(signs) {
   const out = [];
+  const returns = signs.some((s) => s.dacapo || s.dalsegno);
   signs.forEach((s, i) => {
     if (s.start) {
       const next = signs.findIndex((x, k) => k > i && x.start);
@@ -182,8 +183,44 @@ export function looseSigns(signs) {
     if (s.ending && after && !sameList(s.ending, after) && !s.end) out.push({ kind: 'noEndingRepeat', measureIndex: i });
     if (s.dalsegno && !signs.some((x) => x.segno)) out.push({ kind: 'noSegno', measureIndex: i });
     if (s.tocoda && !signs.some((x) => x.coda)) out.push({ kind: 'noCoda', measureIndex: i });
+    else if (s.tocoda && !returns) { // Ohne D.C. und D.S. springt es beim letzten Mal in der Wiederholung
+      const end = signs.findIndex((x, k) => k >= i && x.end);
+      if (end < 0 || signs.slice(i + 1, end + 1).some((x) => x.start)) out.push({ kind: 'noReturn', measureIndex: i });
+    }
   });
   return out;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Sprünge, die im Druck als Wort stehen („To Coda“, „(to Outro)“, „D.S. al Coda“)
+
+const PRINTED = [
+  ['tocoda', /^(?:(?:go )?to(?: the)?|zu[rm]) (?:coda|outro|ending|schluss)$/i], ['coda', /^(?:coda|outro|ending|schluss)$/i],
+  ['dacapo', /^(?:d\. ?c\.|da capo\b)/i], ['dalsegno', /^(?:d\. ?s\.|dal segno\b)/i], ['fine', /^fine$/i],
+];
+
+/**
+ * Sprünge aus dem Text der PDF. Es zählen nur Wörter, die für sich stehen und nah an einem System liegen, also kein Titel.
+ * @param {Array<{num:number, texts?:Array<{text:string, x:number, y:number}>}>} pages  Textstücke, Mitte in Pixeln der Seitenanalyse
+ * @param {Array<{measureIndex:number, page:number, system:number, box?:{x0:number,x1:number,top:number,bottom:number}}>} placed
+ * @returns {Array<{kind:string, measureIndex:number, text:string}>}
+ */
+export function printedJumps(pages, placed) {
+  const out = [];
+  for (const p of pages) for (const t of p.texts || []) {
+    const word = t.text.replace(/[()[\]]/g, ' ').replace(/\s+/g, ' ').trim();
+    const kind = PRINTED.find(([, re]) => re.test(word))?.[0];
+    if (!kind) continue;
+    const off = (a, b, v) => Math.max(a - v, 0, v - b);
+    const near = placed.filter((m) => m.page === p.num && m.box)
+      .map((m) => ({ m, dy: off(m.box.top, m.box.bottom, t.y), dx: off(m.box.x0, m.box.x1, t.x) }))
+      .filter(({ m, dy }) => dy < 0.6 * (m.box.bottom - m.box.top))
+      .sort((a, b) => a.dy - b.dy)
+      .filter(({ m }, _, [first]) => m.system === first.m.system) // erst das nächste System, darin der Takt
+      .sort((a, b) => a.dx - b.dx)[0];
+    if (near && !out.some((o) => o.kind === kind && o.measureIndex === near.m.measureIndex)) out.push({ kind, measureIndex: near.m.measureIndex, text: word });
+  }
+  return out.sort((a, b) => a.measureIndex - b.measureIndex);
 }
 
 // ---------------------------------------------------------------------------------------------

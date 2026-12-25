@@ -3,7 +3,7 @@
 
 import { lang, locale, marked, said, tr, translatePage } from '../i18n.js';
 import { hashBytes, loadAnnotationDoc, saveAnnotationDoc } from '../annot/storage.js';
-import { extractMxl, parseMusicXML } from '../score/musicxml.js';
+import { extractMxl, parseMusicXML, unfoldMeasureOrder } from '../score/musicxml.js';
 import { checkRhythm, lengthMark } from '../score/rhythmcheck.js';
 import { buildSkeleton, changesText, runText } from '../score/skeleton.js';
 import { BEAT_UNITS, defaultTempo, metronomeFromXml, parseUnitKey, tempoFromText, unitGlyph, unitKey, unitName } from '../score/tempo.js';
@@ -19,7 +19,7 @@ import { createEditor } from './editor.js';
 import { idsOf, tag } from './readingedit.js';
 import { gatherFacts, readMarks } from './editfacts.js';
 import { writeClefs } from './clefmarks.js';
-import { JUMPS, looseSigns, signsOf, writeSigns, writeTempo } from './signs.js';
+import { JUMPS, looseSigns, printedJumps, signsOf, writeSigns, writeTempo } from './signs.js';
 import { proposalsHtml } from './proposalexport.js';
 import { rhythmStrip } from './rhythmstrip.js';
 import { applyCorrection, assess, changedNoteIds, completeTuplets, currentReading, describeDiff, diffReadings, fingerprint, onsets, trust, VALUE_NAME } from './correct.js';
@@ -63,7 +63,7 @@ const S = {
   rhythm: null,         // checkRhythm: Taktlängen je Takt
   suspicion: [],        // assessMeasures: Fehlerverdacht je Takt
   score: null,          // parseMusicXML: Takte mit Wiederholungen und Sprüngen, Spielreihenfolge
-  tempoText: '',        // Text der ersten Notenseite, für eine gedruckte Metronomangabe
+  tempoText: '',        // Text der ersten Notenseite, für eine gedruckte Metronomangabe (pages[].texts: Textstücke mit Lage)
   skeleton: null,       // buildSkeleton: Taktgerüst (Takte, Taktart, Tonart, Wiederholungen, Systeme)
   skeletonConfirmed: null, // { signature, at } – von Hand bestätigtes Gerüst
   issues: [],           // siehe makeIssue
@@ -562,11 +562,12 @@ async function openPdf(file) {
       const id = ctx.getImageData(0, 0, canvas.width, canvas.height);
       const gray = { data: toGray(id.data, canvas.width, canvas.height), width: canvas.width, height: canvas.height };
       const analysis = analyzePage(gray);
-      if (!S.tempoText && analysis.systems.length) S.tempoText = await textOf(page);
+      const texts = await textsOf(page, vp);
+      if (!S.tempoText && analysis.systems.length) S.tempoText = texts.map((t) => t.text + (t.eol ? '\n' : '')).join('') || ' ';
       // Nur das Graubild behalten (1 Byte/Pixel); die Anzeige wird bei Bedarf daraus gezeichnet.
       let glyphs = [];
       try { glyphs = await readPageGlyphs(page, vp, (await loadPdfjs()).OPS); } catch (e) { console.warn('Notenzeichen aus der PDF:', e); }
-      S.pages.push({ num: p, width: canvas.width, height: canvas.height, gray, analysis, glyphs });
+      S.pages.push({ num: p, width: canvas.width, height: canvas.height, gray, analysis, glyphs, texts });
       canvas.width = canvas.height = 0;
       page.cleanup();
       meta.querySelector('i').style.width = `${(100 * p) / doc.numPages}%`;
@@ -605,12 +606,15 @@ async function openPdf(file) {
   }
 }
 
-/** Text einer Seite. */
-async function textOf(page) {
+/** Textstücke einer Seite, x und y sind die Mitte in Pixeln der Seitenanalyse. */
+async function textsOf(page, vp) {
   try {
     const { items } = await page.getTextContent();
-    return items.map((t) => (t.str || '') + (t.hasEOL ? '\n' : '')).join('') || ' ';
-  } catch (e) { console.warn('Text der PDF:', e); return ' '; }
+    return items.filter((t) => t.str !== undefined).map((t) => {
+      const [x, y] = vp.convertToViewportPoint(t.transform[4] + t.width / 2, t.transform[5] + t.height / 2);
+      return { text: t.str, x, y, eol: t.hasEOL };
+    });
+  } catch (e) { console.warn('Text der PDF:', e); return []; }
 }
 
 function resetScore() {
@@ -936,10 +940,13 @@ function renderSkeleton() {
     <button class="btn" data-sk="change">${tr('Wiederholungen ändern')}</button>`);
   // Übrig bleibt im Schritt eine Frage: Spielt Leggio in der richtigen Reihenfolge?
   $('#orderAsk').classList.toggle('open', state !== 'ok');
+  const words = state === 'ok' ? [] : missingJumps();
   setHtml($('#orderAsk'), `<p class="ask">${tr('So wird gespielt')}</p>
     ${sk.order.runs.length === 1 ? `<p>${tr`Einmal durch, Takt ${sk.order.runs[0].a} bis ${sk.order.runs[0].b}. Eine Wiederholung hat Leggio nicht gefunden.`}</p>` : runsHtml(sk.order.runs, 4)}
     ${looseHtml()}
     ${state === 'ok' ? `<div class="line">${said3}<button class="btn quiet" data-sk="change">${tr('Ändern')}</button></div>`
+    : words.length ? `<p>${tr('Im Druck steht auch:')} ${words.map((w) => `<a href="#" data-mi="${w.measureIndex}">${esc(tr`„${w.text}“ (Takt ${S.score.measures[w.measureIndex].number})`)}</a>`).join(', ')}. <b>${tr('Einbauen?')}</b></p>
+    <div class="split"><button class="btn" data-sk="words">${tr('Ja, einbauen')}</button><button class="btn" data-sk="change">${tr('Nein, ändern')}</button></div>`
     : `<p class="ask">${tr('Stimmt das mit dem Druck?')}</p>
     <div class="split"><button class="btn" data-sk="confirm">${tr('Ja, stimmt')}</button><button class="btn" data-sk="change">${tr('Nein, ändern')}</button></div>`}`);
   if (S.side === 'order') renderOrder();
@@ -954,11 +961,21 @@ function runsHtml(runs, most = Infinity) {
   return `<ol class="runs">${shown.map((r) => `<li><a href="#" data-mi="${r.from}">${esc(runText(r))}</a></li>`).join('')}</ol>${rest ? `<a href="#" class="more" data-sk="change">${tr`und ${rest} weitere Abschnitte`}</a>` : ''}`;
 }
 
+/** Sprünge, die als Wort im Druck stehen, in den Noten aber fehlen. Ändern sie an der Reihenfolge nichts, zählen sie nicht. */
+function missingJumps() {
+  if (!S.score) return [];
+  const signs = signsOf(S.score), words = printedJumps(S.pages, S.placed).filter((w) => !signs[w.measureIndex][w.kind]);
+  if (!words.length) return [];
+  const trial = S.score.measures.map((m) => ({ ...m, jump: { ...m.jump } }));
+  for (const w of words) trial[w.measureIndex].jump[w.kind] = true;
+  return unfoldMeasureOrder(trial).join() === unfoldMeasureOrder(S.score.measures).join() ? [] : words;
+}
+
 /** Zeichen, denen das Gegenstück fehlt. */
 function looseHtml() {
   if (!S.score) return '';
   const n = (i) => S.score.measures[i].number;
-  const text = { noEnd: (i) => tr`Ab Takt ${n(i)} beginnt eine Wiederholung, ihr Ende fehlt noch.`, noEndingRepeat: (i) => tr`Zur Klammer in Takt ${n(i)} fehlt noch das Ende der Wiederholung.`, noSegno: () => tr('Für D.S. fehlt noch das Segno.'), noCoda: () => tr('Für „zur Coda“ fehlt noch die Coda.') };
+  const text = { noEnd: (i) => tr`Ab Takt ${n(i)} beginnt eine Wiederholung, ihr Ende fehlt noch.`, noEndingRepeat: (i) => tr`Zur Klammer in Takt ${n(i)} fehlt noch das Ende der Wiederholung.`, noSegno: () => tr('Für D.S. fehlt noch das Segno.'), noCoda: () => tr('Für „zur Coda“ fehlt noch die Coda.'), noReturn: () => tr('„Zur Coda“ gilt erst beim letzten Mal. Dafür fehlt noch eine Wiederholung, D.C. oder D.S.') };
   return looseSigns(signsOf(S.score)).map((l) => `<p class="warn">${esc(text[l.kind](l.measureIndex))}</p>`).join('');
 }
 
@@ -979,6 +996,7 @@ for (const el of ['#skeleton', '#orderAsk', '.side[data-side="order"]']) $(el).a
   }
   const act = e.target.closest('[data-sk]')?.dataset.sk;
   if (act === 'change') { e.preventDefault(); if (S.side !== 'order') openSide('order'); return; }
+  if (act === 'words') { const words = missingJumps(); changeSigns((signs) => { for (const w of words) signs[w.measureIndex][w.kind] = true; }); return; }
   if (act === 'confirm' && S.skeleton) { S.skeletonConfirmed = { signature: S.skeleton.signature, at: new Date().toISOString() }; if (S.side === 'order') openSide(''); }
   if (act === 'reset') S.skeletonConfirmed = null;
   if (act) { renderSkeleton(); renderSteps(); saveSoon(); }
