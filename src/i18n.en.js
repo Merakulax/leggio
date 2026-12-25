@@ -333,6 +333,7 @@ export const EN = {
   'Übebereich aufgehoben, gespielt wird das ganze Stück.': 'Practice section cleared, the whole piece will be played.',
   'Übebereich aufgehoben.': 'Practice section cleared.',
   'Keine Verbindung zum Laptop.': 'No connection to the laptop.',
+  'Übebereich aufgehoben: Er kommt in diesem Ablauf nicht vor.': 'Practice section cleared: it does not occur in this playing order.',
   'In diesem Bereich gibt es nichts zu spielen.': 'There is nothing to play in this section.',
   'Wiederholungen werden ausgelassen, von Klammern gilt die letzte.': 'Repeats are skipped, and only the last ending is played.',
   'Wiederholungen werden gespielt.': 'Repeats are played.',

@@ -154,7 +154,7 @@ export class ScoreFollower {
       || (N ? this.beat[N - 1] + 1 : 0);
 
     // hypothesis storage, double buffered
-    // a, u: probability; the other fields belong to the most likely way to get there (top)
+    // a, u: probability; the other fields belong to the most likely way into `a` (top)
     const mk = () => ({
       a: new Float64Array(N), u: new Float64Array(N), top: new Float64Array(N),
       mask: new Int32Array(N), onset: new Float64Array(N), run: new Uint16Array(N), lm: new Uint8Array(N),
@@ -232,8 +232,13 @@ export class ScoreFollower {
     else if (this.range) { // drop what lies outside
       for (const i of this.active) if (!this._inRange(i)) { this.cur.a[i] = 0; this.cur.u[i] = 0; }
       this.active = this.active.filter((i) => this._inRange(i));
-      if (!this.active.length) this._clear(this.r);
+      let total = 0;
+      for (const i of this.active) total += this.cur.a[i] + this.cur.u[i];
+      if (total > 0) for (const i of this.active) { this.cur.a[i] /= total; this.cur.u[i] /= total; }
+      else this._clear(this.r);
     }
+    this._ask = this._refused = this.cand = -1;
+    this.candHold = 0;
   }
 
   _inRange(j) { const g = this.range; return !g || (this.meas[j] >= g[0] && this.meas[j] <= g[1]); }
@@ -361,8 +366,7 @@ export class ScoreFollower {
         const m = s * noiseIn + u * noiseStay;
         if (m > 1e-30) {
           this._touch(i);
-          nxt.u[i] += m;
-          if (m > nxt.top[i]) { nxt.top[i] = m; nxt.mask[i] = mask; nxt.onset[i] = on; nxt.run[i] = 0; nxt.lm[i] = 0; }
+          nxt.u[i] += m; // what is remembered at i (mask, onset, …) belongs to `a` alone
         }
         // … and playing goes on nearby
         if (u > 1e-12) {
@@ -453,27 +457,31 @@ export class ScoreFollower {
       if (this.handLeft > 0) this.handLeft--;
     }
 
-    // normalise, prune, swap buffers
-    let total = 0;
+    // prune, normalise what is kept, swap buffers
     let best = -1;
     let bestM = 0;
     for (const j of this.touched) {
       const m = nxt.a[j] + nxt.u[j];
-      total += m;
       if (m > bestM) { bestM = m; best = j; }
     }
     for (const i of this.active) { cur.a[i] = 0; cur.u[i] = 0; cur.top[i] = 0; }
     let cut = bestM * exp(o.prune);
+    let ties = Infinity; // how many places exactly at the cut may stay
     if (this.touched.length > o.maxActive) {
       const arr = this.touched.map((j) => nxt.a[j] + nxt.u[j]).sort((x, y) => y - x);
-      cut = Math.max(cut, arr[o.maxActive]);
+      const last = arr[o.maxActive - 1];
+      if (last > cut) { cut = last; ties = o.maxActive - arr.indexOf(last); }
     }
     const act = [];
+    let total = 0;
     for (const j of this.touched) {
       this.seen[j] = 0;
-      if (nxt.a[j] + nxt.u[j] > cut || j === best) { nxt.a[j] /= total; nxt.u[j] /= total; nxt.top[j] = 0; act.push(j); }
-      else { nxt.a[j] = 0; nxt.u[j] = 0; nxt.top[j] = 0; }
+      nxt.top[j] = 0;
+      const m = nxt.a[j] + nxt.u[j];
+      if (m > cut || (m === cut && ties-- > 0)) { total += m; act.push(j); }
+      else { nxt.a[j] = 0; nxt.u[j] = 0; }
     }
+    for (const j of act) { nxt.a[j] /= total; nxt.u[j] /= total; }
     this.active = act;
     this.cur = nxt;
     this.nxt = cur;
@@ -496,6 +504,21 @@ export class ScoreFollower {
       if (Math.abs(this.bar[i] - b) <= k || Math.abs(this.meas[i] - m) <= k) s += h.a[i] + h.u[i];
     }
     return s;
+  }
+
+  /** [mass around far, mass around r] when both are the same written place in different passes: each pass on its own. */
+  _passMasses(far, r) {
+    const k = this.opts.cluster;
+    const h = this.cur;
+    let m = 0;
+    let stay = 0;
+    for (const i of this.active) {
+      const df = Math.abs(this.bar[i] - this.bar[far]);
+      const dr = Math.abs(this.bar[i] - this.bar[r]);
+      if (dr <= k && dr <= df) stay += h.a[i] + h.u[i];
+      else if (df <= k) m += h.a[i] + h.u[i];
+    }
+    return [m, stay];
   }
 
   /** Choose the reported position from the distribution (conservative), update confidence and tempo. */
@@ -525,9 +548,10 @@ export class ScoreFollower {
         const d = Math.abs(this.beat[j] - this.beat[r]);
         if (d < dist) { dist = d; far = j; }
       }
-      const m = this._mass(far);
+      const otherPass = Math.abs(this.meas[far] - this.meas[r]) <= o.cluster && Math.abs(this.bar[far] - this.bar[r]) > o.cluster;
+      const [m, atR] = otherPass ? this._passMasses(far, r) : [this._mass(far), this._mass(r)];
       // what speaks against it: still being at the old place, and (less) further places that sound alike
-      const stay = Math.min(1 - m, this._mass(this.r));
+      const stay = Math.min(1 - m, atR);
       this.gone = stay < 0.05 && h.run[far] >= o.rivalsRun ? this.gone + 1 : 0;
       const rivals = this.everAnchored ? o.rivals * o.rivalsDecay ** this.gone : o.rivalsSearch;
       const odds = Math.log((m + 1e-9) / (stay + rivals * Math.max(0, 1 - m - stay) + 1e-9));
@@ -549,11 +573,11 @@ export class ScoreFollower {
     if (this._refused >= 0 && (ask < 0 ? localM > farM : Math.abs(this.bar[ask] - this.bar[this._refused]) > 2 * o.nearBars)) this._refused = -1;
     this._ask = this._refused >= 0 ? -1 : ask;
 
-    this.ema += 0.25 * ((best >= 0 && h.lm[best] ? 1 : 0) - this.ema);
+    this.ema += 0.25 * ((best >= 0 && h.a[best] >= h.u[best] && h.lm[best] ? 1 : 0) - this.ema);
 
     if (target >= 0 && !relocated && (target < r || target - r >= o.confirmSkip) && h.run[target] < 2) target = -1;
     // the place stays while nonsense or somewhere else is likelier
-    if (target >= 0 && h.lm[target]) {
+    if (target >= 0 && h.a[target] >= h.u[target] && h.lm[target]) {
       const on = h.onset[target];
       if (target !== r || this.rOnset !== this.rOnset) {
         if (relocated || target < r) this.anchors = [];
@@ -647,10 +671,11 @@ export class ScoreFollower {
       confidence: conf,
       tempoBpm: this.tempo,
       lost,
+      suggestion: this._ask,
       timeMs,
     };
     this._state = st;
-    if (prev && prev.perfIndex === st.perfIndex && prev.lost === st.lost
+    if (prev && prev.perfIndex === st.perfIndex && prev.lost === st.lost && prev.suggestion === st.suggestion
       && Math.abs(prev.perfBeat - st.perfBeat) < 1e-6 && Math.abs(prev.confidence - st.confidence) < 1e-4
       && Math.abs(prev.tempoBpm - st.tempoBpm) < 1e-6) return;
     for (const fn of this._listeners) {
@@ -658,6 +683,6 @@ export class ScoreFollower {
     }
   }
 
-  /** @returns {{perfIndex:number,eventId:number,measureIndex:number,perfBeat:number,confidence:number,tempoBpm:number,lost:boolean,timeMs:number}} */
+  /** @returns {{perfIndex:number,eventId:number,measureIndex:number,perfBeat:number,confidence:number,tempoBpm:number,lost:boolean,suggestion:number,timeMs:number}} */
   get state() { return this._state; }
 }

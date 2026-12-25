@@ -94,7 +94,7 @@ const f = new ScoreFollower(score, opts?)
 f.reset(perfIndex = 0)
 f.onNote(noteEvent)   // nur 'on' ist relevant
 f.tick(timeMs)        // regelmäßig aufrufen (z.B. 20 Hz); Zeitmodell, Verlust erkennen
-f.state  // { perfIndex, eventId, measureIndex, perfBeat, confidence: 0..1, tempoBpm, lost: bool, timeMs }
+f.state  // { perfIndex, eventId, measureIndex, perfBeat, confidence: 0..1, tempoBpm, lost: bool, suggestion, timeMs }
 f.onPosition(fn)      // Callback bei jeder Zustandsänderung
 f.setExpected?        // optional
 f.jumpTo(perfIndex)   // manuelle Korrektur durch den Nutzer
