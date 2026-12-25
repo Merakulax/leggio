@@ -1915,7 +1915,6 @@ export const EN = {
   'Als „{0}“ im Noten-Ordner abgelegt.': 'Saved as “{0}” in the music folder.',
   'Nur im Browser gespeichert, nicht im Noten-Ordner: {0}': 'Saved only in the browser, not in the music folder: {0}',
   'Das Stück ließ sich nicht herausholen: {0}': 'The piece could not be extracted: {0}',
-  'Titel': 'Title',
   'von Seite': 'from page',
   'bis Seite': 'to page',
   'Ganze PDF einlesen': 'Import the whole PDF',
