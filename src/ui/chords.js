@@ -59,6 +59,9 @@ export function createChords(app) {
   }
   const answer = () => { const c = app.state().doc?.chords; return Array.isArray(c?.bars) ? c : null; };
 
+  /** Im eigenen Notensatz gedruckte Namen stehen über den Noten und bleiben dort, bis man eine andere Stelle wählt. */
+  const placeKey = () => (app.state().kind === 'xml' && piece?.printed ? 'chordPlacePrinted' : 'chordPlace');
+
   /** Alles neu bestimmen und zeichnen: anderes Stück, andere Noten, andere Einstellung, neuer Satz der Seiten. */
   function refresh() {
     const S = app.state(), on = settings.chords && !!S.view && !!S.xmlText;
@@ -70,8 +73,10 @@ export function createChords(app) {
       else if (saved && !saved.off) ({ list, stale } = mergeAnswer(saved.bars, p.x, p.auto));
       else list = p.auto;
     }
+    // Stehen die Namen im eigenen Notensatz schon da, treten die antippbaren an ihre Stelle, statt sie zu verdoppeln
+    S.view?.replaceChords?.(list.length > 0 && !!p.printed);
     if (!list.length || !S.view.chordLines) band.clear();
-    else band.show(S.view, { list, measures: p.x.measures, place: settings.chordPlace, look: settings.chordLook, german: settings.chordGerman, labelFor: app.labelFor });
+    else band.show(S.view, { list, measures: p.x.measures, place: settings[placeKey()], look: settings.chordLook, german: settings.chordGerman, labelFor: app.labelFor });
     // Dieselbe Stelle bleibt offen, auch wenn der Akkord jetzt anders heißt
     selected = old ? list.findLastIndex((f) => f.from.measureIndex < old.from.measureIndex || (f.from.measureIndex === old.from.measureIndex && f.from.beat <= old.from.beat + 1e-6)) : -1;
     if (selected < 0) card.hide(); else { band.select(selected); openCard(); }
@@ -150,7 +155,7 @@ export function createChords(app) {
     $('#chkChords').checked = on;
     $('#chordsText').textContent = on ? tr('an') : tr('aus');
     $('#chordSet').hidden = !on;
-    for (const b of document.querySelectorAll('[data-chord-place]')) press(b, b.dataset.chordPlace === settings.chordPlace);
+    for (const b of document.querySelectorAll('[data-chord-place]')) press(b, b.dataset.chordPlace === settings[placeKey()]);
     for (const b of document.querySelectorAll('[data-chord-look]')) press(b, b.dataset.chordLook === settings.chordLook);
     for (const b of document.querySelectorAll('[data-chord-german]')) press(b, (b.dataset.chordGerman === '1') === settings.chordGerman);
     $('#chordFrom').hidden = !free || !saved || app.tablet;
@@ -168,7 +173,7 @@ export function createChords(app) {
 
   const set = (patch) => { Object.assign(settings, patch); app.persist(); refresh(); };
   $('#chkChords').onchange = (e) => { e.target.blur(); set({ chords: e.target.checked }); };
-  for (const b of document.querySelectorAll('[data-chord-place]')) b.onclick = () => set({ chordPlace: b.dataset.chordPlace });
+  for (const b of document.querySelectorAll('[data-chord-place]')) b.onclick = () => set({ [placeKey()]: b.dataset.chordPlace });
   for (const b of document.querySelectorAll('[data-chord-look]')) b.onclick = () => set({ chordLook: b.dataset.chordLook });
   for (const b of document.querySelectorAll('[data-chord-german]')) b.onclick = () => set({ chordGerman: b.dataset.chordGerman === '1' });
   const use = (off) => { const c = answer(); if (!c || !!c.off === off) return; if (off) c.off = true; else delete c.off; app.saveDoc(); refresh(); };
@@ -176,6 +181,7 @@ export function createChords(app) {
   $('#btnChordsClaude').onclick = () => use(false);
   $('#btnChordsAsk').onclick = ask;
   if (!PLACES.includes(settings.chordPlace)) settings.chordPlace = 'under';
+  if (!PLACES.includes(settings.chordPlacePrinted)) settings.chordPlacePrinted = 'over';
   if (!LOOKS.includes(settings.chordLook)) settings.chordLook = 'band';
 
   updateUi();
