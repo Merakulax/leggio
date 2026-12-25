@@ -25,7 +25,9 @@
  *     gemeldet, Anschläge mit Bass nach ≈ 200 ms. `time` ist immer der Anschlagszeitpunkt; daher
  *     können Events mit Bass nach Events eines späteren Diskant-Anschlags eintreffen.
  *  6. Geräuschfilter: spektrale Flachheit des Differenzspektrums (Klatschen, Klopfen, Husten).
- *  7. Note-off, wenn die Teiltonenergie eines aktiven Tons um ~30 dB gefallen ist oder im
+ *  7. Leisefilter: Töne weit unter der zuletzt gespielten Lautstärke fallen weg. Im Ausklang und in
+ *     Pausen findet die auf den Rauschboden normierte Onset-Funktion sonst Töne, die keiner spielt.
+ *  8. Note-off, wenn die Teiltonenergie eines aktiven Tons um ~30 dB gefallen ist oder im
  *     Rauschen verschwindet.
  *
  * Rechenaufwand: zwei reelle FFTs (1024 + 4096) pro Hop plus zwei 8192er pro Bass-Anschlag,
@@ -219,6 +221,7 @@ export class AudioNoteDetector {
     this.lastOnsetFrame = -1e9;
     this.lastOnsetT = -1e12;
     this.recentPeak = 0; this.recentPeakFrame = 0;
+    this.loudDb = -Infinity; this.loudT = 0; // zuletzt gespielte Lautstärke (Leisefilter)
     this.pending = [];
     this.bassPending = [];
     this.active = new Map();
@@ -248,6 +251,7 @@ export class AudioNoteDetector {
     this.snrMin = lerp(10, 2.5, s);           // Teiltonenergie / Rauschenergie
     this.noveltyMin = lerp(0.45, 0.2, s);     // neuer Anteil der Teiltonenergie
     this.noiseK = lerp(3.5, 2.0, s);          // Rauschabstand im Bandspektrum
+    this.quietDrop = lerp(35, 55, s);         // dB unter der zuletzt gespielten Lautstärke: kein Ton mehr
     this.flatMax = lerp(0.2, 0.4, s);         // max. spektrale Flachheit eines Klavieranschlags
   }
 
@@ -270,6 +274,7 @@ export class AudioNoteDetector {
     this.bassPending.length = 0;
     this.active.clear();
     this.recent.clear();
+    this.loudDb = -Infinity;
     this.ctxL.lastPost = null;
     this.ctxXL.lastPost = null;
     this.odf.fill(0);
@@ -691,7 +696,20 @@ export class AudioNoteDetector {
     return true;
   }
 
+  /**
+   * Leisefilter: Bezug ist der lauteste Ton der letzten Zeit. Er sinkt um 1 dB/s, damit nach einer
+   * lauten Stelle auch lange leise Passagen durchkommen.
+   */
+  _dropQuiet(T, notes) {
+    if (!notes.length) return notes;
+    const dt = Math.max(0, T - this.loudT) / this.sampleRate;
+    this.loudT = Math.max(this.loudT, T);
+    this.loudDb = Math.max(this.loudDb - dt, ...notes.map((n) => n.db));
+    return notes.filter((n) => n.db >= this.loudDb - this.quietDrop);
+  }
+
   _emitNotes(P, notes) {
+    notes = this._dropQuiet(P.T, notes);
     const T = P.T;
     const t = this._timeOf(T);
     if (this.onOnset) this.onOnset({ time: t, strength: P.strength, threshold: P.thr, pitches: notes.map((n) => n.p), flatness: P.flatness });
@@ -861,7 +879,7 @@ export class AudioNoteDetector {
       const vel = clamp(Math.round((20 * LOG10(amp + 1e-9) + 60) * 2), 1, 127);
       const alt = switchedFrom >= 0 && !used[switchedFrom]
         ? { p: tmpl[switchedFrom].p, t: switchedFrom, expW: this.expected.get(tmpl[switchedFrom].p) || 0 } : null;
-      accepted.push({ p: cand.p, conf, vel, level, s, expW, t: best, n: ctx.n, alt });
+      accepted.push({ p: cand.p, conf, vel, db: 20 * LOG10(amp + 1e-9), level, s, expW, t: best, n: ctx.n, alt });
     }
     let res = this._pruneHarmonics(ctx, accepted);
     // geräuschhafter Anschlag (Klatschen, Klopfen, Husten): nur erwartete Töne behalten

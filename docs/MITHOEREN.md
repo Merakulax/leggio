@@ -58,9 +58,31 @@ bei unbekanntem Fehlerbild, und sie lässt sich anzeigen.
 | Üben | 0,5 | 0,2 | 1,4 s | 2,1 s |
 | Spring mit | 1,2 | 0,2 | 1,0 s | 1,7 s |
 
+## Mit echtem Klavierklang
+
+    node tools/eval-klang.mjs --toene <datei.json> --korpus <ordner> [--detektor <datei.js>]
+
+Hier wird das simulierte Üben aus aufgenommenen Einzeltönen (C2–C7, ein Klavier, drei Aufnahmen) zusammengesetzt und läuft
+durch den Detektor. `eval-uebung.mjs` erfindet Hörfehler und merkt deshalb nichts von Änderungen am Detektor.
+
+Der Leisefilter (`_dropQuiet` in `src/input/detector.js`) lässt Töne weg, die mehr als 45 dB unter der zuletzt gespielten
+Lautstärke liegen; der Bezug sinkt um 1 dB/s, der Regler „Empfindlichkeit“ verschiebt die 45 auf 35 bis 55. Gewählt an
+Demo-Stücken, geprüft an den zurückgehaltenen Stücken (4 Durchläufe, 358 min):
+
+| | ohne | mit Leisefilter |
+|---|---|---|
+| falsche Töne | 50509 | **43599** |
+| gehörte Töne / davon leise gespielte | 61,5 / 56,7 % | 61,5 / 56,7 % |
+| falsch gesprungen je 10 min | 1,2 | **0,8** |
+| falsch geblättert je 10 min | 0,4 | 0,4 |
+| mehr als 1 Takt daneben, % der Zeit | 13,7 | **12,4** |
+| Ärger | 10,6 | **9,5** |
+
+In den rohen Aufnahmen (196 Töne) bleiben 1474 statt 2505 falsche Töne, alle 192 richtig gehörten bleiben erhalten.
+
 ## Grenzen
 
-- **Alles simuliert.** Das Fehlerbild ist ausgedacht, echtes Üben kann anders aussehen. Echte Aufnahmen entscheiden.
+- **Alles simuliert.** Auch mit echtem Klang: Einzeltöne sind addiert, ohne Pedal, leise heißt nur leiser. Das Fehlerbild ist ausgedacht, echtes Üben kann anders aussehen. Echte Aufnahmen entscheiden.
 - Bleibt die Nachfrage unbeantwortet, steht „Spielen“ öfter falsch: gemessen auf Trainingsstücken 10,0 statt 7,2 % der Zeit
   mehr als einen Takt daneben.
 - Anfänger per MIDI: auf den Trainingsstücken wurden nahe Neuansätze öfter gar nicht gefunden (13,6 statt 6,4 %, 44 Fälle);
