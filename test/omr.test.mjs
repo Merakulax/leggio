@@ -358,3 +358,14 @@ test('Ein nicht gelesener Takt verschiebt die folgenden nicht', () => {
   const { asg } = assess(RH.filter((_, i) => i !== 2));
   assert.deepEqual(asg.boxes.slice(2).map((b) => [b.system, Math.round(b.x0 / 50)]), assess(RH).asg.boxes.slice(3).map((b) => [b.system, Math.round(b.x0 / 50)]));
 });
+
+test('8va-Klammer ohne Ende gilt nur in ihrem Takt, mit Ende bis dorthin', () => {
+  const oct = (type) => `<direction><direction-type><octave-shift type="${type}" size="8" number="1"/></direction-type><staff>1</staff></direction>`;
+  const note = '<note><pitch><step>C</step><octave>6</octave></pitch><duration>2</duration><type>half</type><staff>1</staff></note>';
+  const score = (...ms) => extractNotes(`<score-partwise><part-list><score-part id="P1"><part-name/></score-part></part-list><part id="P1">${ms.map((m, i) => `<measure number="${i + 1}">${i ? '' : '<attributes><divisions>1</divisions></attributes>'}${m}</measure>`).join('')}</part></score-partwise>`)
+    .measures.map((m) => m.notes.map((n) => n.clef.octaveChange));
+  // wie von Audiveris am Zeilenumbruch: Beginn, noch ein Beginn, nie ein Ende
+  assert.deepEqual(score(note + oct('down') + note, oct('down') + note + note, note + note), [[0, 1], [1, 1], [0, 0]]);
+  // vollständige Klammer über den Taktstrich bleibt, wie sie ist
+  assert.deepEqual(score(note + oct('down') + note, note + oct('stop') + note, note + note), [[0, 1], [1, 0], [0, 0]]);
+});
