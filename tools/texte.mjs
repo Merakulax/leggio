@@ -18,7 +18,7 @@ const read = (path) => readFileSync(new URL(path, ROOT), 'utf8');
 
 export const PAGES = ['index.html', 'einlesen.html'];
 /** Server-Teile, deren Meldungen in der Oberfläche landen. */
-const SERVER = ['tools/api.mjs', 'tools/audiveris.mjs', 'tools/library.mjs', 'tools/tablet.mjs', 'tools/prescan.mjs', 'tools/prompts.mjs'];
+const SERVER = ['tools/api.mjs', 'tools/audiveris.mjs', 'tools/library.mjs', 'tools/tablet.mjs', 'tools/netz.mjs', 'tools/prescan.mjs', 'tools/prompts.mjs'];
 /** Hier wird nichts angezeigt: Wörterbuch, Fehler für Entwickler. */
 const SILENT = ['src/i18n.js', 'src/i18n.en.js', 'src/ui/wo.js', 'src/input/detector.js', 'src/view/pdfhost.worker.js'];
 export const FILES = [...readdirSync(new URL('src/', ROOT), { recursive: true }).map((f) => `src/${String(f).replaceAll('\\', '/')}`).filter((f) => f.endsWith('.js') && !SILENT.includes(f)), ...SERVER];

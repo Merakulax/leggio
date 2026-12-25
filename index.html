@@ -362,9 +362,21 @@
               <div id="tabQr" class="tab-qr" role="img" aria-label="QR-Code zum Koppeln"></div>
               <div><p class="say">Mit der Kamera des Tablets scannen oder dort im Browser öffnen:</p><b id="tabUrl"></b><p class="say">Code</p><b class="tab-code" id="tabCode"></b></div>
             </div>
-            <label class="field" id="tabAddrRow" hidden><span>Andere Adresse</span><select id="tabAddr"></select></label>
+            <label class="field" id="tabAddrRow" hidden><span>Weg zum Laptop</span><select id="tabAddr"></select></label>
+            <p class="say" id="tabAddrHint" hidden></p>
+            <p class="say net-bad" id="netFirewall" hidden></p>
             <div class="g2"><button class="key" id="tabStop">Freigabe beenden</button><button class="key" id="tabUnpair" hidden>Kopplung aufheben</button></div>
-            <p class="say">Lädt die Seite am Tablet nicht? Beide im selben WLAN, kein Gastnetz. Stell das WLAN in Windows als „Privates Netzwerk“ ein und lass Node.js in der Firewall für private Netzwerke zu.</p>
+            <details class="net-help" id="netHelp">
+              <summary>Das Tablet findet den Laptop nicht?</summary>
+              <p class="say" id="netKnock"></p>
+              <p class="say" id="netOk" hidden></p>
+              <p class="say"><b>Anderes WLAN als sonst?</b> Dort hat der Laptop eine andere Adresse. Scanne den QR-Code neu, die alte Seite am Tablet lädt dann nicht.</p>
+              <p class="say"><b>Verbindung prüfen:</b> Tippe die IP-Adresse des Tablets ein. Sie steht dort in den WLAN-Einstellungen beim verbundenen Netz.</p>
+              <form class="ask" id="netForm"><input type="text" id="netIp" class="text" inputmode="decimal" placeholder="192.168.178.40" autocomplete="off" aria-label="IP-Adresse des Tablets"><button class="key" id="netGo">Prüfen</button></form>
+              <p class="say net-result" id="netReach" role="status" hidden></p>
+              <p class="say"><b>Ohne gemeinsames WLAN:</b> Schalte in Windows unter Einstellungen → Netzwerk und Internet den „Mobilen Hotspot“ ein und verbinde das Tablet damit. Der QR-Code hier wechselt dann von selbst.</p>
+              <p class="say" id="netHidden" hidden></p>
+            </details>
           </div>
         </section>
         <section data-topic="screen" id="screenPanel">

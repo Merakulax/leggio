@@ -11,7 +11,6 @@ import { fileURLToPath } from 'node:url';
 import { sha256Hex } from '../src/core/sha256.js';
 import { DocSync, HOST_FIELDS, TABLET_FIELDS, applyPatch, cleanPatch } from '../src/remote/docsync.js';
 import { createServer } from '../tools/serve.mjs';
-import { isPrivateAddress, lanAddresses } from '../tools/tablet.mjs';
 
 test('SHA-256 ohne Web Crypto stimmt mit Node überein', () => {
   for (const n of [0, 1, 55, 56, 63, 64, 65, 119, 120, 1000, 100003]) {
@@ -141,14 +140,6 @@ test('Patches aus dem Netz werden geprüft, unbekannte Arten bleiben', () => {
   assert.deepEqual(Object.keys(p.fields), ['tempo'], 'Layout und Seitenzuordnung kommen nur vom Laptop');
 });
 
-test('Netzadressen: nur private, virtuelle Adapter hinten', () => {
-  for (const a of ['192.168.1.5', '10.0.0.1', '172.16.0.1', '172.31.9.9', '127.0.0.1', '::ffff:192.168.0.2']) assert.ok(isPrivateAddress(a), a);
-  for (const a of ['8.8.8.8', '172.32.0.1', '192.169.1.1', '::1', '', undefined, '10.0.0']) assert.ok(!isPrivateAddress(a), String(a));
-  const v4 = (address, internal = false) => [{ family: 'IPv4', address, internal }];
-  const ifs = { 'vEthernet (WSL)': v4('172.20.0.1'), Ethernet: v4('192.168.56.1'), WLAN: v4('192.168.1.23'), lo: v4('127.0.0.1', true), WAN: v4('84.1.2.3') };
-  assert.deepEqual(lanAddresses(ifs, '192.168.1.23').map((a) => a.address), ['192.168.1.23', '192.168.56.1', '172.20.0.1']);
-});
-
 const freePort = () => new Promise((r) => { const s = createNetServer().listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => r(p)); }); });
 
 /** Liest JSON-Zeilen aus einem offenen Strom. */
@@ -192,6 +183,13 @@ test('Tablet-Server: Freigabe, Kopplung, Umfang, Nachrichten', { timeout: 20000 
   const lan = st.urls[0].url.slice(0, -1);
   const get = (path, headers = {}) => fetch(lan + path, { headers });
   const pair = (code, headers = H) => fetch(`${lan}/pair`, { method: 'POST', headers, body: JSON.stringify({ code }) });
+
+  // Hilfe beim Verbinden: nur Heimnetz-Adressen, und nur vom Laptop aus
+  assert.deepEqual([st.knock, st.urls[0].kind], [null, 'kabel']);
+  for (const ip of ['8.8.8.8', '127.0.0.1', '-n 1', '192.168.1.1 & calc']) assert.equal((await local(`/reach?ip=${encodeURIComponent(ip)}`)).status, 400, ip);
+  const far = await (await local('/reach?ip=192.168.254.253')).json();
+  assert.ok(far.via === null && [true, false, null].includes(far.answers), JSON.stringify(far));
+  assert.equal((await post('/check')).status, 200);
 
   // Ungekoppelt: nur die Code-Seite
   assert.match(await (await get('/')).text(), /Code/);

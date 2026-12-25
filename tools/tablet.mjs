@@ -28,6 +28,7 @@ import { readFile, rename, writeFile, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { marked } from '../src/i18n.js';
 import { EN } from '../src/i18n.en.js';
+import { firewallVerdict, isPrivateAddress, lanAddresses, netOf, deviceAnswers, readWindows, sameNet } from './netz.mjs';
 import { applyPatch, cleanPatch, HOST_FIELDS, TABLET_FIELDS } from '../src/remote/docsync.js';
 
 const COOKIE = 'leggio_tablet';
@@ -41,27 +42,6 @@ const PARTS = { pdf: 'application/pdf', xml: 'application/xml; charset=utf-8' };
 const sha = (s) => createHash('sha256').update(s).digest('hex');
 const safeEq = (a, b) => { const x = Buffer.from(sha(String(a))), y = Buffer.from(sha(String(b))); return timingSafeEqual(x, y); };
 
-/** IPv4 aus einem privaten Netz? (Socket-Adressen kommen teils als ::ffff:192.168.…) */
-export function isPrivateAddress(addr) {
-  const m = /^(?:::ffff:)?(\d+)\.(\d+)\.(\d+)\.(\d+)$/i.exec(String(addr || ''));
-  if (!m) return false;
-  const [a, b] = [+m[1], +m[2]];
-  return a === 127 || a === 10 || (a === 192 && b === 168) || (a === 172 && b >= 16 && b <= 31) || (a === 169 && b === 254);
-}
-
-/** Eigene private IPv4-Adressen; `preferred` (Weg ins Netz) zuerst, virtuelle Adapter (WSL, VPN …) zuletzt. */
-export function lanAddresses(ifs = networkInterfaces(), preferred = null) {
-  const out = [];
-  for (const [name, list] of Object.entries(ifs)) {
-    for (const i of list || []) {
-      if ((i.family !== 'IPv4' && i.family !== 4) || i.internal || !isPrivateAddress(i.address)) continue;
-      const virtual = /vethernet|virtual|vmware|vbox|docker|hyper-v|wsl|tailscale|zerotier|vpn|^(br-|veth|tun|tap)/i.test(name) || i.address.startsWith('169.254.');
-      out.push({ address: i.address, name, rank: i.address === preferred ? 0 : virtual ? 2 : 1 });
-    }
-  }
-  return out.sort((a, b) => a.rank - b.rank).map(({ address, name }) => ({ address, name }));
-}
-
 /** Welche eigene Adresse führt ins Netz? connect() auf UDP verschickt nichts, fragt nur die Routen ab. */
 function outboundAddress() {
   return new Promise((res) => {
@@ -73,10 +53,10 @@ function outboundAddress() {
 }
 
 /**
- * @param {{root:string, cfgDir:string, port:number, serveStatic:Function, readBody:Function, addresses?:Function}} o
- *   port: Wunschport im Heimnetz (belegt → die nächsten werden probiert)
+ * @param {{root:string, cfgDir:string, port:number, serveStatic:Function, readBody:Function, addresses?:Function, windows?:Function}} o
+ *   port: Wunschport im Heimnetz (belegt → die nächsten werden probiert); addresses, windows: für Tests
  */
-export function createTabletShare({ root, cfgDir, port, serveStatic, readBody, addresses = null }) {
+export function createTabletShare({ root, cfgDir, port, serveStatic, readBody, addresses = null, windows = readWindows }) {
   const deviceFile = join(cfgDir, 'tablets.json');
   let server = null, lanPort = 0, starting = null, preferred = null;
   let devices = [];                 // [{ hash, added }]
@@ -87,6 +67,8 @@ export function createTabletShare({ root, cfgDir, port, serveStatic, readBody, a
   let host = null;                  // { id, res, piece }
   const tablets = new Set();        // { res, device }
   let pinger = 0;
+  let win = null, checking = null;  // was Windows über Netze und Firewall sagt, siehe netz.mjs
+  let knock = null;                 // { from, to }: zuletzt angekommenes Gerät, ob gekoppelt oder nicht
 
   const ready = readFile(deviceFile, 'utf8').then((t) => {
     const v = JSON.parse(t);
@@ -99,7 +81,7 @@ export function createTabletShare({ root, cfgDir, port, serveStatic, readBody, a
     await rename(deviceFile + '.tmp', deviceFile);
   }
 
-  const myAddresses = () => (addresses ? addresses() : lanAddresses(networkInterfaces(), preferred));
+  const myAddresses = () => (addresses ? addresses() : lanAddresses(networkInterfaces(), preferred, win?.adapters));
 
   // ---------------------------------------------------------------- Nachrichten
 
@@ -142,11 +124,43 @@ export function createTabletShare({ root, cfgDir, port, serveStatic, readBody, a
 
   function status() {
     const on = !!server;
+    const mine = on ? myAddresses() : [];
     return {
       running: on, port: lanPort, tablets: tablets.size, paired: devices.length, host: host?.id || null,
-      urls: on ? myAddresses().map((a) => ({ url: `http://${a.address}:${lanPort}/`, name: a.name })) : [],
+      urls: mine.map((a) => ({ url: `http://${a.address}:${lanPort}/`, address: a.address, name: a.name, kind: a.kind || 'kabel', ...windowsSays(a) })),
+      // Nach einem Netzwechsel sagt ein alter Besuch nichts mehr
+      knock: knock && mine.some((a) => a.address === knock.to) ? knock.from : null,
+      checking: !!checking, exe: process.execPath,
       pairing: on && pairingOpen() ? { code: pairing.code, path: `k/${pairing.token}`, until: pairing.until } : null,
     };
+  }
+
+  function windowsSays({ name }) {
+    if (!win) return { net: '', profile: null, firewall: null };
+    const { net, profile } = netOf(win, name);
+    return { net, profile, firewall: firewallVerdict(win, { exe: process.execPath, port: lanPort, profile }) };
+  }
+
+  /** Netz und Firewall neu ansehen; dauert unter Windows ein, zwei Sekunden, deshalb nebenher. */
+  let checkedFor = '';
+  const netsNow = () => myAddresses().map((a) => a.address).sort().join();
+  function check() {
+    checkedFor = netsNow();
+    checking ||= (async () => { win = await windows(); })().catch(() => { win = null; }).finally(() => { checking = null; });
+    return checking;
+  }
+
+  /** Kommt der Laptop an das Tablet heran? `via`: eigene Adresse im selben Netz, null = anderes Netz */
+  async function reach(ip) {
+    const own = myAddresses();
+    const answers = await deviceAnswers(ip);
+    return { ip, via: own.find((a) => sameNet(ip, a.address, a.netmask))?.address || null, answers };
+  }
+
+  function onKnock(socket) {
+    const plain = (a) => String(a || '').replace(/^::ffff:/i, '');
+    const from = plain(socket.remoteAddress), to = plain(socket.localAddress);
+    if (isPrivateAddress(from) && !myAddresses().some((a) => a.address === from)) knock = { from, to };
   }
 
   async function start() {
@@ -160,7 +174,8 @@ export function createTabletShare({ root, cfgDir, port, serveStatic, readBody, a
         try {
           await new Promise((ok, bad) => { s.once('error', bad); s.listen(p, '0.0.0.0', () => { s.off('error', bad); ok(); }); });
           s.on('error', (e) => console.error('Tablet-Server:', e.message));
-          server = s; lanPort = s.address().port;
+          s.on('connection', onKnock);
+          server = s; lanPort = s.address().port; knock = null;
           return;
         } catch (e) {
           if (e.code !== 'EADDRINUSE' || p >= port + 9) throw httpError(500, `Freigabe im Heimnetz nicht möglich: ${e.message}`);
@@ -184,6 +199,8 @@ export function createTabletShare({ root, cfgDir, port, serveStatic, readBody, a
   /**
    * GET  /api/tablet                       Zustand (Adressen, Code, Zahl der Tablets)
    * POST /api/tablet/start|pair|stop|unpair Freigabe an / neuer Code / aus / alle Kopplungen vergessen
+   * POST /api/tablet/check                 Netz und Firewall neu prüfen
+   * GET  /api/tablet/reach?ip=             Erreicht der Laptop dieses Gerät?
    * GET  /api/tablet/stream?host=<id>      Nachrichten der Tablets an dieses Leggio-Fenster
    * POST /api/tablet/file?piece=&part=     Datei des Stücks hinterlegen (Rohbytes)
    * POST /api/tablet/msg?host=<id>         { t:'piece'|'state'|'doc'|'note', … } an die Tablets
@@ -192,7 +209,19 @@ export function createTabletShare({ root, cfgDir, port, serveStatic, readBody, a
     await ready;
     const act = url.pathname.slice('/api/tablet'.length);
     const q = url.searchParams;
-    if (req.method === 'GET' && act === '') return sendJson(res, 200, status());
+    if (req.method === 'GET' && act === '') {
+      if (server) { // der Laptop kann inzwischen in einem anderen WLAN sein
+        preferred = await outboundAddress();
+        if (netsNow() !== checkedFor) check();
+      }
+      return sendJson(res, 200, status());
+    }
+    if (req.method === 'GET' && act === '/reach') {
+      const ip = String(q.get('ip') || '').trim();
+      if (!isPrivateAddress(ip) || /^127\.|:/.test(ip)) throw httpError(400, 'Das ist keine Adresse aus einem Heimnetz. Sie sieht etwa so aus: 192.168.178.40');
+      if (myAddresses().some((a) => a.address === ip)) throw httpError(400, 'Das ist die Adresse des Laptops, gebraucht wird die des Tablets.');
+      return sendJson(res, 200, await reach(ip));
+    }
     if (req.method === 'GET' && act === '/stream') {
       const id = String(q.get('host') || '');
       if (!id) throw httpError(400, 'host fehlt');
@@ -207,7 +236,8 @@ export function createTabletShare({ root, cfgDir, port, serveStatic, readBody, a
       return true;
     }
     if (req.method !== 'POST') throw httpError(404, 'Unbekannter Endpunkt');
-    if (act === '/start') { await start(); openPairing(); return sendJson(res, 200, status()); }
+    if (act === '/check') { await check(); return sendJson(res, 200, status()); }
+    if (act === '/start') { await start(); check(); openPairing(); return sendJson(res, 200, status()); }
     if (act === '/pair') { if (!server) throw httpError(409, 'Freigabe ist aus'); openPairing(); return sendJson(res, 200, status()); }
     if (act === '/stop') { await stop(); return sendJson(res, 200, status()); }
     if (act === '/unpair') {
