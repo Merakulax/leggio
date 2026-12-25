@@ -27,6 +27,31 @@ am Tablet die alte Seite (solange der Laptop dieselbe IP-Adresse hat, sonst neu 
 Das Leggio-Fenster auf dem Laptop sichtbar lassen (nicht minimieren): Chrome bremst verdeckte Fenster, dann hinkt auch das
 Tablet hinterher.
 
+## Bildschirm und Akku
+
+Leggio hält den Bildschirm an: am Tablet, solange der Laptop zuhört oder in den letzten 30 Minuten jemand getippt hat; am
+Laptop, solange er zuhört oder ein Tablet verbunden ist. Die **Sonne** im Pult zeigt es: Punkt gelb = läuft,
+rot = klappt gerade nicht (einmal tippen). Ein Tipp auf die Sonne erklärt mehr, auch wann Leggio zuletzt ohne Zutun vom
+Bildschirm verschwand. Der Punkt heißt nur, dass Leggio das Anhalten verlangt; ob Android sich daran hält, sieht eine Webseite erst hinterher.
+
+Damit es sicher klappt:
+
+- Tablet ans Ladegerät. Bei fast leerem Akku kann Android trotzdem abschalten.
+- Energiesparmodus aus (er kann den Bildschirm nach 30 Sekunden abschalten).
+- Einstellungen → Anzeige → Bildschirm-Timeout auf den höchsten Wert.
+- Am Laptop den Deckel offen und das Fenster sichtbar lassen. Verdeckt oder minimiert kann er einschlafen; das Tablet meldet es.
+
+Vor leerem Akku warnt Leggio nur für den **Laptop** (bei 15 und 7 %, auch auf dem Tablet zu lesen). Den Akkustand des Tablets
+verrät der Browser im Heimnetz nicht.
+
+War der Bildschirm aus, verbindet sich das Tablet beim Aufwecken sofort neu und springt zur aktuellen Stelle.
+
+*Falls das alles nicht reicht (nicht ausprobiert):* In Chrome am Tablet unter `chrome://flags/#unsafely-treat-insecure-origin-as-secure`
+die Adresse des Laptops eintragen, z. B. `http://192.168.1.20:8766`. Dann stehen dort die richtige Wake-Lock-Funktion und der Akkustand
+bereit, Leggio nutzt beides von selbst. Ändert sich die Adresse des Laptops, muss man es neu eintragen.
+
+## Verbindung weg
+
 Reißt das WLAN ab, zeigt das Tablet „getrennt“; die Noten bleiben stehen und lassen sich von Hand blättern.
 Annotationen aus dieser Zeit werden nachgereicht.
 
@@ -70,4 +95,5 @@ Laptop-Browser ── localhost:8765 ──► Node ◄── 192.168.x.x:8766 �
 - Annotationen: je Eintrag (`id`) werden Änderungen verschickt. Der Server legt die Reihenfolge fest und schickt sie
   an alle zurück; es gilt die zuletzt angekommene. Neue Eintragsarten brauchen hier keine Anpassung.
 - Kein *secure context* auf dem Tablet: `crypto.subtle`, Wake Lock, Mikrofon und Web MIDI fehlen dort. Der Bildschirm bleibt
-  über ein stummes, unsichtbares Video an (`src/remote/awake.js`).
+  über ein stummes, unsichtbares Video an (`src/remote/awake.js`, Anzeige in `src/ui/wach.js`). Alle vier Sekunden wird geprüft, ob es
+  noch läuft. Lehnt der Browser am Laptop den Wake Lock ab, springt dort dasselbe Video ein.

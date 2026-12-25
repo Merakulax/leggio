@@ -77,7 +77,9 @@ Laptop und Tablet ins selbe WLAN. Am Laptop im Regal „Tablet verbinden“ → 
 Windows-Firewall, **private Netzwerke** zulassen. QR-Code mit der Tablet-Kamera scannen (oder Adresse und
 Code von Hand eingeben), am Laptop ein Stück öffnen. Darauf achten:
 - Läuft die Markierung auf dem Tablet gleichmäßig mit, blättert es rechtzeitig (hoch und quer halten)?
-- **Bleibt der Bildschirm an?** Zehn Minuten nichts berühren. Falls nicht: Modell, Browser und Version notieren.
+- **Bleibt der Bildschirm an?** Bildschirm-Timeout kurz stellen (30 Sekunden), Tablet vom Ladegerät nehmen, fünf Minuten nichts
+  berühren, der Punkt an der Sonne im Pult bleibt gelb. Falls er ausgeht: Sonne antippen, die Uhrzeit dort, Modell, Browser und Version notieren.
+- Tablet mit der Seitentaste ausschalten, am Laptop ein paar Seiten weiterspielen, wieder einschalten: Steht sofort die richtige Seite da?
 - Fingersatz auf dem Tablet setzen: erscheint er am Laptop? „Hier bin ich“ und Zuhören/Stopp vom Tablet aus.
 - WLAN am Tablet kurz aus und wieder an: Anzeige „getrennt“, danach geht es von selbst weiter.
 Seite lädt nicht: siehe [TABLET.md](TABLET.md#wenn-die-seite-nicht-lädt).

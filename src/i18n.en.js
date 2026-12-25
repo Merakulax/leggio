@@ -1391,6 +1391,27 @@ export const EN = {
   'Zeile {0} gibt es hier nicht: Part-Index {1} hat {2} Notenzeile.': 'There is no staff {0} here: part index {1} has {2} staff.',
   'Zeile {0} gibt es hier nicht: Part-Index {1} hat {2} Notenzeilen.': 'There is no staff {0} here: part index {1} has {2} staves.',
 
+  // ---- Bildschirm und Akku ----
+  'Bildschirm': 'Screen',
+  'Bildschirm bleibt an, Akku': 'Screen stays on, battery',
+  'wachhalten ausgehen dunkel schlafen standby ladegerät strom': 'keep awake turns off dark sleep standby charger power',
+  '{0} Sekunden': '{0} seconds',
+  '{0} Minuten': '{0} minutes',
+  'Leggio kann den Bildschirm gerade nicht anhalten. Tippe einmal auf die Noten.': 'Leggio cannot keep the screen on right now. Tap the music once.',
+  'Leggio hält den Bildschirm an.': 'Leggio is keeping the screen on.',
+  'Der Bildschirm darf ausgehen: 30 Minuten lang hat niemand getippt, und Leggio hört nicht zu.': 'The screen may turn off: nobody has touched it for 30 minutes and Leggio is not listening.',
+  'Sobald Leggio zuhört oder ein Tablet verbunden ist, bleibt der Bildschirm an.': 'The screen stays on whenever Leggio is listening or a tablet is connected.',
+  'Um {0} Uhr war Leggio plötzlich nicht mehr zu sehen, {1} nach der letzten Berührung.': 'At {0} Leggio suddenly disappeared from view, {1} after the last touch.',
+  'Den Akkustand des Tablets kann Leggio nicht lesen, das erlaubt der Browser im Heimnetz nicht.': 'Leggio cannot read the tablet’s battery level; the browser does not allow it on the home network.',
+  'Akku: {0} %, am Netz.': 'Battery: {0}%, plugged in.',
+  'Akku: {0} %, nicht am Netz.': 'Battery: {0}%, not plugged in.',
+  'Häng das Tablet zum Üben am besten ans Ladegerät. Geht der Bildschirm trotzdem aus, schalte den Energiesparmodus ab und stell in den Android-Einstellungen unter „Anzeige“ den Bildschirm-Timeout auf den höchsten Wert.': 'It is best to keep the tablet on its charger while practicing. If the screen still turns off, switch off power saving and set the screen timeout to its highest value in the Android settings under “Display”.',
+  'Lass das Leggio-Fenster sichtbar und den Deckel offen. Ist es minimiert oder ganz verdeckt, kann der Laptop beim Zuhören einschlafen.': 'Keep the Leggio window visible and the lid open. If it is minimized or fully covered, the laptop can fall asleep while listening.',
+  'Der Bildschirm war aus, {0} nach der letzten Berührung. Warst du das nicht selbst, tippe im Pult auf die Sonne.': 'The screen was off, {0} after the last touch. If that was not you, tap the sun icon.',
+  'Akku nur noch {0} %. Bitte das Tablet ans Ladegerät hängen.': 'Battery down to {0}%. Please put the tablet on its charger.',
+  'Laptop: Akku nur noch {0} %. Bitte ans Ladegerät hängen.': 'Laptop: battery down to {0}%. Please plug it in.',
+  'Am Laptop ist das Leggio-Fenster nicht zu sehen. So kann er einschlafen.': 'The Leggio window on the laptop is not visible. The laptop may fall asleep.',
+
   // ---- Tablet ----
   'Das Tablet wird jetzt von einem anderen Leggio-Fenster versorgt.': 'Another Leggio window is now serving the tablet.',
   'Tablet verbunden.': 'Tablet connected.',
