@@ -25,10 +25,9 @@ eine Liste der fehlerhaften Takte zum Nachsehen.
    py -3.12 -m venv %LOCALAPPDATA%\homr-venv
    %LOCALAPPDATA%\homr-venv\Scripts\pip install "homr[cpu]"
    %LOCALAPPDATA%\homr-venv\Scripts\homr --init
-   setx HOMR %LOCALAPPDATA%\homr-venv
    ```
-   `homr --init` lädt rund 230 MB Modelle in die venv (darum eine eigene). Nach `setx` ein neues
-   Terminal öffnen. Ohne homr laufen alle anderen Teile trotzdem.
+   `homr --init` lädt rund 230 MB Modelle in die venv (darum eine eigene). Leggio findet
+   sie in diesem Ordner von selbst. Ohne homr laufen alle anderen Teile trotzdem.
 
 ## Ablauf
 

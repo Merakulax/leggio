@@ -10,7 +10,16 @@ synthetisch oder mit Attrappen getestet. Genau das soll dieser Test ändern.
 | **Node.js LTS** | Pflicht für „Noten einlesen“ (Audiveris, KI) und den Noten-Ordner. Python reicht nur für den Blattwender. | nodejs.org oder `winget install OpenJS.NodeJS.LTS` |
 | **Chrome oder Edge** | Web MIDI und Mikrofon | meist vorhanden |
 | **Audiveris 5.x** (64 Bit) | PDF → MusicXML | Installer von github.com/Audiveris/audiveris/releases oder `winget install audiveris.org.Audiveris`. Neuere Installer bringen ihr eigenes Java mit. Falls Audiveris beim Start über Java klagt: Java 21 (z. B. Temurin) nachinstallieren. |
+| **homr** (optional, für Scans) | Scan → MusicXML, liest Scans deutlich besser als Audiveris | Braucht Python 3.11 bis 3.13 und rund 500 MB, siehe unten. |
 | **Claude-API-Schlüssel** (optional) | KI-Prüfung und KI-Abschrift | console.anthropic.com → API Keys. Etwas Guthaben aufladen. Der Schlüssel wird später in „Noten einlesen“ unter „Einstellungen“ eingetragen und liegt dann in `%APPDATA%\Leggio\config.json`. |
+
+homr einrichten (Eingabeaufforderung, `3.11` durch die eigene Python-Version ersetzen):
+```
+py -3.11 -m venv %USERPROFILE%\homr-venv
+%USERPROFILE%\homr-venv\Scripts\pip install "homr[cpu]"
+%USERPROFILE%\homr-venv\Scripts\homr --init
+```
+In diesem Ordner findet Leggio homr von selbst. Liegt es woanders, zeigt die Umgebungsvariable `HOMR` auf den Ordner.
 
 Danach: Repo als ZIP laden oder klonen, `start.bat` doppelklicken. Beim ersten Start mit Node wird
 das Claude-Paket installiert (braucht Internet, dauert kurz). Der Browser öffnet
@@ -128,12 +137,12 @@ ist eine krumme Notation okay. Entscheidend ist, ob das Mitlesen beim Spielen fu
 
 ### E. Noten einlesen mit eigenem PDF (das Wichtigste)
 Im Regal unter einer PDF „Einlesen“ klicken.
-Hinter dem Zahnrad sollte „Audiveris bereit“ stehen.
+Hinter dem Zahnrad sollte „Audiveris bereit“ stehen, für Scans auch „homr bereit“.
 Falls nicht: dort den Pfad zur `Audiveris.exe` (meist `C:\Program Files\Audiveris\Audiveris.exe`).
 
 Bitte **drei Sorten** PDF testen, je eins:
 1. sauberer Verlagsdruck oder Notensatzprogramm,
-2. Scan (IMSLP oder Kopie),
+2. Scan (IMSLP oder Kopie); mit homr steht über der gelben Taste „homr liest die Noten …“,
 3. Real-Book- bzw. Handschrift-Stil („Was für Noten sind das?“ auf „Handschrift, Real Book“ stellen, dann bietet die gelbe Taste „Von Claude abschreiben lassen“ an).
 
 Ablauf: immer der gelben Taste nach. „Noten erkennen“ (10–60 s pro Seite) → „… Takte nach der PDF korrigieren“, wenn

@@ -18,7 +18,7 @@ import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { pagePng, renderPdf } from './bench/render.mjs';
-import { homrCommand, mergePages, runHomr } from './bench/homr.mjs';
+import { homrCommand, mergePages, runHomr } from './homr.mjs';
 import { scoreCandidate } from './bench/metrics.mjs';
 import { pixelDetector, ruleDetector } from './bench/detectors.mjs';
 import { checkRhythm } from '../src/score/rhythmcheck.js';

@@ -30,7 +30,7 @@ Follower kennt nur `NoteEvent`s und weiß über `source`/`confidence`, wie sehr 
 | `src/score/midifile.js`, `src/score/writer.js` | MIDI-Datei → neutrale Noten → MusicXML | Import |
 | `src/omr/*` | Werkstatt: Notenlinien-/Taktstrich-Erkennung, Takt↔Seite, Overlay, Pixel-Abgleich, Edits, IndexedDB | Import |
 | `einlesen.html`, `werkstatt.css` | Werkstatt-Oberfläche (Details: `docs/WERKSTATT.md`) | Import |
-| `tools/api.mjs`, `tools/audiveris.mjs`, `tools/prompts.mjs` | lokale API: Audiveris-Jobs, Claude-Prüfung/-Abschrift, Konfiguration | Import |
+| `tools/api.mjs`, `tools/audiveris.mjs`, `tools/homr.mjs`, `tools/prompts.mjs` | lokale API: Audiveris- und homr-Jobs, Claude-Prüfung/-Abschrift, Konfiguration | Import |
 | `src/follow/follower.js` | `ScoreFollower` | Following |
 | `src/turn/pageturner.js` | Blätterlogik (Seiten-Mapping, Vorlauf, Halten bei Unsicherheit) | Following |
 | `src/view/*` | PDF-Ansicht (pdf.js), MusicXML-Ansicht (OSMD), Layout | UI |
