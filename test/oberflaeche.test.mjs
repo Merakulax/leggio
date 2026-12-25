@@ -38,7 +38,7 @@ test('„Wo ist was?“: jede Zeile ist vollständig, Themen und Werkzeuge gibt 
 
 test('Alle Symbole und Schriften liegen bei', () => {
   const symbols = [...html.matchAll(/<symbol id="([^"]+)"/g)].map((m) => m[1]);
-  const code = html + read('src/app.js') + read('src/library.js');
+  const code = html + read('src/app.js') + read('src/ui/regal.js');
   assert.deepEqual([...new Set([...code.matchAll(/href="#(i-[\w-]+)"/g)].map((m) => m[1]))].filter((id) => !symbols.includes(id)), []);
   for (const [, path] of read('styles.css').matchAll(/url\("(vendor\/[^"]+)"\)/g)) assert.ok(readFileSync(new URL(`../${path}`, import.meta.url)).length > 1000, path);
 });

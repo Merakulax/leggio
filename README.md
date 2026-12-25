@@ -31,9 +31,13 @@ Regal.
 Tablet die des Tablets.
 
 **Regal:** Die Startseite zeigt alle PDFs/MusicXML/MIDI aus dem Noten-Ordner `Dokumente\Leggio` (änderbar hinter dem
-Zahnrad), zuletzt geöffnete vorn. Eingelesene Noten landen als `.musicxml` neben der PDF.
+Zahnrad): oben die zuletzt geöffneten, darunter alle, mit Suche. Eine Datei auf die Startseite ziehen legt eine Kopie in
+diesen Ordner; beim ersten Mal erklärt Leggio das und fragt. Eine **Mappe** ist ein Unterordner. Hinter den drei Punkten
+am Stück stehen Umbenennen, In Mappe legen, Im Ordner zeigen und Löschen. Das ändert die echten Dateien, MusicXML neben
+der PDF inbegriffen. Vor dem Löschen fragt Leggio immer; Gelöschtes bleibt 30 Tage im Papierkorb. Eingelesene Noten
+landen als `.musicxml` neben der PDF.
 
-![Regal: das zuletzt gespielte Stück groß, daneben die übrigen](docs/screenshots/13-regal.png)
+![Regal: links Suche und Mappen, oben das Feld zum Hineinziehen und die zuletzt gespielten, darunter alle Stücke](docs/screenshots/13-regal.png)
 
 **Tablet als Notenpult:** Auf dem Laptop „Tablet verbinden“ (im Regal oder hinter dem Zahnrad) → *Fürs Tablet freigeben* →
 QR-Code mit der Tablet-Kamera scannen. Das Tablet zeigt die Noten im Browser, markiert die Stelle und blättert mit; Mikrofon
