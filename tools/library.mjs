@@ -8,6 +8,7 @@
  * Sicherheit: Es werden nur Dateien mit Noten-Endungen gelesen und nur `.musicxml` und neue
  * Noten-Dateien geschrieben. Umbenennen, Verschieben und Löschen (Papierkorb) betreffen nur Noten-Dateien,
  * jeweils nur innerhalb des Ordners (kein `..`, keine versteckten Teile, Symlinks dürfen nicht hinaus).
+ * Leggios eigene Ablage liegt versteckt daneben in `.leggio/` (Papierkorb, Eintragungen).
  */
 
 import { mkdir, open, readdir, readFile, realpath, rm, rmdir, stat, rename, writeFile } from 'node:fs/promises';
@@ -124,6 +125,17 @@ export async function readLibraryFile(dir, rel) {
   return readFile(file);
 }
 
+/** Datei ganz oder gar nicht ersetzen: erst daneben schreiben, dann umbenennen. */
+async function replaceFile(target, text) {
+  // Zufälliger Temp-Name, exklusiv angelegt (wx): ein dort liegender Link wird nie beschrieben
+  const tmp = join(parse(target).dir, `.${parse(target).name}.${randomBytes(6).toString('hex')}.tmp`);
+  const fh = await open(tmp, 'wx', 0o644);
+  try {
+    try { await fh.writeFile(text, 'utf8'); } finally { await fh.close(); }
+    await rename(tmp, target);
+  } catch (e) { await rm(tmp, { force: true }); throw e; }
+}
+
 /** Schreibt `<pdf-stamm>.musicxml` neben eine PDF im Ordner. */
 export async function writeScoreBeside(dir, pdfRel, xmlText) {
   if (!/\.pdf$/i.test(pdfRel || '')) return null;
@@ -133,11 +145,7 @@ export async function writeScoreBeside(dir, pdfRel, xmlText) {
   // Ziel darf kein Link nach draußen sein
   const realTarget = await realpath(target).catch(() => null);
   if (realTarget && realTarget !== target) return null;
-  // Zufälliger Temp-Name, exklusiv angelegt (wx): ein dort liegender Link wird nie beschrieben
-  const tmp = join(parse(target).dir, `.${parse(target).name}.${randomBytes(6).toString('hex')}.tmp`);
-  const fh = await open(tmp, 'wx', 0o644);
-  try { await fh.writeFile(xmlText, 'utf8'); } finally { await fh.close(); }
-  try { await rename(tmp, target); } catch (e) { await rm(tmp, { force: true }); throw e; }
+  await replaceFile(target, xmlText);
   return relative(await realpath(dir), target).split(sep).join('/');
 }
 
@@ -251,12 +259,15 @@ export async function movePiece(dir, rel, { folder, name }) {
 // ---- Papierkorb: <Noten-Ordner>/.leggio/papierkorb/<id>/ mit den Dateien und info.json ----
 
 const TRASH_ID = /^\d{13}-[0-9a-f]{8}$/;
-async function trashDir(dir, create = false) {
-  const root = await realpath(dir), at = join(root, '.leggio', 'papierkorb');
+/** Unterordner von `.leggio/`; null, wenn es ihn nicht gibt oder er nach draußen führt. */
+async function ownDir(dir, name, create = false) {
+  const root = await realpath(dir), at = join(root, '.leggio', name);
   if (create) await mkdir(at, { recursive: true });
   const real = await realpath(at).catch(() => null);
   return real && inside(root, real) ? real : null;
 }
+
+const trashDir = (dir, create) => ownDir(dir, 'papierkorb', create);
 
 /** Stück in den Papierkorb legen. @returns {Promise<object|null>} Eintrag wie in listTrash */
 export async function trashPiece(dir, rel) {
@@ -314,6 +325,50 @@ export async function purgePiece(dir, id) {
   if (!info) return false;
   await rm(join(trash, id), { recursive: true });
   return true;
+}
+
+// ---- Eintragungen: <Noten-Ordner>/.leggio/eintragungen/<SHA-256 der Noten>.json, Abgleich in src/annot/backup.js ----
+
+const NOTES_FILE = /^([0-9a-f]{64})\.json$/;
+const sha256 = (data) => createHash('sha256').update(data).digest('hex');
+
+/** @returns {Promise<Record<string,string>>} Hash der Noten → Prüfsumme der Eintragungen */
+export async function listAnnotations(dir) {
+  await mkdir(dir, { recursive: true });
+  const at = await ownDir(dir, 'eintragungen');
+  const out = {};
+  for (const f of at ? await readdir(at) : []) {
+    const hash = NOTES_FILE.exec(f)?.[1], bytes = hash && await readFile(join(at, f)).catch(() => null);
+    if (bytes) out[hash] = sha256(bytes);
+  }
+  return out;
+}
+
+/** @returns {Promise<{sum:string|null, text?:string}|null>} sum null: noch nichts gesichert; null: ungültiger Hash */
+export async function readAnnotations(dir, hash) {
+  if (!NOTES_FILE.test(`${hash}.json`)) return null;
+  await mkdir(dir, { recursive: true });
+  const at = await ownDir(dir, 'eintragungen');
+  if (!at) return { sum: null };
+  try {
+    const bytes = await readFile(join(at, `${hash}.json`));
+    return { sum: sha256(bytes), text: bytes.toString('utf8') };
+  } catch (e) { if (e.code === 'ENOENT') return { sum: null }; throw e; }
+}
+
+/** Nur, wenn dort noch der Stand `was` liegt ('' = nichts). @returns {Promise<string|null>} neue Prüfsumme, null: inzwischen anders */
+export async function writeAnnotations(dir, hash, text, was = '') {
+  const cur = await readAnnotations(dir, hash);
+  if (!cur || (cur.sum || '') !== was) return null;
+  const at = await ownDir(dir, 'eintragungen', true);
+  if (!at) return null;
+  await replaceFile(join(at, `${hash}.json`), text);
+  return sha256(text);
+}
+
+export async function dropAnnotations(dir, hash) {
+  const at = NOTES_FILE.test(`${hash}.json`) && await ownDir(dir, 'eintragungen').catch(() => null);
+  if (at) await rm(join(at, `${hash}.json`), { force: true });
 }
 
 /** Ein Stück im Explorer/Finder zeigen. @returns {Promise<boolean>} false, wenn es die Datei nicht gibt */

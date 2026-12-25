@@ -35,7 +35,8 @@ Zahnrad): oben die zuletzt geöffneten, darunter alle, mit Suche. Eine Datei auf
 diesen Ordner; beim ersten Mal erklärt Leggio das und fragt. Eine **Mappe** ist ein Unterordner. Hinter den drei Punkten
 am Stück stehen Umbenennen, In Mappe legen, Im Ordner zeigen und Löschen. Das ändert die echten Dateien, MusicXML neben
 der PDF inbegriffen. Vor dem Löschen fragt Leggio immer; Gelöschtes bleibt 30 Tage im Papierkorb. Eingelesene Noten
-landen als `.musicxml` neben der PDF.
+landen als `.musicxml` neben der PDF. Fingersätze und Notizen sichert Leggio dort mit, im versteckten Unterordner
+`.leggio`. Sind die Browserdaten einmal gelöscht, kommen sie beim Öffnen des Stücks von dort zurück.
 
 ![Regal: links Suche und Mappen, oben das Feld zum Hineinziehen und die zuletzt gespielten, darunter alle Stücke](docs/screenshots/13-regal.png)
 

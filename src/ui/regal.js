@@ -91,7 +91,7 @@ export const askStore = (dir) => ask({
  * @param {(piece:object, activity?:string) => void} h.open
  * @param {(piece:object) => void} h.read          zu „Noten einlesen“
  * @param {object} h.store                         src/omr/store.js
- * @param {(hash:string) => number} h.written      Zahl der Eintragungen
+ * @param {(hash:string) => Promise<number>} h.written      Zahl der Eintragungen
  * @param {(hash:string) => Promise<void>} h.forget  alles vergessen, was der Browser zu einem Stück weiß
  * @param {(text:string, opts?:object) => void} h.toast
  */
@@ -349,7 +349,7 @@ export function createShelf(els, h) {
   }
 
   async function remove(p) {
-    const n = p.hash ? h.written(p.hash) : 0, files = [p.path, ...(p.beside || [])].filter(Boolean).map((f) => f.split('/').pop());
+    const n = p.hash ? await h.written(p.hash) : 0, files = [p.path, ...(p.beside || [])].filter(Boolean).map((f) => f.split('/').pop());
     const body = [];
     if (files.length) body.push(files.length === 1 ? tr`Die Datei „${files[0]}“ wandert aus dem Noten-Ordner in den Papierkorb.` : tr`Diese Dateien wandern aus dem Noten-Ordner in den Papierkorb: ${files.join(', ')}`);
     body.push(n ? (n === 1 ? tr('Im Papierkorb bleibt das Stück 30 Tage, mit deiner Eintragung. So lange kannst du es zurückholen.') : tr`Im Papierkorb bleibt das Stück 30 Tage, mit deinen ${n} Eintragungen. So lange kannst du es zurückholen.`)

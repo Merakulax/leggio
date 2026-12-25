@@ -103,6 +103,24 @@ export function loadAnnotationDoc(hash, name = '') {
   }
 }
 
+/** Wie gespeichert, ohne ein leeres Dokument zu erfinden. @returns {object|null} */
+export function storedAnnotationDoc(hash) {
+  try {
+    const raw = localStorage.getItem(ANNOT_PREFIX + hash) ?? localStorage.getItem(LEGACY_ANNOT_PREFIX + hash);
+    return raw ? normalizeDoc(JSON.parse(raw)) : null;
+  } catch { return null; }
+}
+
+/** Hashes aller Dateien, zu denen etwas gespeichert ist. */
+export function annotatedHashes() {
+  const out = new Set();
+  for (let i = 0; i < localStorage.length; i++) {
+    const k = localStorage.key(i), prefix = [ANNOT_PREFIX, LEGACY_ANNOT_PREFIX].find((p) => k.startsWith(p));
+    if (prefix) out.add(k.slice(prefix.length));
+  }
+  return [...out];
+}
+
 export function saveAnnotationDoc(doc) {
   if (!doc?.file?.hash) return;
   try { writeMigrating(ANNOT_PREFIX + doc.file.hash, LEGACY_ANNOT_PREFIX + doc.file.hash, JSON.stringify(doc)); } catch (e) {

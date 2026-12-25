@@ -5,6 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
+import { readFileSync } from 'node:fs';
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -208,4 +209,12 @@ test('POST /api/song: Haiku bekommt nummerierte Zeilen, Unbrauchbares wird abgel
     assert.deepEqual(await Promise.all([{}, { lines: [] }, { lines: [1] }, { lines: Array(2001).fill('a') }].map(async (b) => (await post(b)).status)), [400, 400, 400, 413]);
     assert.equal(calls.length, 1);
   } finally { server.close(); }
+});
+
+test('Kein Stil aus werkstatt.css trifft Blatt und Akkorde der Liedseite', () => {
+  // Beide Seiten teilen sich werkstatt.css. Eine dort neue Regel „.sheet button“ hat einmal alle Akkorde übereinandergelegt.
+  const css = (f) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  const own = ['song-sheet', 'ln', 'w', 's', 'c', 'pick', 'title', 'by', 'part', 'times', 'blatt', 'past', 'unsure', 'acts', 'act', 'left', 'check-box'];
+  const starts = [...css('werkstatt.css').matchAll(/(?:^|[{},])\s*\.([\w-]+)/g)].map((m) => m[1]);
+  assert.deepEqual(own.filter((c) => starts.includes(c)), []);
 });

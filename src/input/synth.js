@@ -34,6 +34,9 @@ export async function resumeSynth() {
   return c;
 }
 
+/** Klang schon laden, bevor jemand auf Abspielen drückt. Zu hören ist erst nach `resumeSynth` etwas. */
+export async function prepareSynth() { ensureContext(); await soundReady(); }
+
 export function setVolume(v) { ensureContext(); master.gain.value = Math.max(0, Math.min(1, v)) * 0.8; }
 
 /** Unterstützt der Browser die Wahl des Ausgabegeräts? */
