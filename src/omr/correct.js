@@ -174,11 +174,13 @@ function valueText(n) {
 const TIE_TEXT = marked({ none: 'kein Haltebogen', start: 'Haltebogen zur nächsten Note', stop: 'Haltebogen von der vorigen Note', both: 'Haltebogen auf beiden Seiten' });
 
 /** Unterschiede als kurze Zeilen, z. B. „Zeile 1, Zählzeit 2,5: fis'' statt f''“. */
-export function describeDiff(diff, { timeSig = [4, 4], staffCount = 2 } = {}) {
+export const describeDiff = (diff, where) => describeChanges(diff, where).map((l) => l.text);
+/** Dieselben Zeilen mit den Unterschieden, von denen sie sprechen: [{text, of}]. */
+export function describeChanges(diff, { timeSig = [4, 4], staffCount = 2 } = {}) {
   const beat = (q) => num(Math.round((1 + (q * timeSig[1]) / 4) * 100) / 100);
   const lines = [], moved = new Map();
   for (const d of diff) {
-    if (d.kind === 'moved' && d.from.value === d.to.value) { moved.set(d.staff, (moved.get(d.staff) || 0) + 1); continue; }
+    if (d.kind === 'moved' && d.from.value === d.to.value) { moved.set(d.staff, [...(moved.get(d.staff) || []), d]); continue; }
     const name = (n) => (n.grace ? tr`Vorschlag ${label(n)}` : label(n));
     const { from, to } = d;
     const text = {
@@ -189,24 +191,29 @@ export function describeDiff(diff, { timeSig = [4, 4], staffCount = 2 } = {}) {
       added: () => tr`${name(to)} (${valueText(to)}) kommt dazu`,
       removed: () => tr`${name(from)} (${valueText(from)}) entfällt`,
     }[d.kind]();
-    lines.push(`${staffCount > 1 ? tr`Zeile ${d.staff}, Zählzeit ${beat(d.onset)}` : tr`Zählzeit ${beat(d.onset)}`}: ${text}`);
+    lines.push({ text: `${staffCount > 1 ? tr`Zeile ${d.staff}, Zählzeit ${beat(d.onset)}` : tr`Zählzeit ${beat(d.onset)}`}: ${text}`, of: [d] });
   }
-  for (const [staff, n] of moved) {
+  for (const [staff, of] of moved) {
+    const n = of.length;
     const text = n > 1 ? tr`${n} Noten rücken dadurch auf eine andere Zählzeit` : tr('1 Note rückt dadurch auf eine andere Zählzeit');
-    lines.push(staffCount > 1 ? `${tr`Zeile ${staff}`}: ${text}` : text);
+    lines.push({ text: staffCount > 1 ? `${tr`Zeile ${staff}`}: ${text}` : text, of });
   }
   return lines;
 }
 
+/** Die Note einer Lesung in den Noten ihres Takts; `used`: Kennungen, die schon vergeben sind. */
+export function findNote(measure, staff, m, used = new Set()) {
+  const p = parsePitch(m.pitch); // null = Pause
+  return measure.notes.find((x) => !used.has(x.id) && x.rest === !p && x.staff === staff - 1 && x.grace === m.grace
+    && Math.abs(x.onset - m.onset) < 1e-3 && (p ? x.step === p.step && x.alter === p.alter && x.octave === p.octave
+      : x.measureRest || (x.type === m.duration && x.dots === m.dots)));
+}
 /** IDs der Noten im neuen Takt, die sich geändert haben (für die Markierung „korrigiert“). */
 export function changedNoteIds(diff, extracted, mi) {
   const ids = new Set();
   for (const { staff, to } of diff) {
     if (!to) continue;
-    const p = parsePitch(to.pitch); // null = Pause
-    const n = extracted.measures[mi].notes.find((x) => !ids.has(x.id) && x.rest === !p && x.staff === staff - 1 && x.grace === to.grace
-      && Math.abs(x.onset - to.onset) < 1e-3 && (p ? x.step === p.step && x.alter === p.alter && x.octave === p.octave
-        : x.measureRest || (x.type === to.duration && x.dots === to.dots)));
+    const n = findNote(extracted.measures[mi], staff, to, ids);
     if (n) ids.add(n.id);
   }
   return ids;

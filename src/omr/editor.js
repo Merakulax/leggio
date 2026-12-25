@@ -7,6 +7,7 @@
  * „Übernehmen“. Aus studio.js kommen
  *   begin(mi, reading) → { reading, next, marks, canvas, view: {x0, y0, x1, y1, box, s, top, bottom}, staves }
  *   render(mi, reading, marks) → { pm, measure, facts }; wirft mit deutscher Meldung, wenn es nicht geht
+ *   hear(key, reading, { onMark }) spielt eine Lesung (derselbe key noch einmal hält an), hush() hält an
  *   onNext(mi) öffnet den nächsten auffälligen Takt
  */
 
@@ -33,7 +34,7 @@ const print = (n) => [n.pitch, n.duration, n.dots, n.grace, n.tuplet, n.tie, n.c
 const bowKey = (s) => [s.from, s.to, s.far].join('>');
 const plain = (r) => JSON.stringify([r.staves.map((s) => s.voices.map((v) => v.map((n) => `${print(n)}|${n.chord}`))), (r.slurs || []).map(bowKey).sort()]);
 
-export function createEditor({ begin, render, onAccept, onNext, toast }) {
+export function createEditor({ begin, render, onAccept, onNext, toast, hear, hush }) {
   const dlg = $('#dlgEdit'), stage = $('#edStage'), page = $('#edPage'), side = $('#edFixes');
   let ed = null;
 
@@ -43,7 +44,7 @@ export function createEditor({ begin, render, onAccept, onNext, toast }) {
   function open(o) {
     let start;
     try { start = begin(o.mi, structuredClone(o.reading)); } catch (e) { toast(said(e), { error: true }); return; }
-    ed = { ...o, ...start, start: start.reading, sel: new Set(), undo: [], redo: [], multi: false, insert: null, more: false, caret: -1, spots: new Map(), back: document.activeElement };
+    ed = { ...o, before: o.before || o.reading, ...start, start: start.reading, sel: new Set(), undo: [], redo: [], multi: false, insert: null, more: false, caret: -1, spots: new Map(), back: document.activeElement };
     $('#edTitle').textContent = tr`Takt ${o.number} bearbeiten`;
     $('#edHint').textContent = o.fromProposal ? tr('Ausgangspunkt ist Claudes Vorschlag.') : '';
     for (const t of document.querySelectorAll('.toast')) t.classList.add('before'); // alte Meldungen verdecken sonst die Kopfzeile
@@ -58,7 +59,7 @@ export function createEditor({ begin, render, onAccept, onNext, toast }) {
     fit();
     dlg.focus({ preventScroll: true });
   }
-  function close() { const from = ed?.back; clearTimeout(ed?.timer); ed = null; drag = null; dlg.hidden = true; page.replaceChildren(); side.replaceChildren(); if (from?.isConnected) from.focus({ preventScroll: true }); }
+  function close() { const from = ed?.back; hush(); clearTimeout(ed?.timer); clearTimeout(ed?.flashing); ed = null; drag = null; dlg.hidden = true; page.replaceChildren(); side.replaceChildren(); if (from?.isConnected) from.focus({ preventScroll: true }); }
   const dirty = () => plain(ed.reading) !== plain(ed.start);
   function cancel() {
     if (dirty() && !window.confirm(tr('Änderungen an diesem Takt verwerfen?'))) return;
@@ -102,10 +103,34 @@ export function createEditor({ begin, render, onAccept, onNext, toast }) {
     if (plain(reading) === plain(ed.reading)) { ed.sel = alive(sel, ed.reading); update(false); return false; }
     let now;
     try { now = look(reading); } catch (e) { toast(tr`Das geht hier nicht: ${said(e)}`, { error: true }); return false; }
-    ed.undo.push({ now: ed.now, sel: ed.sel }); ed.redo = [];
+    ed.undo.push({ now: ed.now, sel: ed.sel }); ed.redo = []; ed.flash = null;
+    hush();
     show(now, alive(sel, reading));
     return true;
   }
+  /** Was ein angetippter Vorschlag geändert hat, blinkt kurz: Am Tablet gibt es vorher keine Vorschau. */
+  function flash(before) {
+    const old = changedFrom(before), me = ed;
+    ed.flash = new Set(E.allNotes(ed.reading).filter((x) => old.get(x.n.u) !== print(x.n)).map((x) => x.n.u));
+    clearTimeout(ed.flashing);
+    ed.flashing = setTimeout(() => { if (ed === me) { ed.flash = null; draw(); } }, 2800);
+    draw();
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // Anhören
+
+  /** Die Noten, die gerade klingen, im Bild und im Streifen hervorheben. */
+  function light(us) {
+    const on = new Set(us);
+    for (const el of dlg.querySelectorAll('#edPage [data-u], #edStrip [data-cell]')) el.classList.toggle('sounding', (el.dataset.u || el.dataset.cell).split(' ').some((u) => on.has(u)));
+  }
+  /** Was zu sehen ist: in der Vorschau der Vorschlag, sonst die jetzige Lesung. `before`: der Takt, wie er in der Partitur steht. */
+  function listen(before = false) {
+    if (before) hear('ed-before', ed.before);
+    else hear('ed-now', (ed.preview || ed.now).reading, { onMark: light, onEnd: () => { if (ed) light([]); } });
+  }
+
   const alive = (sel, reading) => { const all = new Set(E.allNotes(reading).map((x) => x.n.u)); return new Set([...sel].filter((u) => all.has(u))); };
   function show(now, sel) { ed.now = now; ed.reading = now.reading; ed.sel = sel; update(); }
   function back(from, to) {
@@ -142,6 +167,8 @@ export function createEditor({ begin, render, onAccept, onNext, toast }) {
     rest: () => { if (tones().length) commit(E.removeNotes(ed.reading, whole(), true)); else change((r, s) => E.setHidden(r, s, !chosen().every((x) => x.n.hidden))); },
     delete: () => { if (!ed.sel.size) return; ed.caret = E.allNotes(ed.reading).findIndex((x) => ed.sel.has(x.n.u)) - 1; change((r, s) => E.removeNotes(r, s)); },
     multi: () => { ed.multi = !ed.multi; if (ed.multi) ed.insert = null; tools(); },
+    listen: () => listen(),
+    before: () => listen(true),
     insert: () => { ed.insert = ed.insert ? null : { value: 'auto', dots: 0, grace: false, rest: false }; if (ed.insert) { ed.multi = false; ed.sel = new Set(); } ghost(null); update(false); },
     asPrinted: () => { const s = ed.signs; commit(E.mapNotes(ed.reading, new Set([...ed.sel].filter((u) => s.has(u))), (n) => ({ pitch: E.pitchName({ ...parsePitch(n.pitch), alter: s.get(n.u) }) }))); },
     newGrace: () => { ed.insert.grace = !ed.insert.grace; ed.insert.rest = false; tools(); },
@@ -358,7 +385,7 @@ export function createEditor({ begin, render, onAccept, onNext, toast }) {
   // Zeichnen
 
   const beat = (q) => ed.now.ctx.beat(q);
-  function head(x, y, cls, f = 1) { const s = ed.view.s; return `<ellipse class="${cls}" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" rx="${(0.7 * s * f).toFixed(1)}" ry="${(0.52 * s * f).toFixed(1)}" transform="rotate(-20 ${x.toFixed(1)} ${y.toFixed(1)})"/>`; }
+  function head(x, y, cls, f = 1, more = '') { const s = ed.view.s; return `<ellipse class="${cls}"${more} cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" rx="${(0.7 * s * f).toFixed(1)}" ry="${(0.52 * s * f).toFixed(1)}" transform="rotate(-20 ${x.toFixed(1)} ${y.toFixed(1)})"/>`; }
   const changedFrom = (r) => new Map(E.allNotes(r).map((x) => [x.n.u, print(x.n)]));
 
   /** Gelesene Noten über das Bild legen. In der Vorschau zählt der Unterschied zur jetzigen Lesung als „geändert“. */
@@ -372,13 +399,13 @@ export function createEditor({ begin, render, onAccept, onNext, toast }) {
       for (const n of voice) {
         const p = v.ctx.pos.get(n.u);
         if (!p) continue;
-        const fresh = old.get(n.u) !== print(n), on = !ed.preview && ed.sel.has(n.u);
+        const fresh = old.get(n.u) !== print(n), lit = ` data-u="${n.u}"`, wink = ed.flash?.has(n.u) ? ' flash' : '', on = !ed.preview && ed.sel.has(n.u);
         if (E.isRest(n)) {
-          out.push(`<rect class="rest${n.hidden ? ' unseen' : ''}${fresh ? ' new' : ''}" x="${p.x - 0.8 * s}" y="${p.y - 1.4 * s}" width="${1.6 * s}" height="${2.8 * s}" rx="${0.4 * s}"/>`);
+          out.push(`<rect class="rest${n.hidden ? ' unseen' : ''}${fresh ? ' new' : ''}${wink}"${lit} x="${p.x - 0.8 * s}" y="${p.y - 1.4 * s}" width="${1.6 * s}" height="${2.8 * s}" rx="${0.4 * s}"/>`);
           if (on) over.push(`<rect class="sel" x="${p.x - 1.1 * s}" y="${p.y - 1.7 * s}" width="${2.2 * s}" height="${3.4 * s}" rx="${0.5 * s}"/>`);
           continue;
         }
-        out.push(head(p.x, p.y, `hd${p.check === 'nohead' || p.check === 'offstep' ? ' bad' : fresh ? ' new' : p.check === 'weak' ? ' weak' : ''}`, n.grace ? 0.95 : 1.35));
+        out.push(head(p.x, p.y, `hd${p.check === 'nohead' || p.check === 'offstep' ? ' bad' : fresh ? ' new' : p.check === 'weak' ? ' weak' : ''}${wink}`, n.grace ? 0.95 : 1.35, lit));
         if (on) over.push(`<circle class="sel" cx="${p.x}" cy="${p.y}" r="${(n.grace ? 0.95 : 1.2) * s}"/>`);
         const a = parsePitch(n.pitch), key = E.keyAlter(a.step, ed.fifths);
         const print1 = ed.preview ? undefined : ed.signs.get(n.u); // im Druck gilt ein anderes: das gedruckte in Orange
@@ -390,6 +417,11 @@ export function createEditor({ begin, render, onAccept, onNext, toast }) {
         // Das Ende eines Bogens aus dem vorigen Takt
         if ((n.tie === 'stop' || n.tie === 'both') && !mate(gs[i - 1], 'start')) bow(null, p, 'stop');
       }
+    }
+    // Was der Vorschlag wegnimmt, blinkt rot an seinem alten Platz
+    if (ed.preview) {
+      const kept = new Set(E.allNotes(v.reading).map((x) => x.n.u));
+      for (const { n } of E.allNotes(ed.reading)) { const p = !kept.has(n.u) && !E.isRest(n) && ed.now.ctx.pos.get(n.u); if (p) out.push(head(p.x, p.y, 'hd gone', n.grace ? 0.95 : 1.35)); }
     }
     // Bindebögen: über alle Köpfe dazwischen hinweg, auf der Seite, auf der die Köpfe liegen
     const slurs = new Set((from.slurs || []).map(bowKey)), staffOf = new Map(E.allNotes(v.reading).map((x) => [x.n.u, x]));
@@ -500,9 +532,10 @@ export function createEditor({ begin, render, onAccept, onNext, toast }) {
     const on = { dot: ins ? !!ins.dots : any && sel.every((x) => x.n.dots), tie: !!notes.length && notes.every((x) => tied(x.n)), slur: !ins && !!notes.length && slursIn(ed.reading, ed.sel).length > 0, multi: ed.multi, grace: !ins && !!notes.length && notes.every((x) => x.n.grace), insert: !!ins, newGrace: !!ins?.grace, newRest: !!ins?.rest };
     for (const b of dlg.querySelectorAll('[data-ed]')) {
       const a = b.dataset.ed;
-      b.classList.toggle('active', !!on[a]);
+      if (!b.dataset.hear) b.classList.toggle('active', !!on[a]); // ob es gerade klingt, weiß studio.js
       if (a in on) b.setAttribute('aria-pressed', String(!!on[a]));
       if (a === 'undo' || a === 'redo') b.disabled = !ed[a].length;
+      else if (a === 'before') b.disabled = !writes();
       else if (['up', 'down', 'octUp', 'octDown', 'tie', 'slur', 'grace'].includes(a)) b.disabled = !notes.length;
       else if (a === 'rest') b.textContent = !sel.length || notes.length ? tr('Zu Pause') : sel.every((x) => x.n.hidden) ? tr('Pause zeigen') : tr('Pause ausblenden');
     }
@@ -565,7 +598,7 @@ export function createEditor({ begin, render, onAccept, onNext, toast }) {
     if (!ed || e.detail > 1) return; // Doppelklick soll nicht auch den nächsten Vorschlag nehmen
     const f = fixAt(e);
     still = { x: e.clientX, y: e.clientY };
-    if (f) commit(settled(f), new Set());
+    if (f) { const was = ed.reading; if (commit(settled(f), new Set())) flash(was); }
     else if (e.target.closest('[data-more]')) { ed.more = true; listFixes(); }
   });
 
@@ -631,6 +664,7 @@ export function createEditor({ begin, render, onAccept, onNext, toast }) {
     if (E.DURATIONS_BY_KEY[k]) setValue(E.DURATIONS_BY_KEY[k]);
     else if (act) actions[act]();
     else if (k === 'ArrowLeft' || k === 'ArrowRight') walk(k === 'ArrowLeft' ? -1 : 1, e.shiftKey);
+    else if (k === ' ') listen();
     else if (k === 'Enter') accept(e.shiftKey);
     else if (k === 'Escape') { if (drag) stopDrag(); else if (dlg.querySelector('.ed-pop:not([hidden])')) closeMenus(); else if (ed.insert) actions.insert(); else if (ed.multi) actions.multi(); else if (ed.sel.size) { ed.sel = new Set(); update(false); } else cancel(); }
     else return;

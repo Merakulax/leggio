@@ -19,6 +19,7 @@
     <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 5v13.5M6.5 13l5.5 5.5 5.5-5.5"/></symbol>
     <symbol id="i-undo" viewBox="0 0 24 24"><path d="M8.5 5L4.5 9l4 4M4.5 9h9.5a5 5 0 010 10H9"/></symbol>
     <symbol id="i-redo" viewBox="0 0 24 24"><path d="M15.5 5l4 4-4 4M19.5 9H10a5 5 0 000 10h5"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5z" fill="currentColor"/></symbol>
     <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5.5 12h13"/></symbol>
     <symbol id="i-caret" viewBox="0 0 24 24"><path d="M6.5 9.5l5.5 5.5 5.5-5.5"/></symbol>
     <symbol id="i-enter" viewBox="0 0 24 24"><path d="M18.5 6v7.5H6M10 9.5l-4 4 4 4"/></symbol>
@@ -169,6 +170,7 @@
           <button class="btn" data-box="ignore" title="Diesen Kasten bei der Taktzuordnung überspringen (z. B. Kopfbereich)">ignorieren</button>
           <button class="btn" data-box="merge" title="Diesen Kasten mit dem nächsten verbinden (falscher Taktstrich)">+ nächster</button>
         </details>
+        <button class="btn" id="btnHear" data-hear="sheet" aria-pressed="false" title="Diesen Takt vorspielen, wie er in der Partitur steht"><svg class="i" aria-hidden="true"><use href="#i-play"/></svg><span>Anhören</span></button>
         <button class="btn" id="btnEditMeasure" title="Notenwerte, Pausen und Noten in diesem Takt ändern (E oder Doppelklick)">Bearbeiten <kbd>E</kbd></button>
         <button class="btn confirm" data-edit="ok" title="Takt als geprüft markieren (Enter)">Passt <kbd><svg class="i" aria-hidden="true"><use href="#i-enter"/></svg></kbd></button>
       </div>
@@ -368,7 +370,10 @@
         </div>
         <div class="ed-stage" id="edStage"><div class="ed-page" id="edPage"></div></div>
         <div class="ed-under">
-          <div class="ed-open" id="edOpen" aria-live="polite"></div>
+          <div class="ed-row">
+            <span class="joined"><button class="btn" data-ed="listen" data-hear="ed-now" aria-pressed="false" title="Takt vorspielen, wie er hier steht. Während einer Vorschau klingt der Vorschlag (Leertaste)"><svg class="i" aria-hidden="true"><use href="#i-play"/></svg><span>Anhören</span></button><button class="btn" data-ed="before" data-hear="ed-before" aria-pressed="false" title="Takt vorspielen, wie er vor deiner Änderung in der Partitur steht"><svg class="i" aria-hidden="true"><use href="#i-play"/></svg><span>Vorher</span></button></span>
+            <div class="ed-open" id="edOpen" aria-live="polite"></div>
+          </div>
           <div class="ed-strip" id="edStrip"></div>
         </div>
       </div>
