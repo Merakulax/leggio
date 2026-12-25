@@ -2,7 +2,7 @@
  * Leggio – „Wo ist was?“: jede Funktion mit ihrem Ort und Tastenkürzel, durchsuchbar. Ein Klick führt hin.
  *
  * Neue Funktion? Hier eine Zeile dazu, dann ist sie auffindbar. `is` begrenzt sie: piece (Noten sind offen), pdf,
- * score (mit Noten im Sinn von MusicXML), host (Laptop), server (Leggio läuft über Node).
+ * score (mit Noten im Sinn von MusicXML), host (Laptop), server (Leggio läuft über Node), song (eingefügtes Lied).
  */
 
 import { tr } from '../i18n.js';
@@ -41,6 +41,7 @@ export const ORTE = [
   ['Noten', [
     ['Datei öffnen', 'Regal, oder ins Fenster ziehen', 'O', 'open', 'host', 'pdf musicxml midi laden'],
     ['Liedtext mit Akkorden einfügen', 'Regal, oben: „Liedtext mit Akkorden“', 'Strg+V', 'chords', 'host', 'akkorde songtext lied chords tabs transponieren kapo kapodaster mitlaufen kopieren gitarre'],
+    ['Lied als Klaviernoten oder Liedblatt', 'Pult, oben, wenn ein Lied offen ist', '', 'song', 'song', 'tonart transponieren begleitung gebrochen viertel griffe text vorspielen'],
     ['Stück suchen', 'Regal, Suchfeld', '', 'search', 'host', 'finden titel liste sortieren'],
     ['Umbenennen, in eine Mappe legen', 'Regal, drei Punkte am Stück', '', '', 'host', 'ordnen ordner verschieben titel name'],
     ['Stück löschen oder zurückholen', 'Regal, drei Punkte am Stück, Papierkorb', '', '', 'host', 'entfernen weg wiederherstellen'],

@@ -29,7 +29,8 @@ import { createHost } from './remote/host.js';
 import { createTablet, isTablet } from './remote/tablet.js';
 import { keepAwake } from './remote/awake.js';
 import { createScreenUi } from './ui/wach.js';
-import { clipTexts, handPaste, loadSongs } from './chords/store.js';
+import { clipTexts, findSong, handPaste, loadSongs, saveSong } from './chords/store.js';
+import { inKey, newEntry, turnKey } from './chords/song.js';
 import { LANGS, lang, setLang, onLang, num, tr, marked, said, translatePage } from './i18n.js';
 
 translatePage();
@@ -261,7 +262,7 @@ function parseScore(text, name) {
  * @param {{pdf?, xml?, xmlKeep?, pageMapDefault?, demo?, remote?}} p  Dateien als {name, bytes, kind};
  *   demo: welches Demostück (src/library.js), remote: Annotationsdokument vom Laptop (nur auf dem Tablet), Dateien bringen dann ihren Hash mit
  */
-async function loadScore({ pdf, xml, xmlKeep = false, pageMapDefault = null, demo, remote = null }) {
+async function loadScore({ pdf, xml, xmlKeep = false, pageMapDefault = null, demo, remote = null, song = null }) {
   const token = (S.pending = {});
   body.classList.add('loading');
   stopListening();
@@ -275,11 +276,11 @@ async function loadScore({ pdf, xml, xmlKeep = false, pageMapDefault = null, dem
     }
     const pdfFile = pdf ? { name: pdf.name, hash: pdf.hash || await hashBytes(pdf.bytes) } : null;
     const libPath = (pdf || xml)?.libPath || null;
-    if (!remote && (pdfFile || xml)) libMod?.rememberRecent({ name: (pdf || xml).name, hash: pdfFile?.hash, libPath: libPath || undefined, demo, kind: pdf ? 'pdf' : 'xml' });
+    if (!remote && !song && (pdfFile || xml)) libMod?.rememberRecent({ name: (pdf || xml).name, hash: pdfFile?.hash, libPath: libPath || undefined, demo, kind: pdf ? 'pdf' : 'xml' });
     if (token !== S.pending) return;
 
     destroyView();
-    S.score = score; S.xmlText = xmlText;
+    S.score = score; S.xmlText = xmlText; S.song = song;
     S.files = { pdf: pdfFile, xml: xmlFile };
     S.libPath = pdf ? libPath : null;
     S.state = null; S.heardNote = false; S.lastClick = null; S.range = null; tabletView = null;
@@ -410,14 +411,14 @@ function showEmpty() {
   stopListening();
   destroyView();
   hidePassMenu();
-  S.kind = 'empty'; S.score = null; S.doc = null; S.follower = null; S.turner = null;
+  S.kind = 'empty'; S.song = null; S.score = null; S.doc = null; S.follower = null; S.turner = null;
   S.layout = null; S.layoutStatus = 'none'; S.layoutError = ''; S.layoutJob = null; S.tempo = null; S.lastClick = null;
   S.libPath = null; S.state = null; S.range = null; S.ask = -1; tabletView = null;
   updateFollowUi(true);
   updateTempoUi();
   updateRepeatsUi();
   body.dataset.view = 'empty';
-  body.classList.remove('has-score');
+  body.classList.remove('has-score', 'has-song');
   annots.setDoc(null);
   setTool('none');
   pult.close();
@@ -427,6 +428,38 @@ function showEmpty() {
   refreshLibrary();
   host?.publish();
 }
+
+// ---- Eingefügtes Lied (Text mit Akkorden) als Klaviernoten ----
+
+/** Öffnen, oder nach einer Änderung neu setzen. Der Hash hängt nur am Lied, so bleiben Eintragungen auch in anderer Tonart. */
+async function openSong(id, change = null) {
+  const old = findSong(id);
+  if (!old) { toast(tr('Dieses Lied ist nicht mehr gespeichert.'), { error: true }); return; }
+  const song = { ...old, ...change }, bar = change ? firstBar() : 0;
+  try {
+    const { songToMusicXML } = await import('./chords/piano.js');
+    const text = new TextEncoder();
+    saveSong(song);
+    await loadScore({ song, xml: { kind: 'xml', name: `${song.title}.musicxml`, bytes: text.encode(songToMusicXML(song)), hash: await hashBytes(text.encode(`leggio.lied:${id}`)) } });
+    if (bar && S.song?.id === id) S.view.showPage(S.view.pageOfMeasure(bar), { animate: false });
+  } catch (e) { toast(said(e), { error: true }); }
+}
+/** Erster Takt der Seite, die gerade zu sehen ist */
+const firstBar = () => S.view?.pageMap?.()[S.view.page - 1]?.firstMeasureIndex || 0;
+function updateSongUi() {
+  body.classList.toggle('has-song', !!S.song);
+  if (!S.song) return;
+  const { key, keyText } = inKey(S.song.song, S.song), pattern = S.song.pattern || 'beats';
+  $('#songKey').textContent = key.minor ? tr`${keyText}-Moll` : tr`${keyText}-Dur`;
+  $('#songText').textContent = $('#songKey').textContent;
+  $$('[data-pattern]').forEach((b) => press(b, b.dataset.pattern === pattern));
+}
+const changeSong = (change) => openSong(S.song.id, change);
+$('#btnKeyDown').onclick = () => changeSong({ semitones: turnKey(S.song.semitones, -1) });
+$('#btnKeyUp').onclick = () => changeSong({ semitones: turnKey(S.song.semitones, 1) });
+$$('[data-pattern]').forEach((b) => { b.onclick = () => changeSong({ pattern: b.dataset.pattern }); });
+$('#btnSongText').onclick = () => { flushSave(); location.href = `akkorde.html?lied=${encodeURIComponent(S.song.id)}`; };
+$('#btnHearSong').onclick = () => { const on = S.input?.aloud; stopListening(); if (!on) startListening('sim', true); };
 
 // ---- Regal (Startseite) ----
 
@@ -467,7 +500,7 @@ const shelf = TABLET || !libMod ? null : createShelf({
 function refreshLibrary() {
   if (S.kind !== 'empty') return;
   const songs = TABLET ? [] : loadSongs().slice(0, 3);
-  $('#songsRecent').replaceChildren(...songs.map((s) => Object.assign(document.createElement('a'), { href: `akkorde.html?lied=${encodeURIComponent(s.id)}`, textContent: s.title })));
+  $('#songsRecent').replaceChildren(...songs.map((s) => Object.assign(document.createElement('a'), { href: `index.html?lied=${encodeURIComponent(s.id)}`, textContent: s.title, onclick: (e) => { if (e.ctrlKey || e.metaKey || e.shiftKey) return; e.preventDefault(); openSong(s.id); } })));
   $('#songsHint').hidden = songs.length > 0;
   shelf?.refresh().catch((e) => console.warn(e));
 }
@@ -530,9 +563,10 @@ function updateTitle() {
   $('#pieceTitle').textContent = $('#pieceName').textContent = t;
   document.title = `${t} – Leggio`;
   body.classList.toggle('has-score', !!S.score);
+  updateSongUi();
   const n = S.score?.measures.length;
   $('#pieceInfo').textContent = [
-    S.kind === 'pdf' ? `PDF, ${pagesText(S.view.pageCount)}` : tr('Notensatz'),
+    S.kind === 'pdf' ? `PDF, ${pagesText(S.view.pageCount)}` : S.song ? tr('Lied') : tr('Notensatz'),
     S.score ? barsText(n) : tr('noch nicht eingelesen'),
   ].join(', ');
   $('#btnListen').disabled = !S.follower;
@@ -817,8 +851,15 @@ function updateDebug() {
 function initTempo() {
   if (!S.score) { S.tempo = null; updateTempoUi(); return; }
   if (S.tempoScore !== S.score) { S.tempoScore = S.score; S.scoreTempoBpm = S.score.tempoBpm; }
-  S.tempo = normalizeTempo(S.doc?.tempo) || defaultTempo({ ...S.score, tempoBpm: S.scoreTempoBpm }, S.xmlText);
+  S.tempo = songTempo() || normalizeTempo(S.doc?.tempo) || defaultTempo({ ...S.score, tempoBpm: S.scoreTempoBpm }, S.xmlText);
   applyTempo(false);
+}
+
+/** Bei einem Lied gilt das Tempo, das beim Lied steht; das Liedblatt ändert dasselbe. */
+function songTempo() {
+  if (!S.song) return null;
+  const own = normalizeTempo(S.doc?.tempo);
+  return own && Math.round(quarterBpm(own)) === S.song.bpm ? own : defaultTempo({ ...S.score, tempoBpm: S.song.bpm }, S.xmlText);
 }
 
 /** Stücktempo übernehmen: Follower erwartet es, Simulator spielt es. */
@@ -830,6 +871,7 @@ function applyTempo(save = true) {
   if (S.follower) S.follower.tempo = q;
   S.input?.sim?.setTempo?.(q, !!S.doc?.steadyTempo, S.doc?.swing ?? null);
   if (save && S.doc) { S.doc.tempo = { ...S.tempo }; scheduleSave(); }
+  if (save && S.song) { S.song.bpm = Math.round(q); try { saveSong({ ...findSong(S.song.id) || S.song, bpm: S.song.bpm, bpmSet: true }); } catch (e) { console.warn(e); } }
   updateTempoUi();
 }
 
@@ -1253,7 +1295,11 @@ function showRemoteListening(on) {
   updateListenLabel();
   if (on) armAutoHide(); else showChrome();
 }
-function updateListenLabel() { $('#btnListen .label').textContent = S.listening ? tr('Stopp') : tr('Zuhören'); }
+function updateListenLabel() {
+  $('#btnListen .label').textContent = S.listening ? tr('Stopp') : tr('Zuhören');
+  $('#hearText').textContent = S.input?.aloud ? tr('Stopp') : tr('Vorspielen');
+  press($('#btnHearSong'), !!S.input?.aloud);
+}
 
 /** Zustand vom Laptop (nur Tablet): läuft durch dieselbe Blätter- und Markierungslogik wie dort. */
 function onRemoteState(m, jumped, late) {
@@ -1272,14 +1318,13 @@ function onRemoteState(m, jumped, late) {
 }
 
 let starting = false; // verhindert zwei Eingaben bei schnellem Doppelklick
-async function startListening() {
+async function startListening(kind = settings.input, aloud = false) {
   if (S.listening || starting || !S.follower) return;
-  const kind = settings.input;
   S.heardNote = false;
   S.expectedFor = -1;
   starting = true;
   try {
-    S.input = await createInput(kind);
+    S.input = await createInput(kind, aloud);
   } catch (e) {
     console.warn('Eingabe konnte nicht gestartet werden:', e?.message || e);
     toast(inputErrorText(kind, e), { error: true, ms: 6000 });
@@ -1356,24 +1401,24 @@ function playSim(from, sim = S.input?.sim) {
   sim.start();
 }
 
-/** Erzeugt die gewählte Eingabe; gibt { kind, stop() } zurück. */
-async function createInput(kind) {
+/** Erzeugt die gewählte Eingabe; gibt { kind, stop() } zurück. aloud: Vorspielen, der Simulator klingt auf jeden Fall und ohne Fehler. */
+async function createInput(kind, aloud = false) {
   const bus = S.bus;
   if (kind === 'sim') {
     const Sim = simMod?.ScoreSimulator;
     if (!Sim) throw new Error(marked('Simulator nicht verfügbar'));
-    const err = settings.simErrors || 0;
+    const err = aloud ? 0 : settings.simErrors || 0;
     const startPerfIndex = S.state?.perfIndex ?? S.follower?.state?.perfIndex ?? 0;
     // Klang: muss in der Klick-Geste gestartet werden, sonst bleibt Chrome stumm
     // Klang immer verbinden; ob er erklingt, entscheidet der Ton-Knopf (ohne Neustart des Simulators)
     let unsubSound = null;
     if (synthMod) {
       try {
-        if (settings.simSound) await synthMod.resumeSynth();
+        if (settings.simSound || aloud) await synthMod.resumeSynth();
         synthMod.setVolume(settings.simVolume);
         if (settings.audioOutputId) await synthMod.setOutput(settings.audioOutputId).catch(() => {});
         unsubSound = bus.subscribe((ev) => {
-          if (ev.type === 'on') { if (settings.simSound) synthMod.noteOn(ev.pitch, ev.velocity); }
+          if (ev.type === 'on') { if (settings.simSound || aloud) synthMod.noteOn(ev.pitch, ev.velocity); }
           else if (ev.type === 'off') synthMod.noteOff(ev.pitch);
         });
       } catch (e) { toast(tr`Kein Ton: ${said(e)}`, { error: true }); }
@@ -1395,7 +1440,7 @@ async function createInput(kind) {
       },
     });
     playSim(startPerfIndex, sim);
-    return { kind, sim, stop: () => { clearTimeout(simTimer); sim.stop(); unsubSound?.(); synthMod?.allOff(); } };
+    return { kind, sim, aloud, stop: () => { clearTimeout(simTimer); sim.stop(); unsubSound?.(); synthMod?.allOff(); } };
   }
   if (kind === 'audio') {
     stopMicTest();
@@ -2120,7 +2165,7 @@ const pult = createPult({
 const stopFound = () => $$('#more .found').forEach((e) => e.classList.remove('found'));
 
 const where = createWhere({ list: $('#whereList'), search: $('#whereSearch') }, {
-  is: (x) => ({ piece: !!S.view, pdf: S.kind === 'pdf', score: !!S.score, host: !TABLET, server: body.classList.contains('has-tablet') })[x],
+  is: (x) => ({ piece: !!S.view, pdf: S.kind === 'pdf', score: !!S.score, host: !TABLET, server: body.classList.contains('has-tablet'), song: !!S.song })[x],
   go(action) {
     const [what, a, b] = action.split(':');
     if (what === 'topic') { pult.topic(a, b); return; }
@@ -2129,7 +2174,7 @@ const where = createWhere({ list: $('#whereList'), search: $('#whereSearch') }, 
     ({
       listen: toggleListening, here: () => setTool('position'), range: () => setTool('range'), tool: () => setTool(a),
       jump: () => pult.show('jump'), tempo: () => pult.show('tempo'), view: () => pult.show('view'), listenSetup: () => pult.openDrawer(true),
-      open: () => openDialog(), close: showEmpty, read: openStudio, chords: () => { location.href = 'akkorde.html'; }, harmony: () => pult.show('chords'), search: () => { if (S.kind !== 'empty') showEmpty(); shelf?.focusSearch(); },
+      open: () => openDialog(), close: showEmpty, read: openStudio, chords: () => { location.href = 'akkorde.html'; }, harmony: () => pult.show('chords'), song: () => pult.show('song'), search: () => { if (S.kind !== 'empty') showEmpty(); shelf?.focusSearch(); },
     })[what]();
   },
 });
@@ -2429,6 +2474,12 @@ window.addEventListener('paste', async (e) => {
   const { bestOf, countChords } = await import('./chords/sheet.js');
   const best = bestOf(texts);
   if (!best || countChords(best.song) < 2) { toast(tr('In dem eingefügten Text sind keine Akkorde zu finden.'), { error: true }); return; }
+  // Ist nichts zu klären, gleich die Klaviernoten zeigen
+  if (!best.doubts.length && !best.song.guessed) {
+    const entry = newEntry(best);
+    entry.title ||= tr('Ohne Titel');
+    try { saveSong(entry); await openSong(entry.id); return; } catch { /* Speicher voll: die Seite „Akkorde“ sagt es */ }
+  }
   try { handPaste(texts); } catch { /* zu groß: dann dort noch einmal einfügen */ }
   location.href = 'akkorde.html';
 });
@@ -2461,6 +2512,12 @@ if (!TABLET) navigator.mediaDevices?.addEventListener?.('devicechange', () => re
       await loadScore({ pdf: { kind: 'pdf', name: e.name, bytes } });
     }).catch((err) => toast(tr`Eingelesene Noten konnten nicht geladen werden: ${said(err)}`, { error: true }));
   }
+}
+
+// Von der Seite „Akkorde“ kommend: ein Lied als Klaviernoten
+{
+  const id = !TABLET && new URLSearchParams(location.search).get('lied');
+  if (id) { history.replaceState(null, '', location.pathname); openSong(id); }
 }
 
 refreshLibrary();

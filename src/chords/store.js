@@ -1,6 +1,6 @@
 /**
  * Leggio – eingefügte Lieder, nur in diesem Browser gespeichert (localStorage, Schlüssel leggio.songs).
- * Sie verlassen ihn nicht: kein Noten-Ordner, kein Tablet, kein Export. Auch die Zwischenablage wandert so vom Regal
+ * Sie verlassen ihn nicht: kein Noten-Ordner, kein Export. Nur ein gekoppeltes Tablet zeigt die Klaviernoten, solange sie offen sind. Auch die Zwischenablage wandert so vom Regal
  * auf die Seite „Akkorde“ (takePaste).
  */
 import { marked } from '../i18n.js';
@@ -15,6 +15,7 @@ function write(all) {
   try { localStorage.setItem(KEY, JSON.stringify(all)); } catch { throw new Error(marked('Der Speicher des Browsers ist voll. Lösche ein Lied, dann geht es wieder.')); }
 }
 export const saveSong = (entry) => write([{ ...entry, at: Date.now() }, ...loadSongs().filter((s) => s.id !== entry.id)]);
+export const findSong = (id) => loadSongs().find((s) => s.id === id) || null;
 export const deleteSong = (id) => write(loadSongs().filter((s) => s.id !== id));
 
 /** @param {string[]} texts  Fassungen aus der Zwischenablage */
