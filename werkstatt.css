@@ -229,6 +229,12 @@ body:not([data-stage="pick"]) :is(.pick-side, .pick-grid), body[data-stage="pick
 .pick-list { list-style: none; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 .pick-list .key span { overflow-wrap: anywhere; }
 .many { display: flex; flex-direction: column; gap: 6px; }
+.look { display: flex; flex-direction: column; gap: 2px; margin-block: 4px; }
+@media (pointer: fine) { .look .check { min-height: 30px; } }
+.look h3 { margin: 0; font-size: 15px; }
+.look p { margin: 0 0 4px; }
+.look .btn { width: 100%; }
+#askScan:not([hidden]) { margin-top: 6px; }
 .many .say { padding-inline: 10px; }
 .pick-grid { flex: 1; min-height: 0; overflow: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 18px; align-content: start; align-items: start; padding: 14px 18px 40px; scrollbar-color: #5a5348 transparent; }
 .pick-page { margin: 0; scroll-margin: 14px; }
