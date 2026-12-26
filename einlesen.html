@@ -247,7 +247,7 @@
       <header><h2>Andere Wege</h2><button class="btn icon" data-shut aria-label="Schließen"><svg class="i" aria-hidden="true"><use href="#i-close"/></svg></button></header>
       <div class="side-body">
         <h3>Eigene Datei</h3>
-        <button class="btn" id="btnLoadXml" disabled title="MusicXML (.musicxml, .xml, .mxl) zu genau dieser PDF legen">Eigene MusicXML dazulegen …</button>
+        <button class="btn" id="btnLoadXml" disabled title="MusicXML (.musicxml, .xml, .mxl) oder capella (.capx) zu genau dieser PDF legen">Eigene MusicXML dazulegen …</button>
         <p class="say">Nur sinnvoll, wenn die Datei <b>genau diese Ausgabe</b> ist, z. B. der MusicXML-Export aus MuseScore, aus dem die PDF entstand. Eine MIDI-Datei geht auch, passt aber selten: MIDI kennt keine Notenschrift, Wiederholungen sind oft ausgeschrieben – dann meldet die Prüfung fast jeden Takt.</p>
         <h3>Handschrift</h3>
         <button class="btn" id="btnTranscribe" disabled title="Experimentell: Claude liest jedes System als Bild (für Handschrift/Real Book)">Von Claude abschreiben lassen <small>experimentell</small></button>
@@ -418,7 +418,7 @@
   </div>
 
   <input type="file" id="filePdf" accept=".pdf,application/pdf" hidden>
-  <input type="file" id="fileXml" accept=".musicxml,.xml,.mxl,.mid,.midi,audio/midi" hidden>
+  <input type="file" id="fileXml" accept=".musicxml,.xml,.mxl,.capx,.mid,.midi,audio/midi" hidden>
   <div id="toasts" class="toasts" aria-live="polite"></div>
   <div class="drop-overlay" id="dropOverlay" hidden><div>Datei loslassen</div></div>
   <script type="module" src="src/omr/studio.js"></script>

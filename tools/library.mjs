@@ -1,7 +1,7 @@
 /**
  * Leggio – Noten-Ordner („Bibliothek“) auf diesem Rechner.
  *
- * Ein normaler Ordner (Standard: Dokumente\Leggio), in dem PDFs, MusicXML und MIDI liegen.
+ * Ein normaler Ordner (Standard: Dokumente\Leggio), in dem PDFs, MusicXML, capella-Dateien und MIDI liegen.
  * Die Startseite listet ihn auf; „Noten einlesen“ legt die geprüfte MusicXML als
  * `<name>.musicxml` neben die PDF. So liegt alles an einem Ort und ist auch ohne Leggio lesbar.
  *
@@ -17,7 +17,7 @@ import { homedir } from 'node:os';
 import { extname, join, relative, resolve, sep, basename, parse } from 'node:path';
 import { spawn } from 'node:child_process';
 
-const KINDS = { '.pdf': 'pdf', '.musicxml': 'musicxml', '.xml': 'musicxml', '.mxl': 'musicxml', '.mid': 'midi', '.midi': 'midi' };
+const KINDS = { '.pdf': 'pdf', '.musicxml': 'musicxml', '.xml': 'musicxml', '.mxl': 'musicxml', '.capx': 'musicxml', '.mid': 'midi', '.midi': 'midi' };
 const MAX_DEPTH = 3;
 const MAX_FILES = 2000;
 
@@ -100,8 +100,8 @@ export async function listLibrary(dir) {
   }
   await walk(root, 0);
   const stemOf = (p) => p.replace(/\.[^./]+$/, '').toLowerCase();
-  // Zu jeder PDF die passende Notendatei: .musicxml (so speichert Leggio) vor .mxl vor .xml
-  const rank = (p) => (/\.musicxml$/i.test(p) ? 0 : /\.mxl$/i.test(p) ? 1 : 2);
+  // Zu jeder PDF die passende Notendatei: .musicxml (so speichert Leggio) vor .mxl, .xml und .capx (capella)
+  const rank = (p) => (/\.musicxml$/i.test(p) ? 0 : /\.mxl$/i.test(p) ? 1 : /\.xml$/i.test(p) ? 2 : 3);
   const scores = new Map();
   for (const f of out) {
     if (f.kind !== 'musicxml') continue;
@@ -180,7 +180,7 @@ export async function writeNewFile(dir, folder, name, bytes) {
   const ext = extname(String(name ?? '')).toLowerCase();
   if (!Object.hasOwn(KINDS, ext)) return null;
   const stem = safeName(String(name).slice(0, -ext.length));
-  const taken = ext === '.pdf' ? ['.pdf', '.musicxml', '.mxl', '.xml'] : [ext];
+  const taken = ext === '.pdf' ? ['.pdf', '.musicxml', '.mxl', '.xml', '.capx'] : [ext];
   const raw = String(folder ?? '').split(/[\\/]+/).filter(Boolean);
   if (!stem || raw.some((s) => /^\.+$/.test(s))) return null;
   await mkdir(dir, { recursive: true });
@@ -228,7 +228,7 @@ async function freeStem(at, stem, exts, own = []) {
   const mine = new Set(own.map((f) => f.toLowerCase()));
   const there = new Set((await readdir(at)).map((f) => f.toLowerCase()).filter((f) => !mine.has(join(at, f).toLowerCase())));
   // Neben einer PDF zählt jede Notendatei, sonst gehörte eine fremde plötzlich dazu
-  const taken = exts.includes('.pdf') ? ['.pdf', '.musicxml', '.mxl', '.xml'] : exts;
+  const taken = exts.includes('.pdf') ? ['.pdf', '.musicxml', '.mxl', '.xml', '.capx'] : exts;
   for (let n = 1; n < 1000; n++) {
     const base = n === 1 ? stem : `${stem} (${n})`;
     if (!taken.some((e) => there.has((base + e).toLowerCase()))) return base;
