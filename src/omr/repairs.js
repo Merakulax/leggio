@@ -65,7 +65,7 @@ export function makeContext(o) {
   const pos = lineUp(o);
   // Aus den Zeichen der PDF: Rückt eine Note auf ihren Kopf, gehört das Vorzeichen dieses Kopfs zu ihr
   const signs = o.glyphs ? new Map([...o.signs].map(([u, g]) => { const p = pos.get(u), was = o.pos.get(u); return [u, p === was ? g : o.signAt(p.staff - 1, p.x, p.y)]; })) : o.signs || new Map();
-  return { hollow: [], small: [], dashes: [], clefs: [], signAt: () => ({ alter: null, p: 0 }), arc: () => false, rests: () => 0, stem: () => true, exact: () => true, ...o, pos, signs, want, voices, beat: (q) => num(Math.round((1 + (q * o.timeSig[1]) / 4) * 100) / 100) };
+  return { hollow: [], small: [], dashes: [], clefs: [], signAt: () => ({ alter: null, p: 0 }), arc: () => false, rests: () => 0, signsIn: () => null, stem: () => true, exact: () => true, ...o, pos, signs, want, voices, beat: (q) => num(Math.round((1 + (q * o.timeSig[1]) / 4) * 100) / 100) };
 }
 
 /** So weit stehen Köpfe eines Anschlags höchstens auseinander. Bei Sekunden rückt einer um eine Kopfbreite; nur aus den Zeichen der PDF ist das sicher zu trennen. */

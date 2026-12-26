@@ -133,20 +133,20 @@ const CELL = 0.25; // Rasterzelle in Linienabständen
 function glyph(img, st, x, ref, scale, w, up, down) {
   const s = st.spacing * scale, here = staffAt(st, x), yRef = here.bottom - (ref - 1) * st.spacing;
   const half = Math.max(1, Math.ceil((st.lineThickness || 1) / 2)), cols = Math.round(w / CELL), rows = Math.round((up + down) / CELL);
-  const out = new Float32Array(cols * rows);
-  const ink = (px, py) => {
-    if (!dark(img, px, py)) return false;
-    for (let l = 0; l < 5; l++) {
-      const ly = here.bottom - l * st.spacing;
-      if (Math.abs(py - ly) <= half + 1) { const g = half + 2; return dark(img, px, Math.round(ly - g)) && dark(img, px, Math.round(ly + g)); }
-    }
-    return true;
-  };
-  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
-    let n = 0;
-    for (const a of [0.17, 0.5, 0.83]) for (const b of [0.17, 0.5, 0.83]) if (ink(Math.round(x + (c + a) * CELL * s), Math.round(yRef + (-up + (r + b) * CELL) * s))) n++;
-    out[r * cols + c] = n / 9;
+  const out = new Float32Array(cols * rows), { data, width, height } = img;
+  const xs = [];
+  for (let c = 0; c < cols; c++) for (const a of [0.17, 0.5, 0.83]) xs.push(Math.round(x + (c + a) * CELL * s));
+  const on = (px, y) => y >= 0 && y < height && px >= 0 && px < width && data[y * width + px] < DARK;
+  for (let r = 0; r < rows; r++) for (const b of [0.17, 0.5, 0.83]) {
+    const py = Math.round(yRef + (-up + (r + b) * CELL) * s);
+    if (py < 0 || py >= height) continue;
+    // Auf einer Notenlinie zählt nur, was oben und unten über sie hinausgeht
+    let line = null;
+    for (let l = 0; l < 5 && line === null; l++) if (Math.abs(py - (here.bottom - l * st.spacing)) <= half + 1) line = here.bottom - l * st.spacing;
+    const hi = line === null ? py : Math.round(line - half - 2), lo = line === null ? py : Math.round(line + half + 2);
+    for (let i = 0; i < xs.length; i++) if (on(xs[i], py) && (line === null || (on(xs[i], hi) && on(xs[i], lo)))) out[r * cols + ((i / 3) | 0)]++;
   }
+  for (let i = 0; i < out.length; i++) out[i] /= 9;
   return out;
 }
 function likeness(a, b) {
@@ -301,6 +301,9 @@ function thin(found, dx) {
  */
 export function hollowHeads(img, st, x0, x1, [k0, k1] = [-7, 15]) {
   const s = st.spacing, found = [], R = Math.ceil(1.1 * s);
+  // Besuchte Punkte im Fenster um die Startstelle; der Zähler spart das Leeren
+  const side = 2 * R + 1, seen = new Uint32Array(side * side);
+  let round = 0;
   for (let cx = Math.ceil(x0 + 0.5 * s); cx <= x1 - 0.5 * s; cx += 2) {
     const top = staffAt(st, cx).top;
     for (let k = k0; k <= k1; k++) {
@@ -317,19 +320,21 @@ export function hollowHeads(img, st, x0, x1, [k0, k1] = [-7, 15]) {
         return n <= (st.lineThickness || 1) + 1.5;
       };
       if (!free(cx, cy)) continue;
-      const seen = new Set([cx * 1e5 + cy]), todo = [[cx, cy]];
+      const todo = [cx, cy];
+      let size = 1;
+      seen[R * side + R] = ++round;
       let a = cx, b = cx, u = cy, v = cy, open = false;
       while (todo.length && !open) {
-        const [x, y] = todo.pop();
+        const y = todo.pop(), x = todo.pop();
         a = Math.min(a, x); b = Math.max(b, x); u = Math.min(u, y); v = Math.max(v, y);
         for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-          const nx = x + dx, ny = y + dy, id = nx * 1e5 + ny;
-          if (seen.has(id) || !free(nx, ny)) continue;
-          if (Math.abs(nx - cx) > R || Math.abs(ny - cy) > R) { open = true; break; }
-          seen.add(id); todo.push([nx, ny]);
+          const nx = x + dx, ny = y + dy, out = Math.abs(nx - cx) > R || Math.abs(ny - cy) > R, id = (ny - cy + R) * side + nx - cx + R;
+          if ((!out && seen[id] === round) || !free(nx, ny)) continue;
+          if (out) { open = true; break; }
+          seen[id] = round; size++; todo.push(nx, ny);
         }
       }
-      const w = (b - a + 1) / s, h = (v - u + 1) / s, area = seen.size / s / s;
+      const w = (b - a + 1) / s, h = (v - u + 1) / s, area = size / s / s;
       if (open || w < 0.3 || w > 1.25 || h < 0.35 || h > 1.1 || area < 0.12 || Math.abs((u + v) / 2 - cy) > 0.22 * s) continue;
       // Umriss: in Kopfmitte breit wie ein Kopf (der Bauch eines B ist schmaler)
       const mx = Math.round((a + b) / 2);
