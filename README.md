@@ -128,6 +128,7 @@ Simulator ─────────────────────┘    
   fortschreibt; toleriert falsche, fehlende und zusätzliche Töne sowie Oktavfehler. Die Stelle springt erst, wenn das Ziel
   klar wahrscheinlicher ist, je weiter weg, desto klarer. Einstellbar („Spielen“, „Üben“, „Schneller mitspringen“, Übebereich),
   Messwerte: [docs/MITHOEREN.md](docs/MITHOEREN.md). Tempo wird laufend geschätzt.
+  Übst du nur eine Hand oder eine Stimme, merkt Leggio das von selbst (`src/follow/hands.js`).
 - **Schwere Stellen** (`src/follow/practice.js`): zählt beim Üben je Takt mit, wo du neu ansetzt oder zögerst, markiert die
   Stellen im Blatt und wiederholt sie mit dir, bis sie dreimal ohne Stocken gehen.
 - **Blätterlogik** (`src/turn/pageturner.js`): blättert, wenn die nächste gespielte Stelle auf einer anderen
@@ -169,6 +170,7 @@ Test entscheidet, wo nachgeschärft werden muss. Regler „Empfindlichkeit“ un
 node tools/serve.mjs          # Server auf :8765
 npm test                      # Tests (node --test)
 npm run test:browser -- --project=firefox  # Browser-Tests (oder edge), siehe docs/ARCHITECTURE.md
+npm run kernprobe             # liest und folgt der Kern noch wie beim letzten Stand? Eigene Noten: -- --ordner <ordner>
 node tools/omr-batch.mjs <ordner> [--jazz]  # PDFs stapelweise mit Audiveris erkennen
 node tools/pruefstand.mjs holen|regeln|selbsttest|vergleich  # Noten-Einlesen an geprüften Referenznoten messen
 node tools/eval-follower.mjs  # Follower-Metriken

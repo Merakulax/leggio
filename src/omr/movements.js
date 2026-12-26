@@ -3,7 +3,7 @@
  *
  * Audiveris schreibt je Satz eine eigene MusicXML; einen neuen Satz erkennt es an der eingerückten ersten Zeile. In der PDF
  * stehen sie hintereinander, also braucht Leggio auch alle Takte hintereinander. Wo ein Satz beginnt, steht danach als
- * `id="satz-2"` am Takt: Wiederholungen und Da capo bleiben in ihrem Satz (unfoldSteps in musicxml.js). Läuft ohne DOM.
+ * `id="satz-2"` am Takt: Wiederholungen und Da capo bleiben in ihrem Satz (unfoldSteps in playorder.js). Läuft ohne DOM.
  */
 
 import { parseXML } from '../score/musicxml.js';
