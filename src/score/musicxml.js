@@ -272,6 +272,8 @@ export function parseMusicXML(text, opts = {}) {
     if (cw) title = cw.text.trim();
   }
 
+  const composer = (childrenOf(child(root, 'identification'), 'creator').find((c) => c.attrs.type === 'composer')?.text || '').replace(/\s+/g, ' ').trim();
+
   const names = new Map(childrenOf(child(root, 'part-list'), 'score-part').map((p) => [p.attrs.id, textOf(p, 'part-name').replace(/\s+/g, ' ')]));
   const partInfo = parts.map((p) => ({ name: names.get(p.attrs.id) || '', staves: 1, clef: '' })); // clef: Zeichen des ersten Schlüssels
   const partMeasures = parts.map((p) => childrenOf(p, 'measure'));
@@ -576,6 +578,7 @@ export function parseMusicXML(text, opts = {}) {
 
   return {
     title: title || '',
+    composer,
     divisionsNote: 'beats are quarter notes',
     parts: partInfo,
     measures,

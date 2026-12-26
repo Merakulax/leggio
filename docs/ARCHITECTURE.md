@@ -518,7 +518,12 @@ Ziel: Der Hauptthread bleibt frei, solange jemand wischt, schreibt oder spielt.
   - Stehen die Notenzeilen zweier Systeme verschieden weit auseinander, wird das engere an einer freien Stelle gestreckt
     (`splits`), damit die Linien durchlaufen. Seitenhöhe ↔ Zeilenhöhe rechnen deshalb nur `cellY` und `cellV` um.
   - Bögen über einen Taktstrich lässt pdf.js beim Zeichnen weg (`operationsFilter`), `score/rowbows.js` zieht sie neu: ganz, wenn
-    beide Enden in einer Zeile stehen, sonst als zwei Hälften mit Platz davor.
+    beide Enden in einer Zeile stehen, sonst als zwei Hälften mit Platz davor. Dasselbe gilt für Bögen im Takt, durch die gestreckt wird.
+  - Wiederholungszeichen, Doppel- und Schlussstrich am Ende einer gedruckten Zeile bleiben ganz (`ends`), auch wenn die Taktkästen
+    schon am ersten Strich enden.
+  - Text über dem ersten System fällt je Wort weg oder bleibt ganz (`score/rowink.js`), damit von „♩. = 46“ nicht nur das „=“ steht.
+  - Die gedruckte Überschrift wird nicht mit ausgeschnitten. Titel und Komponist kommen aus den Noten (`PdfView.heading`) und stehen
+    über der ersten Zeile. Ohne verknüpfte Noten gibt es keine Überschrift.
 
 **Haltepunkte beim Blättern** (`src/view/stops.js`): Weiter und zurück, Mitlaufen und Springen halten in der Zeilenansicht immer genau an einem Zeilenanfang, nie bei einem festen Anteil der Bildschirmhöhe. Vorwärts kommt die erste Zeile nach oben, die noch nicht ganz zu sehen war. Beim Mitlaufen kommt die gespielte Zeile nach oben. Springt eine Wiederholung bald in eine Zeile darüber zurück und passt alles dazwischen auf den Bildschirm, bleibt ihr Anfang oben (`followStop`). Mit dem Finger rastet es per `scroll-snap` ein (nur bei Touch). Auf hoch gezoomten einzelnen Seiten gelten dieselben Haltepunkte, nur am Seitenende nicht: Dort endet das Scrollen am Blattrand.
 

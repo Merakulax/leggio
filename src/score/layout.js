@@ -347,6 +347,8 @@ export function flowRows(layout, pageSize, rowWidth, cut = null) {
       if (!next) extra = Math.min(s.x1 + 0.5 * s.spacingX, c.sx1 + 0.4 * s.spacingX) - c.sx1;
       // Stoßen zwei alte Systeme aneinander, fehlt dem Taktstrich dazwischen sonst die rechte Hälfte
       else if (cut && next.system !== c.system && !cut.heads[next.system]?.keep) extra = Math.max(1 / w, 0.1 * s.spacingX);
+      // Doppelstrich und dicker Strich gehören ganz dazu
+      if (cut?.ends[c.mi] && (!next || next.system !== c.system)) extra = Math.max(extra, cut.ends[c.mi] - c.sx1);
       if (extra > 0) { c.sx1 += extra; c.w += extra * w; }
     });
     row.width = row.cells.reduce((a, c) => a + c.w, 0);

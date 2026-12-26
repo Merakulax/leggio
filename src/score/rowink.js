@@ -107,9 +107,13 @@ export function ownInk(dark, width, height, systems) {
         continue;
       }
       // Über dem ersten und unter dem letzten System: Tempo und Pedal bleiben, Titel und Fußzeile nicht
+      // (je Wort entschieden: In „♩. = 46“ ragt die Note höher als das Gleichheitszeichen)
       const mine = [];
+      const y0 = Math.min(...line.map((p) => p.y0)), y1 = Math.max(...line.map((p) => p.y1));
+      const beside = low ? loose.filter((p) => line.includes(p) || (p.y0 < y1 && p.y1 > y0 && p.y1 - p.y0 < 4 * sp && p.x1 - p.x0 < 16 * sp)) : [];
+      const high = words(beside, 1.5 * sp).filter((w) => (w.y0 + w.y1) / 2 >= low.bandTop && w.y0 >= low.bandTop - 2 * sp && beside.some((p) => p.y0 >= low.bandTop && p.x0 >= w.x0 && p.x1 <= w.x1));
       for (const p of line) {
-        if (low ? p.y0 >= low.bandTop && gapLow(p) < 7 * sp : p.y1 <= up.bandBottom && p.y1 < footer && gapUp(p) < 7 * sp) { give(low ? i : i - 1, p); mine.push(p); }
+        if (low ? high.some((w) => p.x0 >= w.x0 && p.x1 <= w.x1) && gapLow(p) < 7 * sp : p.y1 <= up.bandBottom && p.y1 < footer && gapUp(p) < 7 * sp) { give(low ? i : i - 1, p); mine.push(p); }
         else keepOut(low ? i : i - 1, p);
       }
       own[low ? i : i - 1].words.push(...signs(mine, sp));

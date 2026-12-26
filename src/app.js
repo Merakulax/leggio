@@ -332,6 +332,7 @@ async function loadScore({ pdf, xml, xmlKeep = false, pageMapDefault = null, dem
     if (pdf) {
       const view = new PdfView(stage, { findCut: (lay) => findRowCut(view, lay), onRendered: onViewRendered, onDrawn: (page) => { chords.pageDrawn(page); fingers.pageDrawn(page); }, onPageChange: onPageChanged, onUserTurn });
       view.labelFor = (mi) => measureLabel(mi);
+      view.heading = () => ({ title: S.score?.title, by: S.score?.composer });
       view.setLayout({ fit: settings.fit, spread: settings.spread, zoom: settings.fit === 'rows' ? settings.rowZoom || 1 : settings.pdfZoom || 1 });
       S.view = view; S.kind = 'pdf';
       body.dataset.view = 'pdf';
