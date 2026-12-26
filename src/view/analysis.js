@@ -1,6 +1,6 @@
 // Der rechnende Teil der Takt-Suche: läuft im Worker, notfalls im Hauptthread.
 import { describePage } from '../omr/pieces.js';
-import { barsFromPrint } from '../omr/printbars.js';
+import { barsFromPrint, dropPictures } from '../omr/printbars.js';
 import { analyzePage, toGray } from '../omr/staffdetect.js';
 import { assignMeasures } from '../omr/geometry.js';
 import { createSpotter } from '../omr/beatspots.js';
@@ -9,7 +9,7 @@ import { buildMeasureLayout } from '../score/layout.js';
 import { createCutter } from '../score/rowcut.js';
 
 export function createAnalysis() {
-  const pages = [];
+  const pages = [], glyphs = [];
   let cutter = null, spotter = null;
   return {
     /** Nächste Seite: Bild → Notenlinien, Systeme, Taktstriche; `marks` = Zeichen der PDF in Bildpixeln, [] bei Scans */
@@ -17,7 +17,7 @@ export function createAnalysis() {
       const { width, height } = bitmap;
       const found = analyzePage({ data: toGray(pixels(bitmap), width, height), width, height });
       barsFromPrint(found, marks);
-      pages.push(found);
+      pages.push(found); glyphs.push(marks);
     },
     /** Notenzeilen, Überschriften und Schnittstellen einer Seite, um Stücke in einer großen PDF zu finden */
     describe(bitmap, texts) {
@@ -41,6 +41,7 @@ export function createAnalysis() {
     /** Takte der MusicXML auf die gefundenen Kästen verteilen */
     layout(xmlText, scoreKey) {
       const extracted = extractNotes(xmlText);
+      dropPictures(pages, glyphs);
       return buildMeasureLayout(pages, assignMeasures(pages, extracted), extracted, { source: 'berechnet', scoreKey });
     },
   };

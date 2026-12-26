@@ -290,6 +290,8 @@ liest sie beim Öffnen (`src/omr/pdfglyphs.js`) und gleicht jede Note damit ab (
 - **Taktzählung zuerst** (`src/omr/printmeasures.js`): Jeder gedruckte Takt bekommt genau einen Takt der Partitur. Audiveris übersieht
   Taktstriche, verschluckt Takte oder zählt Schlüssel und Taktart vor einem Wiederholungszeichen als Takt; danach passt keine Note mehr.
   Korrekturen, Häkchen und Vorschläge ziehen mit um. Fiele dabei ein von Hand bearbeiteter Takt weg, bleibt alles, wie es ist.
+  Gezählt wird nur, wenn jede Zeile sicher feststeht. Zeichnungen und Titelbilder zwischen den Notenseiten, deren Schraffuren wie kurze
+  Notenzeilen aussehen, fallen deshalb vorher weg (`dropPictures` in `printbars.js`); eine eingelegte gescannte Notenseite bleibt.
 - **LilyPond** (`src/omr/lilypond.js`; die meisten freien Noten, etwa von Mutopia): Die Zeichencodes sind in jeder Datei andere, nur die
   Namen in der eingebetteten Schrift sagen, was ein Zeichen ist. LilyPond zeichnet vieles doppelt, Hälse als Rechtecke, Taktstriche und
   Balken in Stücken; das wird zuerst vereinheitlicht. „8va“ und Triolenziffern sind dort gewöhnlicher Text.
