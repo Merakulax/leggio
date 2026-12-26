@@ -256,7 +256,8 @@ PDFs aus Notensatzprogrammen enthalten Köpfe, Vorzeichen und Schlüssel als Zei
 liest sie beim Öffnen (`src/omr/pdfglyphs.js`) und gleicht jede Note damit ab (`src/omr/printcheck.js`), ohne KI:
 
 - **Taktart, Tonart und Schlüssel am Zeilenanfang** kommen zuerst (`src/omr/printhead.js`). Liest Audiveris sie falsch,
-  passt sonst kaum eine Note zum Druck, der Abgleich fällt aus, und jeder Takt ginge an Claude.
+  passt sonst kaum eine Note zum Druck, der Abgleich fällt aus, und jeder Takt ginge an Claude. Ein Tonartwechsel mitten in der
+  Zeile fällt weg, wenn im Druck keiner steht: Audiveris hält ein ♯ vor der ersten Note gern für eine Tonart.
 - **Vorzeichen und Schlüssel** ergeben die gedruckte Tonhöhe, auch bei übersehenen Schlüsselwechseln. Ein
   Vorzeichen gilt für den Ton bis zum Taktende, nicht für die Höhe in der Zeile: Hinter einem Schlüsselwechsel liegt dort ein anderer Ton.
 - **Ganze Takte** liest `src/omr/printread.js` aus Hälsen, Balken, Fähnchen, Punkten, Pausen, N-tolen-Ziffern,
@@ -272,6 +273,12 @@ liest sie beim Öffnen (`src/omr/pdfglyphs.js`) und gleicht jede Note damit ab (
 - **Taktzählung zuerst** (`src/omr/printmeasures.js`): Jeder gedruckte Takt bekommt genau einen Takt der Partitur. Audiveris übersieht
   Taktstriche, verschluckt Takte oder zählt Schlüssel und Taktart vor einem Wiederholungszeichen als Takt; danach passt keine Note mehr.
   Korrekturen, Häkchen und Vorschläge ziehen mit um. Fiele dabei ein von Hand bearbeiteter Takt weg, bleibt alles, wie es ist.
+- **LilyPond** (`src/omr/lilypond.js`; die meisten freien Noten, etwa von Mutopia): Die Zeichencodes sind in jeder Datei andere, nur die
+  Namen in der eingebetteten Schrift sagen, was ein Zeichen ist. LilyPond zeichnet vieles doppelt, Hälse als Rechtecke, Taktstriche und
+  Balken in Stücken; das wird zuerst vereinheitlicht. „8va“ und Triolenziffern sind dort gewöhnlicher Text.
+- **N-tolen ohne Ziffer** (`src/omr/hiddentuplets.js`): Nur wenn ein Takt mit den gedruckten Werten nicht aufgeht, probiert Leggio, ob gleiche
+  Gruppen Triolen (im 6/8, 9/8, 12/8 Duolen) sind. Es muss genau aufgehen, und was untereinander steht, muss zugleich klingen.
+  Gemessen an acht Sätzen von Beethoven und Debussy: 803 von 814 Takten ganz aus der PDF, der Rest ist als offen markiert.
 - **Vollständigkeit** (`src/omr/printcover.js`): Alle übrigen Prüfungen gehen von dem aus, was gelesen wurde, und finden nur Falsches.
   Hier geht es vom Druck aus: Jedes Zeichen muss beim Lesen gebraucht worden sein oder einen bekannten anderen Zweck haben. Bleibt eines
   übrig, ist der Takt offen („Unvollständig“), ebenso jeder Takt, der sich nicht ganz lesen lässt. Unbekannte Zeichen einer Notenschrift
@@ -555,6 +562,7 @@ mit. Wer sie weitergeben will, fragt AICoevolution vorher nach einer Lizenz (z. 
 | `src/omr/overlay.js` | Geisterköpfe zeichnen, Klicktreffer |
 | `src/omr/edit.js` | Korrekturen in die MusicXML schreiben |
 | `src/omr/pdfglyphs.js`, `src/omr/printcheck.js` | Notenzeichen aus der PDF lesen und mit der Partitur abgleichen |
+| `src/omr/lilypond.js`, `src/omr/hiddentuplets.js` | Schrift und Satzweise von LilyPond; Triolen und Duolen ohne Ziffer |
 | `src/omr/printhead.js` | Taktart, Tonart und Schlüssel am Zeilenanfang aus der PDF |
 | `src/omr/temposigns.js` | Tempowörter, Metronomangaben und Fermaten aus der PDF in die MusicXML schreiben |
 | `src/omr/arpsigns.js` | Wellenlinien vor gebrochenen Akkorden aus der PDF in die MusicXML schreiben |

@@ -6,6 +6,8 @@
  * Analysebilds. Scans enthalten nur ein Bild und ergeben eine leere Liste.
  */
 
+import { glyphNames, isLilyFont, lilyKind, lilyMarks, lilyRest, lilyText, textRuns } from './lilypond.js';
+
 const SMUFL = new Map([
   [0xe0a4, 'head'], [0xe0a3, 'half'], [0xe0a2, 'whole'],
   [0xe260, 'flat'], [0xe261, 'natural'], [0xe262, 'sharp'], [0xe263, 'dsharp'], [0xe264, 'dflat'],
@@ -55,7 +57,7 @@ const ALTER = { dflat: -2, flat: -1, natural: 0, sharp: 1, dsharp: 2 };
 const LINE = { G: 2, F: 4, C: 3 };
 
 /** Notenschrift mit Buchstaben-Belegung: Ihr Text besteht aus Köpfen und Pausen, nicht aus Wörtern. */
-export const isMusicFont = (fontName) => SPECIAL_FONT.test(bare(fontName)) || SONATA_FONT.test(bare(fontName));
+export const isMusicFont = (fontName) => SPECIAL_FONT.test(bare(fontName)) || SONATA_FONT.test(bare(fontName)) || isLilyFont(bare(fontName));
 /** Schrift, in der Sibelius nur Akkordsymbole setzt, mit eigener Belegung („C©‹7“ ist C♯m7). */
 export const isChordFont = (fontName) => CHORD_FONT.test(bare(fontName));
 const bare = (fontName) => String(fontName || '').replace(/^[A-Z]{6}\+/, '');
@@ -83,7 +85,11 @@ export function classifyGlyph(fontName, code) {
   if (!k && TEXT_FONT.test(name)) k = OPUS_TEXT.get(code);
   if (!k && code >= 0xe880 && code <= 0xe889) return { type: 'digit', value: code - 0xe880 };
   if (!k && TEXT_FONT.test(name) && code >= 0x30 && code <= 0x39) return { type: 'digit', value: code - 0x30 };
-  if (!k) return null;
+  return k ? markOf(k) : null;
+}
+
+/** Kennung wie 'rest:half' oder 'sharp' → Zeichen. */
+function markOf(k) {
   if (['dot', 'segno', 'coda', 'accent', 'strong-accent', 'staccato', 'slash', 'cross'].includes(k)) return { type: k };
   const [group, value] = k.split(':');
   if (group === 'time') return /\d/.test(value) ? { type: 'time', value: Number(value) } : { type: 'time', symbol: value };
@@ -132,9 +138,10 @@ const mul = (a, b) => [
  * @param {object} OPS  pdfjs.OPS
  * @param {number[]} viewport  Umrechnung PDF → Pixel (viewport.transform)
  * @param {(id:string)=>string} fontName
+ * @param {(id:string)=>Map<string,string>} [namesOf]  Zeichennamen einer LilyPond-Schrift (glyphNames)
  * @returns {Array<{type:string, x:number, y:number}>} Zeichen mit w und size: x = linker Rand, y = Bezugshöhe; Linien, Balken und Bögen von (x|y) nach (x1|y1), Wellenstücke eines Arpeggios von y nach y1; Bögen auch mit Pfad, Strichstärke (0 = gefüllt) und Nummer des Zeichenbefehls
  */
-export function glyphsFromOperators(list, OPS, viewport, fontName) {
+export function glyphsFromOperators(list, OPS, viewport, fontName, namesOf = () => new Map()) {
   const out = [];
   let ctm = viewport, tm = [1, 0, 0, 1, 0, 0], line = tm;
   let g = { font: '', size: 0, charSpace: 0, wordSpace: 0, scale: 1, rise: 0, leading: 0, visible: true, dashed: false, lineWidth: 1 };
@@ -142,17 +149,25 @@ export function glyphsFromOperators(list, OPS, viewport, fontName) {
   const names = new Map();
   const nameOf = (id) => { if (!names.has(id)) names.set(id, fontName(id)); return names.get(id); };
   const move = (x, y) => { line = mul(line, [1, 0, 0, 1, x, y]); tm = line; };
+  let isLily = false; // die Seite enthält Notenzeichen von LilyPond
+  const place = (mark, w, dx = 0) => {
+    const m = mul(ctm, mul(tm, [g.scale, 0, 0, 1, dx, g.rise])), right = m[0] * w + m[4];
+    out.push({ ...mark, x: Math.min(m[4], right), y: m[5], w: Math.abs(right - m[4]), size: Math.abs(g.size) * Math.hypot(m[2], m[3]), ...(mark.type === 'arpeggio' ? { y1: m[1] * w + m[5] } : {}) });
+  };
   const show = (items) => {
+    const lily = g.names; // Zeichennamen, wenn eine Schrift von LilyPond gilt
+    // „8va“ und N-tolen von LilyPond sind gewöhnlicher Text; ob die Seite von LilyPond ist, zeigt sich erst am Ende
+    for (const run of g.visible && !lily ? textRuns(items || []) : []) {
+      const word = lilyText(g.font, run.text), per = g.size / 1000;
+      if (word) place(word, (run.to - run.from) * per, run.from * per * g.scale);
+    }
     for (const it of items || []) {
       if (typeof it === 'number') { tm = mul(tm, [1, 0, 0, 1, (-it / 1000) * g.size * g.scale, 0]); continue; }
       if (!it) continue;
       const w = ((it.width || 0) / 1000) * g.size;
-      const kind = g.visible ? nameGlyph(g.font, String(it.unicode || '').codePointAt(0) ?? 0) : null;
-      if (kind) {
-        const m = mul(ctm, mul(tm, [g.scale, 0, 0, 1, 0, g.rise]));
-        const right = m[0] * w + m[4];
-        out.push({ ...kind, x: Math.min(m[4], right), y: m[5], w: Math.abs(right - m[4]), size: Math.abs(g.size) * Math.hypot(m[2], m[3]), ...(kind.type === 'arpeggio' ? { y1: m[1] * w + m[5] } : {}) });
-      }
+      const name = lily && (lily.get(it.fontChar) ?? it.unicode ?? ''), known = lily && lilyKind(name);
+      const kind = !g.visible ? null : lily ? (known ? markOf(known) : lilyRest(name)) : nameGlyph(g.font, String(it.unicode || '').codePointAt(0) ?? 0);
+      if (kind) { place(kind, w); isLily ||= !!lily; }
       tm = mul(tm, [1, 0, 0, 1, (w + g.charSpace + (it.isSpace ? g.wordSpace : 0)) * g.scale, 0]);
     }
   };
@@ -165,7 +180,7 @@ export function glyphsFromOperators(list, OPS, viewport, fontName) {
       case OPS.paintFormXObjectBegin: stack.push([ctm, { ...g }]); if (a[0]) ctm = mul(ctm, a[0]); break;
       case OPS.paintFormXObjectEnd: if (stack.length) [ctm, g] = stack.pop(); break;
       case OPS.beginText: tm = line = [1, 0, 0, 1, 0, 0]; break;
-      case OPS.setFont: g.font = nameOf(a[0]); g.size = a[1]; break;
+      case OPS.setFont: g.font = nameOf(a[0]); g.size = a[1]; g.names = isLilyFont(bare(g.font)) ? namesOf(a[0]) : null; break;
       case OPS.setTextMatrix: { const m = a.length === 6 ? a : a[0]; tm = line = Array.from({ length: 6 }, (_, k) => m[k]); break; }
       case OPS.moveText: move(a[0], a[1]); break;
       case OPS.setLeadingMoveText: g.leading = a[1]; move(a[0], a[1]); break;
@@ -181,7 +196,7 @@ export function glyphsFromOperators(list, OPS, viewport, fontName) {
       case OPS.constructPath: {
         const d = a[1]?.[0], mark = d?.length && a[0] !== OPS.endPath ? classifyPath(d, ctm, g.dashed) : null;
         if (mark?.type === 'curve') Object.assign(mark, { op: i, stroke: a[0] === OPS.fill || a[0] === OPS.eoFill ? 0 : g.lineWidth * Math.hypot(ctm[0], ctm[1]) });
-        if (mark?.type === 'line') mark.stroke = g.lineWidth * Math.hypot(ctm[0], ctm[1]);
+        if (mark?.type === 'line' || (mark?.type === 'beam' && a[0] !== OPS.fill && a[0] !== OPS.eoFill)) mark.stroke = g.lineWidth * Math.hypot(ctm[0], ctm[1]);
         if (mark) out.push(mark);
         break;
       }
@@ -189,18 +204,30 @@ export function glyphsFromOperators(list, OPS, viewport, fontName) {
       default: break;
     }
   });
-  return out;
+  return isLily ? lilyMarks(out) : out.filter((m) => !m.text);
 }
 
 /** Notenzeichen einer Seite, [] bei Scans oder unbekannter Notenschrift. */
 export async function readPageGlyphs(page, viewport, OPS) {
   const list = await page.getOperatorList();
-  return onSheet(glyphsFromOperators(list, OPS, viewport.transform, (id) => fontNameOf(page, id)), viewport);
+  return onSheet(glyphsFromOperators(list, OPS, viewport.transform, (id) => fontNameOf(page, id), (id) => lilyNamesOf(page, id)), viewport);
 }
 
 /** Name einer Schrift; erst bekannt, wenn die Seite gezeichnet oder ihre Zeichenbefehle geladen sind. */
 export function fontNameOf(page, id) {
   try { return (id.startsWith('g_') ? page.commonObjs : page.objs).get(id)?.name || ''; } catch { return ''; }
+}
+
+const namesByFont = new WeakMap(); // Schrift von pdf.js → Zeichennamen
+function lilyNamesOf(page, id) {
+  let font = null;
+  try { font = (id.startsWith('g_') ? page.commonObjs : page.objs).get(id); } catch { return new Map(); }
+  if (!namesByFont.has(font)) {
+    let names = new Map();
+    try { names = glyphNames(font.data); } catch (e) { console.warn('Zeichennamen der Notenschrift:', e); }
+    namesByFont.set(font, names);
+  }
+  return namesByFont.get(font);
 }
 
 /** Nur was auf dem sichtbaren Teil der Seite steht: Beschnittene Seiten (cutpdf.js) enthalten die Nachbarstücke weiter, nur unsichtbar. */
