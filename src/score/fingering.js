@@ -36,6 +36,7 @@ const weights = () => (model ||= Object.fromEntries(Object.entries(WEIGHTS).map(
 const step = (d) => Math.min(C, Math.max(-C, d)) + C;
 const near = (d) => Math.min(9, Math.max(-9, d)) + 9;
 const sign = (d) => (d < 0 ? 0 : d === 0 ? 1 : 2);
+/** Lage einer Taste, gezählt in weißen Tasten. */
 const place = (p) => Math.floor(p / 12) * 7 + WIDE[p % 12];
 const black = (p) => BLACK[p % 12];
 
@@ -227,6 +228,14 @@ function lineScores(w, a, b, c) {
   return (f, m, g) => (one ? out[f * 5 + g][m] : out[f * 5 + g]);
 }
 
+/** Wo die Hand liegt, wenn diese Finger auf diesen Tasten sind (weiße Tasten, Daumen in Ruhe). */
+const offset = (keys, grip) => keys.reduce((a, p, i) => a + place(p) - REST[grip[i]], 0) / keys.length;
+/** Wie unbequem ein Griff für sich ist: gespreizt oder gedrängt, Daumen auf Schwarz, weg von der Lage davor (stay). */
+function reach(keys, grip, stay) {
+  const at = offset(keys, grip);
+  return keys.reduce((a, p, i) => a + Math.abs(place(p) - REST[grip[i]] - at) + (grip[i] === 0 && black(p) ? 0.7 : 0), 0) + (stay === null ? 0 : Math.min(4, Math.abs(at - stay)));
+}
+
 const lse = (v, n) => { let m = -Infinity, r = 0; for (let i = 0; i < n; i++) if (v[i] > m) m = v[i]; if (m === -Infinity) return m; for (let i = 0; i < n; i++) r += Math.exp(v[i] - m); return m + Math.log(r); };
 
 /**
@@ -234,7 +243,9 @@ const lse = (v, n) => { let m = -Infinity, r = 0; for (let i = 0; i < n; i++) if
  * @param {Stroke[]} list
  * @param {boolean} left
  * @param {Map<number, number[]>} [fixed]  Anschlag → Finger (1 bis 5), die dort schon stehen
- * @returns {Array<{fingers:number[], sure:number[]}>}  je Anschlag die Finger seiner Noten und wie sicher (0 bis 1) sie sind
+ * @returns {Array<{fingers:number[], sure:number[], obvious:number[], surprise:number, loss:number}>}  je Anschlag die Finger seiner
+ *   Noten und wie sicher (0 bis 1) sie sind. obvious = was die Hand griffe, die nur bis hierher liest; surprise = wie viel bequemer
+ *   das zunächst wäre; loss = wie viel schlechter es nach obvious weiterginge
  */
 export function suggest(list, left, fixed = new Map()) {
   const n = list.length;
@@ -273,6 +284,16 @@ export function suggest(list, left, fixed = new Map()) {
       R[q * b + i] = lse(buf, c);
     }
   }
+  // ahead: wie gut es nach (vorher, jetzt) bestenfalls weitergeht
+  const ahead = Array(n);
+  ahead[n - 1] = new Float64Array(sum[n - 1].length);
+  for (let s = n - 1; s > 0; s--) {
+    const p = s > 1 ? size[s - 2] : 1, b = size[s - 1], c = size[s], R = ahead[s - 1] = new Float64Array(p * b).fill(-Infinity);
+    for (let q = 0; q < p; q++) for (let i = 0; i < b; i++) for (let j = 0; j < c; j++) {
+      const v = ahead[s][i * c + j] + own[s][j] + move[s][i * c + j] + (line[s] ? line[s](q, i, j) : 0);
+      if (v > R[q * b + i]) R[q * b + i] = v;
+    }
+  }
   const path = new Array(n);
   let at = best[n - 1].reduce((k, v, i) => (v > best[n - 1][k] ? i : k), 0);
   for (let s = n - 1; s >= 0; s--) {
@@ -289,24 +310,14 @@ export function suggest(list, left, fixed = new Map()) {
       fingers.push(f + 1);
       sure.push(grips.reduce((a, g, k) => a + (g[i] === f ? p[k] : 0), 0));
     });
-    return { fingers, sure };
+    // Was die Hand griffe, die bis hierher so gespielt hat und nicht weiter liest
+    const before = s ? path[s - 1] : 0, stay = s && x.gap < 2 ? offset(S[s - 1].keys, GRIPS[S[s - 1].keys.length][before]) : null;
+    const effort = grips.map((g) => reach(x.keys, g, stay)), least = Math.min(...effort);
+    const easy = effort[path[s]] < least + 0.2 ? path[s] : effort.indexOf(least);
+    const whole = (j) => own[s][j] + (s ? move[s][before * c + j] : 0) + (line[s] ? line[s](path[s - 2], before, j) : 0) + ahead[s][before * c + j];
+    return { fingers, sure, obvious: grips[easy].filter((_, i) => x.on[i]).map((f) => f + 1), surprise: effort[path[s]] - effort[easy], loss: whole(path[s]) - whole(easy) };
   });
 }
 
-/**
- * Anschläge, an denen eine Ziffer etwas sagt: am Anfang, nach einer Pause, wo die Hand ihre Lage verlässt und bei jedem
- * neuen Griff. Dazwischen liegen die Finger schon über ihren Tasten.
- * @param {Stroke[]} list @param {Array<{fingers:number[]}>} found  aus suggest @param {boolean} left
- * @param {(n:HandNote)=>number} height  Tonstufe einer Note (diatonic)
- * @returns {boolean[]}
- */
-export function turning(list, found, left, height) {
-  return list.map((s, i) => {
-    const o = list[i - 1];
-    if (!o || s.t - o.end >= 0.5) return true;
-    const now = found[i].fingers, was = found[i - 1].fingers, one = s.notes.length === 1;
-    if (one && o.notes.length === 1) return now[0] - was[0] !== (left ? -1 : 1) * (height(s.notes[0]) - height(o.notes[0]));
-    // Griff: neu, wenn nicht jede Taste eben schon mit demselben Finger lag
-    return !s.notes.every((n, k) => { const j = o.notes.findIndex((q) => q.midi === n.midi); return j >= 0 && was[j] === now[k]; });
-  });
-}
+/** Wo die Hand über den Tasten liegt (in weißen Tasten, von der Daumenseite aus), wenn sie diesen Anschlag so greift. */
+export const handPlace = (stroke, fingers, left) => offset(stroke.notes.map((n) => (left ? 124 - n.midi : n.midi)), fingers.map((f) => f - 1));

@@ -38,7 +38,7 @@ Follower kennt nur `NoteEvent`s und weiß über `source`/`confidence`, wie sehr 
 | `src/score/chords.js` | ein Akkord als Daten: lesen, transponieren, benennen (B oder H), Töne mit Rolle, Lage auf der Tastatur; ohne DOM | alle |
 | `src/score/harmony.js` | Akkorde aus den Noten rechnen, Notentext für Claude, dessen Antwort lesen und verbinden; ohne DOM | UI |
 | `src/ui/chords.js`, `src/view/chordband.js`, `src/ui/chordcard.js`, `griffkarte.css`, `tools/akkordfrage.mjs` | Akkorde in der Notenansicht: Ablauf und Deck, Namen auf dem Blatt, Griffkarte, Frage an Claude | UI |
-| `src/score/fingering.js`, `src/score/fingering.weights.js` | Fingersätze vorschlagen: Hände, Anschläge, beste Folge; Gewichte (Quellen: `docs/FINGERSATZ-QUELLEN.md`); ohne DOM | UI |
+| `src/score/fingering.js`, `fingerspots.js`, `fingering.weights.js` | Fingersätze vorschlagen: Hände, Anschläge, beste Folge; welche Stellen es wert sind; Gewichte (Quellen: `docs/FINGERSATZ-QUELLEN.md`); ohne DOM | UI |
 | `src/ui/fingers.js`, `src/view/fingerghosts.js` | Fingersätze vorschlagen: was schon dasteht, blasse Ziffern auf dem Blatt, übernehmen | UI |
 | `src/chords/*`, `akkorde.html`, `akkorde.css` | kopierter Liedtext mit Akkorden: Zeilen sortieren (`sheet.js`), Längen und Tonart (`song.js`), Klaviernoten daraus (`piano.js`), Begleitmuster (`grooves.js`), Ablage im Browser (`store.js`), Liedblatt (`page.js`) | UI |
 | `src/follow/follower.js` | `ScoreFollower` | Following |
@@ -465,8 +465,8 @@ Gemessen im Dezember 2026, Anteil der Zeit mit richtigem Grundton:
 
 ## Fingersätze vorschlagen
 
-Pult „Eintragen → Fingersatz → Vorschlagen“ (`settings.hints`, `settings.hintsAll`), ab Werk aus. Blasse Ziffern stehen da, wo ein
-Verlag sie drucken würde. Antippen macht daraus eine gewöhnliche Eintragung (`kind: 'finger'`), die nächste Ziffer ändert sie.
+Pult „Eintragen → Fingersatz → Vorschlagen“, bei jedem Stück anfangs aus. Blasse Ziffern stehen nur an den Stellen, auf die es
+ankommt: wo die Hand umgreift oder schon an den nächsten Griff denken muss. Antippen macht daraus eine gewöhnliche Eintragung (`kind: 'finger'`), die nächste Ziffer ändert sie.
 
 - **Vorschläge werden nie gespeichert** und ändern nichts, was schon dasteht. Eigene Ziffern, `<fingering>` in der MusicXML und
   gedruckte Ziffern einer PDF (`printedFingers()`, Notenschriften mit SMuFL, LilyPond und gewöhnlicher Text) sind für die Rechnung
@@ -477,7 +477,12 @@ Verlag sie drucken würde. Antippen macht daraus eine gewöhnliche Eintragung (`
 - **`noteSpace(mi)`** ist der Vertrag mit den Ansichten: Notenlinien, Lage der Schläge, `hit()` für Gedrucktes, Umrechnung in Anker.
 - **Hände** (`hands`): obere Zeile rechts, untere links; wechselt eine Stimme mitten im Takt die Zeile, bleibt sie in ihrer Hand. Bei
   mehreren Instrumenten zählt das letzte mit zwei Zeilen. Vorschlagsnoten rechnen mit, bekommen aber keine Ziffer.
-- **„Wechsel“** (`turning`) zeigt nur Ziffern, die etwas sagen: Anfang, nach einer Pause, Lagenwechsel, neuer Griff.
+- **Welche Stellen** (`spots` in `src/score/fingerspots.js`): `suggest` nennt neben dem besten Griff (`fingers`) auch den, den die Hand
+  nähme, die nicht weiterliest (`obvious`), wie viel bequemer der zunächst wäre (`surprise`) und was er hinterher kostet (`loss`). Dazu
+  kommen Lagenwechsel, Unter- und Übersetzen, neuer Akkord und ob die Figur schon da war. Die Gewichte sind daran gelernt, zu welchen
+  Noten Herausgeber überhaupt eine Ziffer drucken. Feste Regeln: Liegt die Hand schon richtig, steht nichts da, und was mit denselben
+  Tönen und Fingern schon kam, steht kein zweites Mal da. Kostet der naheliegende Finger viel, nennt ihn das Pult nach dem Antippen
+  („statt 2 für den Anschluss“).
 
 **Rechnung** (`suggest`): ein lineares CRF je Hand. Zustand ist die Fingerlage eines Anschlags (aufsteigende Finger, liegende Töne
 eingeschlossen), bewertet werden die Lage selbst mit ihrer Umgebung, zwei aufeinander folgende und bei Einzeltönen die übernächste.
@@ -501,6 +506,11 @@ Oktavtabellen (`docs/FINGERSATZ-QUELLEN.md`). „Treffer“ heißt: derselbe Fin
 Leicht: Diabelli op. 149 (85 %), Hanon (78 %). Schwer: Chopin op. 10 (52 %), Schumann op. 15 (54 %). Eine Abweichung ist nicht
 immer ein Fehler, oft gehen mehrere Fingersätze. Der gedruckte ist hier trotzdem der einzige Maßstab.
 Nicht geholfen haben: Gewicht je Quelle, weiter entfernte Nachbarnoten, die Nachbartöne eines ganzen Laufs.
+
+**Messung der Auswahl** (26.12.2026, Stimmen mit Ziffern an 3 bis 35 % der Anschläge): Leggio zeigt etwa an jedem zehnten Anschlag eine
+Ziffer. In 198 Stimmen (Kreuzprobe) stehen dort 2,7-mal so oft gedruckte Ziffern wie im Schnitt, in 44 zurückgehaltenen 2,1-mal. Wo
+beide eine setzen, ist es zu 77 % derselbe Finger. An von Hand eingetragenen Ziffern einer Debussy-Arabesque (147 Stellen, ein Spieler):
+1,8-mal so oft, derselbe Finger in knapp der Hälfte der Fälle. Für Jazz und Arrangements gibt es keine freien Fingersätze zum Messen.
 
 ## Liedtext mit Akkorden
 

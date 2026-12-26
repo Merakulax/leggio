@@ -2574,7 +2574,7 @@ const chords = createChords({
 });
 
 const fingers = createFingers({
-  state: () => S, settings, persist: persistSettings, annots, active: () => body.dataset.annotMode === 'finger', stage: () => stage.getBoundingClientRect(), toast,
+  state: () => S, annots, active: () => body.dataset.annotMode === 'finger', stage: () => stage.getBoundingClientRect(), toast,
 });
 
 // Sprache: Was im HTML steht, übersetzt i18n.js; hier kommt alles neu, was app.js selbst schreibt.

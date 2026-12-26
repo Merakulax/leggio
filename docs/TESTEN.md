@@ -116,8 +116,8 @@ Takte im Notenbild gesucht (dauert pro Seite etwa eine Sekunde, danach gespeiche
   Wird pro Stück gespeichert.
 - **Notiz** (unter „Eintragen“): die Art wählen (Text, p/mf/f…, Ped./✱, ’, Kreis, ♯♭♮,
   r.H./l.H., Zählhilfe), dann in die Noten klicken. Fingersätze (**G**, Ziffern 1–5) sind so groß wie gedruckte.
-- **Fingersätze vorschlagen:** unter „Eintragen → Fingersatz“ auf „Vorschlagen“. Sind die blassen Ziffern spielbar, stehen sie an der
-  richtigen Note und nie auf Gedrucktem? Eine antippen, dann eine andere Ziffer wählen: Ändern sich die Nachbarn sinnvoll?
+- **Fingersätze vorschlagen:** unter „Eintragen → Fingersatz“ auf „Vorschlagen“. Stehen die blassen Ziffern dort, wo man sich selbst eine
+  hinschreiben würde, gerade bei Jazz und Arrangements? Sind sie spielbar, an der richtigen Note und nie auf Gedrucktem? Eine antippen, dann eine andere Ziffer wählen: Ändern sich die Nachbarn sinnvoll?
   „Übernehmen“ trägt alles Sichtbare ein, ein Rückgängig nimmt es wieder weg. Auch mit einem Stück, in dem schon Fingersätze gedruckt sind.
 - **Seitenanfänge** (Stücktitel antippen) zeigt, ob die Takte gefunden wurden; nur wenn nicht, muss man dort etwas eintragen.
 
