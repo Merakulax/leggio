@@ -123,7 +123,7 @@ Abstände am besten zu den Taktbreiten der Quelle (`<measure width>`) passen.
 
 **Farbe:** Gelesen wird ein Graubild, auch homr und Claude bekommen es so. Gezeigt wird die Seite in den
 Farben der PDF, damit eigene Eintragungen (Fingersätze, Pedal) erkennbar bleiben: auf dem Blatt, in den Bildern der
-Vorschläge und im Takt-Editor. `src/omr/pagecolor.js` hält dafür nur die Farbanteile in halber Auflösung, und nur
+Vorschläge und im Takt-Editor. `src/omr/pagecolor.js` hält dafür Helligkeit und Farbanteile, und nur
 für Seiten mit Farbe.
 
 ### 2. Noten beschaffen

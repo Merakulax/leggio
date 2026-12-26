@@ -1,8 +1,8 @@
 /**
  * Farbe einer Seite neben dem Graubild: Gelesen wird grau, gezeigt wird mit Farbe, damit Eintragungen
- * in der PDF (Fingersätze, Pedal, Markierungen) erkennbar bleiben. Die Helligkeit steht schon im
- * Graubild; hier liegen nur die Farbanteile (Cb, Cr) in halber Auflösung, wie bei JPEG. Das kostet
- * ein halbes Byte je Pixel, und nur bei Seiten, auf denen es Farbe gibt. Läuft ohne DOM.
+ * in der PDF (Fingersätze, Pedal, Markierungen) erkennbar bleiben. Zur Helligkeit der ganzen Seite
+ * kommen die Farbanteile (Cb, Cr) in halber Auflösung, wie bei JPEG: ein halbes Byte je Pixel, und nur
+ * bei Seiten, auf denen es Farbe gibt. Das Graubild zum Lesen darf davon abweichen. Läuft ohne DOM.
  */
 
 const COLORED = 30;   // Abstand zwischen stärkstem und schwächstem Kanal: darunter gilt ein Pixel als grau
@@ -10,9 +10,10 @@ const MIN_PIXELS = 20; // so viele farbige Pixel braucht eine Seite
 
 /**
  * @param {Uint8ClampedArray|Uint8Array} rgba  deckende Bildpunkte (Canvas mit weißem Grund)
- * @returns {{cb:Uint8ClampedArray, cr:Uint8ClampedArray}|null}  null: Seite ohne Farbe
+ * @param {Uint8Array} lum  Helligkeit der ganzen Seite mit allen Eintragungen (toGray); wird nicht kopiert
+ * @returns {{lum:Uint8Array, cb:Uint8ClampedArray, cr:Uint8ClampedArray}|null}  null: Seite ohne Farbe
  */
-export function pageColor(rgba, width, height) {
+export function pageColor(rgba, width, height, lum) {
   let colored = 0;
   for (let i = 0; i < rgba.length && colored < MIN_PIXELS; i += 4) {
     const r = rgba[i], g = rgba[i + 1], b = rgba[i + 2];
@@ -27,21 +28,21 @@ export function pageColor(rgba, width, height) {
       const i = 4 * (v * width + u);
       r += rgba[i]; g += rgba[i + 1]; b += rgba[i + 2];
     }
-    const lum = 0.299 * r + 0.587 * g + 0.114 * b;
-    cb[j] = 128 + (0.564 * (b - lum)) / n;
-    cr[j] = 128 + (0.713 * (r - lum)) / n;
+    const l = 0.299 * r + 0.587 * g + 0.114 * b;
+    cb[j] = 128 + (0.564 * (b - l)) / n;
+    cr[j] = 128 + (0.713 * (r - l)) / n;
   }
-  return { cb, cr };
+  return { lum, cb, cr };
 }
 
 /**
- * Graubild und Farbe → RGBA.
+ * Seite → RGBA: mit `color` in den Farben der PDF, sonst das Graubild.
  * @param {{data:Uint8Array, width:number, height:number}} gray
- * @param {{cb:Uint8ClampedArray, cr:Uint8ClampedArray}|null} color  null: nur grau
+ * @param {{lum:Uint8Array, cb:Uint8ClampedArray, cr:Uint8ClampedArray}|null} color  null: nur grau
  * @param {Uint8ClampedArray} out  Ziel, 4 Byte je Pixel
  */
 export function paintPage(gray, color, out) {
-  const { data, width, height } = gray, w = (width + 1) >> 1;
+  const { width, height } = gray, data = color?.lum || gray.data, w = (width + 1) >> 1;
   for (let y = 0, i = 0, j = 0; y < height; y++) for (let x = 0; x < width; x++, i++, j += 4) {
     const lum = data[i];
     if (color) {

@@ -649,7 +649,7 @@ async function openPdf(file, { whole = false, libPath, fromBand = false } = {}) 
       try { glyphs = await readPageGlyphs(page, vp, (await loadPdfjs()).OPS); } catch (e) { console.warn('Notenzeichen aus der PDF:', e); }
       // Von Hand gerichtete Kästen zählen die Takte so, wie sie damals gefunden wurden
       if (!saved?.review?.boxEdits?.ignore?.length && !saved?.review?.boxEdits?.merge?.length) barsFromPrint(analysis, glyphs);
-      S.pages.push({ num: p, width: canvas.width, height: canvas.height, gray, color: pageColor(id.data, canvas.width, canvas.height), analysis, glyphs, texts });
+      S.pages.push({ num: p, width: canvas.width, height: canvas.height, gray, color: pageColor(id.data, canvas.width, canvas.height, gray.data), analysis, glyphs, texts });
       canvas.width = canvas.height = 0;
       page.cleanup();
       meta.querySelector('i').style.width = `${(100 * p) / doc.numPages}%`;
