@@ -49,8 +49,19 @@ import { countGaps, uncovered } from './printcover.js';
 import { alignMeasures, matchMeasures, moveReview } from './printmeasures.js';
 import { pickPages, planBands, limitBands, effectiveSwitches } from './prescan.js';
 import { finished, mainAction, reachable } from './steps.js';
+import { runQueue } from './queue.js';
+import { doneText } from '../ui/nebenbei.js';
 
 translatePage();
+
+/** Läuft diese Seite unsichtbar, um ein Stück nebenbei zu lesen? Dann { item, free, done } aus queue.js. */
+const ASIDE = window.frameElement?.aside || null;
+if (ASIDE) {
+  // pdf.js zeichnet im Takt des Bildschirms, und der steht still, wenn das Fenster verdeckt ist
+  const { port1, port2 } = new MessageChannel(), due = [];
+  port1.onmessage = () => due.shift()?.(performance.now());
+  window.requestAnimationFrame = (fn) => { due.push(fn); port2.postMessage(0); return 0; };
+}
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
@@ -630,6 +641,7 @@ async function openPdf(file, { whole = false, libPath, fromBand = false } = {}) 
     const meta = $('#pdfMeta');
     meta.innerHTML = '<div class="progress"><i></i></div>';
     for (let p = 1; p <= doc.numPages; p++) {
+      await ASIDE?.free();
       const page = await doc.getPage(p);
       const vp1 = page.getViewport({ scale: 1 });
       const scale = ANALYSIS_WIDTH / vp1.width;
@@ -816,6 +828,27 @@ async function pageImages() {
 }
 
 $('#btnOmr').onclick = recognize;
+/**
+ * Dem Server den Auftrag geben, die offene PDF zu lesen.
+ * @param {'homr'|'audiveris'} by
+ * @param {string} [aside]  Kennung, wenn das Stück nebenbei gelesen wird (queue.js)
+ * @returns {Promise<string>} Nummer des Auftrags
+ */
+async function orderReading(by, aside = '') {
+  const style = $('#selStyle').value;
+  if (by === 'audiveris' && S.prescan.state === 'running') {
+    runPart(tr('Vorher schaut Claude kurz auf die Seiten.'), 0, 1);
+    while (S.prescan.state === 'running') await sleep(300);
+  }
+  const switches = S.status?.switches ? currentSwitches() : null;
+  const q = `name=${encodeURIComponent(S.pdf.name)}` + (aside && `&auftrag=${encodeURIComponent(aside)}`);
+  const blank = S.pages.filter((p) => !p.analysis.systems.length).map((p) => p.num);
+  const { job } = by === 'homr'
+    ? await api(`/api/homr?${q}&seiten=${S.pages.map((p) => p.num)}&ohne=${blank}`, { method: 'POST', body: await pageImages() })
+    : await api(`/api/omr?${q}&style=${encodeURIComponent(style)}` + (switches ? `&switches=${encodeURIComponent(JSON.stringify(switches))}` : ''), { method: 'POST', body: S.pdf.bytes });
+  return job;
+}
+
 async function recognize() {
   if (!S.pdf || S.busy || !mayReplace()) return;
   const by = reader();
@@ -826,17 +859,7 @@ async function recognize() {
   $('#srcMeta').innerHTML = sourceLine();
   startRun(2, by === 'homr' ? tr('homr liest die Noten') : tr('Audiveris liest die Noten'));
   try {
-    const style = $('#selStyle').value;
-    if (by === 'audiveris' && S.prescan.state === 'running') {
-      runPart(tr('Vorher schaut Claude kurz auf die Seiten.'), 0, 1);
-      while (S.prescan.state === 'running') await sleep(300);
-    }
-    const switches = S.status?.switches ? currentSwitches() : null;
-    const q = `name=${encodeURIComponent(S.pdf.name)}&style=${encodeURIComponent(style)}` + (switches ? `&switches=${encodeURIComponent(JSON.stringify(switches))}` : '');
-    const blank = S.pages.filter((p) => !p.analysis.systems.length).map((p) => p.num);
-    const { job } = by === 'homr'
-      ? await api(`/api/homr?name=${encodeURIComponent(S.pdf.name)}&seiten=${S.pages.map((p) => p.num)}&ohne=${blank}`, { method: 'POST', body: await pageImages() })
-      : await api(`/api/omr?${q}`, { method: 'POST', body: S.pdf.bytes });
+    const job = await orderReading(by);
     const cancel = $('#btnOmrCancel');
     cancel.hidden = false;
     runPart(tr('Startet …'), 0, 1);
@@ -3046,7 +3069,7 @@ async function save({ quiet = false, beside = true } = {}) {
     if (e?.name === 'QuotaExceededError') throw new Error(tr('Browser-Speicher voll. Ältere eingelesene Stände löschen (Browser-Einstellungen → Websitedaten für localhost) oder die MusicXML herunterladen.'));
     throw e;
   }
-  rememberRecent({ name: S.pdf.name, hash: S.pdf.hash, libPath: S.pdf.libPath || undefined, kind: 'pdf' });
+  if (!ASIDE) rememberRecent({ name: S.pdf.name, hash: S.pdf.hash, libPath: S.pdf.libPath || undefined, kind: 'pdf' });
   // PDF stammt aus dem Noten-Ordner: MusicXML daneben ablegen, damit alles an einem Ort liegt
   if (S.pdf.libPath && beside) {
     try { const p = await saveScoreBeside(S.pdf.libPath, S.xmlText); if (quiet) return p; toast(tr`Gespeichert, auch als ${p} im Noten-Ordner.`, { ms: 4000 }); }
@@ -3102,8 +3125,42 @@ window.addEventListener('drop', async (e) => {
   if (other && S.pages.length && (pdf || mayReplace())) await openScoreFile(other);
 });
 
-refreshStatus();
+const statusRead = refreshStatus();
 updateButtons();
+
+/** Nebenbei: erst den Auftrag geben, beim zweiten Mal das Ergebnis abgleichen und speichern. */
+async function readAside({ item, free }) {
+  await statusRead;
+  if (!S.status) return null;
+  // Die gemerkte Schrift gehört zum zuletzt von Hand gelesenen Stück; an Handschrift scheitern beide Leser ohnehin
+  if ($('#selStyle').value === 'jazz') $('#selStyle').value = 'engraved';
+  const kept = item.stored && await getEntry(item.stored);
+  if (item.stored && !kept?.pdf) return { state: 'error', say: marked('nicht mehr im Browser gespeichert') };
+  await openPdf(kept ? new File([kept.pdf], kept.name) : await fetchLibraryFile(item.path), { whole: true, libPath: kept ? kept.libPath : item.path });
+  if (!S.pdf) return { state: 'error', say: marked('Die PDF ließ sich nicht öffnen.') };
+  if (S.xmlText) return { state: 'done' }; // inzwischen von Hand gelesen: nie überschreiben
+  if (!item.job) {
+    if (!S.pages.some((p) => p.analysis.systems.length)) return { state: 'look', say: marked('Keine Notenlinien gefunden.') };
+    if (S.starts.length > 1) return { state: 'look', say: marked('Vermutlich stehen mehrere Stücke darin.') };
+    const by = reader();
+    if (!by) return { state: 'error', say: marked('Es ist kein Leseprogramm eingerichtet.') };
+    return { state: 'wait', job: await orderReading(by, item.key), by };
+  }
+  const st = await api(`/api/omr/${item.job}`);
+  if (st.state !== 'done') return { state: 'error', say: st.error };
+  await free(true);
+  setXml(st.results[0].musicxml, item.by, item.by === 'homr' ? '' : st.results[0].name);
+  await saving;
+  return S.xmlText && S.savedXml === S.xmlText ? { state: 'done' } : { state: 'error', say: marked('Die gelesenen Noten ließen sich nicht speichern.') };
+}
+if (ASIDE) readAside(ASIDE).catch((e) => (e.offline ? null : { state: 'error', say: e.message })).then(ASIDE.done);
+else runQueue({
+  idle: () => !S.busy,
+  onDone: (item) => {
+    if (item.state === 'done' && S.pdf?.hash === item.key && !S.xmlText && !S.busy) openPdf(new File([S.pdf.bytes], S.pdf.name), { whole: true, libPath: S.pdf.libPath });
+    else toast(doneText(item), { error: item.state !== 'done', ms: 6000 });
+  },
+});
 
 // Aus dem Regal oder aus geöffneten Noten: einlesen.html?lib=<Pfad im Noten-Ordner> oder ?stueck=<Hash der PDF>
 {

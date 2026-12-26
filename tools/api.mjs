@@ -6,7 +6,10 @@
  *   POST /api/prescan           Seitenausschnitte → erkannte Merkmale + vorgeschlagene Audiveris-Schalter (Claude, Standard Haiku)
  *   POST /api/omr?switches=…    PDF (Rohbytes) → Audiveris-Auftrag starten → { job }; switches = JSON {smallHeads:true,…}
  *   POST /api/homr?seiten=1,2   Seitenbilder (je 4 Byte Länge, dann PNG) → homr-Auftrag für Scans → { job }; ohne=2: dort fand Leggio keine Notenlinien
- *   GET  /api/omr/<job>         Fortschritt/Ergebnis { state, log, musicxml? }
+ *   … &auftrag=<id>             bei /api/omr und /api/homr: nebenbei einlesen. Der Auftrag wartet, bis er dran ist (AT_ONCE);
+ *                               dieselbe id noch einmal startet nichts Neues, solange der alte Auftrag läuft oder fertig daliegt
+ *   GET  /api/omr/<job>         Fortschritt/Ergebnis { state: waiting | running | done | error, log, musicxml? }
+ *   DELETE /api/omr/<job>       abbrechen; ist der Auftrag fertig, sein Ergebnis vergessen
  *   POST /api/validate          Ausschnitt + Overlay + erkannte Noten → Auffälligkeiten (Claude)
  *   POST /api/correct           Ein Takt (Ausschnitt, Overlay, jetzige Noten, Befunde) → Korrekturvorschlag (Claude)
  *   POST /api/transcribe        Ausschnitt → Noten als JSON (Claude; für handschriftliche Lead Sheets)
@@ -34,7 +37,7 @@
 
 import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { homedir, tmpdir } from 'node:os';
+import { homedir, tmpdir, totalmem } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { findAudiveris as findAud, runAudiveris as runAud, collectOutput, checkAudiverisPath } from './audiveris.mjs';
@@ -69,6 +72,9 @@ const CHORDS_MODEL = 'claude-sonnet-5-6';
 const CHORDS_MAX = { lines: 1500, chars: 150000 };
 const isModel = (m) => typeof m === 'string' && Object.hasOwn(MODELS, m);
 const OMR_TIMEOUT_MS = 30 * 60e3;
+/** So viele Stücke liest Leggio nebenbei gleichzeitig. Audiveris braucht bei langen Stücken einige GB. */
+const AT_ONCE = totalmem() < 12e9 ? 1 : 2;
+const KEEP_MS = 3600e3, KEEP_ASIDE_MS = 7 * 24 * 3600e3; // nebenbei Gelesenes wartet, bis Leggio wieder offen ist
 
 export function createApi(root, { cfgDir = configDir(), tablet = null, anthropicClient = null } = {}) {
   let config = {};
@@ -113,14 +119,25 @@ export function createApi(root, { cfgDir = configDir(), tablet = null, anthropic
   const findAudiveris = () => findAud(config.audiverisPath);
   const runAudiveris = (job, pdfPath, outDir, style) => runAud({ pdfPath, outDir, font: Object.hasOwn(STYLE_HINTS, style) ? STYLE_HINTS[style].audiverisFont : null, switches: job.switches, exe: findAudiveris(), log: job.log, onKill: (k) => { job.kill = k; }, onSheet: (n) => { job.sheet = n; } });
 
-  const running = () => [...jobs.values()].some((j) => j.state === 'running');
+  /** Läuft schon eine Erkennung, auf die jemand wartet? Was nebenbei läuft, hält sie nicht auf. */
+  const running = () => [...jobs.values()].some((j) => j.state === 'running' && !j.aside);
+  const sameJob = (aside) => aside && [...jobs.values()].find((j) => j.aside === aside && j.state !== 'error' && !j.cancelled);
+  /** Wartende Aufträge der Reihe nach starten. Eine Erkennung, auf die jemand wartet, belegt auch einen Platz. */
+  function startWaiting() {
+    let free = AT_ONCE - [...jobs.values()].filter((j) => j.state === 'running').length;
+    for (const j of jobs.values()) if (free > 0 && j.state === 'waiting') { free--; j.run(); }
+  }
 
-  /** @param {(job:object, dir:string) => Promise<Array<{name:string, musicxml:string}>>} work liest die Noten; dir ist ein eigener Ordner, der danach verschwindet */
+  /**
+   * @param {object} props  name …; aside: Kennung eines Stücks, das nebenbei gelesen wird
+   * @param {(job:object, dir:string) => Promise<Array<{name:string, musicxml:string}>>} work liest die Noten; dir ist ein eigener Ordner, der danach verschwindet
+   */
   function startJob(props, work) {
     const id = randomUUID();
-    const job = { id, state: 'running', log: [], started: Date.now(), ...props };
+    const job = { id, state: 'waiting', log: [], started: Date.now(), ...props };
     jobs.set(id, job);
-    (async () => {
+    job.run = async () => {
+      job.state = 'running'; job.started = Date.now(); job.run = null;
       let dir = null, timer = null;
       try {
         dir = await mkdtemp(join(tmpdir(), 'leggio-omr-'));
@@ -138,13 +155,15 @@ export function createApi(root, { cfgDir = configDir(), tablet = null, anthropic
         job.finished = Date.now();
         if (dir) rm(dir, { recursive: true, force: true }).catch(() => {});
         // alte Aufträge nach einer Stunde vergessen
-        for (const [k, j] of jobs) if (j.finished && Date.now() - j.finished > 3600e3) jobs.delete(k);
+        for (const [k, j] of jobs) if (j.finished && Date.now() - j.finished > (j.aside ? KEEP_ASIDE_MS : KEEP_MS)) jobs.delete(k);
+        startWaiting();
       }
-    })();
+    };
+    if (job.aside) startWaiting(); else job.run();
     return job;
   }
 
-  const startOmr = (bytes, name, style, switches = {}) => startJob({ name, style, switches }, async (job, dir) => {
+  const startOmr = (bytes, name, style, switches = {}, aside = null) => startJob({ name, style, switches, aside }, async (job, dir) => {
     // Fester, harmloser Dateiname: der echte Name kann Leer- und Sonderzeichen enthalten.
     const pdfPath = join(dir, 'input.pdf');
     await writeFile(pdfPath, bytes);
@@ -157,7 +176,7 @@ export function createApi(root, { cfgDir = configDir(), tablet = null, anthropic
   });
 
   /** homr liest Seite für Seite. Ohne Noten darf nur eine Seite bleiben, auf der auch Leggio keine Notenlinien fand (Titelblatt). */
-  const startHomr = (pages, name) => startJob({ name }, async (job, dir) => {
+  const startHomr = (pages, name, aside = null) => startJob({ name, aside }, async (job, dir) => {
     const cmd = homrCommand(), texts = [];
     for (const { num, empty, png } of pages) {
       if (job.cancelled || job.timedOut) throw new Error('Abgebrochen');
@@ -344,28 +363,32 @@ export function createApi(root, { cfgDir = configDir(), tablet = null, anthropic
       if (req.method === 'POST' && p === '/api/omr') {
         const bytes = await readBody(req, 200e6);
         if (!(bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46)) throw httpError(400, 'Keine PDF-Datei');
-        if (running()) throw httpError(409, 'Es läuft bereits eine Erkennung. Bitte warten oder abbrechen.');
+        const aside = url.searchParams.get('auftrag'), same = sameJob(aside);
+        if (same) return sendJson(res, 202, { job: same.id });
+        if (!aside && running()) throw httpError(409, 'Es läuft bereits eine Erkennung. Bitte warten oder abbrechen.');
         if (!findAudiveris()) throw httpError(503, 'Audiveris wurde nicht gefunden. Installieren (github.com/Audiveris/audiveris/releases) oder den Pfad unter „Noten einlesen“ → Einstellungen eintragen.');
         let switches = {};
         if (url.searchParams.has('switches')) {
           try { switches = sanitizeSwitches(JSON.parse(url.searchParams.get('switches'))); } catch { throw httpError(400, 'Ungültige Schalter'); }
         }
-        const job = startOmr(bytes, url.searchParams.get('name') || 'noten.pdf', url.searchParams.get('style') || 'engraved', switches);
+        const job = startOmr(bytes, url.searchParams.get('name') || 'noten.pdf', url.searchParams.get('style') || 'engraved', switches, aside);
         return sendJson(res, 202, { job: job.id });
       }
       if (req.method === 'POST' && p === '/api/homr') {
         const nums = (k) => (url.searchParams.get(k) || '').split(',').filter(Boolean).map(Number);
         const pages = splitPages(await readBody(req, 500e6), nums('seiten'), new Set(nums('ohne')));
-        if (running()) throw httpError(409, 'Es läuft bereits eine Erkennung. Bitte warten oder abbrechen.');
+        const aside = url.searchParams.get('auftrag'), same = sameJob(aside);
+        if (same) return sendJson(res, 202, { job: same.id });
+        if (!aside && running()) throw httpError(409, 'Es läuft bereits eine Erkennung. Bitte warten oder abbrechen.');
         if (!homrCommand()) throw httpError(503, 'homr wurde nicht gefunden. So richtest du es ein: docs/TESTEN.md.');
-        return sendJson(res, 202, { job: startHomr(pages, url.searchParams.get('name') || 'noten.pdf').id });
+        return sendJson(res, 202, { job: startHomr(pages, url.searchParams.get('name') || 'noten.pdf', aside).id });
       }
       const jm = /^\/api\/omr\/([\w-]+)$/.exec(p);
       if (jm) {
         const job = jobs.get(jm[1]);
         if (!job) throw httpError(404, 'Auftrag unbekannt');
         if (req.method === 'DELETE') {
-          if (job.state === 'running') { job.cancelled = true; job.kill?.(); }
+          if (job.state === 'running') { job.cancelled = true; job.kill?.(); } else if (job.aside || job.state === 'waiting') jobs.delete(job.id);
           return sendJson(res, 200, { ok: true });
         }
         return sendJson(res, 200, {

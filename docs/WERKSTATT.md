@@ -56,6 +56,23 @@ letzte Zeile an, nimmt einen Vorschlag aus der Liste rechts oder gibt Seitenzahl
   einer künstlich verrauschten Scan-Fassung davon, 9 von 9 in 35 Seiten echter Joplin-Scans, jeweils ohne Fehltreffer.
   Scans haben keinen Text, dort fehlt der Titel. Nicht gefunden werden Anfänge im Scan ohne Einrückung.
 
+### Mehrere Stücke nebenbei einlesen
+
+Zieht man mehrere PDFs ins Regal, fragt Leggio, welche davon es einlesen soll. Für Stücke, die schon ohne Noten im Regal stehen,
+gibt es über der Liste „… Stücke einlesen“. Danach kann man spielen oder andere Stücke prüfen; das Regal zeigt den Stand.
+
+- **Zwei Stücke gleichzeitig**, unter 12 GB Arbeitsspeicher eins (`AT_ONCE` in `tools/api.mjs`). „Noten erkennen“ von Hand
+  wartet nicht auf die Liste. Gemessen auf 4 Kernen: „Clair de lune“ (4 Seiten) und „Für Elise“ zusammen 55 s.
+- **Das Lesen läuft im Server** und geht weiter, wenn Leggio im Browser zu ist. Ergebnisse warten dort bis zu sieben Tage. Startet
+  der Server neu, gibt Leggio den Auftrag noch einmal.
+- **Der Rest läuft im Browser**, mit demselben Code wie von Hand: „Noten einlesen“ in einem unsichtbaren Rahmen (`src/omr/queue.js`,
+  `readAside` in `studio.js`). Beim Zuhören und Vorspielen ruht das. Der Abgleich mit der PDF hält das Fenster einige
+  Sekunden an und wartet deshalb, bis kein Stück mehr offen ist; im Regal steht so lange „gleich fertig“.
+- **Übersprungen** und mit „braucht dich“ markiert werden PDFs ohne Notenlinien und solche, in denen vermutlich mehrere Stücke stehen.
+  Noten, die es schon gibt, überschreibt Leggio dabei nie.
+- **Nicht genommen:** der Audiveris-Schalter `Book.processAllStubsInParallel`. Er halbiert die Zeit, aber Seiten kommen sich in
+  5.11 beim Zwischenspeichern in die Quere: In fünf Läufen fielen jedes Mal Zeichen weg, einer brach ab.
+
 **Noch einmal erkennen.** Ist ein Stück schon eingelesen, öffnet sich der gespeicherte Stand. „Neu erkennen“ in Schritt 2
 liest die PDF von vorn, zum Beispiel mit anderen Schaltern. Stecken schon Korrekturen im Stück, fragt Leggio vorher. Der alte Stand
 bleibt, bis die neuen Noten da sind; bricht die Erkennung ab, ist nichts verloren. Frisch Erkanntes liegt sofort im
@@ -562,6 +579,7 @@ mit. Wer sie weitergeben will, fragt AICoevolution vorher nach einer Lizenz (z. 
 | Pfad | Inhalt |
 |---|---|
 | `einlesen.html`, `werkstatt.css`, `src/omr/studio.js` | Oberfläche und Ablauf |
+| `src/omr/queue.js`, `src/ui/nebenbei.js` | Stücke nebenbei einlesen: Liste, Ablauf, Anzeige im Regal |
 | `src/omr/steps.js` | die vier Schritte: was offen steht, was fertig ist, was die Haupttaste tut |
 | `src/omr/staffdetect.js` | Notenlinien, Systeme, Taktstriche, Tonhöhe↔Höhe, Kopf-Nachweis |
 | `src/omr/notes.js` | MusicXML → Noten mit Lage, Beschriftungen, Textfassung für die KI |

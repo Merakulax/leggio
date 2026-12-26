@@ -10,6 +10,8 @@ import {
   purgePiece, restorePiece, revealLibrary, saveNewFile, stem, trashPiece, TRASH_DAYS,
 } from '../library.js';
 import { lang, locale, onLang, said, tr } from '../i18n.js';
+import { cancelQueued, enqueue, isOpen, loadQueue } from '../omr/queue.js';
+import { drawBar, pickList, queueLabel } from './nebenbei.js';
 
 const RECENT = 5, SORT_KEY = 'leggio.regal.sort', DAY = 864e5;
 
@@ -86,7 +88,7 @@ export const askStore = (dir) => ask({
 });
 
 /**
- * @param {object} els  host: Platz für die Stücke, nav: Suche und Mappen, search, maps, info, bin: Taste „Papierkorb“
+ * @param {object} els  host: Platz für die Stücke, aside: Leiste fürs Einlesen nebenbei, nav: Suche und Mappen, search, maps, info, bin: Taste „Papierkorb“
  * @param {object} h
  * @param {(piece:object, activity?:string) => void} h.open
  * @param {(piece:object) => void} h.read          zu „Noten einlesen“
@@ -97,7 +99,7 @@ export const askStore = (dir) => ask({
  */
 export function createShelf(els, h) {
   const { host, search } = els;
-  let pieces = [], bin = [], dir = '', state = '', folder = null, inBin = false;
+  let pieces = [], bin = [], queue = [], dir = '', state = '', folder = null, inBin = false;
   let sort = 'name';
   try { if (localStorage.getItem(SORT_KEY) === 'last') sort = 'last'; } catch { /* gesperrt */ }
 
@@ -122,7 +124,8 @@ export function createShelf(els, h) {
       ...stored.filter((s) => gone[s.hash]).map((s) => ({ at: gone[s.hash], hash: s.hash, name: stem(s.name) })),
     ].sort((a, b) => b.at - a.at);
     dir = lib?.dir || '';
-    const now = JSON.stringify([lang(), pieces, bin, dir]);
+    queue = loadQueue();
+    const now = JSON.stringify([lang(), pieces, bin, dir, queue]);
     if (now === state) return; // beim Zurückkommen ins Fenster hat sich meist nichts getan
     state = now;
     draw();
@@ -140,7 +143,35 @@ export function createShelf(els, h) {
   const mine = () => pieces.filter((p) => !p.demo);
   const order = (list) => [...list].sort((a, b) => !!a.demo - !!b.demo || (sort === 'last' && b.at - a.at) || byName(a, b));
 
+  // ---- Nebenbei einlesen ----
+
+  /** Eintrag der Warteschlange zu einem Stück ohne Noten. */
+  const queued = (p) => (p.notes ? null : queue.find((i) => i.key === p.hash && i.state !== 'done'));
+  const unread = () => pieces.filter((p) => p.kind === 'pdf' && !p.demo && !p.notes && p.hash && !isOpen(queued(p)));
+  /** Fragen, welche Stücke Leggio nebenbei lesen soll. */
+  async function readMany(list) {
+    if (!list.length) return;
+    const pick = pickList(list);
+    const go = await ask({
+      title: list.length === 1 ? tr('Noten einlesen?') : tr`Noten von ${list.length} Stücken einlesen?`,
+      body: [pick.node, tr('Leggio liest sie nebenbei. Du kannst solange spielen oder andere Stücke prüfen. Leggio rechnet auf diesem Rechner, das kostet nichts und dauert je nach Länge einige Minuten.')],
+      keys: [[tr('Jetzt nicht'), 'quiet', null], [tr('Einlesen'), 'lit first', true]],
+    });
+    if (!go) return;
+    enqueue(pick.chosen().map((p) => ({ key: p.hash, name: p.path?.split('/').pop() || `${p.name}.pdf`, path: p.path, stored: p.stored })));
+    queueChanged();
+  }
+  /** Nur der Stand ist neu: neu zeichnen. Ist ein Stück fertig, auch die Noten dazu holen. */
+  function queueChanged() {
+    const before = queue;
+    queue = loadQueue();
+    drawBar(els.aside);
+    if (queue.some((i) => i.state === 'done' && before.find((b) => b.key === i.key)?.state !== 'done')) refresh();
+    else if (state && !menu.matches(':popover-open')) draw();
+  }
+
   function draw() {
+    drawBar(els.aside);
     const folders = [...new Set(pieces.map((p) => p.folder).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'de', { numeric: true }));
     if (folder && !folders.includes(folder)) folder = null;
     if (!bin.length) inBin = false;
@@ -188,8 +219,10 @@ export function createShelf(els, h) {
     const b = el('header', 'bar');
     b.append(el('h2', '', title));
     if (!keys) {
+      const todo = unread();
       const pick = (s, text) => { const k = key(text, 'mid', () => { sort = s; try { localStorage.setItem(SORT_KEY, s); } catch { /* gilt dann nur jetzt */ } draw(); }); k.setAttribute('aria-pressed', String(sort === s)); return k; };
       keys = [el('span', 'by', tr('Sortiert nach')), pick('name', tr('Name')), pick('last', tr('Zuletzt'))];
+      if (todo.length > 1) keys.unshift(key(tr`${todo.length} Stücke einlesen …`, 'lift mid read-many', () => readMany(todo)));
     }
     b.append(...keys);
     return b;
@@ -205,12 +238,17 @@ export function createShelf(els, h) {
     return c;
   }
   function status(p, more = '') {
-    const e = el('p', p.open ? 'state open' : 'state');
+    const q = queued(p), hint = q && ['look', 'error'].includes(q.state), e = el('p', p.open || hint ? 'state open' : 'state');
+    if (q) {
+      e.append(icon(hint ? 'warn' : 'blank'), queueLabel(q));
+      if (q.say) e.title = said(q.say);
+      return e;
+    }
     e.append(icon(!p.notes ? 'blank' : p.open ? 'warn' : 'score'), more ? tr`${label(p)}, zuletzt ${more}` : label(p));
     return e;
   }
   /** Der nächste sinnvolle Schritt. */
-  const next = (p) => (!p.notes ? key(tr('Einlesen'), 'lift mid', () => h.read(p)) : p.open ? key(tr('Prüfen'), 'lift mid', () => h.read(p)) : key(tr('Öffnen'), 'lift mid', () => h.open(p)));
+  const next = (p) => (isOpen(queued(p)) ? key(tr('Ansehen'), 'lift mid', () => h.open(p)) : !p.notes ? key(tr('Einlesen'), 'lift mid', () => h.read(p)) : p.open ? key(tr('Prüfen'), 'lift mid', () => h.read(p)) : key(tr('Öffnen'), 'lift mid', () => h.open(p)));
   function title(tag, p) {
     const t = el(tag, '', p.name);
     t.title = p.path || p.name;
@@ -224,7 +262,7 @@ export function createShelf(els, h) {
     if (hero) {
       const acts = el('div', 'acts');
       if (p.notes) acts.append(key(tr('Spielen'), 'lit mid', () => h.open(p, 'play')), key(tr('Üben'), 'lift mid', () => h.open(p, 'practice')));
-      else acts.append(key(tr('Einlesen'), 'lit mid', () => h.read(p)), key(tr('Ansehen'), 'lift mid', () => h.open(p)));
+      else acts.append(...(isOpen(queued(p)) ? [] : [key(tr('Einlesen'), 'lit mid', () => h.read(p))]), key(tr('Ansehen'), 'lift mid', () => h.open(p)));
       board.append(acts);
     }
     board.append(dots(p));
@@ -269,6 +307,7 @@ export function createShelf(els, h) {
       if (menuOf === b && Date.now() - closedAt < 250) { menuOf = null; return; } // der Klick hat es gerade geschlossen
       const item = (text, sign, fn) => key(text, '', () => { menu.hidePopover(); fn(p); }, sign);
       menu.replaceChildren(...[
+        isOpen(queued(p)) && item(tr('Nicht mehr einlesen'), 'close', () => cancelQueued([p.hash]).then(queueChanged)),
         item(tr('Umbenennen …'), 'pen', rename),
         dir && item(p.path ? tr('In Mappe legen …') : tr('In den Noten-Ordner legen …'), 'folder', move),
         p.path && item(tr('Im Ordner zeigen'), 'search', () => revealLibrary(p.path).catch((e) => h.toast(said(e), { error: true }))),
@@ -396,7 +435,7 @@ export function createShelf(els, h) {
   place();
   onLang(() => { state = ''; });
 
-  return { refresh, async list() { await refresh(); return pieces; }, focusSearch() { search.focus(); }, showAll() { folder = null; inBin = false; search.value = ''; if (state) draw(); els.scroll.scrollTop = 0; } };
+  return { refresh, queueChanged, /** @param {string[]} hashes  eben ins Regal gelegt */ offerReading(hashes) { return readMany(unread().filter((p) => hashes.includes(p.hash))); }, async list() { await refresh(); return pieces; }, focusSearch() { search.focus(); }, showAll() { folder = null; inBin = false; search.value = ''; if (state) draw(); els.scroll.scrollTop = 0; } };
 }
 
 // ---- Vorschau der ersten Seite: erst wenn sie zu sehen ist, eine nach der anderen ----
