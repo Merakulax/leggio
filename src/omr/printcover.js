@@ -61,6 +61,8 @@ export function uncovered(extracted, pages, placed, glyphs, reads) {
       }
       // Wiederholungszeichen über der Zeile gelten der Begleitung; in der Zeile müssen sie gelesen sein
       if (g.type === 'barrepeat') return !inStaff(g.y, 0.5) || (repeats.has(bar.measureIndex) && !reads[bar.measureIndex]?.problems.includes('repeat'));
+      // „(8)“ am Zeilenanfang über einem Wiederholungszeichen: Die Oktave steckt schon in den Tönen, die es holt
+      if (g.type === 'ottava') return repeats.has(bar.measureIndex) && !reads[bar.measureIndex]?.problems.includes('repeat');
       if (g.type === 'beam') return !(g.h < 1.2 * s) || beyond(g);
       if (g.type === 'dot') return beyond(g);
       if (g.type === 'digit') return beyond(g) || g.value < 3; // Nummern der Klammern und Fingersätze weit weg von den Noten

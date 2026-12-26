@@ -15,15 +15,15 @@ const el = (name, text = '', children = [], attrs = {}) => ({ name, attrs, child
 const has = (n, name) => n.children.some((c) => c.name === name);
 const complete = (r) => !!r?.reading && !r.problems.length;
 const LENGTH_BAD = new Set(['over', 'short', 'voice', 'empty']);
-/** Eine Lesung, die den Takt nicht füllt, gilt nur, wo ein Teiltakt erklärt ist (Auftakt, Wiederholung, Schluss). Sonst fehlt ihr etwas. */
-const usable = (r, status) => complete(r) && !(r.end < r.total - 1e-6 && LENGTH_BAD.has(status));
+/** Eine Lesung, die den Takt nicht füllt, gilt nur, wo ein Teiltakt erklärt ist (Auftakt, Wiederholung, Schluss) oder der Takt frei ist. Sonst fehlt ihr etwas. */
+const usable = (r, status) => complete(r) && !(!r.free && r.end < r.total - 1e-6 && LENGTH_BAD.has(status));
 /** Alle Zeichen stimmen, nur die Dauern in der Datei sprengen den Takt (Audiveris schreibt eine Taktpause im 3/4 gern als vier Viertel). */
-const overlong = (r, status) => status === 'over' && Math.abs(r.end - r.total) < 1e-6;
+const overlong = (r, status) => !r.free && status === 'over' && Math.abs(r.end - r.total) < 1e-6;
 const restOnly = (d) => (d.from?.pitch ?? 'rest') === 'rest' && (d.to?.pitch ?? 'rest') === 'rest';
 
-/** Zu jedem Zeichen der Lesung die Note der Partitur; gleiche Zeile, Zählzeit und Tonstufe, Vorschläge der Reihe nach. */
-function pairs(measure, { marks, graces = [], rests = [] }) {
-  const free = [...marks], small = [...graces], pauses = [...rests], out = new Map();
+/** Zu jedem Zeichen der Lesung die Note der Partitur; gleiche Zeile, Zählzeit und Tonstufe, Vorschläge der Reihe nach. `echo` = Noten unter einem Wiederholungszeichen, ohne Lage. */
+function pairs(measure, { marks, graces = [], rests = [], echo = [] }) {
+  const free = [...marks, ...echo.filter((h) => !h.grace)], small = [...graces, ...echo.filter((h) => h.grace)], pauses = [...rests], out = new Map();
   const take = (list, n, same) => { const k = list.findIndex((h) => h.staff === n.staff && same(h)); if (k >= 0) out.set(n, list.splice(k, 1)[0]); };
   const pitch = (n) => (h) => h.step === n.step && h.octave === n.octave, time = (n) => (h) => Math.abs(h.onset - n.onset) < 1e-3;
   for (const n of measure.notes) {
@@ -81,7 +81,7 @@ export function comparePrintReadings(xmlText, extracted, reads, rhythm, cache = 
   return extracted.measures.map((m, mi) => {
     const status = rhythm?.measures[mi]?.status, bad = LENGTH_BAD.has(status);
     if (!usable(reads?.[mi], status)) return null;
-    const bows = slurDiff(extracted, reads, mi), key = JSON.stringify([m.timeSig, m.notes, bad, reads[mi].reading, bows]);
+    const bows = slurDiff(extracted, reads, mi), key = JSON.stringify([m.timeSig, !!m.free, m.notes, bad, !!reads[mi].free, reads[mi].reading, bows]);
     if (cache.get(mi)?.key === key) return cache.get(mi).result;
     const before = currentReading(xmlText, extracted, mi), diff = changesOf(before, reads[mi], bad);
     const lines = describeDiff(diff, { timeSig: m.timeSig, staffCount: extracted.staffCount });
@@ -91,6 +91,7 @@ export function comparePrintReadings(xmlText, extracted, reads, rhythm, cache = 
     for (const { a } of bows?.extra || []) lines.push(tr`Zeile ${a.staff + 1}: Bindebogen ab ${label(a)} steht nicht im Druck`);
     for (const { a } of bows?.missing || []) lines.push(tr`Zeile ${a.staff + 1}: Bindebogen ab ${label(a)} fehlt`);
     if (!lines.length && overlong(reads[mi], status)) lines.push(tr('Die Dauern sind länger als der Takt'));
+    if (!!m.free !== !!reads[mi].free) lines.push(m.free ? tr('Der Takt hat wieder seine feste Länge') : tr('Freier Takt: so lang wie die Noten darin'));
     const result = { same: !lines.length, lines, diff, before };
     cache.set(mi, { key, result });
     return result;
@@ -118,7 +119,32 @@ export function applyPrintReadings(xmlText, reads, measures, placed) {
       extracted = extractNotes(xml);
     }
   }
+  xml = setFree(xml, extracted, reads, measures.filter((mi) => complete(reads[mi])));
   return { xml: applySlurs(setMarks(xml, extracted, reads, placed), reads, measures), changed };
+}
+
+/**
+ * Freie Takte sind so lang wie ihr Inhalt. In der Datei steht dort „ohne Takt“ (senza misura), unsichtbar; im nächsten
+ * gewöhnlichen Takt gilt wieder die Taktart von vorher, ebenso unsichtbar, denn beides ist nicht gedruckt.
+ */
+function setFree(xmlText, extracted, reads, measures) {
+  const known = new Set(measures), want = extracted.measures.map((m, mi) => (known.has(mi) ? !!reads[mi].free : !!m.free));
+  if (want.every((v, mi) => v === !!extracted.measures[mi].free)) return xmlText;
+  const doc = parseXML(xmlText), root = doc.name === '#document' ? doc.children.find((c) => c.name.startsWith('score-')) : doc;
+  for (const part of root.children.filter((c) => c.name === 'part')) {
+    part.children.filter((c) => c.name === 'measure').forEach((m, mi) => {
+      const hidden = (c) => c.name === 'time' && (has(c, 'senza-misura') || c.attrs['print-object'] === 'no');
+      for (const a of m.children) if (a.name === 'attributes') a.children = a.children.filter((c) => !hidden(c));
+      m.children = m.children.filter((c) => c.name !== 'attributes' || c.children.length);
+      if (want[mi] === (want[mi - 1] ?? false)) return;
+      const first = m.children.findIndex((c) => ['note', 'backup', 'forward'].includes(c.name)), head = m.children.slice(0, first < 0 ? undefined : first);
+      if (!want[mi] && head.some((c) => c.name === 'attributes' && has(c, 'time'))) return; // hier ist ohnehin eine Taktart gedruckt
+      // Eigenes Element hinter den übrigen Angaben: Eine gedruckte Taktart im selben Takt bleibt stehen
+      const [beats, type] = extracted.measures[mi].timeSig, time = el('time', '', want[mi] ? [el('senza-misura')] : [el('beats', beats), el('beat-type', type)], { 'print-object': 'no' });
+      m.children.splice(head.findLastIndex((c) => ['print', 'attributes'].includes(c.name)) + 1, 0, el('attributes', '', [time]));
+    });
+  }
+  return serializeXML(root);
 }
 
 function setMarks(xmlText, extracted, reads, placed) {
@@ -134,7 +160,7 @@ function setMarks(xmlText, extracted, reads, placed) {
       shift.set(n.id, h?.shift ?? n.shift ?? 0);
       if (!h) continue;
       if (!n.rest && h.shift !== (n.shift || 0)) wrong.add(n.staff);
-      if (n.defaultX === null && box && m.widthTenths) {
+      if (h.x !== undefined && n.defaultX === null && box && m.widthTenths) {
         const [, pi, seq] = n.id.split(':').map(Number);
         const node = parts[pi][mi].children.filter((c) => c.name === 'note')[seq];
         node.attrs['default-x'] = String(Math.round(((h.x - (n.grace ? 0.4 : 0.6) * h.s - box.x0) / (box.x1 - box.x0)) * m.widthTenths * 10) / 10);

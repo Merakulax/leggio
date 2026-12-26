@@ -42,7 +42,7 @@ const withShift = (clef, shift) => ({ ...clef, octaveChange: (clef.octaveChange 
  * @returns {{
  *   staffCount:number, parts:Array<{id:string, name:string, staves:number, firstStaff:number}>,
  *   measures:Array<{index:number, number:string, widthTenths:number|null, lenBeats:number,
- *     newSystem:boolean, newPage:boolean, timeSig:[number,number], keyFifths:number,
+ *     newSystem:boolean, newPage:boolean, timeSig:[number,number], free?:boolean, keyFifths:number,
  *     clefs:Array<{sign:string,line:number,octaveChange:number}>,
  *     notes:Array<{id:string, staff:number, voice:string, rest:boolean, step?:string, alter?:number, octave?:number,
  *       midi?:number, onset:number, dur:number, type:string, dots:number, chord:boolean, grace:boolean,
@@ -114,6 +114,7 @@ export function extractNotes(text) {
             const b = txt(time, 'beats').split('+').reduce((a, x) => a + Number(x), 0);
             const bt = Number(txt(time, 'beat-type'));
             if (b > 0 && bt > 0) st.time = [b, bt];
+            st.free = !!child(time, 'senza-misura'); // so lang wie sein Inhalt; die Taktart davor gilt danach weiter
           }
           for (const c of kids(el, 'clef')) {
             const k = Math.max(1, parseInt(c.attrs.number || '1', 10)) - 1;
@@ -203,7 +204,7 @@ export function extractNotes(text) {
     const nominal = (st0.time[0] * 4) / st0.time[1];
     measures.push({
       index: mi, number, widthTenths, lenBeats: lenBeats > 1e-9 ? lenBeats : nominal, nominalBeats: nominal,
-      newSystem, newPage, timeSig: st0.time.slice(), keyFifths: st0.fifths, clefs: clefsAtStart, notes, harmonies,
+      newSystem, newPage, timeSig: st0.time.slice(), ...(st0.free ? { free: true } : {}), keyFifths: st0.fifths, clefs: clefsAtStart, notes, harmonies,
       changes: {
         key: mi === 0 || st0.fifths !== prevKey,
         time: mi === 0 || st0.time.join('/') !== prevTime,

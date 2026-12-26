@@ -303,6 +303,10 @@ liest sie beim Öffnen (`src/omr/pdfglyphs.js`) und gleicht jede Note damit ab (
   gedruckten Taktzahlen am Zeilenanfang. Anlass war eine zweite Stimme in kleinen Köpfen aus einer anderen Schrift, die niemand vermisste.
 - **Leadsheets** (`src/omr/printlayers.js`): Rhythmusstriche über der Zeile samt Hälsen, Balken und Pausen gehören zur Begleitung, Striche in der
   Zeile sind Zeit ohne Töne, Wiederholungszeichen in der Zeile holen die Noten der Takte davor.
+- **Läufe ohne Notenwerte** (`bareRun` in `src/omr/printread.js`): In freien Teilen („tempo rubato“) stehen manchmal nur Köpfe, ohne Hals und Balken.
+  Ab drei in Folge gelten sie als Sechzehntel, wenn im Takt alles nacheinander klingt. Das ist eine Annahme, die Zusammenfassung nennt sie. Geht der Takt damit nicht auf, ist er so lang
+  wie sein Inhalt: In der MusicXML steht dort ein unsichtbares `<senza-misura/>`, im nächsten gewöhnlichen Takt wieder die Taktart. Wiederholungszeichen
+  übernehmen auch die Länge. Anlass: „All Was Well“, vorher 29 von 131 Takten offen, danach keiner.
 - **Einzeln gemeldet** werden gedruckte Köpfe ohne Note, Noten ohne Kopf, Noten unter einer 8va, die noch in
   Druckhöhe eingetragen sind, und Töne, bei denen ein Haltebogen über den Taktstrich entscheidet.
 - **Wellenlinien** vor gebrochenen Akkorden (`src/omr/arpsigns.js`) kommen beim Schritt „Übernehmen“ dazu. Von 140 in
@@ -330,8 +334,7 @@ Ist dieser Abgleich möglich, ersetzt er die Pixelprüfung der Köpfe und Vorzei
 werden Schriften mit SMuFL-Belegung (Bravura, Leland …) und mit der alten Sonata-Belegung (Opus, Reprise, Maestro,
 Petrucci). Bei Scans, in Pfade umgewandelten Noten oder anderen Schriften bleibt es bei der Pixelprüfung.
 Dort lässt sich nicht nachzählen, ob etwas fehlt; die Zusammenfassung sagt das ausdrücklich.
-Gemessen an zwölf Leadsheets eines Bandes (Sibelius, Reprise): 1.376 Takte, davon 1.346 vollständig gelesen. Offen bleiben 29 Takte freies Spiel
-ohne gedruckten Rhythmus und einer, in dem fünf Schläge in einem 4/4-Takt stehen. Macht man die kleinen Köpfe zur Probe unbekannt, fallen 134 von 136 Takten auf.
+Gemessen an zwölf Leadsheets eines Bandes (Sibelius, Reprise): 1.376 Takte, davon 1.346 vollständig gelesen; die 29 Takte freies Spiel in „All Was Well“ liest Leggio seither auch. Offen bleibt einer, in dem fünf Schläge in einem 4/4-Takt stehen. Macht man die kleinen Köpfe zur Probe unbekannt, fallen 134 von 136 Takten auf.
 Gemessen bisher an vier Sibelius-PDFs (Opus): alle 43, 25, 53 und 34 Takte vollständig gelesen, je rund 0,1 s.
 Dazu eine Finale-PDF (Maestro, über PDFCreator gedruckt): alle 57 Takte. Enthält eine PDF gar keine lesbaren Bögen,
 bleiben die Halte- und Bindebögen der Erkennung stehen.

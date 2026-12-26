@@ -1735,6 +1735,8 @@ export const EN = {
   'und {0} weitere Änderungen': 'and {0} more changes',
   'Der Knopf „nach der PDF korrigieren“ trägt das ein. „Kein Fehler“ nimmt den Takt davon aus.': 'The “from the PDF” button applies this. “Not an error” leaves this bar out.',
   'Die 8va reicht anders weit': 'The 8va covers different notes',
+  'Freier Takt: so lang wie die Noten darin': 'Free measure: as long as the notes in it',
+  'Der Takt hat wieder seine feste Länge': 'The measure has its fixed length again',
   'Noten, Notenwerte, Vorzeichen, Haltebögen und 8va stehen als Zeichen in der PDF. Alle eindeutigen Abweichungen auf einmal übernehmen, ohne KI. Strg+Z nimmt es zurück.': 'Notes, note values, accidentals, ties and 8va are stored as symbols in the PDF. Apply all clear differences at once, without AI. Ctrl+Z undoes it.',
 
   // ---- „Noten einlesen“: Spielreihenfolge, Tempo, Laufanzeige ----
@@ -2090,6 +2092,9 @@ export const EN = {
   '; die übrigen stehen in der Prüfliste': '; the others are in the review list',
   'In 1 Takt ließ sich nicht jeder Bogen zuordnen.': 'In 1 measure not every slur could be matched.',
   'In {0} Takten ließ sich nicht jeder Bogen zuordnen.': 'In {0} measures not every slur could be matched.',
+  'In 1 Takt stehen Köpfe ohne Hals, ihre Notenwerte sind nicht gedruckt.': '1 measure has heads without stems; their note values are not printed.',
+  'In {0} Takten stehen Köpfe ohne Hals, ihre Notenwerte sind nicht gedruckt.': '{0} measures have heads without stems; their note values are not printed.',
+  'Leggio liest sie als Sechzehntel. Ein solcher Takt darf länger oder kürzer sein als die Taktart.': 'Leggio reads them as sixteenth notes. Such a measure may be longer or shorter than the time signature.',
   'Notenkopf': 'notehead',
   'Fähnchen': 'flag',
   'Balken': 'beam',

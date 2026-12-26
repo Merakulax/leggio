@@ -1,11 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { extractNotes } from '../src/omr/notes.js';
+import { layoutNotes } from '../src/omr/geometry.js';
 import { readPrint } from '../src/omr/printread.js';
 import { applyPrintReadings, comparePrintReadings } from '../src/omr/printapply.js';
 import { countGaps, uncovered } from '../src/omr/printcover.js';
 import { barRepeats, bySystem, slashLayer } from '../src/omr/printlayers.js';
 import { alignMeasures, matchMeasures, moveReview } from '../src/omr/printmeasures.js';
+import { parseMusicXML } from '../src/score/musicxml.js';
 import { checkRhythm } from '../src/score/rhythmcheck.js';
 import { readingToText } from '../src/score/takt.js';
 
@@ -157,4 +159,79 @@ test('Geprüftes zieht mit um, wenn sich die Taktzählung ändert', () => {
   assert.deepEqual([[...now.reviewed], [...now.kiReviewed]], [[0, 3], [3]]);
   assert.deepEqual([...now.issueState], [['rh:3:over', 'ignored'], ['ki:1', 'done']]);
   assert.deepEqual([[...now.proposals], [...now.fixNotes]], [[[3, 'p']], []]);
+});
+
+// Läufe aus bloßen Köpfen, wie in „All Was Well“ (Wintergatan)
+const bare = (x, ys) => ys.map((y, i) => head(x + 25 * i, y));
+const again = (x) => ({ type: 'barrepeat', value: 1, x, y: 122, w: 16, size: 40 });
+const LOOP = [135, 125, 115, 105, 115, 125]; // E4 G4 B4... auf und ab
+const textOf = (r) => readingToText(r.reading).replace(/^.*?: /, '');
+
+test('Köpfe ohne Hals: zwölf im 3/4-Takt sind Sechzehntel und füllen ihn', () => {
+  const { reads, left } = readAll(score([note('C', 5, 6, 'half', '<dot/>')], 3), [...paper(1), ...bare(80, [...LOOP, ...LOOP])]);
+  assert.deepEqual(reads[0].problems, []);
+  assert.equal(textOf(reads[0]).split(' ').filter((n) => n.endsWith('/16')).length, 12);
+  assert.deepEqual([reads[0].run, reads[0].free, reads[0].end], [true, false, 3]);
+  assert.deepEqual(left, [[]]);
+});
+
+test('Köpfe ohne Hals: Geht der Takt nicht auf, ist er so lang wie der Lauf, der nächste hat wieder die Taktart', () => {
+  const half = note('C', 5, 6, 'half', '<dot/>'), xml = score([half, half, half], 3), threeQuarters = (x) => quarters(x, [115, 110, 105]);
+  // Takt 1: 4 Köpfe und eine Viertel, Takt 2: wie davor, Takt 3: drei Viertel
+  const glyphs = [...paper(3), ...bare(80, LOOP.slice(0, 4)), ...quarters(300, [115]), again(740), ...threeQuarters(1080)];
+  const { ex, placed, reads, left } = readAll(xml, glyphs, 3);
+  assert.deepEqual(reads.map((r) => [r.free, r.end]), [[true, 2], [true, 2], [false, 3]]);
+  assert.deepEqual(left, [[], [], []]);
+  const out = applyPrintReadings(xml, reads, [0, 1, 2], placed).xml, now = extractNotes(out);
+  assert.deepEqual(now.measures.map((m) => [!!m.free, m.lenBeats, m.timeSig.join('/')]), [[true, 2, '3/4'], [true, 2, '3/4'], [false, 3, '3/4']]);
+  assert.equal(out.match(/<time print-object="no"/g).length, 2, 'einmal frei, einmal zurück, beides unsichtbar');
+  assert.deepEqual(checkRhythm(out).measures.map((m) => m.status), ['free', 'free', 'ok']);
+  assert.deepEqual(parseMusicXML(out).measures.map((m) => m.beats), [2, 2, 3]);
+  // Noch einmal gelesen ändert sich nichts mehr
+  const second = readPrint(now, pageOf(3), placed, [glyphs]);
+  assert.ok(comparePrintReadings(out, now, second, checkRhythm(out)).every((d) => d.same));
+  assert.equal(applyPrintReadings(out, second, [0, 1, 2], placed).xml, out);
+  assert.equal(ex.measures.some((m) => m.free), false);
+});
+
+test('Ein einzelner Kopf ohne Hals oder eine zweite Stimme daneben bleibt offen', () => {
+  const half = note('C', 5, 6, 'half', '<dot/>'), xml = score([half], 3);
+  const lost = readAll(score([half, half], 3), [...paper(2), ...quarters(80, [115, 110]), head(280, 105), ...quarters(580, [115, 110, 105])], 2).reads[0];
+  assert.ok(lost.problems.includes('stemless'));
+  const two = readAll(xml, [...paper(1), ...bare(80, [...LOOP, ...LOOP]), head(80, 160, 'half'), down(80, 160), dot(92, 155)]).reads[0];
+  assert.ok(two.problems.includes('stemless'));
+});
+
+test('Quartole: vier Achtel unter einer 4 füllen den 3/4-Takt', () => {
+  const beam = { type: 'beam', x: 94, y: 78, x1: 394, y1: 78, w: 300, h: 5 }, four4 = { type: 'digit', value: 4, x: 240, y: 72, w: 8, size: 24 };
+  const glyphs = [...paper(1), ...[88, 188, 288, 388].flatMap((x) => [head(x, 115), line(x + 6, 114, x + 6, 78)]), beam, four4];
+  const { reads, left } = readAll(score([note('C', 5, 6, 'half', '<dot/>')], 3), glyphs);
+  assert.equal(textOf(reads[0]), 'C5/8. C5/8. C5/8. C5/8.');
+  assert.deepEqual(left, [[]]);
+});
+
+test('Zwischen zwei Systemen gehört 8va samt Linie zur Zeile darunter, eine Ziffer zu ihrem Balken', () => {
+  const page = { systems: [{ top: 100, bottom: 140, spacing: S }, { top: 260, bottom: 300, spacing: S }] };
+  const sign = { type: 'ottava', value: 1, x: 40, y: 205, w: 10 }, dash = { ...line(60, 190, 400, 190), dashed: true };
+  const h = head(300, 255), stem = line(306, 254, 306, 215), beam = { type: 'beam', x: 306, y: 215, x1: 380, y1: 215, w: 74, h: 5 }, three = { type: 'digit', value: 3, x: 340, y: 198, w: 6 };
+  const [above, below] = bySystem(page, [sign, dash, h, stem, beam, three]);
+  assert.deepEqual(above, []);
+  assert.equal(below.length, 6);
+});
+
+test('Wiederholter Takt unter der 8va-Linie steht so tief wie sein Vorbild, und nichts rutscht aus dem Takt', () => {
+  const xml = score([four('C', 'D', 'E', 'F'), four('C', 'D', 'E', 'F')]), dash = { ...line(80, 60, 980, 60), dashed: true };
+  const glyphs = [...paper(2), { type: 'ottava', value: 1, x: 70, y: 62, w: 10, size: 40 }, dash, ...quarters(80, FOUR), again(740)];
+  const { pages, placed, reads, left } = readAll(xml, glyphs, 2);
+  assert.deepEqual(left, [[], []]);
+  const out = applyPrintReadings(xml, reads, [0, 1], placed).xml, now = extractNotes(out);
+  for (const m of now.measures) assert.deepEqual(m.notes.map((n) => [n.step + n.octave, n.shift]), [['C6', 1], ['D6', 1], ['E6', 1], ['F6', 1]]);
+  assert.equal(out.match(/<octave-shift/g).length, 2, 'eine Klammer über beide Takte');
+  // Ohne Kopf im Druck gibt es auch nichts zu suchen: gleichmäßig verteilt, auch wo das Bild etwas Schwarzes zeigt
+  const image = { data: new Uint8Array(1000 * 300), width: 1000, height: 300 };
+  const boxes = [{ page: 1, system: 0, x0: 0, x1: 500 }, { page: 1, system: 0, x0: 500, x1: 1000 }];
+  const [first, second] = layoutNotes(now, pages, [image], { boxes }, [glyphs]);
+  assert.deepEqual(second.notes.map((n) => n.check), Array(4).fill('repeat'));
+  assert.deepEqual(second.notes.map((n) => Math.round(n.y)), first.notes.map((n) => Math.round(n.y)));
+  assert.ok(second.notes.every((n, i, l) => n.x > (i ? l[i - 1].x : 500) && n.x < 1000));
 });
