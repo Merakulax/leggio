@@ -68,14 +68,14 @@ export function pageBows(layout, num, marks, W, H) {
  * @param {{cells:Array}} row  aus flowRows
  * @param {Map<number, Bow[]>} pages  Bögen je Seite, in Seitenanteilen × `size(page)`
  * @param {(page:number)=>{w:number,h:number}} size  Seitengröße in Zeilen-Pixeln
- * @returns {Array<{paths:Array, dx:number, dy:number}|{arc:{x:number,y:number,x1:number,y1:number,h:number,up:boolean,sp:number}}>}
- *   Originalform um (dx|dy) verschoben oder neu gezogener Bogen
+ * @returns {Array<{paths:Array, dx:number, dy:number, wide:number}|{arc:{x:number,y:number,x1:number,y1:number,h:number,up:boolean,sp:number}}>}
+ *   Originalform in der Breite × wide, dann um (dx|dy) verschoben oder neu gezogener Bogen
  */
 export function rowBows(layout, row, pages, size) {
   const cells = row.cells.filter((c) => c.kind === 'measure'), out = [], bySys = measuresBySystem(layout);
   if (!cells.length) return out;
   const cellOf = new Map(cells.map((c) => [c.mi, c]));
-  const px = (c, x) => c.x + x - c.sx0 * size(c.page).w, py = (c, y) => cellY(c, y / size(c.page).h);
+  const wide = row.stretch || 1, px = (c, x) => c.x + (x - c.sx0 * size(c.page).w) * wide, py = (c, y) => cellY(c, y / size(c.page).h);
   const bows = [...new Set(cells.map((c) => c.system))].map((k) => (pages.get(layout.systems[k].page) || []).filter((b) => b.sys === k));
   const measureAt = (k, x) => { const w = size(layout.systems[k].page).w; return bySys[k].find((mi) => x < layout.measures[mi].x1 * w) ?? bySys[k].at(-1); };
   const used = new Set();
@@ -101,7 +101,7 @@ export function rowBows(layout, row, pages, size) {
         }
       }
       const cutLeft = !left || (b.kind === 'in' && first.sx0 * size(first.page).w > b.x);
-      if (!cutLeft && right) { out.push({ paths: b.paths, dx: first.x - first.sx0 * size(first.page).w, dy: py(first, b.y) - b.y }); continue; }
+      if (!cutLeft && right) { out.push({ paths: b.paths, dx: first.x - first.sx0 * size(first.page).w * wide, wide, dy: py(first, b.y) - b.y }); continue; }
       // Reicht der Bogen in die Nachbarzeile, läuft er hier flach aus
       const lean = Math.abs(b.y1 - b.y) < 0.6 * b.sp ? 0 : (b.up ? -0.5 : 0.5) * b.h, mid = (b.y + b.y1) / 2 + lean;
       const x = cutLeft ? first.x + (first === cells[0] ? -(row.pad || 0) : 0) + 0.25 * b.sp : px(first, b.x), x1 = right ? px(last, b.x1) : last.x + last.w - 0.5 * b.sp;
