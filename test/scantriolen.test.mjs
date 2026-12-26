@@ -46,6 +46,17 @@ test('Eine auf zwei Stimmen zerlegte Zeile kommt wieder zusammen', () => {
   assert.equal(r.clashes, 0);
 });
 
+test('Eine Figur, die zwischen den Zeilen wechselt, wird eine Folge von Triolen unter der gehaltenen Note', () => {
+  const low = ['F1', 'F2', 'C3', 'E3', 'F3', 'A3'], high = ['E4', 'F4', 'A4', 'G4', 'F4'], heads = [...run(1, 100, 30, [...low, 'C4']), ...run(0, 310, 30, high)];
+  const r = solve([[n('C6', 'whole')], [rest('half'), ...high.map((p) => n(p))]], [[...low.map((p) => n(p))], [rest('half'), n('C4')]], heads, { timeSig: [4, 4] });
+  assert.equal(r.clashes, 0);
+  assert.equal(r.triplets, 12);
+  assert.deepEqual(r.reading.staves[1].voices[0].map((m) => m.pitch), [...low, 'C4', ...Array(5).fill('rest')]);
+  assert.deepEqual(r.reading.staves[0].voices[0].map((m) => m.pitch), [...Array(7).fill('rest'), ...high]);
+  assert.deepEqual(r.reading.staves[0].voices[1].map((m) => [m.pitch, m.duration]), [['C6', 'whole']]);
+  for (const v of r.reading.staves.flatMap((s) => s.voices)) assert.ok(Math.abs(length(v) - 4) < 1e-9);
+});
+
 test('Ein Takt, der stimmt, kostet nichts und bleibt', () => {
   const top = ['C5', 'D5', 'E5', 'F5'], r = solve([top.map((p) => n(p))], [LOW.map((p) => n(p))], [...run(0, 100, 60, top), ...run(1, 100, 60, LOW)]);
   assert.equal(r.cost, 0);

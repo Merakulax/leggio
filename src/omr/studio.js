@@ -47,6 +47,7 @@ import { readPrint } from './printread.js';
 import { placesDiffer, readPlaces, writePlaces } from './places.js';
 import { restoreTriplets } from './scanfix.js';
 import { applyPrintReadings, comparePrintReadings } from './printapply.js';
+import { rateReading, isWeak, isBetter } from './secondreader.js';
 import { joinMovements } from './movements.js';
 import { countGaps, uncovered } from './printcover.js';
 import { alignMeasures, evenParts, matchMeasures, moveReview } from './printmeasures.js';
@@ -853,8 +854,10 @@ async function orderReading(by, aside = '') {
   const switches = S.status?.switches ? currentSwitches() : null;
   const q = `name=${encodeURIComponent(S.pdf.name)}` + (aside && `&auftrag=${encodeURIComponent(aside)}`);
   const blank = S.pages.filter((p) => !p.analysis.systems.length).map((p) => p.num);
+  // Zeilen, in denen homr weniger Takte liest, als hier zu sehen sind, liest der Server einzeln nach (tools/reread.mjs)
+  const lines = new Blob([JSON.stringify(S.pages.map((p) => p.analysis.systems.map(({ top, bottom, spacing, measures }) => ({ top, bottom, spacing, measures: measures.length }))))]);
   const { job } = by === 'homr'
-    ? await api(`/api/homr?${q}&seiten=${S.pages.map((p) => p.num)}&ohne=${blank}`, { method: 'POST', body: await pageImages() })
+    ? await api(`/api/homr?${q}&seiten=${S.pages.map((p) => p.num)}&ohne=${blank}&zeilen=${lines.size}`, { method: 'POST', body: new Blob([await pageImages(), lines]) })
     : await api(`/api/omr?${q}&style=${encodeURIComponent(style)}` + (switches ? `&switches=${encodeURIComponent(JSON.stringify(switches))}` : ''), { method: 'POST', body: S.pdf.bytes });
   return job;
 }
@@ -864,13 +867,33 @@ async function recognize() {
   const by = reader();
   if (!by) return;
   S.busy = S.recognizing = true; updateButtons();
-  const log = $('#omrLog');
-  $('#btnLog').hidden = false; log.textContent = by === 'homr' ? tr('Starte homr …') : tr('Starte Audiveris …');
+  $('#btnLog').hidden = false; $('#omrLog').textContent = '';
   $('#srcMeta').innerHTML = sourceLine();
-  startRun(2, by === 'homr' ? tr('homr liest die Noten') : tr('Audiveris liest die Noten'));
+  try {
+    let first = null;
+    try { first = await readWith(by); } catch (e) {
+      // Scheitert Audiveris an der PDF, liest homr; wer selbst abgebrochen hat, will das nicht
+      if (e.cancelled || e.offline || e.status || !secondReader(by)) throw e;
+      console.warn('Audiveris:', e);
+    }
+    if (first) { takeReading(first); await fixReading(); }
+    if (secondReader(by) && (!first || isWeak(rating()))) await readAgain(first);
+  } catch (e) {
+    showSourceError(e);
+    toast(said(e), { error: true, ms: 7000 });
+  } finally {
+    S.recognizing = false; endRun(); idle();
+  }
+}
+
+/** Ein Leseprogramm laufen lassen und dabei zeigen, wie weit es ist. @returns {Promise<{text, by, name}>} */
+async function readWith(by, what = by === 'homr' ? tr('homr liest die Noten') : tr('Audiveris liest die Noten')) {
+  const log = $('#omrLog'), cancel = $('#btnOmrCancel'), before = log.textContent;
+  const say = (text) => { log.textContent = before ? `${before}\n\n${text}` : text; };
+  say(by === 'homr' ? tr('Starte homr …') : tr('Starte Audiveris …'));
+  startRun(2, what);
   try {
     const job = await orderReading(by);
-    const cancel = $('#btnOmrCancel');
     cancel.hidden = false;
     runPart(tr('Startet …'), 0, 1);
     cancel.onclick = () => { cancel.disabled = true; api(`/api/omr/${job}`, { method: 'DELETE' }).catch(() => {}); };
@@ -880,23 +903,52 @@ async function recognize() {
       try { st = await api(`/api/omr/${job}`); } catch (e) {
         // Verbindung weg: Audiveris läuft vielleicht weiter, also dranbleiben, bis der Server antwortet oder jemand abbricht
         if (e.offline && !cancel.disabled) { $('#runPart').textContent = tr('Keine Verbindung zum Leggio-Server. Die Erkennung läuft vielleicht noch, diese Seite fragt weiter nach.'); continue; }
-        if (e.status === 404) throw new Error(S.extracted ? tr('Leggio wurde neu gestartet, die Erkennung ist dabei abgebrochen. Bitte noch einmal erkennen. Dein bisheriger Stand ist noch da.') : tr('Leggio wurde neu gestartet, die Erkennung ist dabei abgebrochen. Bitte noch einmal erkennen.'));
+        if (e.status === 404) throw Object.assign(new Error(S.extracted ? tr('Leggio wurde neu gestartet, die Erkennung ist dabei abgebrochen. Bitte noch einmal erkennen. Dein bisheriger Stand ist noch da.') : tr('Leggio wurde neu gestartet, die Erkennung ist dabei abgebrochen. Bitte noch einmal erkennen.')), { cancelled: true });
         throw e.offline ? new Error(tr('Abgebrochen')) : e;
       }
-      log.textContent = st.log.map(said).join('\n');
+      say(st.log.map(said).join('\n'));
       log.scrollTop = log.scrollHeight;
       const n = Math.max(S.pages.length, st.sheet || 1);
       if (st.sheet) runPart(tr`Seite ${st.sheet} von ${n}`, (st.sheet - 1) / n, 1 / n);
-      if (st.state === 'done') { setXml(joinMovements(st.results.map((r) => r.musicxml)), by, by === 'homr' || st.results.length > 1 ? '' : st.results[0].name); $('#btnOmrCancel').hidden = true; await fixScan((done) => runPart(tr('Leggio prüft den Rhythmus am Bild'), 0.5 * done, 0.5)); break; }
+      if (st.state === 'done') return readingOf(st, by);
       if (st.state === 'error') throw new Error(st.error);
     }
   } catch (e) {
-    showSourceError(e);
-    toast(said(e), { error: true, ms: 7000 });
-  } finally {
-    $('#btnOmrCancel').hidden = true; $('#btnOmrCancel').disabled = false;
-    S.recognizing = false; endRun(); idle();
+    if (cancel.disabled) e.cancelled = true;
+    throw e;
+  } finally { cancel.hidden = true; cancel.disabled = false; }
+}
+const readingOf = (st, by) => ({ text: joinMovements(st.results.map((r) => r.musicxml)), by, name: by === 'homr' || st.results.length > 1 ? '' : st.results[0].name });
+/** Was homr in Scans verschluckt, am Bild ergänzen. */
+const fixReading = () => fixScan((done) => runPart(tr('Leggio prüft den Rhythmus am Bild'), 0.5 * done, 0.5));
+const takeReading = ({ text, by, name }) => setXml(text, by, name);
+
+/** Wie gut die Lesung zur PDF passt (secondreader.js). */
+const rating = () => rateReading(S.readDiff, S.extracted?.measures.length || 0, S.adjPages.reduce((n, p) => n + p.systems.reduce((k, sys) => k + sys.measures.length, 0), 0));
+/** Darf nach Audiveris auch homr lesen? Nur wo die PDF entscheiden kann, wer recht hat, und niemand den Leser selbst gewählt hat. */
+const secondReader = (by) => by === 'audiveris' && !$('#selReader').value && $('#selStyle').value !== 'jazz' && !!S.status?.homr?.found && hasPrintedNotes();
+
+/** Audiveris kam mit der PDF nicht zurecht: homr lesen lassen und behalten, was besser zu ihr passt. */
+async function readAgain(first) {
+  if (!first) { takeReading(await readWith('homr', tr('Audiveris ist gescheitert, jetzt liest homr'))); await fixReading(); return; }
+  const before = rating();
+  goStep(2);
+  let second = null;
+  try { second = await readWith('homr', tr('Audiveris hat hier schlecht gelesen, homr versucht es auch')); } catch (e) {
+    console.warn('homr als zweiter Leser:', e); // die erste Lesung steht schon da
   }
+  if (!second) { goStep(3); return; }
+  if (tryReading(second, before)) toast(tr`homr hat besser gelesen als Audiveris: ${rating().proven} statt ${before.proven} von ${before.printed} Takten stehen genau so in der PDF.`, { ms: 8000 });
+  else takeReading(first);
+}
+
+/** Eine zweite Lesung ansetzen und nur speichern, wenn sie besser ist als `before`. */
+function tryReading(second, before) {
+  S.trial = true;
+  try { takeReading(second); } finally { S.trial = false; }
+  if (S.source !== second.by || !isBetter(rating(), before)) return false;
+  saveSoon({ beside: false });
+  return true;
 }
 
 $('#btnTranscribe').onclick = transcribe;
@@ -942,11 +994,14 @@ function costWarning() {
   const all = S.extracted.measures.length, bad = S.extracted.measures.filter((_, mi) => lengthBad(S.rhythm?.measures[mi]) || S.suspicion[mi]?.level === 'high').length;
   return all >= 8 && bad >= 0.6 * all ? `${tr`Achtung: ${bad} von ${all} Takten sehen falsch aus. Wahrscheinlich ist die Erkennung misslungen, zum Beispiel an Taktart oder Schlüssel. Das wird teuer und hilft wenig; besser zuerst neu erkennen.`}\n\n` : '';
 }
+/** Hat jemand an dem Stück schon selbst gearbeitet? */
+function worked() {
+  const own = [...S.edited].some((id) => lastChange(+id.split(':')[0])?.how !== 'von selbst'); // was Leggio selbst berichtigt hat, kommt beim Erkennen wieder
+  return own || S.corrections.some((c) => c.how !== 'von selbst') || S.reviewed.size || S.issueState.size || S.boxEdits.ignore.size || S.boxEdits.merge.size || S.skeletonConfirmed;
+}
 /** Neue Noten ersetzen den ganzen Stand. Steckt schon Arbeit darin, vorher fragen. */
 function mayReplace() {
-  const own = [...S.edited].some((id) => lastChange(+id.split(':')[0])?.how !== 'von selbst'); // was Leggio selbst berichtigt hat, kommt beim Erkennen wieder
-  const work = own || S.corrections.some((c) => c.how !== 'von selbst') || S.reviewed.size || S.issueState.size || S.boxEdits.ignore.size || S.boxEdits.merge.size || S.skeletonConfirmed;
-  return !(S.extracted && work) || window.confirm(tr('Dieses Stück hast du schon geprüft oder korrigiert. Neue Noten ersetzen den alten Stand samt deinen Korrekturen, sobald sie fertig sind. Fortfahren?'));
+  return !(S.extracted && worked()) || window.confirm(tr('Dieses Stück hast du schon geprüft oder korrigiert. Neue Noten ersetzen den alten Stand samt deinen Korrekturen, sobald sie fertig sind. Fortfahren?'));
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1649,7 +1704,7 @@ function correctByItself() {
   if (S.print) takeTempoSigns({ busy: false });
   if (!count) return 0;
   saveSoon({ beside: false }); // die Datei im Noten-Ordner ändert erst, was man selbst tut
-  toast(count === 1 ? tr('Leggio hat 1 Takt nach der PDF berichtigt. Strg+Z nimmt es zurück.') : tr`Leggio hat ${count} Takte nach der PDF berichtigt. Strg+Z nimmt alles zurück.`, { ms: 7000 });
+  if (!S.trial) toast(count === 1 ? tr('Leggio hat 1 Takt nach der PDF berichtigt. Strg+Z nimmt es zurück.') : tr`Leggio hat ${count} Takte nach der PDF berichtigt. Strg+Z nimmt alles zurück.`, { ms: 7000 });
   return count;
 }
 
@@ -3080,6 +3135,7 @@ $('#btnFixAll').onclick = () => runProposals(fixableMeasures());
 let saving = Promise.resolve();
 /** Nach einer bestätigten Korrektur von selbst speichern (Browser und, falls vorhanden, Datei neben der PDF). */
 function saveSoon({ beside = true } = {}) {
+  if (S.trial) return; // erst zeigen, dass die zweite Lesung besser ist
   saving = saving.then(async () => {
     try {
       const path = await save({ quiet: true, beside });
@@ -3188,7 +3244,16 @@ async function readAside({ item, free }) {
   if (item.stored && !kept?.pdf) return { state: 'error', say: marked('nicht mehr im Browser gespeichert') };
   await openPdf(kept ? new File([kept.pdf], kept.name) : await fetchLibraryFile(item.path), { whole: true, libPath: kept ? kept.libPath : item.path });
   if (!S.pdf) return { state: 'error', say: marked('Die PDF ließ sich nicht öffnen.') };
-  if (S.xmlText) return { state: 'done' }; // inzwischen von Hand gelesen: nie überschreiben
+  if (S.xmlText) {
+    // Von Hand gelesen oder schon angefasst: nie überschreiben. Nur die eigene erste Lesung darf einer besseren weichen
+    if (!item.first || !item.job || item.first.key !== await layoutKey(S.xmlText) || worked()) return { state: 'done' };
+    const again = await api(`/api/omr/${item.job}`);
+    if (again.state !== 'done') return { state: 'done' };
+    await free(true);
+    tryReading(readingOf(again, item.by), item.first);
+    await saving;
+    return { state: 'done' };
+  }
   if (!item.job) {
     if (!S.pages.some((p) => p.analysis.systems.length)) return { state: 'look', say: marked('Keine Notenlinien gefunden.') };
     if (S.starts.length > 1) return { state: 'look', say: marked('Vermutlich stehen mehrere Stücke darin.') };
@@ -3197,12 +3262,22 @@ async function readAside({ item, free }) {
     return { state: 'wait', job: await orderReading(by, item.key), by };
   }
   const st = await api(`/api/omr/${item.job}`);
-  if (st.state !== 'done') return { state: 'error', say: st.error };
+  const more = secondReader(item.by);
+  /** homr anstellen. Der alte Auftrag muss weg, sonst gibt der Server ihn für dieses Stück noch einmal zurück. */
+  const homrToo = async (first) => {
+    await api(`/api/omr/${item.job}`, { method: 'DELETE' });
+    return { state: 'wait', job: await orderReading('homr', item.key), by: 'homr', first };
+  };
+  if (st.state !== 'done') return more ? homrToo() : { state: 'error', say: st.error };
   await free(true);
-  setXml(joinMovements(st.results.map((r) => r.musicxml)), item.by, item.by === 'homr' || st.results.length > 1 ? '' : st.results[0].name);
+  takeReading(readingOf(st, item.by));
   await fixScan(() => {}, free);
   await saving;
-  return S.xmlText && S.savedXml === S.xmlText ? { state: 'done' } : { state: 'error', say: marked('Die gelesenen Noten ließen sich nicht speichern.') };
+  const saved = S.xmlText && S.savedXml === S.xmlText;
+  if (saved && more && isWeak(rating())) {
+    try { return await homrToo({ ...rating(), key: await layoutKey(S.xmlText) }); } catch (e) { console.warn('homr als zweiter Leser:', e); }
+  }
+  return saved ? { state: 'done' } : { state: 'error', say: marked('Die gelesenen Noten ließen sich nicht speichern.') };
 }
 if (ASIDE) readAside(ASIDE).catch((e) => (e.offline ? null : { state: 'error', say: e.message })).then(ASIDE.done);
 else runQueue({
