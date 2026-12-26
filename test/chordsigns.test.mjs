@@ -78,6 +78,13 @@ test('Taktstriche nach den Linien der PDF: Hälse und Vorzeichnung fallen weg, F
   assert.equal(b.systems[0].barlines.length, 4);
 });
 
+test('Schlüssel und Taktart vor einem Wiederholungszeichen sind kein eigener Takt', () => {
+  const line = (x) => ({ type: 'line', x, x1: x, y: 200, y1: 240 }), head = (x, y) => ({ type: 'head', x, y, w: 12, size: 40 });
+  const a = { staves, systems: [{ staffIdx: [0], x0: 100, x1: 900, top: 200, bottom: 240, spacing: S, barlines: [180, 500, 900].map((x) => ({ x, width: 2 })) }] };
+  barsFromPrint(a, [line(180), line(500), line(900), { type: 'clef', sign: 'G', line: 2, x: 110, y: 230, w: 20, size: 40 }, { type: 'time', value: 3, x: 150, y: 210, w: 12, size: 40 }, { type: 'time', value: 4, x: 150, y: 230, w: 12, size: 40 }, head(300, 220), head(700, 220)]);
+  assert.deepEqual(a.systems[0].measures.map((m) => m.x1), [500, 900]);
+});
+
 test('Notenzeile und Zeilenende kommen aus der PDF, wenn das Bild danebenliegt', () => {
   const line = (x, y0 = 200, y1 = 242) => ({ type: 'line', x, x1: x, y: y0, y1 }), flat = (y) => ({ type: 'line', x: 100, x1: 900, y, y1: y });
   const st = { x0: 100, x1: 600, top: 200, bottom: 240, spacing: S }, bars = [400, 600].map((x) => ({ x, width: 2 }));

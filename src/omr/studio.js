@@ -44,6 +44,8 @@ import { applyPrint, comparePrint, systemGlyphs } from './printcheck.js';
 import { readHeads, writeHeads } from './printhead.js';
 import { readPrint } from './printread.js';
 import { applyPrintReadings, comparePrintReadings } from './printapply.js';
+import { countGaps, uncovered } from './printcover.js';
+import { alignMeasures, matchMeasures, moveReview } from './printmeasures.js';
 import { pickPages, planBands, limitBands, effectiveSwitches } from './prescan.js';
 import { finished, mainAction, reachable } from './steps.js';
 
@@ -71,6 +73,7 @@ const S = {
   extracted: null, assignment: null, placed: [],
   print: null,          // comparePrint: Abgleich mit den Notenzeichen der PDF (null bei Scans)
   chords: [],           // readChordSigns: gedruckte Akkordsymbole mit Lage
+  cover: [],            // uncovered: gedruckte Zeichen je Takt, die beim Lesen übrig blieben
   reads: [],            // readPrint: vollständige Lesung je Takt aus der PDF, ohne KI
   heads: null,          // readHeads: Taktart, Tonart, Schlüssel, die in der PDF anders stehen
   readDiff: [],         // comparePrintReadings: je Takt { same, lines } oder null (nicht lesbar)
@@ -1008,6 +1011,7 @@ function recompute() {
     tr`<b>${M}</b> Takte, <b>${notesAll}</b> Noten in der Partitur.`,
     `${tr`Pixelprüfung: <b>${notesAll ? Math.round((100 * notesOk) / notesAll) : 0} %</b> der Köpfe gefunden; ${counts.suspect || 0} Takte verdächtig, ${counts.weak || 0} unsicher`}${counts.missing ? `, <span class="bad">${tr`${counts.missing} ohne Platz auf der Seite`}</span>` : ''}.`,
     printLine(),
+    ...coverLine(),
     rhythmLine(),
     ...(countChords(S.extracted) ? [tr`Akkordsymbole: <b>${countChords(S.extracted)}</b> in der Partitur, ${S.chords.length} in der PDF gelesen.`] : []),
     tr`Fehlerverdacht: <b>${S.suspicion.filter((m) => m.level).length}</b> von ${M} Takten, davon ${S.suspicion.filter((m) => m.level === 'high').length} dringend.`,
@@ -1040,12 +1044,13 @@ function headsOf() {
 const readCache = new Map();
 /** Takte vollständig aus der PDF lesen und mit der Partitur vergleichen. */
 function readFromPrint() {
-  S.reads = []; S.readDiff = [];
+  S.reads = []; S.readDiff = []; S.cover = [];
   if (!S.print) return;
   try {
     S.reads = readPrint(S.extracted, S.adjPages, S.placed, S.pages.map((p) => p.glyphs));
     S.readDiff = comparePrintReadings(S.xmlText, S.extracted, S.reads, S.rhythm, readCache);
-  } catch (e) { S.reads = []; S.readDiff = []; console.warn('Takte aus der PDF lesen:', e); }
+    S.cover = uncovered(S.extracted, S.adjPages, S.placed, S.pages.map((p) => p.glyphs), S.reads);
+  } catch (e) { S.reads = []; S.readDiff = []; S.cover = []; console.warn('Takte aus der PDF lesen:', e); }
 }
 
 const readKey = (mi) => `pdf:${mi}:read`;
@@ -1066,6 +1071,20 @@ function printLine() {
   const off = S.print.diffs.length;
   const result = !off ? `<b>${tr('keine Tonhöhe weicht ab')}</b>` : `<span class="bad">${off === 1 ? tr('1 Note weicht ab') : tr`${off} Noten weichen ab`}</span>`;
   return tr`Notenzeichen aus der PDF: <b>${S.print.matched}</b> von ${S.print.heads} Köpfen zugeordnet, ${result}.`;
+}
+
+/** Ein Takt gilt erst dann als gelesen, wenn jedes gedruckte Zeichen darin gebraucht wurde und die Noten so in der Partitur stehen. */
+const covered = (mi) => !!S.readDiff[mi] && !S.cover[mi]?.length;
+/** Von Hand oder mit einem angenommenen Vorschlag gesetzt: Darüber hat ein Mensch entschieden. */
+const decided = (mi) => S.reviewed.has(mi) || byHand(mi) || (!!lastChange(mi) && lastChange(mi).source !== 'pdf');
+
+function coverLine() {
+  if (!S.print) {
+    const lost = S.suspicion.filter((m) => m.hints.some((h) => h.code === 'unclaimed')).length;
+    return [`${tr('Vollständigkeit: Aus diesem Blatt lassen sich keine einzelnen Zeichen lesen, wie bei jedem Scan. Leggio kann deshalb nur nach Auffälligem suchen, nicht nachzählen.')}${lost ? ` ${lost === 1 ? tr('In 1 Takt steht ein Notenkopf, zu dem keine Note gelesen ist.') : tr`In ${lost} Takten steht ein Notenkopf, zu dem keine Note gelesen ist.`}` : ''}`];
+  }
+  const all = S.extracted.measures.length, done = S.extracted.measures.filter((_, mi) => covered(mi)).length, bows = S.reads.filter((r) => r?.reading && !r.problems.length && !r.slurs).length;
+  return [tr`Vollständigkeit: In <b>${done}</b> von ${all} Takten ist jedes gedruckte Zeichen verstanden${done < all ? tr('; die übrigen stehen in der Prüfliste') : ''}.${bows ? ` ${bows === 1 ? tr('In 1 Takt ließ sich nicht jeder Bogen zuordnen.') : tr`In ${bows} Takten ließ sich nicht jeder Bogen zuordnen.`}` : ''}`];
 }
 
 function rhythmLine() {
@@ -1347,8 +1366,8 @@ function takeChords() {
 }
 
 /** Tempowörter, spätere Metronomangaben, Fermaten, Arpeggios und Lautstärke aus der PDF ergänzen. MusicXML, die Leggio nicht selbst gelesen hat, ändert Leggio nicht ungefragt. */
-function takeTempoSigns() {
-  if (!S.xmlText || S.busy || !ownReading()) return;
+function takeTempoSigns({ busy = S.busy } = {}) {
+  if (!S.xmlText || busy || !ownReading()) return;
   try {
     // Alle Kennungen zählen Noten, und davon kommt keine dazu: Die drei Läufe stören einander nicht
     let xml = S.xmlText;
@@ -1432,6 +1451,7 @@ function rebuildIssues() {
     if (!m.level || !pm?.page) return;
     m.hints.forEach((h, k) => {
       if (S.print && h.code !== 'tie') return;
+      if (S.readDiff[mi]?.same) return; // Zeichen für Zeichen wie gedruckt, auch die Bögen
       const o = h.noteId ? pm.notes.find((n) => n.id === h.noteId) : null;
       const sug = o && h.printed !== null ? { step: o.note.step, octave: o.note.octave, alter: h.printed } : null;
       list.push(makeIssue({
@@ -1463,6 +1483,7 @@ function rebuildIssues() {
       list.push(makeIssue({ key: `rh:${r.measureIndex}:${r.code}`, source: 'regel', kind: r.kind, severity: r.severity, measureIndex: r.measureIndex, number: r.number, page: pageOf(r.measureIndex), title: r.title, description: r.description }));
     }
   }
+  if (S.print) addCoverIssues(list);
   // Verdächtig, aber keine Prüfung nennt eine Stelle: der Takt soll trotzdem in der Liste stehen
   const named = new Set(list.map((i) => i.measureIndex));
   S.suspicion.forEach((m, mi) => {
@@ -1524,6 +1545,36 @@ function addPrintIssues(list) {
   for (const d of P.noNote) add(`head:${d.staff}:${Math.round(d.x)}:${Math.round(d.y)}`, d, { kind: tr('Note fehlt'), title: title(d), description: d.small ? tr('In der PDF steht hier ein kleiner Kopf (Vorschlag), der in der Partitur fehlt.') : tr('In der PDF steht hier ein Kopf, der in der Partitur fehlt.') });
 }
 
+const MARKS = marked({ head: 'Notenkopf', rest: 'Pause', flag: 'Fähnchen', beam: 'Balken', dot: 'Punkt', accidental: 'Vorzeichen', digit: 'Ziffer', ottava: '8va', time: 'Taktart', barrepeat: 'Wiederholungszeichen', cross: 'Kreuz', slash: 'Rhythmusstrich', stem: 'Hals ohne Kopf', ledger: 'Hilfslinie ohne Kopf', unknown: 'unbekanntes Zeichen' });
+const REASONS = marked({ stemless: 'Köpfe ohne Hals: Ihr Rhythmus steht nicht im Druck.', onsets: 'Die gedruckten Notenwerte füllen den Takt nicht genau.', tuplet: 'Eine Zahl über den Noten passt zu keiner Gruppe.', repeat: 'Das Wiederholungszeichen verweist auf einen Takt, der selbst nicht sicher gelesen ist.' });
+
+/**
+ * Takte, die der Druck nicht vollständig hergibt oder in denen ein Zeichen übrig bleibt. Ohne diesen Eintrag sähen sie
+ * aus wie geprüft. Wer den Takt schon selbst gesetzt oder bestätigt hat, wird nicht noch einmal gefragt.
+ */
+function addCoverIssues(list) {
+  const named = new Set(list.map((i) => i.measureIndex));
+  const add = (key, mi, o) => list.push(makeIssue({ key, source: 'pdf', kind: tr('Unvollständig'), severity: 'medium', measureIndex: mi, number: S.extracted.measures[mi].number, page: S.assignment.boxes[mi]?.page ?? null, ...o }));
+  S.placed.forEach((pm, mi) => {
+    if (!pm.box || covered(mi) || decided(mi)) return;
+    const left = S.cover[mi] || [], number = S.extracted.measures[mi].number;
+    if (!left.length && named.has(mi)) return;
+    const count = new Map();
+    for (const g of left) count.set(g.type, (count.get(g.type) || 0) + 1);
+    const what = [...count].map(([type, n]) => (n > 1 ? `${n} × ${tr(MARKS[type])}` : tr(MARKS[type]))).join(', ');
+    const why = [...new Set(S.reads[mi]?.problems || [])].map((p) => REASONS[p]).filter(Boolean).map((t) => tr(t));
+    add(`open:${mi}`, mi, {
+      severity: left.some((g) => g.type === 'unknown' || g.type === 'head') ? 'high' : 'medium', x: left[0]?.x, y: left[0]?.y,
+      title: tr`Takt ${number}: nicht vollständig aus der PDF gelesen`,
+      description: [what && tr`Gedruckt, aber nicht verstanden: ${what}.`, ...why, tr('Bitte mit dem Druck vergleichen.')].filter(Boolean).join(' '),
+    });
+  });
+  for (const g of countGaps(S.pages.map((p, i) => ({ analysis: S.adjPages[i], texts: p.texts })), S.placed)) {
+    add(`count:${g.measureIndex}`, g.measureIndex, { severity: 'high', kind: tr('Taktzählung'), title: tr`Takt ${S.extracted.measures[g.measureIndex].number}: Im Druck steht hier Takt ${g.printed}`,
+      description: g.off > 0 ? tr('Seit der letzten Zeile zählt die Partitur Takte zu viel.') : tr('Seit der letzten Zeile fehlen in der Partitur Takte.') });
+  }
+}
+
 /** Takt nach einer Änderung gegen die PDF halten: { wrong, extra, missing, confirmed } oder null. */
 function printOfMeasure(extracted, pm, mi) {
   if (!S.print || !pm?.box) return null;
@@ -1554,6 +1605,8 @@ function acceptPrint() {
 function correctByItself() {
   if (S.autoOff || !READ.includes(S.source)) return 0;
   const count = applyPrintFixes({ auto: true });
+  // Sitzen die Takte, stehen auch Lautstärke und Tempowörter fest: Erfundenes soll nicht erst beim Übernehmen verschwinden
+  if (S.print) takeTempoSigns({ busy: false });
   if (!count) return 0;
   saveSoon({ beside: false }); // die Datei im Noten-Ordner ändert erst, was man selbst tut
   toast(count === 1 ? tr('Leggio hat 1 Takt nach der PDF berichtigt. Strg+Z nimmt es zurück.') : tr`Leggio hat ${count} Takte nach der PDF berichtigt. Strg+Z nimmt alles zurück.`, { ms: 7000 });
@@ -1581,17 +1634,45 @@ function applyHeads(how, auto) {
   return h.measures;
 }
 
+/**
+ * Jedem gedruckten Takt genau einen Takt der Partitur geben (printmeasures.js). Übersehene Taktstriche und verschluckte
+ * Takte verschieben sonst alles dahinter. Was schon geprüft oder bezahlt ist, zieht mit um. Liefert die Zahl der Eingriffe.
+ */
+function alignToPrint(auto) {
+  try {
+    const match = matchMeasures(S.extracted, S.adjPages, S.pages.map((p) => p.glyphs));
+    if (!match) return 0;
+    const gone = new Set(match.steps.filter((s) => s.op === 'drop' || s.op === 'join').map((s) => s.from));
+    if ([...gone].some((mi) => S.reviewed.has(mi) || byHand(mi))) return 0; // daran hat jemand gearbeitet
+    const xml = alignMeasures(S.xmlText, match.steps), now = extractNotes(xml);
+    const boxOf = (b) => b && [b.page, b.system, Math.round(b.x0), Math.round(b.x1)].join();
+    const paid = [...S.proposals].filter(([mi, p]) => !p.applied && S.extracted.measures[mi] && measurePrint(mi) === p.print).map(([mi]) => [match.map[mi], boxOf(S.assignment.boxes[mi])]);
+    pushUndo();
+    if (auto) S.undo.at(-1).auto = true;
+    Object.assign(S, moveReview(S, match.map));
+    S.xmlText = xml; S.extracted = now;
+    evalCache.clear(); readCache.clear();
+    recompute();
+    // Vorschläge gelten weiter, wenn sie denselben Ausschnitt des Blatts gesehen haben
+    for (const [mi, box] of paid) if (S.proposals.has(mi) && boxOf(S.assignment.boxes[mi]) === box) S.proposals.set(mi, { ...S.proposals.get(mi), print: measurePrint(mi) });
+    return match.steps.filter((s) => s.op !== 'keep').length;
+  } catch (e) { console.warn('Takte nach der PDF ausrichten:', e); return 0; }
+}
+
 /** Eindeutige Abweichungen von der PDF eintragen, als ein Schritt zum Zurücknehmen. Liefert die Zahl der Takte. */
 function applyPrintFixes({ auto = false } = {}) {
   const how = auto ? 'von selbst' : 'gesammelt';
+  const undoAt = S.undo.length, moved = alignToPrint(auto);
   // Erst Taktart, Tonart und Schlüssel: Sind sie falsch, passt kaum eine Note zum Druck
   const heads = applyHeads(how, auto);
   const fixes = printFixes(), reads = readFixes();
-  if (!(fixes.length || reads.length)) return heads.length;
+  // Ein Schritt zum Zurücknehmen, auch wenn vorher schon Takte oder Zeilenköpfe berichtigt sind
+  if (moved && S.undo.length > undoAt + 1) S.undo.length = undoAt + 1;
+  if (!(fixes.length || reads.length)) return heads.length + moved;
   const old = S.extracted, whole = new Set(reads), measures = [...new Set(fixes.map((d) => d.measureIndex))].filter((mi) => !whole.has(mi));
   let count = 0;
   const open = [...S.proposals].filter(([mi, p]) => !p.applied && !S.readDiff[mi] && old.measures[mi] && measurePrint(mi) === p.print).map(([mi]) => mi);
-  if (!heads.length) pushUndo(); // sonst gehört beides zu einem Schritt
+  if (!heads.length && !moved) pushUndo(); // sonst gehört beides zu einem Schritt
   if (auto) S.undo.at(-1).auto = true;
   try {
     let xml = fixes.length ? applyPrint(S.xmlText, old, S.print, fixes) : S.xmlText;
@@ -1599,7 +1680,7 @@ function applyPrintFixes({ auto = false } = {}) {
     const written = reads.length ? applyPrintReadings(xml, S.reads, free, S.placed) : { xml, changed: new Map() };
     xml = written.xml;
     const now = extractNotes(xml);
-    count = new Set([...heads, ...measures, ...reads, ...written.changed.keys()]).size;
+    count = Math.min(now.measures.length, moved + new Set([...heads, ...measures, ...reads, ...written.changed.keys()]).size);
     for (const mi of new Set([...reads, ...written.changed.keys()])) {
       // gegenüber dem Stand vor dem Knopf; was erst durch die Nachbarn auffiel, steht nur in written
       const { lines, diff, before } = S.readDiff[mi].same ? written.changed.get(mi) : S.readDiff[mi];
@@ -1647,7 +1728,7 @@ function renderIssues() {
   $('#cntAll').textContent = S.issues.length;
   const shown = S.filter === 'open' ? open : S.issues;
   $('#issuesEmpty').hidden = shown.length > 0;
-  $('#issuesEmpty').textContent = !S.extracted ? tr('Noch nichts zu prüfen.') : S.issues.length ? tr('Alles erledigt.') : tr('Keine Auffälligkeiten. Trotzdem stichprobenartig mit „Blinken“ vergleichen – Pixel- und Taktlängen-Prüfung sehen z. B. keine vertauschten Notenwerte, die sich im Takt ausgleichen.');
+  $('#issuesEmpty').textContent = !S.extracted ? tr('Noch nichts zu prüfen.') : S.issues.length ? tr('Alles erledigt.') : S.print && S.extracted.measures.every((_, mi) => covered(mi)) ? tr('Jedes gedruckte Zeichen ist in den Noten wiedergefunden.') : tr('Keine Auffälligkeiten. Trotzdem stichprobenartig mit „Blinken“ vergleichen – Pixel- und Taktlängen-Prüfung sehen z. B. keine vertauschten Notenwerte, die sich im Takt ausgleichen.');
   let lastPage = undefined;
   const html = [];
   for (const it of shown) {
@@ -2673,7 +2754,7 @@ function forgetMeasure(mi, ids) {
   // Noten-IDs dieses Takts gelten nicht mehr; Pixel-, Verdachts- und Regelbefunde werden neu gerechnet
   const mine = (id) => String(id || '').startsWith(`${mi}:`);
   S.edited = new Set([...[...S.edited].filter((id) => !mine(id)), ...ids]);
-  for (const k of [...S.issueState.keys()]) if (/^(px|rh|acc|head|tie|clash|sus|pdf):/.test(k) && k.split(':')[1] === String(mi)) S.issueState.delete(k);
+  for (const k of [...S.issueState.keys()]) if (/^(px|rh|acc|head|tie|clash|sus|pdf|open):/.test(k) && k.split(':')[1] === String(mi)) S.issueState.delete(k);
   for (const ci of S.claudeIssues) if (ci.measureIndex === mi && mine(ci.noteId)) { ci.noteId = null; ci.suggest = null; }
   // mit Pixel-Meldungen zusammengeführte KI-Befunde haben keinen eigenen Eintrag in der Liste
   for (const ci of S.claudeIssues) if (ci.measureIndex === mi && canPropose(ci)) S.issueState.set(ci.key, 'done');

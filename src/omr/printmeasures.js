@@ -149,3 +149,29 @@ export function alignMeasures(xmlText, steps) {
   }
   return serializeXML(root);
 }
+
+/**
+ * Alles, was zu einem Stück an Takten hängt (Korrekturen, Häkchen, Befunde, Vorschläge), auf die neue Zählung umschreiben.
+ * @param {object} state  corrections, claudeIssues (Listen), edited, reviewed, kiReviewed (Sets), issueState, proposals, fixNotes (Maps)
+ * @param {Array<number|null>} map  aus matchMeasures
+ */
+export function moveReview(state, map) {
+  const to = (mi) => map[mi] ?? null, id = (x) => { const [mi, ...rest] = String(x).split(':'), n = to(+mi); return n === null ? null : [n, ...rest].join(':'); };
+  const key = (k) => {
+    const note = /^(pdf|px|acc|8va):(?:(\d+):(?:(8va|extra):)?)?(\d+:\d+:\d+:.*|\d+:\d+:\d+)$/.exec(k);
+    if (note && note[1] !== 'pdf') return id(note[4]) && `${note[1]}:${id(note[4])}`;
+    const m = /^([a-z0-9]+):(\d+)(.*)$/s.exec(k);
+    if (!m || m[1] === 'ki' || m[1] === 'ai') return k;
+    if (to(+m[2]) === null) return null;
+    // Bei Befunden zu einer Note steht dahinter noch einmal ihr Takt
+    const inner = /^:((?:8va|extra):)?(\d+)(:\d+:\d+.*)$/s.exec(m[3]), rest = m[1] === 'pdf' && inner && inner[2] === m[2] ? `:${inner[1] || ''}${to(+m[2])}${inner[3]}` : m[3];
+    return `${m[1]}:${to(+m[2])}${rest}`;
+  };
+  const ofMap = (m, f) => new Map([...m].map(([k, v]) => [f(k), v]).filter(([k]) => k !== null));
+  const listed = (list) => list.map((c) => (Number.isInteger(c.measureIndex) ? { ...c, measureIndex: to(c.measureIndex), ...(c.noteId ? { noteId: id(c.noteId) } : {}) } : c)).filter((c, i) => c.measureIndex !== null || !Number.isInteger(list[i].measureIndex));
+  return {
+    corrections: listed(state.corrections), claudeIssues: listed(state.claudeIssues),
+    edited: new Set([...state.edited].map(id).filter(Boolean)), reviewed: new Set([...state.reviewed].map(to).filter((v) => v !== null)), kiReviewed: new Set([...state.kiReviewed].map(to).filter((v) => v !== null)),
+    issueState: ofMap(state.issueState, key), proposals: ofMap(state.proposals, to), fixNotes: ofMap(state.fixNotes, to),
+  };
+}

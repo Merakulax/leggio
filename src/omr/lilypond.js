@@ -94,12 +94,24 @@ export function lilyKind(name) {
 /** Zeichen ohne eigene Bedeutung für Leggio: Beiwerk, oder unbekannt, wenn es eine Note, Pause oder ein Vorzeichen sein kann. */
 export const lilyRest = (name) => (!name.trim() ? null : /^(noteheads|accidentals|rests|flags|clefs)\./.test(name) && !/^accidentals\.(left|right)paren|^flags\.[ud]grace/.test(name) ? { type: 'unknown', font: 'Emmentaler', code: name } : { type: 'sign', name });
 
+/** Ein Textbefehl kann mehrere Ziffern weit auseinander setzen: seine Wörter mit Abstand vom Anfang und Breite, in Tausendsteln der Schriftgröße. */
+export function textRuns(items) {
+  const runs = [];
+  let at = 0, run = null;
+  for (const it of items) {
+    if (typeof it === 'number') { if (Math.abs(it) > 400) run = null; at -= it; continue; }
+    if (!it) continue;
+    if (!run) runs.push(run = { text: '', from: at, to: at });
+    run.text += it.unicode || ''; at += it.width || 0; run.to = at;
+  }
+  return runs;
+}
+
 /** Kursiver Text, der bei LilyPond Notenzeichen ist: Ziffern der N-tolen und Oktavzeichen. */
 export function lilyText(fontName, text) {
-  if (!/ital|obli/i.test(fontName)) return null;
   const t = text.trim(), ottava = /^(8|15)\s*(va|vb|ma|mb)\.?$/.exec(t);
   if (ottava) return { type: 'ottava', value: (ottava[1] === '8' ? 1 : 2) * (ottava[2][1] === 'b' ? -1 : 1), text: true };
-  return /^\d{1,2}$/.test(t) ? { type: 'digit', value: Number(t), text: true } : null;
+  return /ita|obli/i.test(fontName) && /^\d{1,2}$/.test(t) ? { type: 'digit', value: Number(t), text: true } : null;
 }
 
 const median = (v) => [...v].sort((a, b) => a - b)[v.length >> 1];
@@ -120,6 +132,10 @@ export function lilyMarks(marks) {
       const w = g.x1 - g.x;
       if (w < 0.3 * s && g.h > 2 * w) { const x = (g.x + g.x1) / 2; m = { type: 'line', x, x1: x, y: g.y - g.h / 2, y1: g.y + g.h / 2, dashed: false, stroke: w + (g.stroke || 0) }; } else if (g.h < 0.28 * s && w > 2 * g.h) m = { type: 'line', x: g.x, y: g.y, x1: g.x1, y1: g.y1, dashed: false, stroke: g.h + (g.stroke || 0) };
     }
+    // Zwei Stimmen auf demselben Ton setzen Vorzeichen und Fähnchen doppelt an dieselbe Stelle
+    if ((g.type === 'accidental' || g.type === 'flag') && out.some((o) => o.type === g.type && o.value === g.value && o.alter === g.alter && Math.abs(o.x - g.x) < 0.06 * s && Math.abs(o.y - g.y) < 0.06 * s)) continue;
+    // Ein kleines Vorzeichen über einem Triller gehört zur Verzierung, nicht zu einer Note
+    if (g.type === 'accidental' && g.size < 0.9 * size && marks.some((o) => o.type === 'sign' && /^scripts\./.test(o.name) && Math.abs(o.x + o.w / 2 - g.x - g.w / 2) < 0.8 * s && Math.abs(o.y - g.y) < 3 * s)) m = { ...g, type: 'sign', name: 'ornament-accidental' };
     if (m.type === 'line' || m.type === 'beam') {
       const column = Math.round(m.x / s), near = [-1, 0, 1].flatMap((d) => seen.get(column + d) || []);
       const twin = near.find((o) => ['x', 'y', 'x1', 'y1'].every((k) => Math.abs(o[k] - m[k]) < 0.06 * s));
@@ -170,7 +186,7 @@ function octaves(marks, s) {
     if (g.type === 'ottava' || eight) {
       const line = lines.filter((l) => Math.abs(l.y1 - l.y) < 0.2 * s && Math.abs(l.y - g.y) < 2.5 * s && l.x > g.x - s && l.x < g.x + 5 * s && l.x1 > l.x + 0.5 * s).sort((a, b) => b.x1 - a.x1)[0];
       // Der Haken am Ende zeigt zu den Noten: nach unten heißt eine Oktave höher
-      const hook = line && lines.find((l) => Math.abs(l.x - line.x1) < 0.3 * s && Math.abs(l.x1 - l.x) < 0.1 * s && Math.abs(l.y1 - l.y) > 0.4 * s && Math.min(Math.abs(l.y - line.y), Math.abs(l.y1 - line.y)) < 0.3 * s);
+      const hook = line && marks.find((l) => l.type === 'line' && Math.abs(l.x - line.x1) < 0.3 * s && Math.abs(l.x1 - l.x) < 0.1 * s && Math.abs(l.y1 - l.y) > 0.4 * s && Math.abs(l.y1 - l.y) < 1.6 * s && Math.min(Math.abs(l.y - line.y), Math.abs(l.y1 - line.y)) < 0.3 * s);
       const n = Math.abs(g.type === 'ottava' ? g.value : g.value === 8 ? 1 : 2);
       if (g.type === 'ottava' || line) { out.push({ ...g, type: 'ottava', value: hook ? ((hook.y + hook.y1) / 2 > line.y ? n : -n) : g.type === 'ottava' ? g.value : n }); continue; }
       const mid = g.x + g.w / 2, clef = clefs.find((c) => mid > c.x - 0.3 * s && mid < c.x + c.w + 0.3 * s && Math.abs(c.y - g.y) < 6 * s);

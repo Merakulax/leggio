@@ -6,7 +6,7 @@
  * Analysebilds. Scans enthalten nur ein Bild und ergeben eine leere Liste.
  */
 
-import { glyphNames, isLilyFont, lilyKind, lilyMarks, lilyRest, lilyText } from './lilypond.js';
+import { glyphNames, isLilyFont, lilyKind, lilyMarks, lilyRest, lilyText, textRuns } from './lilypond.js';
 
 const SMUFL = new Map([
   [0xe0a4, 'head'], [0xe0a3, 'half'], [0xe0a2, 'whole'],
@@ -150,15 +150,17 @@ export function glyphsFromOperators(list, OPS, viewport, fontName, namesOf = () 
   const nameOf = (id) => { if (!names.has(id)) names.set(id, fontName(id)); return names.get(id); };
   const move = (x, y) => { line = mul(line, [1, 0, 0, 1, x, y]); tm = line; };
   let isLily = false; // die Seite enthält Notenzeichen von LilyPond
-  const place = (mark, w) => {
-    const m = mul(ctm, mul(tm, [g.scale, 0, 0, 1, 0, g.rise])), right = m[0] * w + m[4];
+  const place = (mark, w, dx = 0) => {
+    const m = mul(ctm, mul(tm, [g.scale, 0, 0, 1, dx, g.rise])), right = m[0] * w + m[4];
     out.push({ ...mark, x: Math.min(m[4], right), y: m[5], w: Math.abs(right - m[4]), size: Math.abs(g.size) * Math.hypot(m[2], m[3]), ...(mark.type === 'arpeggio' ? { y1: m[1] * w + m[5] } : {}) });
   };
   const show = (items) => {
     const lily = g.names; // Zeichennamen, wenn eine Schrift von LilyPond gilt
     // „8va“ und N-tolen von LilyPond sind gewöhnlicher Text; ob die Seite von LilyPond ist, zeigt sich erst am Ende
-    const word = g.visible && !lily ? lilyText(g.font, (items || []).map((it) => it?.unicode || '').join('')) : null;
-    if (word) place(word, (items.reduce((a, it) => a + (typeof it === 'number' ? -it : it?.width || 0), 0) / 1000) * g.size);
+    for (const run of g.visible && !lily ? textRuns(items || []) : []) {
+      const word = lilyText(g.font, run.text), per = g.size / 1000;
+      if (word) place(word, (run.to - run.from) * per, run.from * per * g.scale);
+    }
     for (const it of items || []) {
       if (typeof it === 'number') { tm = mul(tm, [1, 0, 0, 1, (-it / 1000) * g.size * g.scale, 0]); continue; }
       if (!it) continue;

@@ -110,7 +110,7 @@ export function slashLayer(marks, pm, s) {
   for (const i of items) {
     const flag = i.stem && marks.find((g) => g.type === 'flag' && Math.abs(g.x - i.stem.x) < 0.5 * s && g.y > top(i.stem) - 1.5 * s && g.y < bottom(i.stem) + 1.5 * s);
     const mine = i.stem ? own.filter((b) => onBeam(b, i.stem.x, s)) : [];
-    const dots = marks.filter((g) => g.type === 'dot' && g.x > i.g.x + i.g.w - 0.4 * s && g.x < i.g.x + i.g.w + 1.4 * s && Math.abs(g.y - i.y) < 1.1 * s && !heads.some((h) => g.x > h.x && g.x < h.x + 2.5 * s && Math.abs(h.y - g.y) < 0.6 * s));
+    const dots = marks.filter((g) => g.type === 'dot' && g.x > i.g.x + i.g.w - 0.4 * s && g.x < i.g.x + i.g.w + 1.4 * s && (Math.abs(g.y - i.y) < 1.1 * s || Math.abs(g.y - i.g.y) < 0.6 * s) && !heads.some((h) => g.x > h.x && g.x < h.x + 2.5 * s && Math.abs(h.y - g.y) < 0.6 * s));
     for (const g of [i.g, i.stem, flag, ...mine, ...dots]) if (g) i.staff < 0 && apart.add(g);
     if (i.staff >= 0) beats.push({ x: i.x, y: i.y, staff: i.staff, stem: !!i.stem, dots: Math.min(2, dots.length), duration: ['quarter', 'eighth', '16th', '32nd', '64th'][mine.length || flag?.value || 0], marks: [i.g, i.stem, flag, ...mine, ...dots].filter(Boolean) });
   }

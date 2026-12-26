@@ -62,12 +62,13 @@ function chordsOf(marks, pm, s, headSize, headWidth) {
   const x0 = pm.box.x0 - 0.3 * s, x1 = pm.box.x1 - 0.3 * s;
   const mid = (g) => g.x + g.w / 2, inBox = (x) => x > x0 && x < x1;
   const problems = [];
-  const heads = marks.filter((g) => g.type === 'head' && inBox(mid(g))).map((g) => ({ x: g.x + (headWidth * s * g.size) / headSize / 2, left: g.x, right: g.x + (headWidth * s * g.size) / headSize, y: g.y, shape: g.shape, small: g.size < 0.8 * headSize }));
+  const heads = marks.filter((g) => g.type === 'head' && inBox(mid(g))).map((g) => ({ x: g.x + (headWidth * s * g.size) / headSize / 2, left: g.x, right: g.x + (headWidth * s * g.size) / headSize, y: g.y, shape: g.shape, small: g.size < 0.8 * headSize, g }));
   const barline = (l) => pm.staves.some((st) => Math.min(l.y, l.y1) < st.top + 0.1 * s && Math.max(l.y, l.y1) > st.bottom - 0.1 * s) && (Math.abs(l.x - pm.box.x0) < 0.4 * s || Math.abs(l.x - pm.box.x1) < 0.4 * s);
   const stems = marks.filter((g) => g.type === 'line' && Math.abs(g.x - g.x1) < 0.05 * s && Math.abs(g.y - g.y1) > 1.2 * s && inBox(g.x) && !barline(g))
-    .map((g) => ({ x: g.x, top: Math.min(g.y, g.y1), bottom: Math.max(g.y, g.y1), heads: [] }));
+    .map((g) => ({ x: g.x, top: Math.min(g.y, g.y1), bottom: Math.max(g.y, g.y1), heads: [], g }));
   const beams = marks.filter((g) => g.type === 'beam' && g.x1 > x0 && g.x < pm.box.x1 + 0.5 * s && g.h < 1.2 * s);
-  const thick = median(beams.length ? beams.map((b) => b.h) : [0]);
+  // Balken gewöhnlicher Noten; auch wenn der Takt mehr dünne Balken von Vorschlägen hat
+  const heights = beams.map((b) => b.h), thick = median(beams.length ? heights.filter((h) => h > 0.85 * Math.max(...heights)) : [0]);
   const beamY = (b, x) => b.y + ((b.y1 - b.y) * (x - b.x)) / (b.x1 - b.x || 1);
 
   // Kopf ↔ Hals: Hals nach oben sitzt rechts am Kopf, nach unten links; im engen Akkord auch auf der falschen Seite
@@ -89,6 +90,10 @@ function chordsOf(marks, pm, s, headSize, headWidth) {
     const on = chords.filter((c) => c.heads.includes(h));
     if (on.length < 2) continue;
     const right = on.filter((c) => (c.up ? Math.abs(c.stem.x - h.right) : Math.abs(c.stem.x - h.left)) < 0.3 * s);
+    // Zwei Hälse in derselben Richtung übereinander: Reicht einer kaum über den Kopf hinaus, ist es der Hals der Note davor und geht nur vorbei
+    const past = (c) => (c.up ? h.y - c.stem.top : c.stem.bottom - h.y), passing = on.filter((c) => c.heads.length > 1 && past(c) < 2 * s && on.some((o) => o !== c && o.up === c.up && Math.abs(o.stem.x - c.stem.x) < 0.2 * s && past(o) > 2.4 * s));
+    for (const c of passing) c.heads.splice(c.heads.indexOf(h), 1);
+    if (passing.length) continue;
     if (right.length === 1 || right.length === on.length) for (const c of on) { if (!right.includes(c) && c.heads.length > 1) c.heads.splice(c.heads.indexOf(h), 1); }
   }
   // Eine halbe Note hat weder Balken noch Fähnchen
@@ -125,8 +130,9 @@ function chordsOf(marks, pm, s, headSize, headWidth) {
     if (c.small && c.stem && !beams.some((b) => b.h <= 0.85 * thick && endsAt(c, b)) && beams.some((b) => b.h > 0.85 * thick && endsAt(c, b) && chords.some((o) => o.stem && !o.heads.every((h) => h.small) && o.up === c.up && endsAt(o, b)))) c.small = false;
   }
 
-  // Staccatopunkt: mittig über oder unter einem Kopf. Dem Kopf links davon verlängert er nichts
-  const staccato = (g) => heads.some((h) => Math.abs(g.x + g.w / 2 - h.x) < 0.35 * s && Math.abs(g.y - h.y) > 0.6 * s && Math.abs(g.y - h.y) < 2.5 * s);
+  // Staccatopunkt: mittig über oder unter einem Kopf oder hinter dem Ende seines Halses. Dem Kopf links davon verlängert er nichts
+  const beyondStem = (g) => chords.some((c) => c.stem && Math.min(Math.abs(g.x + g.w / 2 - c.stem.x), ...c.heads.map((h) => Math.abs(g.x + g.w / 2 - h.x))) < 0.35 * s && (c.up ? c.stem.top - g.y : g.y - c.stem.bottom) > 0.2 * s && (c.up ? c.stem.top - g.y : g.y - c.stem.bottom) < 2.5 * s);
+  const staccato = (g) => beyondStem(g) || heads.some((h) => Math.abs(g.x + g.w / 2 - h.x) < 0.35 * s && Math.abs(g.y - h.y) > 0.6 * s && Math.abs(g.y - h.y) < 2.5 * s);
   const colon = repeatDots(marks, pm, s);
   const dotted = marks.filter((g) => g.type === 'dot' && !staccato(g) && !colon.has(g));
   for (const c of chords) {
@@ -139,6 +145,7 @@ function chordsOf(marks, pm, s, headSize, headWidth) {
     c.x = c.stem ? c.stem.x + (c.up ? -width / 2 : width / 2) : Math.min(...c.heads.map((h) => h.x));
     c.beams = c.stem ? beams.filter((b) => (beams.length < 2 || !c.small || b.h < 0.85 * thick || beams.every((o) => o.h === b.h)) && c.stem.x > b.x - 0.15 * s && c.stem.x < b.x1 + 0.15 * s && beamY(b, c.stem.x) > c.stem.top - 0.7 * s && beamY(b, c.stem.x) < c.stem.bottom + 0.7 * s) : [];
     const flag = c.stem ? marks.find((g) => g.type === 'flag' && Math.abs(g.x - c.stem.x) < 0.5 * s && g.y > c.stem.top - 1.5 * s && g.y < c.stem.bottom + 1.5 * s) : null;
+    c.flag = flag;
     const level = c.beams.length || flag?.value || 0, shape = solid.length ? solid[0].shape : level ? 'head' : 'half';
     c.duration = shape === 'whole' ? 'whole' : shape === 'half' ? 'half' : ['quarter', 'eighth', '16th', '32nd', '64th'][level] || 'quarter';
     if (shape === 'half' && level) problems.push('beamed-half');
@@ -162,9 +169,16 @@ function chordsOf(marks, pm, s, headSize, headWidth) {
     if (c.dots && c.heads.every((h) => chords.some((o) => o !== c && o.stem && o.heads.includes(h) && QUARTERS[o.duration] > QUARTERS[c.duration]))) { c.sharedDots = Math.max(c.dots, c.sharedDots || 0); c.dots = 0; }
   }
   const rests = marks.filter((g) => g.type === 'rest' && inBox(mid(g))).map((g) => {
-    const dots = dotted.filter((d) => d.x > g.x + g.w - 0.2 * s && d.x < g.x + g.w + 1.5 * s && Math.abs(d.y - g.y) < 1.2 * s).length;
-    return { rest: true, x: mid(g), y: g.y, staff: staffNear(pm, g.y), duration: g.duration, dots: Math.min(2, dots), beams: [], heads: [] };
+    const dotMarks = dotted.filter((d) => d.x > g.x + g.w - 0.2 * s && d.x < g.x + g.w + 1.5 * s && Math.abs(d.y - g.y) < 1.2 * s), dots = dotMarks.length;
+    return { rest: true, x: mid(g), y: g.y, staff: staffNear(pm, g.y), duration: g.duration, dots: Math.min(2, dots), dotMarks, g, beams: [], heads: [] };
   });
+
+  // Ein Punkt, der weiter weg steht, weil dazwischen etwas anderes gedruckt ist: Auch er zählt nur, wenn der Takt damit besser aufgeht
+  for (const g of dotted) {
+    if (!inBox(mid(g)) || chords.some((c) => c.dotMarks.includes(g)) || rests.some((r) => r.dotMarks.includes(g))) continue;
+    const c = chords.filter((o) => !o.small && !o.dots && o.heads.some((h) => h.right < g.x && g.x - h.right < 5 * s && Math.abs(h.y - g.y) < 0.75 * s)).sort((a, b) => b.x - a.x)[0];
+    if (c) { c.sharedDots = 1; c.farDot = g; }
+  }
 
   // Balkengruppen: Akkorde an einem gemeinsamen Balken
   const main = chords.filter((c) => !c.small), groups = [];
@@ -177,7 +191,11 @@ function chordsOf(marks, pm, s, headSize, headWidth) {
     groups.push(merged);
   }
   for (const g of groups) { g.sort((a, b) => a.x - b.x); for (const c of g) c.group = g; }
-  return { chords, main, grace: chords.filter((c) => c.small), rests, groups, beams, heads, problems };
+  // Alles, was hier verstanden wurde; den Rest zeigt printcover.js
+  const used = new Set([...colon, ...marks.filter((g) => g.type === 'dot' && staccato(g))]);
+  for (const c of chords) for (const g of [...c.heads.map((h) => h.g), c.stem?.g, ...c.beams, c.flag, ...c.dotMarks]) if (g) used.add(g);
+  for (const r of rests) used.add(r.g), r.dotMarks.forEach((g) => used.add(g));
+  return { chords, main, grace: chords.filter((c) => c.small), rests, groups, beams, heads, problems, used };
 }
 
 /** Breite eines schwarzen Kopfs in Notenlinien-Abständen, gemessen an den Hälsen rechts; die Laufweite der Schrift ist größer. */
@@ -229,14 +247,14 @@ function findTuplets(marks, pm, m, s, compound) {
   const numbers = [];
   for (const d of digits) {
     const last = numbers[numbers.length - 1];
-    if (last && d.x - last.x1 < 0.6 * s && Math.abs(d.y - last.y) < 0.8 * s) { last.n = last.n * 10 + d.value; last.x1 = d.x + d.w; } else numbers.push({ n: d.value, x0: d.x, x1: d.x + d.w, y: d.y });
+    if (last && d.x - last.x1 < 0.6 * s && Math.abs(d.y - last.y) < 0.8 * s) { last.n = last.n * 10 + d.value; last.x1 = d.x + d.w; last.marks.push(d); } else numbers.push({ n: d.value, x0: d.x, x1: d.x + d.w, y: d.y, marks: [d] });
   }
   const lines = marks.filter((g) => g.type === 'line' && !g.dashed && Math.abs(g.x1 - g.x) > 0.8 * s && Math.abs(g.y1 - g.y) < 0.5 * Math.abs(g.x1 - g.x));
   const events = [...m.main, ...m.rests].sort((a, b) => a.x - b.x);
   const out = [], problems = [];
   const fits = (run, n) => { const q = run.reduce((a, e) => a + printed(e), 0) / n; return NAMES.some((k) => eq(QUARTERS[k], q)); };
   for (const num of numbers) {
-    if (num.n < (compound ? 2 : 3) || num.n > 32) continue; // etwa das Tempo „♩ = 130“
+    if (num.n < (compound ? 2 : 3) || num.n > 32) { num.marks.forEach((g) => m.used.add(g)); continue; } // etwa das Tempo „♩ = 130“
     const x = (num.x0 + num.x1) / 2, y = num.y - 0.5 * s;
     const left = lines.filter((l) => l.x1 < num.x0 + 0.3 * s && num.x0 - l.x1 < 1.6 * s && Math.abs(l.y1 - y) < 1.3 * s).sort((a, b) => b.x1 - a.x1)[0];
     const right = lines.filter((l) => l.x > num.x1 - 0.3 * s && l.x - num.x1 < 1.6 * s && Math.abs(l.y - y) < 1.3 * s).sort((a, b) => a.x - b.x)[0];
@@ -267,6 +285,7 @@ function findTuplets(marks, pm, m, s, compound) {
       if (best > 3.5) run = null;
     }
     if (!run) { problems.push('tuplet'); continue; }
+    num.marks.forEach((g) => m.used.add(g));
     if (num.n === 2) { for (const e of run) e.dots++; continue; } // Duole: zwei in der Zeit von drei, jede dauert wie punktiert
     const t = { n: num.n, events: run };
     for (const e of run) e.tuplet = t;
@@ -363,7 +382,7 @@ function voicesOf(events, tuplets, end) {
 
 /**
  * @param {ReturnType<import('./notes.js').extractNotes>} extracted  für Taktart, Tonart und Schlüssel am Anfang
- * @returns {Array<null|{reading:object|null, cost:number, problems:string[], heads:number, slurs:Array|null}>} slurs: Bindebögen, die in diesem Takt anfangen, [{a, b}] mit {mi, staff, onset, step, octave, grace}; null: nicht sicher; problems: Kennungen wie 'onsets' (Zählzeiten gehen nicht auf); je Takt; null = kein Kasten oder keine Zeichen
+ * @returns {Array<null|{reading:object|null, cost:number, problems:string[], heads:number, used:Set (verstandene Zeichen), slurs:Array|null}>} slurs: Bindebögen, die in diesem Takt anfangen, [{a, b}] mit {mi, staff, onset, step, octave, grace}; null: nicht sicher; problems: Kennungen wie 'onsets' (Zählzeiten gehen nicht auf); je Takt; null = kein Kasten oder keine Zeichen
  */
 export function readPrint(extracted, pages, placed, glyphs) {
   const all = glyphs.flatMap((g) => g || []).filter((g) => g.type === 'head');
@@ -374,6 +393,7 @@ export function readPrint(extracted, pages, placed, glyphs) {
   const headWidth = headWidthOf(sorted, pages);
   const clefs = pages.map((p, i) => p.systems.map((sys, k) => clefsOf(p, sys, sorted[i][k])));
   const notes = []; // alle gelesenen Noten in Reihenfolge, für Haltebögen
+  const beside = new Set(); // Zeichen der Begleitung
   const drafts = new Map(), repeats = barRepeats(placed, sorted);
 
   for (const at of placed) {
@@ -382,6 +402,7 @@ export function readPrint(extracted, pages, placed, glyphs) {
     const pm = { ...at, staves: at.staves.map((st) => exactStaff(st, sorted[pi][at.system], sys.spacing)) };
     const s = pm.staves[0].spacing, total = (m.timeSig[0] * 4) / m.timeSig[1];
     const slashes = slashLayer(sorted[pi][at.system], pm, s), beat = new Set(slashes.beats.flatMap((b) => b.marks));
+    for (const g of [...slashes.apart, ...beat]) beside.add(g);
     const marks = sorted[pi][at.system].filter((g) => !slashes.apart.has(g) && !(beat.has(g) && g.type !== 'line'));
     const c = chordsOf(marks, pm, s, headSize, headWidth), problems = [...c.problems];
     for (const k of c.chords) setStaves(pm, k, marks, s);
@@ -409,7 +430,7 @@ export function readPrint(extracted, pages, placed, glyphs) {
       const was = sharing.map((k) => k.dots);
       for (const k of sharing) k.dots = k.sharedDots;
       const other = attempt(events);
-      if (fits(other) && (!fits(sol) || other.cost < sol.cost)) sol = other; else { sharing.forEach((k, i) => { k.dots = was[i]; }); sol = attempt(events); }
+      if (fits(other) && (!fits(sol) || other.cost < sol.cost)) { sol = other; for (const k of sharing) if (k.farDot) c.used.add(k.farDot); } else { sharing.forEach((k, i) => { k.dots = was[i]; }); sol = attempt(events); }
     }
     if (!fits(sol) && beats.length) { const other = attempt(notesAndRests); if (fits(other)) { events = notesAndRests; sol = other; } }
     // Triolen ohne gedruckte 3: nur, wenn der Takt anders nicht aufgeht
@@ -440,7 +461,7 @@ export function readPrint(extracted, pages, placed, glyphs) {
       }
       if (best?.runs) { mark(best.runs, true); sol = attempt(events); } else if (!best && known) sol = attempt(events);
     }
-    if (!sol) { out[pm.measureIndex] = { reading: null, cost: Infinity, problems: [...problems, 'onsets'], heads: c.heads.length }; continue; }
+    if (!sol) { out[pm.measureIndex] = { reading: null, cost: Infinity, problems: [...problems, 'onsets'], heads: c.heads.length, used: new Set([...c.used, ...beat, ...slashes.apart]), slurs: null }; continue; }
     for (const e of events) e.t = sol.onsets.get(e);
     for (const x of t.tuplets) { x.t0 = x.events[0].t; const l = x.events[x.events.length - 1]; x.t1 = l.t + l.q; }
 
@@ -449,7 +470,7 @@ export function readPrint(extracted, pages, placed, glyphs) {
     const ottavas = marks.filter((g) => g.type === 'ottava').map((g) => {
       const line = marks.filter((l) => l.type === 'line' && l.dashed && Math.abs(l.y1 - l.y) < 0.2 * s && Math.abs(l.y - g.y) < 2.5 * s && l.x > g.x - s && l.x - g.x < 5 * s).sort((a, b) => b.x1 - a.x1)[0];
       const above = pm.staves.findIndex((st) => g.y < st.top);
-      return { x0: g.x - 0.5 * s, x1: line ? line.x1 + 0.5 * s : g.x + 2 * s, staff: above < 0 ? pm.staves.length - 1 : above, value: g.value };
+      return { x0: g.x - 0.5 * s, x1: line ? line.x1 + 0.5 * s : g.x + 2 * s, staff: above < 0 ? pm.staves.length - 1 : above, value: g.value, g };
     });
     const inForce = new Map();
     const pitchOf = (h) => {
@@ -459,20 +480,23 @@ export function readPrint(extracted, pages, placed, glyphs) {
       const sign = signs.filter((g) => g.x < h.x && !(list.length && list[list.length - 1].x > g.x) && Math.abs(g.y - h.y) < 0.35 * s && !c.heads.some((o) => o !== h && Math.abs(o.y - h.y) < 0.2 * s && o.x > g.x && o.x < h.x - 0.5 * s)).sort((a, b) => b.x - a.x)[0];
       const key = `${h.staff}|${p.step}${p.octave}`;
       h.key = key; h.step = p.step; h.octave = p.octave + (ott ? ott.value : 0); h.shift = ott ? ott.value : 0; h.signed = !!sign;
-      if (sign) inForce.set(key, sign.alter);
+      if (sign) { inForce.set(key, sign.alter); c.used.add(sign); }
       h.alter = inForce.get(key) ?? keyAlter(m.keyFifths || 0, p.step);
       h.carried = inForce.has(key);
     };
     [...c.heads].sort((a, b) => a.x - b.x).forEach(pitchOf);
     if (!clefs[pi][pm.system].every((l) => l.length)) problems.push('clef');
 
+    for (const o of ottavas) if (c.heads.some((h) => h.staff === o.staff && h.x > o.x0 && h.x < o.x1)) c.used.add(o.g);
+    for (const g of [...beat, ...slashes.apart]) c.used.add(g);
     drafts.set(pm.measureIndex, { pm, c, t, sol, full, events, total, problems, s, sys });
     for (const e of c.main) for (const h of e.heads) { h.chord = e; h.mi = pm.measureIndex; notes.push(h); }
   }
 
   // Ganz ohne lesbare Bögen (manche Programme zeichnen sie als unbekannte Form) bleiben die Haltebögen der Partitur
   const drawn = sorted.some((systems) => systems.some((marks) => marks.some((g) => g.type === 'curve' && Math.abs(g.y1 - g.y) < g.x1 - g.x)));
-  const slurs = slursFrom(drafts, sorted, ties(drafts, sorted));
+  const bows = sorted.map((systems) => systems.map((marks) => marks.filter((g) => !beside.has(g))));
+  const slurs = slursFrom(drafts, bows, ties(drafts, bows));
   const tieOf = (h, t, mi) => {
     const o = drawn ? null : extracted.measures[mi].notes.find((x) => !x.rest && !x.grace && x.staff === h.staff && x.step === h.step && x.octave === h.octave && eq(x.onset, t));
     const [out, into] = drawn ? [h.tieOut, h.tieIn] : [o?.tieStart, o?.tieStop || o?.tieFrom];
@@ -503,7 +527,7 @@ export function readPrint(extracted, pages, placed, glyphs) {
     const written = staves.reduce((a, x) => a + x.voices.reduce((b, v) => b + (v || []).filter((n) => n.pitch !== 'rest').length, 0), 0);
     const want = new Set(c.chords.flatMap((k) => k.heads)).size;
     if (written < want) problems.push('heads');
-    out[mi] = { reading: problems.includes('gap') ? null : { staves }, cost: sol.cost, problems, slurs: slurs.get(mi) || null, heads: c.heads.length, end: sol.end, total, marks: events.filter((e) => !e.rest).flatMap((e) => e.heads.map((h) => ({ staff: h.staff, onset: e.t, step: h.step, octave: h.octave, shift: h.shift, x: h.x, s: d.s }))),
+    out[mi] = { reading: problems.includes('gap') ? null : { staves }, cost: sol.cost, problems, used: c.used, slurs: slurs.get(mi) || null, heads: c.heads.length, end: sol.end, total, marks: events.filter((e) => !e.rest).flatMap((e) => e.heads.map((h) => ({ staff: h.staff, onset: e.t, step: h.step, octave: h.octave, shift: h.shift, x: h.x, s: d.s }))),
       graces: c.grace.flatMap((g) => g.heads.map((h) => ({ staff: h.staff, step: h.step, octave: h.octave, shift: h.shift, x: h.x, s: d.s }))).sort((a, b) => a.x - b.x),
       rests: events.filter((e) => e.rest).map((e) => ({ staff: e.staff, onset: e.t, x: e.x, s: d.s })) };
   }
@@ -561,8 +585,9 @@ function ties(drafts, sorted) {
     const next = drafts.get(mi + 1), same = next && next.pm.page === pm.page && next.pm.system === pm.system;
     const left = headsOf(mi), pool = same ? [...left, ...headsOf(mi + 1)] : left;
     const flat = marks.filter((k) => k.type === 'curve' && !seen.has(k) && Math.abs(k.y1 - k.y) < 0.6 * s).sort((a, b) => a.x - b.x || a.y - b.y);
-    // Stehen im Akkord Köpfe versetzt (Sekunden), beginnen und enden alle seine Bögen neben dem äußersten Kopf
-    const right = (o) => Math.max(...o.c.heads.map((h) => (h.staff === o.h.staff ? h.right : -Infinity))), leftEdge = (o) => Math.min(...o.c.heads.map((h) => (h.staff === o.h.staff ? h.left : Infinity)));
+    // Stehen Köpfe eines Anschlags versetzt (Sekunden, zwei Stimmen), beginnen und enden alle seine Bögen neben dem äußersten Kopf
+    const beside = (o) => pool.filter((p) => p.h.mi === o.h.mi && p.h.staff === o.h.staff && Math.abs(p.c.t - o.c.t) < EPS && Math.abs(p.h.x - o.h.x) < 2.2 * s).map((p) => p.h);
+    const right = (o) => Math.max(...beside(o).map((h) => h.right)), leftEdge = (o) => Math.min(...beside(o).map((h) => h.left));
     const from = (k) => (o) => Math.abs(k.y - o.h.y) < 1.4 * s && k.x > o.h.x - 0.6 * s && k.x < right(o) + 1.6 * s;
     const to = (k) => (o) => Math.abs(k.y1 - o.h.y) < 1.4 * s && k.x1 < o.h.x + 0.6 * s && k.x1 > leftEdge(o) - 1.6 * s;
     /** Mögliche Notenpaare für einen Bogen mit ihren Kosten. */

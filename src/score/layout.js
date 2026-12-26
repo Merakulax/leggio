@@ -26,7 +26,7 @@ import { tr } from '../i18n.js';
 
 export const LAYOUT_VERSION = 1;
 /** Erhöhen, wenn sich die Taktstrich-Suche ändert: Ältere Layouts sucht die Spielansicht dann einmal neu. */
-export const BARS_VERSION = 1;
+export const BARS_VERSION = 2;
 export const SPOTS_VERSION = 1;
 
 const r5 = (v) => Math.round(v * 1e5) / 1e5;

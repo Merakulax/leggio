@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { classifyGlyph, glyphsFromOperators } from '../src/omr/pdfglyphs.js';
+import { classifyGlyph, glyphsFromOperators, nameGlyph } from '../src/omr/pdfglyphs.js';
 import { applyPrint, comparePrint } from '../src/omr/printcheck.js';
 import { extractNotes } from '../src/omr/notes.js';
 import { pitchToY } from '../src/omr/staffdetect.js';
@@ -11,6 +11,14 @@ test('Notenzeichen: Sonata-Belegung nur in Notenschriften, SMuFL überall', () =
   assert.equal(classifyGlyph('TimesNewRoman', 0x62), null);
   assert.equal(classifyGlyph('OpusTextStd', 0x62), null);
   assert.deepEqual(classifyGlyph('Leland', 0xe052), { type: 'clef', sign: 'G', line: 2, octaveChange: -1 });
+});
+
+test('Kleine Köpfe der zweiten Stimme und Wiederholungszeichen sind bekannt; Unbekanntes einer Notenschrift geht nicht still verloren', () => {
+  assert.deepEqual([0x65, 0x45, 0x25].map((c) => classifyGlyph('ABCDEF+RepriseSpecialStd', c)?.shape), ['head', 'half', 'whole']);
+  assert.deepEqual(classifyGlyph('OpusStd', 0x2018), { type: 'barrepeat', value: 1 });
+  assert.equal(nameGlyph('OpusSpecialStd', 0x71).type, 'unknown');
+  assert.equal(nameGlyph('TimesNewRoman', 0x71), null, 'Text ist kein Notenzeichen');
+  assert.equal(nameGlyph('Bravura', 0xe0f5).type, 'unknown', 'ein Kopf, den Leggio nicht kennt');
 });
 
 test('Zeichenbefehle: Lage aus Transformation, Textmatrix und Vorschub', () => {
