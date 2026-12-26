@@ -109,11 +109,11 @@ export async function fillHashes(files) {
   } catch { return files; }
 }
 
-const EXT = { pdf: /\.pdf$/i, midi: /\.midi?$/i, mxl: /\.mxl$/i, xml: /\.(musicxml|xml)$/i };
+const EXT = { pdf: /\.pdf$/i, midi: /\.midi?$/i, mxl: /\.mxl$/i, capx: /\.capx$/i, xml: /\.(musicxml|xml)$/i };
 /**
  * Dateien in den Noten-Ordner legen. Eine PDF und eine Notendatei gehören zusammen, wenn sie gleich heißen oder allein
  * kommen. Liegt genau diese Datei schon dort, wird sie genommen, statt sie zu verdoppeln.
- * @param {{kind:string, name:string, bytes:Uint8Array}[]} items  kind: pdf | xml | mxl | midi
+ * @param {{kind:string, name:string, bytes:Uint8Array}[]} items  kind: pdf | xml | mxl | capx | midi
  * @param {object[]} files  aus fetchLibrary
  * @param {(bytes:Uint8Array) => Promise<string>} hashOf
  * @param {{save?:Function, load?:Function, hashes?:Function}} [io]  für Tests
@@ -123,7 +123,7 @@ const EXT = { pdf: /\.pdf$/i, midi: /\.midi?$/i, mxl: /\.mxl$/i, xml: /\.(musicx
 export async function storeFiles(items, files, hashOf, { save = saveNewFile, load = fetchLibraryFile, hashes = fillHashes } = {}) {
   const pdfs = items.filter((i) => i.kind === 'pdf'), rest = items.filter((i) => i.kind !== 'pdf');
   const low = (n) => stem(n).toLowerCase();
-  const full = (i) => (EXT[i.kind].test(i.name) ? i.name : `${i.name}.${{ pdf: 'pdf', midi: 'mid', mxl: 'mxl', xml: 'musicxml' }[i.kind]}`);
+  const full = (i) => (EXT[i.kind].test(i.name) ? i.name : `${i.name}.${{ pdf: 'pdf', midi: 'mid', mxl: 'mxl', capx: 'capx', xml: 'musicxml' }[i.kind]}`);
   if (pdfs.length) files = await hashes(files);
   const out = [];
   for (const pdf of pdfs) {
@@ -133,7 +133,7 @@ export async function storeFiles(items, files, hashOf, { save = saveNewFile, loa
     const path = same?.path || await save('', full(pdf), pdf.bytes);
     const piece = { path, name: stem(path.split('/').pop()), hash, known: !!same, kept: false, score: same?.score || undefined };
     if (score && piece.score) piece.kept = true;
-    else if (score) piece.score = await save(path.split('/').slice(0, -1).join('/'), `${piece.name}.${score.kind === 'mxl' ? 'mxl' : 'musicxml'}`, score.bytes);
+    else if (score) piece.score = await save(path.split('/').slice(0, -1).join('/'), `${piece.name}.${score.kind === 'xml' ? 'musicxml' : score.kind}`, score.bytes);
     out.push(piece);
   }
   for (const i of rest) {
@@ -160,7 +160,7 @@ export const stem = (name) => name.replace(/\.[^.]+$/, '');
 /** Die Demo steht als letzte im Regal und rückt wie jedes Stück nach vorn, wenn man sie öffnet. */
 const DEMOS = [
   { key: 'demo-pdf', demo: 'pdf', name: 'Kleines Menuett in G', kind: 'pdf', file: 'samples/demo-minuet.pdf' },
-  { key: 'demo-xml', demo: 'xml', name: 'Kleines Menuett in G', kind: 'score' },
+  { key: 'demo-xml', demo: 'xml', name: 'Kleines Menuett in G', kind: 'score', file: 'samples/demo-minuet.musicxml' },
 ];
 
 /**

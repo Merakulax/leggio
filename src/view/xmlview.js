@@ -16,6 +16,7 @@ const OSMD_URL = new URL('../../vendor/osmd/opensheetmusicdisplay.min.js', impor
 const UNIT = 10;     // OSMD: 1 Einheit = 10 px bei Zoom 1
 const PAD_TOP = 20;     // Rand über und unter den Noten (px)
 const PAD_BOTTOM = 36;
+const NOTE_GAP = 0.7;   // Abstand der Markierung zu den Noten (Einheiten)
 
 let osmdPromise = null;
 export function loadOsmd() {
@@ -30,6 +31,13 @@ export function loadOsmd() {
     });
   }
   return osmdPromise;
+}
+
+/** OSMD schreibt sonst „Cmaj6“ und „C(9)“ */
+export function nameChords(rules) {
+  rules.addChordName('6', 'majorsixth', [], [], []);
+  rules.addChordName('add9', 'major', ['9'], [], []);
+  rules.addChordName('madd9', 'minor', ['9'], [], []);
 }
 
 export class XmlView {
@@ -101,17 +109,16 @@ export class XmlView {
       stretchLastSystemLine: false,
       autoGenerateMultipleRestMeasuresFromRestMeasures: false,
     });
-    // OSMD schreibt sonst „Cmaj6“ und „C(9)“
     const { EngravingRules: rules } = this.osmd;
-    rules.addChordName('6', 'majorsixth', [], [], []);
-    rules.addChordName('add9', 'major', ['9'], [], []);
-    rules.addChordName('madd9', 'minor', ['9'], [], []);
+    nameChords(rules);
     if (typeof source === 'string' && source.includes('<software>Leggio piano.js<')) {
       // Lied aus Text und Akkorden: unter einem Ton stehen ganze Satzteile, die ragten sonst in den nächsten Takt
       rules.LyricOverlapAllowedIntoNextMeasure = 0;
       rules.MaximumLyricsElongationFactor = 6;
       rules.ChordSymbolYOffset = 0.9; // Luft für die antippbaren Akkordnamen zwischen „Strophe 1“ und den Noten
     }
+    // OSMD fragt danach erst beim Setzen der letzten Zeile, dann stehen die übrigen schon
+    Object.defineProperty(rules, 'LastSystemMaxScalingFactor', { get: () => lastLineStretch(this.osmd.GraphicSheet?.MeasureList || []) });
     await this.osmd.load(source, title);
     this.render();
   }
@@ -221,10 +228,10 @@ export class XmlView {
     }
     this._drawRange();
     this._drawVoices();
-    this._drawHard();
     this._drawOffBars();
     this.page = this.pages.length ? this.pageOfMeasure(keepMeasure) || 1 : 1;
     this.pager.setPanes(this.sheets.map((s) => s.pane), this.page - 1);
+    this._drawHard(); // misst die Noten, dafür müssen die Seiten hängen
     this.opts.onRendered?.();
     this.opts.onPageChange?.(this.page);
     this.opts.onLayout?.(this.pageMap());
@@ -450,8 +457,8 @@ export class XmlView {
     this._hlOn = layer;
     if (!layer) return;
     if (this.hlBox.parentNode !== layer) layer.append(this.hlBox, this.hlLine);
-    const padY = 1.5 * UNIT * this.effectiveZoom;
-    const y = m.top - padY, h = m.bottom - m.top + 2 * padY;
+    const [y, yEnd] = this._reach(m.sys);
+    const h = yEnd - y;
     const key = `${m.x}|${y}|${m.w}|${h}`;
     const row = `${this.pageOfMeasure(info.measureIndex)}|${y}`;
     if (this._hlKey !== key) { // nur beim Taktwechsel: Breite und Höhe lösen ein Layout aus
@@ -470,6 +477,25 @@ export class XmlView {
     }
     layer.classList.add('on');
     layer.classList.toggle('uncertain', !!info.uncertain);
+  }
+
+  /** Oben und unten der Markierung, gleich für die ganze Zeile: Ihre Kante bleibt frei von Köpfen, Hälsen und Balken. */
+  _reach(si) {
+    const s = this.systems[si];
+    if (s.reach) return s.reach;
+    const u = this.effectiveZoom * UNIT, k = this._k;
+    let top = s.staffTop - 1.5 * u, bottom = s.staffBottom + 1.5 * u;
+    const sheet = this.sheets[this.pages.findIndex((p) => p.systems.includes(si))];
+    sheet.notes ||= [...sheet.svg.querySelectorAll('.vf-notehead, .vf-stem, .vf-beam')].map((n) => { const b = n.getBBox(); return [b.y * k, (b.y + b.height) * k]; }).filter(([a, b]) => b > a);
+    const before = this.systems[si - 1], after = this.systems[si + 1];
+    const from = before ? (before.staffBottom + s.staffTop) / 2 : -Infinity, to = after ? (s.staffBottom + after.staffTop) / 2 : Infinity;
+    for (const [a, b] of sheet.notes) {
+      const y = (a + b) / 2;
+      if (y < from || y > to) continue;
+      top = Math.min(top, a - NOTE_GAP * u);
+      bottom = Math.max(bottom, b + NOTE_GAP * u);
+    }
+    return (s.reach = [top, bottom]);
   }
 
   /** Übebereich zeigen, wie in pdfview.js: was davor und danach kommt, liegt unter einem Schleier. */
@@ -518,7 +544,7 @@ export class XmlView {
     for (const p of this.hard || []) {
       for (let mi = p.from; mi <= p.to; mi++) {
         const m = this.measures[mi], sheet = m && this.sheets[this.pageOfMeasure(mi) - 1];
-        if (sheet) sheet.el.insertBefore(hardMark(m.x, m.bottom + 1.3 * u, m.w, u), sheet.hl);
+        if (sheet) sheet.el.insertBefore(hardMark(m.x, Math.max(m.bottom + 1.3 * u, this._reach(m.sys)[1] - 0.55 * u), m.w, u), sheet.hl);
       }
     }
   }
@@ -631,6 +657,25 @@ export class XmlView {
     try { this.osmd?.clear(); } catch { /* egal */ }
     this.viewport.remove();
   }
+}
+
+/**
+ * Wie weit die letzte Zeile gedehnt wird: Ihre Takte werden im Schnitt so breit wie die in den Zeilen darüber, und ihre Noten
+ * stehen nie enger als dort. Fehlt dann nur noch wenig bis zum Rand, füllt sie die ganze Zeile (weiter lässt OSMD sie nicht).
+ * @param {object[][]} bars  MeasureList von OSMD
+ */
+function lastLineStretch(bars) {
+  const top = bars.map((staves) => staves?.find((m) => m?.isVisible())).filter(Boolean);
+  const last = top.at(-1)?.ParentMusicSystem;
+  const above = top.filter((m) => m.ParentMusicSystem !== last), line = top.filter((m) => m.ParentMusicSystem === last);
+  if (!above.length) return 1.4; // nur eine Zeile: Vorgabe von OSMD
+  const sum = (list, f) => list.reduce((n, m) => n + f(m), 0);
+  const mean = (list, f) => sum(list, f) / list.length;
+  const fixed = (m) => m.beginInstructionsWidth + m.endInstructionsWidth;
+  const byWidth = (mean(above, (m) => m.PositionAndShape.Size.width) - mean(line, fixed)) / mean(line, (m) => m.minimumStaffEntriesWidth);
+  const stretch = Math.max(1, byWidth, mean(above, (m) => m.staffEntriesScaleFactor));
+  const full = sum(above.filter((m) => m.ParentMusicSystem === above[0].ParentMusicSystem), (m) => m.PositionAndShape.Size.width);
+  return sum(line, (m) => fixed(m) + m.minimumStaffEntriesWidth * stretch) > 0.9 * full ? Infinity : stretch;
 }
 
 function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }

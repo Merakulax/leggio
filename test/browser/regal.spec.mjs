@@ -1,8 +1,9 @@
 // Regal: Stücke hineinlegen, umbenennen, in Mappen legen, löschen, zurückholen. Geprüft wird auch, was auf der Platte liegt.
 import { spawn } from 'node:child_process';
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { storedZip } from '../helfer/zip.mjs';
 import { expect, sample, test } from './buehne.mjs';
 
 const row = (page, name) => page.locator('#library .row:not(.in-bin)', { hasText: name });
@@ -12,7 +13,7 @@ const drop = (page, files) => page.evaluate((list) => {
   const data = new DataTransfer();
   for (const { name, type, bytes } of list) data.items.add(new File([Uint8Array.from(atob(bytes), (c) => c.charCodeAt(0))], name, { type }));
   for (const type of ['dragenter', 'dragover', 'drop']) document.body.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: data }));
-}, files.map(({ from, name, type }) => ({ name, type, bytes: readFileSync(sample(from)).toString('base64') })));
+}, files.map(({ from, name, type, data }) => ({ name, type, bytes: Buffer.from(data || readFileSync(sample(from))).toString('base64') })));
 
 test('PDF hineinziehen: erst die Erklärung, dann liegt sie im Ordner und ist offen', async ({ page, leggio }) => {
   await expect(page.getByText('Noch leer.')).toBeVisible();
@@ -22,6 +23,20 @@ test('PDF hineinziehen: erst die Erklärung, dann liegt sie im Ordner und ist of
   expect(readFileSync(join(leggio.dir, 'Für Übermut.pdf')).equals(readFileSync(sample('demo-rondo.pdf')))).toBe(true);
   await page.locator('#btnClose').click();
   await expect(row(page, 'Für Übermut')).toContainText('nur Bild');
+});
+
+test('capella-Datei hineinziehen: Sie bleibt, wie sie ist, und öffnet sich als Notensatz', async ({ page, leggio }) => {
+  const notes = [['1/8', 'E5'], ['1/8', 'F5'], ['1/4', 'G5'], ['1/2', 'C6'], ['1/1', 'C5']].map(([base, pitch]) => `<chord><duration base="${base}"/><heads><head pitch="${pitch}"/></heads></chord>`).join('');
+  const file = storedZip({ 'score.xml': Buffer.from(`<?xml version="1.0" encoding="UTF-8"?><score xmlns="http://www.capella.de/CapXML/2.0"><layout><staves><staffLayout description="a"/></staves></layout><systems><system><staves><staff layout="a" defaultTime="4/4"><voices><voice><noteObjects>${notes}</noteObjects></voice></voices></staff></staves></system></systems></score>`) });
+  await expect(page.getByText('Noch leer.')).toBeVisible();
+  await drop(page, [{ name: 'Morgenlied.capx', type: '', data: file }]);
+  await page.locator('dialog button.lit').click();
+  await expect(page.locator('#pieceTitle')).toHaveText('Morgenlied');
+  await expect.poll(() => page.evaluate(() => window.leggio.score?.events.map((e) => e.pitches[0]))).toEqual([64, 65, 67, 72, 60]);
+  expect(readFileSync(join(leggio.dir, 'Morgenlied.capx')).equals(Buffer.from(file))).toBe(true);
+  await page.locator('#btnClose').click();
+  await expect(row(page, 'Morgenlied')).toContainText('Notensatz');
+  await expect(row(page, 'Morgenlied').locator('.cover canvas')).toBeVisible(); // Vorschaubild
 });
 
 test('PDF öffnet sich auch, wenn der erste Worker stehen bleibt', async ({ page, leggio }) => {
@@ -73,6 +88,27 @@ test('Umbenennen, in eine Mappe legen, löschen und zurückholen', async ({ page
   await page.getByRole('button', { name: 'Zurück ins Regal' }).click();
   await expect(row(page, 'Menuett für Söhne')).toBeVisible();
   expect(existsSync(pdf)).toBe(true);
+});
+
+test('Noten ohne PDF haben ein Vorschaubild: MusicXML, MXL und MIDI', async ({ page, leggio }) => {
+  await leggio.put('demo-rondo.musicxml', 'Rondo.musicxml');
+  await leggio.put('frei/petzold-menuett-g-dur.mxl', 'Petzold.mxl');
+  // Vier Viertel, eine Spur
+  const notes = [60, 62, 64, 65].flatMap((n) => [0, 0x90, n, 80, 96, 0x80, n, 0]), end = [0, 0xff, 0x2f, 0];
+  writeFileSync(join(leggio.dir, 'Skizze.mid'), Uint8Array.from([...Buffer.from('MThd'), 0, 0, 0, 6, 0, 0, 0, 1, 0, 96, ...Buffer.from('MTrk'), 0, 0, 0, notes.length + end.length, ...notes, ...end]));
+  await page.reload();
+  for (const name of ['Rondo', 'Petzold', 'Skizze']) {
+    await row(page, name).scrollIntoViewIfNeeded();
+    // Anteil dunkler Bildpunkte: Es stehen Noten da, und sie laufen nicht zu
+    await expect.poll(() => row(page, name).locator('.cover').evaluate((cover) => {
+      const c = cover.querySelector('canvas');
+      if (!c) return 0;
+      const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+      let dark = 0;
+      for (let i = 0; i < d.length; i += 4) dark += d[i] < 200;
+      return dark / (d.length / 4);
+    }), name).toBeGreaterThan(0.002);
+  }
 });
 
 test('Suche findet Titel und Mappe', async ({ page, leggio }) => {

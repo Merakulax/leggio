@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { extractNotes } from '../src/omr/notes.js';
-import { measureAlone } from '../src/score/excerpt.js';
+import { firstMeasures, measureAlone } from '../src/score/excerpt.js';
 import { parseMusicXML } from '../src/score/musicxml.js';
 import { dropHiddenRows, dropRows, rowsOf } from '../src/score/rows.js';
 
@@ -51,4 +51,11 @@ test('Bindebögen mit derselben Nummer in beiden Händen: jedes Ende gehört zu 
   const xml = score(['Klavier', `${start(undefined, '<staves>2</staves>')}${q('G', 1, 1, 'start')}${q('A', 1, 1, 'stop')}<backup><duration>4</duration></backup>${q('C', 2, 2, 'start')}${q('D', 2, 2, 'stop')}`]);
   const { notes } = extractNotes(xml).measures[0];
   assert.deepEqual(notes.map((o) => o.slurs[0].other), [notes[1].id, notes[0].id, notes[3].id, notes[2].id]);
+});
+
+test('Anfang eines Stücks: jede Stimme behält nur ihre ersten Takte, kurze Stücke bleiben, wie sie sind', () => {
+  const bars = (n) => Array.from({ length: n }, (_, i) => `<measure number="${i + 1}"><note/></measure>`).join('\n');
+  const xml = `<score-partwise><part-list><score-part id="P1"/></part-list><part id="P1">${bars(5)}</part><part id="P2">${bars(5)}</part></score-partwise>`;
+  assert.equal(firstMeasures(xml, 2), xml.replaceAll(bars(5), bars(2)));
+  assert.equal(firstMeasures(xml, 9), xml);
 });

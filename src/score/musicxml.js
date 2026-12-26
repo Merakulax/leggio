@@ -592,10 +592,12 @@ export function parseMusicXML(text, opts = {}) {
 // Files: plain XML and compressed .mxl (ZIP)
 // ---------------------------------------------------------------------------------------------
 
-function decodeText(bytes) {
+/** Bytes einer XML-Datei → Text, in der Kodierung, die sie nennt (sonst UTF-8). */
+export function decodeText(bytes) {
   if (bytes.length >= 2 && bytes[0] === 0xff && bytes[1] === 0xfe) return new TextDecoder('utf-16le').decode(bytes);
   if (bytes.length >= 2 && bytes[0] === 0xfe && bytes[1] === 0xff) return new TextDecoder('utf-16be').decode(bytes);
-  return new TextDecoder('utf-8').decode(bytes);
+  const named = /^\s*<\?xml[^>]*encoding=["']([\w.-]+)["']/.exec(String.fromCharCode(...bytes.subarray(0, 200)))?.[1];
+  try { return new TextDecoder(named || 'utf-8').decode(bytes); } catch { return new TextDecoder('utf-8').decode(bytes); }
 }
 
 async function inflateRaw(bytes) {
@@ -646,6 +648,9 @@ export async function unzip(buffer) {
   }
   return out;
 }
+
+/** Text of a score file, plain or compressed. */
+export const readScoreText = async (bytes) => (bytes[0] === 0x50 && bytes[1] === 0x4b ? extractMxl(bytes) : decodeText(bytes));
 
 /** Extract the MusicXML text from a compressed .mxl container. */
 export async function extractMxl(buffer) {

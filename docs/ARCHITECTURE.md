@@ -32,6 +32,7 @@ Follower kennt nur `NoteEvent`s und weiß über `source`/`confidence`, wie sehr 
 | `src/score/passes.js` | Durchgänge eines Takts, Ablauf ohne Wiederholungen | Following |
 | `src/score/musicxml.js` | MusicXML-Text → Score-Modell | Following |
 | `src/score/playorder.js` | Spielreihenfolge: Klammern und gedruckte Sprünge deuten, Wiederholungen auffalten | Following |
+| `src/score/capella.js` | capella-Datei (`.capx`, CapXML) → MusicXML-Text; ohne DOM. Takte, Haltebögen und Wiederholungen werden dabei erschlossen, weil capella Zeilen statt Takte speichert. Offen: Ob die Tonhöhe unter einer Oktavlinie (`octaveClef`) schon versetzt ist, war an keiner echten Datei zu prüfen | Import |
 | `src/score/midifile.js`, `src/score/writer.js` | MIDI-Datei → neutrale Noten → MusicXML | Import |
 | `src/omr/*` | Werkstatt: Notenlinien-/Taktstrich-Erkennung, Takt↔Seite, Overlay, Pixel-Abgleich, Edits, IndexedDB | Import |
 | `einlesen.html`, `werkstatt.css` | Werkstatt-Oberfläche (Details: `docs/WERKSTATT.md`) | Import |
@@ -43,7 +44,7 @@ Follower kennt nur `NoteEvent`s und weiß über `source`/`confidence`, wie sehr 
 | `src/ui/fingers.js`, `src/view/fingerghosts.js` | Fingersätze vorschlagen: was schon dasteht, blasse Ziffern auf dem Blatt, übernehmen | UI |
 | `src/chords/*`, `akkorde.html`, `akkorde.css` | kopierter Liedtext mit Akkorden: Zeilen sortieren (`sheet.js`), Längen und Tonart (`song.js`), Klaviernoten daraus (`piano.js`), Begleitmuster (`grooves.js`), Ablage im Browser (`store.js`), Liedblatt (`page.js`) | UI |
 | `src/edit/*`, `bearbeiten.html`, `bearbeiten.css` | importierte Noten ohne PDF Takt für Takt ändern (siehe „Noten ohne PDF bearbeiten“) | UI |
-| `src/score/rows.js`, `src/score/excerpt.js` | Notenzeilen auflisten und weglassen; ein Takt als eigene kleine Partitur; ohne DOM | alle |
+| `src/score/rows.js`, `src/score/excerpt.js` | Notenzeilen auflisten und weglassen; der Anfang oder ein Takt als eigene Partitur; ohne DOM | alle |
 | `src/follow/follower.js` | `ScoreFollower` | Following |
 | `src/follow/hands.js` | `HandFollower`: ein `ScoreFollower` je Hand und Stimme, gemeldet wird, wer am besten passt (docs/MITHOEREN.md, „Eine Hand, eine Stimme“) | Following |
 | `src/follow/practice.js` | `PracticeLog`, `hardPlaces`, `Drill`: mitzählen, wo es beim Üben hakt (docs/MITHOEREN.md, „Schwere Stellen“) | Following |
@@ -93,6 +94,10 @@ auch mit Chat-Text drumherum (`src/score/incoming.js`), und geht dann denselben 
 MusicXML ohne PDF rechnet `offBars` die Taktlängen nach. Ob schon gemeldet oder ausgeschaltet, steht je Notendatei in
 `leggio.taktlaengen`.
 
+Vorschaubilder entstehen beim Ansehen, eines nach dem anderen, und halten bis zum Neuladen der Seite. Bei einer PDF ist es
+die erste Seite. Noten ohne PDF setzt `src/view/xmlcover.js` mit OSMD, aber nur die ersten 32 Takte: Ein ganzes Stück
+hielte das Regal sekundenlang an. Wurden die Noten in Leggio bearbeitet, zeigt das Bild diese Fassung.
+
 ### Klavier lernen und Freie Stücke
 
 Beide sind eigene Seiten im Regal (`extra` in `src/ui/regal.js`), keine Mappen: Der Noten-Ordner bleibt unberührt.
@@ -104,7 +109,7 @@ Erledigtes steht in `leggio.kurs`; vom Simulator Gespieltes zählt nicht. Gesper
 
 **Freies Stück dazunehmen.** Nur Ausgaben, die selbst Public Domain sind: Dass der Komponist lange tot ist, reicht nicht. PDF einlesen,
 gegen die MIDI-Datei der Ausgabe vergleichen, Abweichungen am Druck klären, `<id>.pdf` und `<id>.mxl` ablegen, Zeile in
-`src/learn/free.js` und in `HERKUNFT.md`. Eigener Notensatz hat keine Mutopia-Nummer und steht in `HERKUNFT.md` im eigenen Abschnitt. `test/kurs.test.mjs` prüft, dass alles zusammenpasst.
+`src/learn/free.js` und in `HERKUNFT.md`. `test/kurs.test.mjs` prüft, dass alles zusammenpasst.
 
 ### Eintragungen sichern (`src/annot/backup.js`)
 
@@ -522,6 +527,9 @@ Ziel: Der Hauptthread bleibt frei, solange jemand wischt, schreibt oder spielt.
   je Layout an den gedruckten Köpfen aus (`layout.spots`), `beatX` rechnet danach Schlag → Stelle. Ohne sie läuft die Linie gleichmäßig
   durch den Takt. Sie gleitet nur vorwärts im selben Takt, beim Taktwechsel springt sie. Beginnt ein Takt mit Pause oder Haltebogen,
   wechselt sie zur gezählten Zeit hinein (`placeAt`). Ändert sich das Ergebnis der Suche, `SPOTS_VERSION` erhöhen.
+- **Eigener Notensatz (`xmlview.js`):** Die Markierung reicht je Zeile so weit, dass ihre Kante unter der tiefsten und über der höchsten
+  Note frei bleibt (`_reach`), die Welle unter schweren Stellen ebenso. Die letzte Zeile bekommt Takte im Schnitt so breit wie die
+  Zeilen darüber und füllt die Zeile, wenn nur noch wenig fehlt (`lastLineStretch`).
 - **Takte suchen:** `analysis.js` rechnet in einem Worker und wartet, solange Seiten zu zeichnen sind.
   Taktstriche richten sich wie beim Einlesen nach den Linien der PDF (`omr/printbars.js`). Ändert sich die Suche, `BARS_VERSION` erhöhen:
   Ältere Layouts werden dann beim Öffnen einmal neu gesucht und nur ersetzt, wenn in jeder Zeile Kästen und Takte zusammenpassen. Von

@@ -96,7 +96,7 @@ export function parseChordSymbol(sym) {
 }
 
 /** offset: Abstand in Divisions vom Ereignis, vor dem das Symbol steht (für mehrere Akkorde über einer Note). */
-function harmonyXml({ symbol: sym, kind, degrees = [] }, offset = 0) {
+export function harmonyXml({ symbol: sym, kind, degrees = [] }, offset = 0) {
   const off = offset ? `<offset>${offset}</offset>` : '';
   const c = parseChordSymbol(sym);
   // N.C. und Unlesbares: MusicXML verlangt einen Grundton; text="" blendet ihn aus
@@ -109,7 +109,7 @@ function harmonyXml({ symbol: sym, kind, degrees = [] }, offset = 0) {
 }
 
 // XML 1.0 verbietet die meisten Steuerzeichen – sie würden DOMParser/OSMD zum Abbruch bringen.
-function esc(s) { return String(s).replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\uFFFE\uFFFF]/g, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+export function esc(s) { return String(s).replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\uFFFE\uFFFF]/g, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
 
 /** Länge in Sechzehnteln in darstellbare Stücke zerlegen (größte zuerst). */
 function splitLength(len) {
