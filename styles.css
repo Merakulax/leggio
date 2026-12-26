@@ -686,7 +686,8 @@ body[data-theme="dark"] .off-layer { --bad: #ff8a75; }
 .hl-layer.on { opacity: 1; }
 body.no-highlight .hl-layer { display: none; }
 .hl-measure, .hl-pdf { position: absolute; left: 0; top: 0; background: var(--hl); box-shadow: inset 0 -2px 0 var(--hl-border); }
-.hl-beat, .hl-pdf-beat { position: absolute; left: 0; width: 2px; margin-left: -1px; border-radius: 2px; background: var(--hl-border); transition: transform 0.12s linear; }
+.hl-beat, .hl-pdf-beat { position: absolute; left: 0; width: 2px; margin-left: -1px; border-radius: 2px; background: var(--hl-border); transition: transform 0.05s linear; }
+body.tablet :is(.hl-beat, .hl-pdf-beat) { transition-duration: 0.12s; } /* die Stelle kommt übers WLAN, nicht so gleichmäßig */
 .hl-beat { top: 0; opacity: 0.35; }
 .hl-pdf-beat { bottom: 0; height: 22%; opacity: 0.6; }
 .hl-layer.uncertain :is(.hl-measure, .hl-pdf) { background: transparent; box-shadow: inset 0 -2px 0 color-mix(in srgb, var(--hl-border) 55%, transparent); }

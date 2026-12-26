@@ -8,7 +8,8 @@ import { ScoreFollower } from '../src/follow/follower.js';
 import { HandFollower, choices } from '../src/follow/hands.js';
 import { BROKE, PracticeLog } from '../src/follow/practice.js';
 import { PageTurner } from '../src/turn/pageturner.js';
-import { parseMusicXML } from '../src/score/musicxml.js';
+import { ScoreSimulator } from '../src/input/simulator.js';
+import { loadScoreFile, parseMusicXML } from '../src/score/musicxml.js';
 import { simulatePerformance } from '../tools/simperf.mjs';
 
 const load = (name) => parseMusicXML(readFileSync(new URL(`../samples/${name}`, import.meta.url), 'utf8'));
@@ -161,4 +162,37 @@ test('Hände: Wer nur eine Hand übt, hakt nicht, weil die andere fehlt', () => 
     play(hear, rondo, lines, firstOf(rondo, 36), firstOf(rondo, 44), t + 900);
     assert.equal(bars.filter(([, what]) => what & BROKE).length, 1, String(lines));
   }
+});
+
+test('Vorschläge und Triller: Die Stelle bleibt ruhig, auch wenn der nächste Anschlag denselben Ton hat', async () => {
+  for (const name of ['mozart-rondo-alla-turca', 'rameau-tambourin', 'bach-invention-2']) {
+    const score = await loadScoreFile(readFileSync(new URL(`../samples/frei/${name}.mxl`, import.meta.url)), `${name}.mxl`);
+    const f = new HandFollower(score), at = score.performance.map((p) => p.measureIndex);
+    let truth = 0, before = 0, small = 0;
+    for (const e of new ScoreSimulator(score, null, { tempoDrift: 0.01, lively: true, seed: 5 }).generate(0)) {
+      if (e.type !== 'on') continue;
+      if (e.perfIndex === undefined) small++; else truth = Math.max(truth, e.perfIndex);
+      f.onNote(e);
+      const now = f.state.perfIndex;
+      assert.ok(now >= before, `${name}: zurück von Takt ${at[before] + 1} nach ${at[now] + 1}`);
+      assert.ok(Math.abs(now - truth) <= 1, `${name}: gespielt wird Takt ${at[truth] + 1}, gemeldet ${at[now] + 1}`);
+      before = now;
+    }
+    assert.ok(small > 50, `${name} hat Verzierungen`);
+  }
+});
+
+test('Vorspielen: Die Stelle ist die gespielte, danach hört Leggio dort weiter zu', () => {
+  const f = new HandFollower(rondo), perf = rondo.performance, from = 40;
+  for (let i = from; i < from + 12; i++) {
+    f.playAt(i, 1000 + (perf[i].perfBeat - perf[from].perfBeat) * 500);
+    assert.equal(f.state.perfIndex, i);
+    assert.equal(f.state.confidence, 1);
+  }
+  assert.ok(Math.abs(f.state.tempoBpm - 120) < 5);
+  f.tick(60_000);
+  assert.deepEqual([f.state.perfIndex, f.state.waiting, f.state.confidence], [from + 11, false, 1], 'ein langer Ton ist keine Pause');
+  let right = 0;
+  play(f, rondo, LEFT, from + 12, from + 40, 61_000, (i) => { right += Math.abs(f.state.perfIndex - i) <= 1; });
+  assert.ok(right > 10, 'auch wenn dann nur die linke Hand spielt');
 });
