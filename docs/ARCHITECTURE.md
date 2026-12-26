@@ -348,7 +348,7 @@ Eine Leiste für Laptop und Tablet. `pult.js` entscheidet nur, was zu sehen ist,
 | Attribut | Werte |
 |---|---|
 | `data-activity` | `play` · `practice` · `write`, abgeleitet aus Werkzeug und Mithören-Stufe (`activity()` in `app.js`) |
-| `data-deck` | `home` · `listen` · `write` · `jump` · `tempo` · `turning` · `view` · `chords` · `here` · `range` · `hard` · `more`, dazu `setup` (nur hochkant): Mitte des Pults |
+| `data-deck` | `home` · `listen` · `write` · `jump` · `tempo` · `turning` · `view` · `chords` · `song` · `range` · `hard` · `more`, dazu `setup` (nur hochkant): Mitte des Pults |
 | `data-main` | `listen` · `done` · `back` · `read`: die Haupttaste, immer an derselben Stelle |
 
 - **Eine Tätigkeit ist kein eigener Zustand.** Spielen ist die Stufe `hier`, Üben `ueben` oder `frei`, Eintragen ein
@@ -357,7 +357,7 @@ Eine Leiste für Laptop und Tablet. `pult.js` entscheidet nur, was zu sehen ist,
 - **Gedrückt** heißt `aria-pressed="true"`, nicht `.active`.
 - **Vorspielen, Zuhören, Probelauf** sind drei Tasten, keine Einstellung: Zuhören nimmt immer Mikrofon oder MIDI. Vorspielen
   (`startListening('sim', true)`) und Probelauf (`'sim'`, mit Fehlern) laufen beide über den Simulator.
-- **Kein Menü rollt am Laptop.** `test/browser/menues.spec.mjs` prüft das bei 1440×780 in beiden Sprachen. Passt etwas Neues
+- **Kein Menü rollt am Laptop**, solange das Fenster 780 px hoch ist. `test/browser/menues.spec.mjs` prüft das bei 1440×780 in beiden Sprachen. Passt etwas Neues
   nicht mehr hin, gehört es an einen anderen Ort oder in ein `<details>`, nicht unten dran.
 
 **Wohin mit einer neuen Funktion?** Die erste Zeile, die passt:

@@ -2272,7 +2272,7 @@ function measureUnder({ clientX, clientY }) {
 function handlePositionClick(ev) {
   const hit = measureUnder(ev);
   if (!hit) return;
-  setTool('none'); // einmal gesagt genügt
+  endPosition(); // einmal gesagt genügt
   jumpToMeasure(hit.measureIndex, hit.beat, { x: ev.clientX, y: ev.clientY });
 }
 
@@ -2316,6 +2316,7 @@ $('#btnRangePage').onclick = () => { const v = visibleMeasures(); setTool('none'
 const HELPERS = new Set(['erase', 'select']); // gehören zum Werkzeug, von dem aus man sie einschaltet
 let toolBefore = 'finger'; // dorthin kehrt der Radierer zurück
 let lastTool = 'finger';   // damit beginnt „Eintragen“
+let heldTool = '';         // Werkzeug, das „Wo bist du?“ unterbrochen hat
 function showTool(tool = body.dataset.annotMode) {
   const { group } = $('#stampPalette').dataset; // Dynamik, Pedal, Zeichen und Text sind ein Werkzeug mit vier Tasten
   $$('.tools [data-tool]').forEach((b) => press(b, b.dataset.tool === tool && (!b.dataset.group || b.dataset.group === group)));
@@ -2327,6 +2328,7 @@ function setTool(tool) {
   const from = body.dataset.annotMode;
   if (HELPERS.has(tool) && !HELPERS.has(from)) toolBefore = WRITING.has(from) ? from : lastTool;
   if (WRITING.has(tool) && !HELPERS.has(tool)) lastTool = tool;
+  if (tool === 'position' && from !== 'position') heldTool = WRITING.has(from) ? from : '';
   showTool(tool);
   body.dataset.palette = WRITING.has(tool) ? tool : 'none';
   body.dataset.annotMode = tool;
@@ -2340,6 +2342,8 @@ function setTool(tool) {
   else if (pult.deck === 'jump' || pult.deck === 'range') pult.show(null);
   showChrome();
 }
+/** Die Stelle ist gesagt oder abgebrochen: zurück zum Eintragen, wenn man von dort kam. */
+const endPosition = () => setTool(heldTool || 'none');
 const toggleTool = (tool) => setTool(body.dataset.annotMode === tool ? 'none' : tool);
 
 // ---- Stift ----
@@ -2434,6 +2438,8 @@ stage.addEventListener('contextmenu', (ev) => { if (!ev.target.closest('.annot')
 
 $$('.tools [data-tool]').forEach((b) => b.addEventListener('click', () => { if (b.dataset.group) showStamps(b.dataset.group); setTool(b.dataset.tool); }));
 $('#btnDone').onclick = () => setTool('none');
+$('#btnImprove').onclick = () => $('#btnCheck').click();
+$('#btnTrialHere').onclick = () => pult.openDrawer('trial');
 $$('#fingerPalette .digit').forEach((b) => b.addEventListener('click', () => annots.setDigit(b.dataset.digit) ?? setDigit(b.dataset.digit)));
 // Dynamik, Pedal, Zeichen, Text: was als Nächstes gesetzt wird. Jede Gruppe merkt sich, was zuletzt gewählt war
 const lastStamp = {};
@@ -2548,7 +2554,7 @@ const pult = createPult({
     if (name) showChrome();
     updateJumpTitle();
     if (name === 'jump' && S.score && body.dataset.annotMode !== 'position') setTool('position'); // Zahl eingeben oder Takt antippen
-    if (before === 'jump' && body.dataset.annotMode === 'position') setTool('none');
+    if (before === 'jump' && body.dataset.annotMode === 'position') endPosition();
     if (before === 'range' && body.dataset.annotMode === 'range') setTool('none');
   },
   onDrawer(tab) {
@@ -2773,7 +2779,7 @@ const SOUND_NAME = marked({ grand: 'Flügel', epiano: 'E-Piano', plain: 'Einfach
 function updateSoundUi() {
   for (const b of $$('[data-sound]')) press(b, b.dataset.sound === settings.sound);
   for (const b of $$('[data-backing]')) press(b, b.dataset.backing === settings.simChords);
-  $('#soundText').textContent = $('#chkTabletSound').checked ? tr('am Tablet') : TABLET ? tr('am Laptop') : tr(SOUND_NAME[settings.sound] || '');
+  $('#soundText').textContent = (TABLET ? $('#chkTabletSound').checked : soundAway()) ? tr('am Tablet') : TABLET ? tr('am Laptop') : tr(SOUND_NAME[settings.sound] || '');
 }
 updateSoundUi();
 async function refreshOutputs() {
@@ -2856,7 +2862,7 @@ window.addEventListener('keydown', (e) => {
   const has = !!S.view;
   if (!$('#passMenu').hidden && /^[1-9]$/.test(k)) { $('#passRow').children[k - 1]?.click(); return; }
   if (pult.jumpKey(k) || chords.key(k)) { e.preventDefault(); return; }
-  if (pult.more && /^(Arrow|Page|Home|End|Enter| )/.test(k)) return; // blättert und scrollt auf der Seite „Mehr“
+  if (pult.more && /^(Arrow|Page|Home|End|Enter| |p$)/i.test(k)) return; // blättert und scrollt auf der Seite „Mehr“
   if (/^(ArrowRight|ArrowDown|PageDown| )$/.test(k)) {
     if (!has) return;
     e.preventDefault();
@@ -3077,7 +3083,7 @@ function startHost() {
     onTabletView,
     onEar: onTabletEar,
     onSound: setTabletSound,
-    onTablets: (n) => { body.classList.toggle('tablet-there', n > 0); moveSound(); },
+    onTablets: (n) => { body.classList.toggle('tablet-there', n > 0); moveSound(); updateSoundUi(); },
     toast,
   });
 }

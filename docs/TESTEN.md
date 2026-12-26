@@ -53,7 +53,7 @@ läuft mit und blättert kurz vor Seitenende. Darauf achten:
   Ist der Klick zu laut, passt ein Muster nicht zum Lied?
 - **Lebendig spielen:** dasselbe Stück mit und ohne abspielen („Klang“ → „Lebendig“). Ist die Melodie zu deutlich, zu
   schwach, an einer Stelle die falsche Stimme betont?
-- **Swing:** aufs Tempo tippen → „Swing ♪“, dazu „Leicht“, „Triole“ oder „Hart“, dann vorspielen lassen. Klingt es richtig?
+- **Swing:** aufs Tempo tippen → Swing „Achtel“, dazu „Leicht“, „Triole“ oder „Hart“, dann vorspielen lassen. Klingt es richtig?
   Steht „Swing“ in den Noten, ist es schon gewählt.
 - **Tempowechsel:** ein Stück mit „rit.“ oder Fermate vorspielen lassen. Klingt das Bremsen natürlich, zu stark, zu
   schwach, hört es an der richtigen Stelle auf? Aufs Tempo tippen → „Tempowechsel mitspielen“ aus: gleichmäßig.
@@ -109,8 +109,8 @@ Takte im Notenbild gesucht (dauert pro Seite etwa eine Sekunde, danach gespeiche
 - **D** drückt die Fehlersuche ein: rote Taktrahmen mit Nummern, blaue Systembänder, grüner Kopf
   (Schlüssel + Tonart), unten links eine Infotafel. Stimmen die Nummern mit dem Druck überein?
 - **H** und auf einen Takt klicken: wird genau dieser Takt markiert? Die Infotafel zeigt, was getroffen wurde.
-- **Ansicht** im Pult: **Ganze Höhe** (auf breiten Bildschirmen bis zu drei Seiten
-  nebeneinander), **Ganze Breite** (scrollt beim Spielen mit), **Zeilen** (Takte neu
+- **Ansicht** im Pult: **Höhe** (die ganze Seite, auf breiten Bildschirmen bis zu drei Seiten
+  nebeneinander), **Breite** (scrollt beim Spielen mit), **Zeilen** (Takte neu
   umbrochen, so viele wie in die Breite passen; Notengröße mit + und −). Vorspielen lassen
   und schauen, ob die Ansicht rechtzeitig mitkommt.
 - **Zeilen**, vergrößert, bis zwei oder drei Takte in eine Zeile passen (am besten am Handy): Schlüssel stehen nur am

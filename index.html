@@ -210,8 +210,9 @@
       </div>
       <p class="say" id="tempoHint"></p>
       <div class="stack" id="tempoSwing">
-        <div class="g3" role="group" aria-label="Spielweise">
-          <button class="key mid" data-swing="straight" title="Noten gleichmäßig spielen, wie notiert">Gerade</button><button class="key mid" data-swing="eighth" title="Swing oder Shuffle: Achtelpaare lang und kurz">Swing ♪</button><button class="key mid" data-swing="16th" title="Swing mit Sechzehnteln: Sechzehntelpaare lang und kurz">Swing 𝅘𝅥𝅯</button>
+        <p class="lab">Swing</p>
+        <div class="g3" role="group" aria-label="Swing">
+          <button class="key mid" data-swing="straight" title="Noten gleichmäßig spielen, wie notiert">Aus</button><button class="key mid" data-swing="eighth" title="Swing oder Shuffle: Achtelpaare lang und kurz">Achtel</button><button class="key mid" data-swing="16th" title="Swing mit Sechzehnteln: Sechzehntelpaare lang und kurz">16tel</button>
         </div>
         <div class="g3" id="swingRow" role="group" aria-label="Swing-Stärke">
           <button class="key mid" data-ratio="0.6" title="Leichter Swing, 60 zu 40">Leicht</button><button class="key mid" data-ratio="triplet" title="Wie Triolen, zwei zu eins">Triole</button><button class="key mid" data-ratio="0.75" title="Wie punktiert, drei zu eins">Hart</button>
@@ -316,7 +317,7 @@
 
     <!-- Die Haupttaste: was jetzt am ehesten kommt -->
     <div class="p-main">
-      <button class="key main lit" id="btnListen" data-for="listen" title="Zuhören starten oder stoppen (Enter)"><svg class="i off" aria-hidden="true"><use href="#i-ear"/></svg><svg class="i on" aria-hidden="true"><use href="#i-stop"/></svg><span class="label">Zuhören</span><kbd>Enter</kbd><span class="meter"><i id="meterFill"></i></span></button>
+      <button class="key main lit" id="btnListen" data-for="listen" title="Zuhören starten oder stoppen (Enter)"><svg class="i off" aria-hidden="true"><use href="#i-ear"/></svg><svg class="i on" aria-hidden="true"><use href="#i-stop"/></svg><span class="does"><span class="label">Zuhören</span><small class="off">Leggio folgt dir</small></span><kbd>Enter</kbd><span class="meter"><i id="meterFill"></i></span></button>
       <button class="key main lit" id="btnDone" data-for="done" title="Eintragen beenden (Esc)"><svg class="i" aria-hidden="true"><use href="#i-check"/></svg><span>Fertig</span><kbd>Esc</kbd></button>
       <button class="key main lit" id="btnBack" data-for="back" title="Schließen (Esc)"><span id="backText">Zu den Noten</span><kbd>Esc</kbd></button>
       <button class="key main lit" id="btnRead" data-for="read" title="Noten aus der PDF erkennen und prüfen"><span>Noten einlesen</span></button>
@@ -517,6 +518,7 @@
         <section class="pdf-only laptop-only" data-topic="score">
           <h3>Noten zur PDF</h3>
           <button class="key two" id="btnAttach"><span>MusicXML oder MIDI dazulegen …</span><small>falls du die Noten schon als Datei hast</small></button>
+          <button class="key score-only only-tall" id="btnImprove">Noten prüfen</button>
         </section>
         <section data-topic="written">
           <h3>Eintragungen</h3>
@@ -550,6 +552,7 @@
         <section data-topic="debug">
           <h3>Fehlersuche</h3>
           <label class="key switch two"><span>Taktrahmen, Nummern und Infotafel</span><small>was Leggio in den Noten sieht</small><kbd>D</kbd><input type="checkbox" id="chkDebug"></label>
+          <button class="key score-only laptop-only" id="btnTrialHere"><span>Probelauf mit Spielfehlern</span><svg class="i s" aria-hidden="true"><use href="#i-next"/></svg></button>
         </section>
       </div>
 
@@ -568,6 +571,8 @@
               <div id="tabQr" class="tab-qr" role="img" aria-label="QR-Code zum Koppeln"></div>
               <div><p class="say">Mit der Kamera des Tablets scannen oder dort im Browser öffnen:</p><b id="tabUrl"></b><p class="say">Code</p><b class="tab-code" id="tabCode"></b></div>
             </div>
+            <label class="field" id="tabAddrRow" hidden><span>Weg zum Laptop</span><select id="tabAddr"></select></label>
+            <p class="say" id="tabAddrHint" hidden></p>
             <p class="say net-bad" id="netFirewall" hidden></p>
             <p class="say">Die Freigabe gilt, bis du sie beendest oder Leggio schließt. Nur gekoppelte Tablets sehen die geöffneten Noten.</p>
             <div class="g2"><button class="key mid" id="tabStop">Freigabe beenden</button><button class="key mid" id="tabUnpair" hidden>Kopplung aufheben</button></div>
@@ -581,8 +586,6 @@
         <section class="net-help" id="netHelp" data-topic="help" hidden>
           <h3>Das Tablet findet den Laptop nicht?</h3>
           <p class="say">Fragt Windows beim ersten Mal nach der Firewall, lass „Private Netzwerke“ zu.</p>
-          <label class="field" id="tabAddrRow" hidden><span>Weg zum Laptop</span><select id="tabAddr"></select></label>
-          <p class="say" id="tabAddrHint" hidden></p>
           <p class="say" id="netKnock"></p>
           <p class="say" id="netOk" hidden></p>
           <p class="say"><b>Anderes WLAN als sonst?</b> Dort hat der Laptop eine andere Adresse. Scanne den QR-Code neu, die alte Seite am Tablet lädt dann nicht.</p>

@@ -36,7 +36,7 @@ export const ORTE = [
     ['Klang und Lautstärke', 'Klang', '', 'drawer:sound', 'score host', 'flügel e-piano ausgabe lautsprecher laut leise dynamik forte crescendo pedal lebendig'],
     ['Begleitung zu Akkordnamen', 'Klang', '', 'drawer:sound', 'score host', 'leadsheet griff gebrochen akkorde mitspielen'],
     ['Ton aus dem Tablet', 'Klang', '', 'drawer:sound', 'score', 'lautsprecher vorspielen ausgabe'],
-    ['Mithören ohne Klavier ausprobieren', 'Mikrofon: Probelauf', '', 'drawer:trial', 'score host', 'simulator simulieren test spielfehler falsche töne rhythmus pausen'],
+    ['Mithören ohne Klavier ausprobieren', 'Mikrofon: Probelauf', '', 'drawer:trial', 'score host', 'simulator simulieren testen spielfehler fehler falsche töne rhythmus pausen'],
   ]],
   ['Eintragen', [
     ['Fingersatz', 'Eintragen: Fingersatz', 'G', 'tool:finger', 'piece', 'finger zahl ziffer'],
@@ -80,6 +80,9 @@ export const ORTE = [
   ]],
 ];
 
+/** Hochkant liegen diese vier hinter „Einstellen“. */
+const BEHIND_SETUP = /^(Ansicht|Umblättern|Mikrofon|Klang)\b/;
+
 /**
  * @param {{list:HTMLElement, search:HTMLInputElement}} els
  * @param {{go:(action:string) => void, is:(what:string) => boolean}} app  `is`: piece | pdf | score | host | tablet | mayopen | server
@@ -87,9 +90,10 @@ export const ORTE = [
 export function createWhere({ list, search }, app) {
   function render() {
     const words = search.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const tall = matchMedia('(max-aspect-ratio: 1/1)').matches;
     list.textContent = '';
     for (const [group, all] of ORTE) {
-      const rows = all.map(([name, place, key, action, is, more]) => [tr(name), tr(place), tr(key), action, is, tr(more)]);
+      const rows = all.map(([name, place, key, action, is, more]) => [tr(name), tall && BEHIND_SETUP.test(place) ? `${tr('Einstellen')} › ${tr(place)}` : tr(place), tr(key), action, is, tr(more)]);
       const hits = rows.filter(([name, place, key, , is, more]) => {
         // Was dieses Gerät nie kann, steht nicht da; was nur gerade fehlt (kein Stück offen), schon
         if (is.split(' ').some((x) => (x === 'host' || x === 'server' || x === 'tablet') && !app.is(x))) return false;

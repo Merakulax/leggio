@@ -53,3 +53,21 @@ test('„Tablet verbinden“ zeigt den QR-Code sofort, von selbst startet nichts
   await page.locator('#tabStop').click();
   await expect.poll(sharing).toBe(false);
 });
+
+test('Beim Eintragen zu einem Takt springen: danach geht es mit demselben Werkzeug weiter', async ({ page, leggio }) => {
+  await open(page, leggio, 'Öffnen');
+  const mode = () => page.evaluate(() => document.body.dataset.annotMode);
+  await page.locator('.act[data-activity="write"]').click();
+  await page.locator('.tools [data-tool="ink"]').click();
+  await page.locator('#btnMeasure').click();
+  expect(await mode()).toBe('position');
+  await page.keyboard.press('5');
+  await page.keyboard.press('Enter');
+  await expect.poll(mode).toBe('ink');
+  await page.keyboard.press('t');
+  await page.keyboard.press('Escape');
+  await expect.poll(mode).toBe('ink');
+  await page.locator('#btnMeasure').click();
+  await page.locator('.act[data-activity="practice"]').click();
+  await expect.poll(mode).toBe('none');
+});

@@ -35,7 +35,7 @@ export function createFollowPanel(els, app) {
     inp.addEventListener('change', readRange);
     inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') inp.blur(); });
   }
-  els.quick.onchange = () => { els.quick.blur(); app.onQuick(els.quick.checked); };
+  els.quick.onchange = () => { els.quick.blur(); app.onQuick(els.quick.checked); els.quick.checked = cur.quick; };
 
   function buildAsk() {
     els.ask.innerHTML = ASK();

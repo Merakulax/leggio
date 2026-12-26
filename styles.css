@@ -110,7 +110,7 @@ body.tablet :is(.laptop-only, .host-side) { display: none !important; }  /* Date
 .key.ink { color: var(--pen-text); }
 .key.ink[aria-pressed="true"] { background: var(--pen-key); color: #fff; }
 .key.lit { background: var(--light); color: var(--deep); font-weight: 700; }
-.key.lit kbd { color: #5c4310; font-weight: 500; }
+.key.lit :is(kbd, small) { color: #5c4310; font-weight: 500; }
 @media (hover: hover) {
   .key:not(:disabled):hover { background: var(--key-2); }
   .key:is([aria-pressed="true"], [aria-checked="true"]):not(:disabled):hover { background: #fff; }
@@ -291,6 +291,8 @@ body:is([data-deck="listen"], [data-deck="write"]) .p-pages { display: grid; }
 .main { display: none; position: relative; overflow: hidden; min-height: calc(var(--h) + 8px); font-size: 16px; font-weight: 700; }
 body[data-main="listen"] .main[data-for="listen"], body[data-main="done"] .main[data-for="done"], body[data-main="back"] .main[data-for="back"], body[data-main="read"] .main[data-for="read"] { display: flex; }
 body[data-main=""] .p-main { display: none; }
+.does { display: grid; min-width: 0; line-height: 1.15; }
+.does small { font-size: 12px; font-weight: 500; white-space: nowrap; }
 .main .on, body.listening .main .off { display: none; }
 body.listening .main .on { display: block; }
 /* Läuft es, ist die Taste ruhig: das Licht gehört dann dem Takt */
@@ -359,7 +361,7 @@ body:is(.tablet, :not([data-view="pdf"]), :not(.has-score)) .act[data-activity="
 }
 @media (max-width: 1499px) and (max-aspect-ratio: 7/4) and (min-aspect-ratio: 1/1) and (pointer: coarse) { .fingers { --n: 6; } .fingers > * { grid-column: span 2; } .fingers > :nth-child(n + 4) { grid-column: span 3; } }
 /* Flach und mit Finger bedient: Beim Eintragen treten Takt und Tempo zurück, die Tasten brauchen die Höhe */
-@media (min-aspect-ratio: 1/1) and (max-height: 840px) and (pointer: coarse) { .pult { gap: 5px; } #swingHint, body[data-deck="jump"] .p-loud, body[data-deck="write"] .p-now, [data-palette="text"] [data-say="text"].say, .deck:has(#btnHintsTake:not([hidden])) [data-say="finger"].say, .deck[data-for="song"] .say, body:is([data-deck="view"], [data-deck="chords"], [data-deck="song"]) .p-now { display: none; } .deck[data-for="view"] { gap: 4px; } }
+@media (min-aspect-ratio: 1/1) and (max-height: 840px) and (pointer: coarse) { .pult { gap: 5px; } #swingHint, body[data-deck="jump"] .p-loud, body[data-deck="write"] .p-now, .deck:has(#stampPalette[data-group="dyn"]) [data-say="text"].say, .deck:has(#btnHintsTake:not([hidden])) [data-say="finger"].say, .deck[data-for="song"] .say, body:is([data-deck="view"], [data-deck="chords"], [data-deck="song"]) .p-now { display: none; } .deck[data-for="view"] { gap: 4px; } }
 
 /* ---------- Pult, hochkant: unten, zwei Reihen ---------- */
 @media (max-aspect-ratio: 1/1) {
@@ -414,7 +416,7 @@ body:is(.tablet, :not([data-view="pdf"]), :not(.has-score)) .act[data-activity="
   .deck > .say { align-self: center; flex: 1 1 0; }
   .deck > .key { flex: none; padding: 4px 10px; }
   body.tablet .slower { display: none; } /* das Tempo steht gleich darunter */
-  .deck:has(> #remoteSay:not([hidden])) > :not(.tablet-only) { display: none; }
+  .deck:has(> #remoteSay:not([hidden])) > :not(.tablet-only, .play-row, #btnSetup) { display: none; }
   #tempoHint, #swingHint, #tempoChanges .say, #rowsText { display: none; }
   /* Spielweise in einer eigenen Zeile, sonst bleibt für Bezugsnoten und Schritte kein Platz */
   body:is([data-deck="tempo"], [data-deck="view"], [data-deck="chords"], [data-deck="song"], [data-deck="jump"]) .pult { height: calc(var(--pult-h) + 64px); background: var(--bg); grid-template-rows: 126px 62px; }
@@ -452,7 +454,10 @@ body:is(.tablet, :not([data-view="pdf"]), :not(.has-score)) .act[data-activity="
   .p-pages { grid-area: pages; margin: 0 0 0 6px; grid-template-columns: 48px auto 48px; justify-content: end; }
   .p-pages .cell { padding: 0 10px; background: transparent; }
   body[data-deck="write"] .p-pages { grid-template-columns: 44px 44px; }
-  .deck .lab { display: none; }
+  .deck .lab { flex: none; width: 60px; align-self: center; padding: 0 2px 0 6px; font-size: 12px; line-height: 14px; white-space: normal; hyphens: auto; overflow-wrap: anywhere; }
+  .deck .stack:has(#themeRow) { flex: 1 1 290px; } /* zusammen mit „Takt markieren“ und „Akkorde“ in die zweite Reihe */
+  .deck .stack #themeRow { flex: 1 1 0; }
+  .deck .stack:has(#themeRow) .lab, #tempoSwing .lab { width: auto; padding-inline: 10px 6px; }
   body[data-deck="write"] .p-pages .cell { display: none; }
   .digit, .key.stamp { min-height: 62px; }
   .key.stamp > small { font-size: 13px; }
@@ -498,7 +503,7 @@ body:is(.tablet, :not([data-view="pdf"]), :not(.has-score)) .act[data-activity="
   .p-pages .cell { display: none; }
 }
 /* Handy: drei Reihen, damit Haupttaste und Tätigkeiten ganz zu sehen sind. Was man öffnet, wächst nach oben. */
-@media (max-aspect-ratio: 1/1) and (max-width: 560px) {
+@media (max-aspect-ratio: 1/1) and (max-width: 720px) {
   :root { --h: 58px; --pult-h: 192px; }
   .pult, body:is([data-deck="tempo"], [data-deck="view"], [data-deck="chords"], [data-deck="song"], [data-deck="jump"]) .pult { height: auto; min-height: var(--pult-h); background: var(--bg); grid-template: "deck deck deck" minmax(58px, auto) "head now main" 58px "acts acts pages" 58px / auto minmax(0, 1fr) auto; row-gap: 4px; }
   body[data-deck="write"] .pult { grid-template: "deck deck deck deck" 50px "tools tools tools tools" 80px "head undo pages main" 46px / auto minmax(0, 1fr) auto auto; }
@@ -508,6 +513,11 @@ body:is(.tablet, :not([data-view="pdf"]), :not(.has-score)) .act[data-activity="
   body[data-view="empty"] .pult { min-height: 0; }
   .deck[data-for="listen"] { flex-wrap: wrap; row-gap: 2px; }
   .deck[data-for="listen"] > * { flex: 1 0 auto; min-height: 58px; }
+  body:is([data-activity="play"], [data-activity="practice"]):not([data-deck="setup"]) .deck[data-for="listen"] { flex-wrap: nowrap; gap: 4px; }
+  .deck[data-for="listen"] > #remoteSay { flex: 1 1 0; min-height: 0; padding: 0 4px; font-size: 13px; line-height: 16px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+  .deck[data-for="listen"] > #remoteSay[hidden] { display: none; }
+  .deck:has(> #remoteSay:not([hidden])) > #btnSetup { flex: none; }
+  #btnHere { gap: 4px; padding-inline: 6px 8px; font-stretch: 80%; }
   .slower, .p-now .p-loud { display: none; }
   .p-now .now.score-only { display: flex; } /* das Tempo ist wichtiger als die Lautstärke */
   .key, .main, .to-shelf, .now, .p-loud, .p-drill { min-height: 0; height: 100%; }
@@ -533,6 +543,21 @@ body:is(.tablet, :not([data-view="pdf"]), :not(.has-score)) .act[data-activity="
   .deck[data-for="view"] > .stack:not(#spreadRow) { flex: 1 0 100%; }
   body[data-deck="setup"] .deck .set { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-flow: row; height: 98px; flex: 1 0 100%; }
   body[data-deck="setup"] .deck[data-for="listen"] { flex-wrap: wrap; }
+}
+
+@media (max-aspect-ratio: 1/1) and (max-width: 411px) {
+  .deck[data-for="listen"] :is(#btnHere, #btnRange, #btnSetup) { padding-inline: 5px; font-stretch: 75%; }
+  .deck > .play-row { width: 152px; }
+  .play-row .key { padding-inline: 2px; }
+  .does small { display: none; }
+  .deck .lab { width: 42px; padding: 0 2px; font-size: 11px; }
+  .deck .step { grid-template-columns: 38px minmax(50px, 1fr) 38px; }
+}
+@media (max-aspect-ratio: 1/1) and (max-width: 380px) {
+  .main .i.off { display: none; }
+  body .p-main { min-width: 0; }
+  .main { justify-content: center; }
+  .p-head :is(.title, .key.icon) { width: 34px !important; padding-inline: 0; }
 }
 
 /* Ruhe: beim Spielen bleibt nur die Stelle stehen. Der Platz bleibt, die Noten rücken nicht. */
