@@ -68,3 +68,13 @@ test('Übergroße Taktart, die unten aus der Zeile hängt, wird gelesen', () => 
   const h = heads(score({ fifths: -1, top: ['G', 2] }), [[...glyphs, ...big(up, 45, 6, 8), ...big(low, 45, 6, 8)]]);
   assert.deepEqual(h.times.map((t) => [t.measureIndex, t.beats, t.type]), [[0, 6, 8]]);
 });
+
+test('Tonartwechsel mitten in der Zeile gilt nur, wenn er gedruckt ist', () => {
+  const xml = score({ time: [12, 8], top: ['G', 2] }).replace('<measure number="2">', '<measure number="2"><attributes><key><fifths>1</fifths></key></attributes>');
+  const sharp = (x, y) => ({ type: 'accidental', alter: 1, x, y, w: 8, size: 40 });
+  const keys = (extra) => heads(xml, print({ extra }))?.keys;
+  assert.deepEqual(keys([]), [{ measureIndex: 1, fifths: -1 }], 'nichts gedruckt');
+  assert.deepEqual(keys([sharp(388, 115)]), [{ measureIndex: 1, fifths: -1 }], 'das Kreuz gehört zur ersten Note');
+  assert.equal(keys([sharp(320, 100), sharp(320, 210)]), undefined, 'Kreuz in beiden Zeilen: ein Wechsel');
+  assert.deepEqual(extractNotes(writeHeads(xml, extractNotes(xml), heads(xml, print()))).measures.map((m) => m.keyFifths), [-1, -1]);
+});

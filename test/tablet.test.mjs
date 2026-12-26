@@ -10,6 +10,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { sha256Hex } from '../src/core/sha256.js';
 import { DocSync, HOST_FIELDS, TABLET_FIELDS, applyPatch, cleanPatch } from '../src/remote/docsync.js';
+import { pick } from '../src/ui/tabletregal.js';
 import { createServer } from '../tools/serve.mjs';
 
 test('SHA-256 ohne Web Crypto stimmt mit Node überein', () => {
@@ -116,7 +117,7 @@ test('Tablet: neuer Gesamtstand während des Ladens ersetzt ältere Patches', as
   let doc = null, loaded;
   tablet = createTablet({
     openPiece: async (p) => { await new Promise((r) => { loaded = r; }); doc = structuredClone(p.doc); },
-    closePiece: nop, getDoc: () => doc, onDocChanged: nop, onState: nop, onConnection: nop, toast: nop,
+    closePiece: nop, getDoc: () => doc, onDocChanged: nop, onState: nop, onShelf: nop, onConnection: nop, toast: nop,
   });
   const tick = () => new Promise((r) => setTimeout(r, 5));
   const say = async (m) => { out.enqueue(new TextEncoder().encode(JSON.stringify(m) + '\n')); await tick(); };
@@ -160,7 +161,7 @@ test('Laptop: Eintragung vom Tablet während des Stückwechsels kommt ins alte S
   const late = [];
   const host = createHost({
     getPiece: () => cur, getState: () => ({}), onDocChanged: nop, onOtherDoc: (hash, patch) => late.push([hash, patch.set[0].id]),
-    onListen: nop, onJump: (pi) => late.push(['sprung', pi]), onFollow: nop, onTabletView: nop, onSound: nop, onTablets: nop, toast: nop,
+    settings: {}, saveSettings: nop, onListen: nop, onJump: (pi) => late.push(['sprung', pi]), onFollow: nop, onTabletView: nop, onSound: nop, onTablets: nop, toast: nop,
   });
   last.push(() => say({ t: 'replaced' })); // beendet die Verbindung
   await tick();
@@ -197,7 +198,7 @@ test('Tablet: Eintragung kurz vor dem Stückwechsel geht nicht verloren', async 
   let doc = null;
   const tablet = createTablet({
     openPiece: async (p) => { doc = structuredClone(p.doc); }, closePiece: () => { doc = null; },
-    getDoc: () => doc, onDocChanged: nop, onState: nop, onConnection: nop, toast: nop,
+    getDoc: () => doc, onDocChanged: nop, onState: nop, onShelf: nop, onConnection: nop, toast: nop,
   });
   last.push(() => tablet.close());
   const hello = (id, hash) => ({ t: 'hello', host: true, piece: { id, kind: 'pdf', files: { pdf: { hash } }, doc: { items: [] } } });
@@ -253,7 +254,7 @@ async function stream(url, headers) {
     async next(t) {
       for (;;) {
         const i = buf.indexOf('\n');
-        if (i >= 0) { const m = JSON.parse(buf.slice(0, i)); buf = buf.slice(i + 1); if (m.t === t) return m; continue; }
+        if (i >= 0) { const m = JSON.parse(buf.slice(0, i)); buf = buf.slice(i + 1); if (m.t === t || t === '*') return m; continue; }
         const { value, done } = await rd.read();
         assert.ok(!done, 'Strom endete');
         buf += dec.decode(value, { stream: true });
@@ -375,6 +376,28 @@ test('Tablet-Server: Freigabe, Kopplung, Umfang, Nachrichten', { timeout: 20000 
   const d = await host.next('doc');
   assert.deepEqual([d.patch.set[0].id, d.patch.fields], ['b', undefined]);
   assert.equal((await tab.next('doc')).patch.n, 1, 'Echo als Bestätigung');
+  // Regal: erst wenn der Laptop es erlaubt, nur Titel, nur Kennungen aus der Liste
+  const shelf = (on) => post('/msg?host=h1', { t: 'shelf', on });
+  await send({ t: 'list' }); await send({ t: 'open', id: 'k1' }); // Schalter aus: verfällt
+  await send({ t: 'shelf', on: true });                          // einschalten kann ihn nur der Laptop
+  await post('/msg?host=h1', { t: 'pieces', list: [{ id: 'k1', name: 'Verboten' }] });
+  await shelf(true);
+  assert.equal((await tab.next('shelf')).on, true);
+  await send({ t: 'open', id: 'k1' });
+  await send({ t: 'list' });
+  await post('/msg?host=h1', { t: 'pieces', list: [{ id: 'k2', name: 'Menuett', folder: 'Bach', kind: 'score', last: 1, path: 'Bach/Menuett.pdf', hash: 'x' }] });
+  assert.deepEqual((await tab.next('pieces')).list, [{ id: 'k2', name: 'Menuett', folder: 'Bach', kind: 'score', last: 1 }], 'nur diese Felder');
+  await send({ t: 'open', id: 'Bach/Menuett.pdf' });
+  await send({ t: 'open', id: 'k2', path: 'C:/geheim.pdf' });
+  await send({ t: 'open', id: 'k2' }); // zu schnell danach
+  await send({ t: 'listen', on: true, play: true });
+  const seenByHost = [];
+  for (let m; (m = await host.next('*')).t !== 'listen';) if (m.t !== 'ping') seenByHost.push(m);
+  assert.deepEqual(seenByHost, [{ t: 'list' }, { t: 'open', id: 'k2' }]);
+  await shelf(false);
+  assert.equal((await tab.next('shelf')).on, false);
+  await shelf(true); await tab.next('shelf');
+
   host.close();
   assert.equal((await tab.next('host')).online, false);
 
@@ -402,4 +425,48 @@ test('Tablet-Server: nach zehn Fehlversuchen ist der Code verbraucht', async (t)
   const wrong = st.pairing.code === '000000' ? '000001' : '000000';
   for (let i = 0; i < 10; i++) assert.equal(await pair(wrong), 403);
   assert.equal(await pair(st.pairing.code), 410);
+});
+
+test('Laptop: Regal fürs Tablet nur mit Schalter, ohne Pfade, und nur Angebotenes geht auf', async (t) => {
+  const sent = [];
+  const { say, tick, last } = fakeBrowser(t, { onPost: (url, o) => { if (/\/msg/.test(url)) sent.push(JSON.parse(o.body)); return { running: true }; } });
+  const { createHost } = await import('../src/remote/host.js');
+  const nop = () => {}, settings = { tabletShelf: false }, opened = [];
+  createHost({
+    settings, saveSettings: nop, getPiece: () => null, getState: () => ({}), onTabletView: nop, onEar: nop, onTablets: nop, toast: nop,
+    listPieces: async () => [
+      { key: 'h1', piece: { path: 'Bach/Menuett.pdf' }, name: 'Menuett', folder: 'Bach', kind: 'score', at: 5 },
+      { key: 'h2', piece: { path: 'Lied.pdf' }, name: 'Lied', folder: '', kind: 'image', at: 9 },
+    ],
+    openPiece: async (p) => { opened.push(p.path); return p.path !== 'Lied.pdf'; },
+  });
+  last.push(() => say({ t: 'replaced' }));
+  await tick();
+  await say({ t: 'hello', running: true, tablets: 1, piece: null });
+  await say({ t: 'list' });
+  assert.deepEqual(sent.filter((m) => m.t === 'shelf').map((m) => m.on), [false]);
+  assert.ok(!sent.some((m) => m.t === 'pieces'), 'Schalter aus: keine Titel');
+  settings.tabletShelf = true;
+  await say({ t: 'list' }); await tick();
+  const { list } = sent.find((m) => m.t === 'pieces');
+  assert.deepEqual(list.map(({ id, ...p }) => p), [{ name: 'Menuett', folder: 'Bach', kind: 'score', last: 2 }, { name: 'Lied', folder: '', kind: 'image', last: 1 }]);
+  assert.ok(!JSON.stringify(list).match(/\.pdf|h1|h2/), 'weder Pfad noch Hash');
+  await say({ t: 'open', id: 'Bach/Menuett.pdf' });
+  await say({ t: 'open', id: list[0].id }); await tick();
+  await say({ t: 'open', id: list[1].id }); await tick();
+  assert.deepEqual(opened, ['Bach/Menuett.pdf', 'Lied.pdf']);
+  assert.deepEqual(sent.filter((m) => m.t === 'openfail').map((m) => m.id), [list[1].id]);
+  await say({ t: 'list' }); await tick();
+  assert.equal(sent.filter((m) => m.t === 'pieces').at(-1).list[0].id, list[0].id, 'Kennungen bleiben, solange das Fenster offen ist');
+  settings.tabletShelf = false;
+  await say({ t: 'open', id: list[0].id });
+  assert.equal(opened.length, 2, 'Schalter wieder aus');
+});
+
+test('Regal am Tablet: Suche, Mappe, Demos hinten', () => {
+  const list = [['Zug', 'B'], ['Kleines Menuett', '', 'demo-pdf'], ['Arie 10', 'A'], ['Arie 2', 'A']].map(([name, folder, kind = 'score']) => ({ name, folder, kind }));
+  const names = (...a) => pick(list, ...a).map((p) => p.name);
+  assert.deepEqual(names([]), ['Arie 2', 'Arie 10', 'Zug', 'Kleines Menuett']);
+  assert.deepEqual(names([], 'A'), ['Arie 2', 'Arie 10']);
+  assert.deepEqual(names(['arie', '10'], 'B'), ['Arie 10'], 'Suche geht über alle Mappen');
 });

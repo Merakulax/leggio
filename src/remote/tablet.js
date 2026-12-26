@@ -24,6 +24,9 @@ const boxKey = (hash) => `leggio.outbox.v1.${hash}`;
  * @param {() => object|null} app.getDoc
  * @param {(changed:object) => void} app.onDocChanged
  * @param {(state:object, jumped:boolean, late:boolean) => void} app.onState  late: erste Meldung nach einer Pause (Bildschirm war aus, WLAN weg)
+ * @param {(on:boolean) => void} app.onShelf        darf dieses Tablet Stücke öffnen? (Schalter am Laptop)
+ * @param {(list:object[]) => void} app.onPieces   Titel aus dem Regal des Laptops
+ * @param {(id:string) => void} app.onOpenFailed
  * @param {object|null} app.synth                  src/input/synth.js
  * @param {(connected:boolean) => void} app.onConnection
  * @param {(msg:string, o?:object) => void} app.toast
@@ -70,6 +73,7 @@ export function createTablet(app) {
     if (m.t === 'hello') {
       player?.resetClock();
       setConnected(m.host);
+      app.onShelf(!!m.shelf);
       if (!m.piece) { leave(); piece = null; ready = false; app.closePiece(); return; }
       if (piece?.id === m.piece.id) {
         if (!ready) { // lädt noch
@@ -82,6 +86,9 @@ export function createTablet(app) {
         if (m.state) state(m.state);
       } else await open(m.piece, m.state);
     } else if (m.t === 'host') setConnected(m.online);
+    else if (m.t === 'shelf') app.onShelf(m.on);
+    else if (m.t === 'pieces') app.onPieces(m.list);
+    else if (m.t === 'openfail') app.onOpenFailed(m.id);
     else if (m.t === 'state') { player?.heard(m.at); state(m); }
     else if (m.t === 'notes') { if (sounding) player?.take(m); }
     else if (m.t === 'note') app.toast(m.text, { error: m.error, ms: 5000 });
@@ -184,7 +191,10 @@ export function createTablet(app) {
     },
     /** Ton aus dem Tablet an/aus; es gilt, was der Laptop danach meldet. */
     sound(on) { return connected && link.send({ t: 'sound', on }); },
-    listen(on) { return connected && link.send({ t: 'listen', on }); },
+    /** play: vorspielen statt zuhören */
+    listen(on, play = false) { return connected && link.send({ t: 'listen', on, play }); },
+    list() { return connected && link.send({ t: 'list' }); },
+    openPiece(id) { return connected && link.send({ t: 'open', id }); },
     /** perfIndex gilt nur für denselben Ablauf, daher `skip` (ohne Wiederholungen) dazu */
     jump(perfIndex, skip) { return !!piece && connected && link.send({ t: 'jump', piece: piece.id, perfIndex, skip: !!skip }); },
     /** Mithören einstellen: { mode } | { range } | { refuse } */

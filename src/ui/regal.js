@@ -396,7 +396,7 @@ export function createShelf(els, h) {
   place();
   onLang(() => { state = ''; });
 
-  return { refresh, focusSearch() { search.focus(); }, showAll() { folder = null; inBin = false; search.value = ''; if (state) draw(); els.scroll.scrollTop = 0; } };
+  return { refresh, async list() { await refresh(); return pieces; }, focusSearch() { search.focus(); }, showAll() { folder = null; inBin = false; search.value = ''; if (state) draw(); els.scroll.scrollTop = 0; } };
 }
 
 // ---- Vorschau der ersten Seite: erst wenn sie zu sehen ist, eine nach der anderen ----

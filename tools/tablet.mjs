@@ -11,7 +11,8 @@
  *   mit Kopplung    GET  /            index.html als Tablet-Ansicht; dazu ihre Stylesheets, src/, vendor/
  *                   GET  /tablet/stream                  Position, Annotationen … (eine JSON-Zeile je Nachricht)
  *                   GET  /tablet/file/<stück>/<pdf|xml>  das gerade geöffnete Stück, sonst keines
- *                   POST /tablet/msg                     Zuhören an/aus, „Hier bin ich“, Annotationen, Tempo
+ *                   POST /tablet/msg                     Vorspielen, Zuhören, „Hier bin ich“, Annotationen, Tempo;
+ *                                                        Titel ansehen und Stück öffnen, wenn es am Laptop erlaubt ist
  *
  * Auf der Laptop-Seite (nur localhost, geprüft in serve.mjs/api.mjs) unter /api/tablet…: siehe handleLocal.
  *
@@ -36,6 +37,8 @@ const PAIR_MS = 10 * 60e3;
 const PAIR_TRIES = 10;
 const PAIRED_MS = 180 * 86400e3; // so lange gilt eine Kopplung
 const MAX_DEVICES = 20;
+const LIST_MS = 1000, OPEN_MS = 2000; // so oft darf ein Tablet höchstens nach Titeln fragen und ein Stück öffnen
+const MAX_PIECES = 5000;
 const PING_MS = 5000;
 const MAX_BUFFER = 8e6;        // so viel darf sich für ein eingeschlafenes Tablet höchstens stauen
 const STYLES = ['/styles.css', '/griffkarte.css']; // was index.html lädt; akkorde.css und werkstatt.css gehören zu Seiten, die es nur am Laptop gibt
@@ -66,6 +69,7 @@ export function createTabletShare({ root, cfgDir, port, serveStatic, readBody, a
   let piece = null;                 // { id, meta, doc, files: {pdf?,xml?} }
   let staged = null;                // Dateien, deren Stück noch angemeldet wird: { id, files }
   let lastState = null;
+  let shelf = null;                 // null = Tablet darf keine Stücke öffnen, sonst { list, ids, listed, opened }
   let host = null;                  // { id, res, piece }
   const tablets = new Set();        // { res, device }
   let pinger = 0;
@@ -95,7 +99,7 @@ export function createTabletShare({ root, cfgDir, port, serveStatic, readBody, a
   }
   const toTablets = (m) => { const l = line(m); for (const t of tablets) write(t.res, l); };
   const toHost = (m) => { if (host) write(host.res, line(m)); };
-  const snapshot = () => ({ t: 'hello', host: !!host, piece: piece ? { id: piece.id, ...piece.meta, doc: piece.doc } : null, state: lastState });
+  const snapshot = () => ({ t: 'hello', host: !!host, piece: piece ? { id: piece.id, ...piece.meta, doc: piece.doc } : null, state: lastState, shelf: !!shelf });
   const tellCount = () => toHost({ t: 'tablets', n: tablets.size });
 
   function ping() {
@@ -108,6 +112,20 @@ export function createTabletShare({ root, cfgDir, port, serveStatic, readBody, a
     res.socket?.setNoDelay(true);
     res.on('error', () => {});
     if (!pinger) { pinger = setInterval(ping, PING_MS); pinger.unref?.(); }
+  }
+
+  function allowShelf(on) {
+    if (on === !!shelf) return;
+    shelf = on ? { list: null, ids: new Set(), listed: 0, opened: 0 } : null;
+    toTablets({ t: 'shelf', on });
+  }
+  /** Titel fürs Tablet. Nur diese Felder gehen hinaus, keine Pfade, keine Hashes. */
+  function offer(list) {
+    if (!shelf || !Array.isArray(list)) return;
+    const text = (v) => String(v ?? '').slice(0, 300);
+    shelf.list = list.slice(0, MAX_PIECES).map((p) => ({ id: text(p?.id), name: text(p?.name), folder: text(p?.folder), kind: text(p?.kind), last: Number(p?.last) || 0 }));
+    shelf.ids = new Set(shelf.list.map((p) => p.id));
+    toTablets({ t: 'pieces', list: shelf.list });
   }
 
   function applyDoc(msg, fields) {
@@ -188,6 +206,7 @@ export function createTabletShare({ root, cfgDir, port, serveStatic, readBody, a
   }
 
   async function stop() {
+    shelf = null;
     pairing = null; piece = null; staged = null; lastState = null; // Noten nicht länger im Speicher halten
     clearInterval(pinger); pinger = 0;
     host?.res.end(); // auch ein anderes Leggio-Fenster soll merken, dass die Freigabe aus ist
@@ -205,7 +224,7 @@ export function createTabletShare({ root, cfgDir, port, serveStatic, readBody, a
    * GET  /api/tablet/reach?ip=             Erreicht der Laptop dieses Gerät?
    * GET  /api/tablet/stream?host=<id>      Nachrichten der Tablets an dieses Leggio-Fenster
    * POST /api/tablet/file?piece=&part=     Datei des Stücks hinterlegen (Rohbytes)
-   * POST /api/tablet/msg?host=<id>         { t:'piece'|'state'|'doc'|'note'|'notes', … } an die Tablets
+   * POST /api/tablet/msg?host=<id>         { t:'piece'|'state'|'doc'|'note'|'notes'|'shelf'|'pieces'|'openfail', … } an die Tablets
    */
   async function handleLocal(req, res, url, sendJson) {
     await ready;
@@ -229,6 +248,7 @@ export function createTabletShare({ root, cfgDir, port, serveStatic, readBody, a
       if (!id) throw httpError(400, 'host fehlt');
       if (host && host.id !== id) { write(host.res, line({ t: 'replaced' })); host.res.end(); }
       openStream(res);
+      if (host?.id !== id) allowShelf(false); // ein anderes Fenster hat andere Kennungen und meldet seinen Schalter gleich
       const me = (host = { id, res, piece: q.get('piece') || null });
       res.on('close', () => { if (host === me) { host = null; toTablets({ t: 'host', online: false }); } });
       toHost({ ...snapshot(), running: !!server, tablets: tablets.size });
@@ -273,6 +293,9 @@ export function createTabletShare({ root, cfgDir, port, serveStatic, readBody, a
         toTablets(snapshot());
       } else if (m.t === 'state') { lastState = m; toTablets(m); }
       else if (m.t === 'notes') toTablets(m); // Ton aus dem Tablet, src/remote/sound.js
+      else if (m.t === 'shelf') allowShelf(m.on === true);
+      else if (m.t === 'pieces') offer(m.list);
+      else if (m.t === 'openfail') toTablets({ t: 'openfail', id: String(m.id) });
       else if (m.t === 'note') toTablets({ t: 'note', text: String(m.text || '').slice(0, 500), error: !!m.error });
       else if (m.t === 'doc') { const out = applyDoc(m, HOST_FIELDS); if (out) { toTablets(out); toHost(out); } }
       else throw httpError(400, 'Unbekannte Nachricht');
@@ -373,7 +396,11 @@ export function createTabletShare({ root, cfgDir, port, serveStatic, readBody, a
 
   /** Nur diese Dinge darf ein Tablet auslösen. */
   function fromTablet(m) {
-    if (m.t === 'listen') toHost({ t: 'listen', on: m.on === true });
+    if (m.t === 'listen') toHost({ t: 'listen', on: m.on === true, play: m.play === true });
+    else if (m.t === 'list' && shelf) {
+      if (Date.now() - shelf.listed >= LIST_MS) { shelf.listed = Date.now(); toHost({ t: 'list' }); }
+      else if (shelf.list) toTablets({ t: 'pieces', list: shelf.list });
+    } else if (m.t === 'open' && shelf?.ids.has(m.id) && Date.now() - shelf.opened >= OPEN_MS) { shelf.opened = Date.now(); toHost({ t: 'open', id: m.id }); }
     else if (m.t === 'sound') toHost({ t: 'sound', on: m.on === true });
     else if (m.t === 'jump' && piece && m.piece === piece.id && Number.isInteger(m.perfIndex) && m.perfIndex >= 0) toHost({ t: 'jump', piece: piece.id, perfIndex: m.perfIndex, skip: m.skip === true });
     else if (m.t === 'follow' && piece && m.piece === piece.id) {

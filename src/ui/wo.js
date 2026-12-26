@@ -2,7 +2,7 @@
  * Leggio – „Wo ist was?“: jede Funktion mit ihrem Ort und Tastenkürzel, durchsuchbar. Ein Klick führt hin.
  *
  * Neue Funktion? Hier eine Zeile dazu, dann ist sie auffindbar. `is` begrenzt sie: piece (Noten sind offen), pdf,
- * score (mit Noten im Sinn von MusicXML), host (Laptop), server (Leggio läuft über Node), song (eingefügtes Lied).
+ * score (mit Noten im Sinn von MusicXML), host (Laptop), tablet, mayopen (Tablet darf Stücke öffnen), server (Leggio läuft über Node), song (eingefügtes Lied).
  */
 
 import { tr } from '../i18n.js';
@@ -11,6 +11,7 @@ import { tr } from '../i18n.js';
 export const ORTE = [
   ['Spielen und Üben', [
     ['Zuhören starten und stoppen', 'Haupttaste unten', 'Enter', 'listen', 'score', 'mithören mikrofon stopp'],
+    ['Vorspielen, von vorn', 'Pult', '', 'play', 'score tablet', 'abspielen anhören simulator anfang start'],
     ['Zu einem Takt springen', 'auf die Taktzahl tippen', 'T', 'jump', 'piece', 'seite gehe zu'],
     ['„Hier bin ich“', 'Pult, dann Takt antippen', 'H', 'here', 'score', 'position stelle'],
     ['Durchgang wählen', 'fragt „Hier bin ich“ bei Wiederholungen', '', '', 'score', 'wiederholung mal'],
@@ -45,6 +46,7 @@ export const ORTE = [
     ['Stück suchen', 'Regal, Suchfeld', '', 'search', 'host', 'finden titel liste sortieren'],
     ['Umbenennen, in eine Mappe legen', 'Regal, drei Punkte am Stück', '', '', 'host', 'ordnen ordner verschieben titel name'],
     ['Stück löschen oder zurückholen', 'Regal, drei Punkte am Stück, Papierkorb', '', '', 'host', 'entfernen weg wiederherstellen'],
+    ['Anderes Stück öffnen', 'oben links im Pult', '', 'pieces', 'tablet mayopen', 'regal suchen mappe wechseln'],
     ['Zurück ins Regal', 'oben links im Pult', '', 'close', 'piece host', 'schließen startseite anderes stück'],
     ['Noten einlesen', 'Haupttaste, wenn nur das Bild da ist', '', 'read', 'pdf host', 'erkennen omr audiveris homr teil auszug band album einzelnes stück'],
     ['Prüfen und verbessern', 'Pult: Prüfen', '', 'read', 'pdf host', 'korrigieren fehler claude takte nachbessern'],
@@ -53,6 +55,7 @@ export const ORTE = [
     ['Noten-Ordner', 'Zahnrad', '', 'topic:app:folder', 'host server', 'bibliothek verzeichnis'],
   ]],
   ['Leggio', [
+    ['Tablet darf Stücke öffnen', 'Zahnrad', '', 'topic:app:tablet', 'host server', 'regal auswählen fernbedienung freigabe'],
     ['Tablet verbinden', 'Zahnrad', '', 'topic:app:tablet', 'host server', 'qr code koppeln wlan freigabe'],
     ['Ton aus dem Tablet', 'Zuhören einstellen', '', 'listenSetup', 'score', 'lautsprecher klang vorspielen simulator ausgabe'],
     ['Bildschirm bleibt an, Akku', 'Zahnrad', '', 'topic:app:screen', '', 'wachhalten ausgehen dunkel schlafen standby ladegerät strom'],
@@ -66,7 +69,7 @@ export const ORTE = [
 
 /**
  * @param {{list:HTMLElement, search:HTMLInputElement}} els
- * @param {{go:(action:string) => void, is:(what:string) => boolean}} app  `is`: piece | pdf | score | host | server
+ * @param {{go:(action:string) => void, is:(what:string) => boolean}} app  `is`: piece | pdf | score | host | tablet | mayopen | server
  */
 export function createWhere({ list, search }, app) {
   function render() {
@@ -76,7 +79,7 @@ export function createWhere({ list, search }, app) {
       const rows = all.map(([name, place, key, action, is, more]) => [tr(name), tr(place), tr(key), action, is, tr(more)]);
       const hits = rows.filter(([name, place, key, , is, more]) => {
         // Was dieses Gerät nie kann, steht nicht da; was nur gerade fehlt (kein Stück offen), schon
-        if (is.split(' ').some((x) => (x === 'host' || x === 'server') && !app.is(x))) return false;
+        if (is.split(' ').some((x) => (x === 'host' || x === 'server' || x === 'tablet') && !app.is(x))) return false;
         const text = `${name} ${place} ${key} ${more}`.toLowerCase();
         return words.every((w) => text.includes(w));
       });

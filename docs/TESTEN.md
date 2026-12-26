@@ -123,6 +123,9 @@ Code von Hand eingeben), am Laptop ein Stück öffnen. Darauf achten:
 - Fingersatz auf dem Tablet setzen: erscheint er am Laptop? „Hier bin ich“ und Zuhören/Stopp vom Tablet aus.
 - **Ton aus dem Tablet:** „Zuhören einstellen“ → „Ton aus dem Tablet“, dann als Eingabe „Simulator“ starten. Ist der Rhythmus sauber, passt die
   Markierung zum Ton? Auch mit Bluetooth-Kopfhörer oder -Box am Tablet. Knackt es oder fehlen Töne?
+- **Vom Tablet aus steuern:** „Vorspielen“, „Von vorn“ und „Zuhören“ am Tablet. Dann am Laptop das Mikrofon abziehen: Steht es am Tablet, und
+  hört Leggio nach dem Anstecken und „Zuhören“ wieder zu?
+- **Stücke am Tablet öffnen:** Am Laptop Zahnrad → „Tablet darf Stücke öffnen“. Findest du am Tablet deine Stücke, geht das richtige auf?
 - WLAN am Tablet kurz aus und wieder an: Anzeige „getrennt“, danach geht es von selbst weiter.
 - **Im WLAN eines Repeaters:** QR-Code dort neu scannen. Klappt es nicht, „Das Tablet findet den Laptop nicht?“ öffnen, die IP-Adresse des
   Tablets eintippen und das Ergebnis notieren. Danach dasselbe mit dem „Mobilen Hotspot“ von Windows.

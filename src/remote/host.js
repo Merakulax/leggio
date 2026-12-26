@@ -25,16 +25,21 @@ const api = async (path, opts = {}) => {
  * @param {() => object} app.getState             Position für das Tablet (ohne t/jump)
  * @param {(changed:{items:boolean, fields:string[]}) => void} app.onDocChanged
  * @param {(hash:string, patch:object) => void} app.onOtherDoc  Eintragung zu einem Stück, das hier nicht mehr offen ist
- * @param {(on:boolean) => void} app.onListen
+ * @param {(on:boolean, play:boolean) => void} app.onListen  play: vorspielen statt zuhören
+ * @param {() => Promise<{key:string, piece:object, name:string, folder:string, kind:string, at:number}[]>} app.listPieces  für das Regal am Tablet
+ * @param {(piece:object, name:string) => Promise<boolean>} app.openPiece
  * @param {(perfIndex:number, skip:boolean) => void} app.onJump
  * @param {(m:{mode?:string, range?:number[]|null, refuse?:boolean}) => void} app.onFollow  Mithören einstellen
  * @param {(range:number[]|null, byHand:boolean) => void} app.onTabletView  was das Tablet zeigt; null = kein Tablet mehr
  * @param {(m:{on:boolean, perfIndex?:number, skip?:boolean}) => void} app.onEar  ein Tablet hört selbst zu und ist an dieser Stelle
  * @param {(on:boolean) => void} app.onSound      Ton aus dem Tablet an/aus
  * @param {(n:number) => void} app.onTablets      so viele Tablets sind jetzt verbunden
+ * @param {object} app.settings               tabletShelf: Tablet darf Stücke öffnen
+ * @param {() => void} app.saveSettings
  * @param {(msg:string, o?:object) => void} app.toast
  */
 export function createHost(app) {
+  const { settings } = app;
   const id = randomId();
   const sync = new DocSync(id, HOST_FIELDS);
   const $ = (s) => document.querySelector(s);
@@ -77,6 +82,7 @@ export function createHost(app) {
   function onMessage(m) {
     if (m.t === 'hello') {
       if (!m.running) { disconnect(); refresh(); return; } // Server neu gestartet: Freigabe ist wieder aus
+      tellShelf();
       setTablets(m.tablets);
       if (published && pieceId && m.piece?.id === pieceId) {
         const p = pieceOf(pieceId);
@@ -87,7 +93,9 @@ export function createHost(app) {
     } else if (m.t === 'tablets') { setTablets(m.n); sendState(); }
     else if (m.t === 'paired') refresh();
     else if (m.t === 'replaced') { disconnect(); app.toast(tr('Das Tablet wird jetzt von einem anderen Leggio-Fenster versorgt.'), { ms: 5000 }); }
-    else if (m.t === 'listen') app.onListen(m.on);
+    else if (m.t === 'listen') app.onListen(m.on, m.play);
+    else if (m.t === 'list') sendPieces();
+    else if (m.t === 'open') openPiece(m.id);
     else if (m.t === 'sound') app.onSound(m.on);
     else if (m.t === 'jump') { if (pieceOf(m.piece)) app.onJump(m.perfIndex, m.skip); }
     else if (m.t === 'follow') { if (pieceOf(m.piece)) app.onFollow(m); }
@@ -109,6 +117,36 @@ export function createHost(app) {
     if (p?.doc.file.hash !== hash) { app.onOtherDoc(hash, m.patch); return; }
     const ch = applyPatch(p.doc, m.patch); // dieselbe Datei, nur neu gemeldet
     if (ch.items || ch.fields.length) { app.onDocChanged(ch); docChanged(); }
+  }
+
+  // ---- Regal am Tablet: nur wenn der Schalter an ist, und nie mehr als Titel und Mappe ----
+
+  const mayOpen = () => settings.tabletShelf === true;
+  const tellShelf = () => link?.send({ t: 'shelf', on: mayOpen() });
+  const idOf = new Map(), offered = new Map(); // Stück → Kennung, nur für dieses Fenster; Kennung → { piece, name }
+  let opening = false;
+
+  async function sendPieces() {
+    if (!mayOpen()) return;
+    const all = await app.listPieces();
+    offered.clear();
+    const last = all.filter((p) => p.at).sort((a, b) => b.at - a.at).slice(0, 5);
+    const list = all.map((p) => {
+      if (!idOf.has(p.key)) idOf.set(p.key, randomId());
+      const id = idOf.get(p.key);
+      offered.set(id, { piece: p.piece, name: p.name });
+      return { id, name: p.name, folder: p.folder, kind: p.kind, last: last.indexOf(p) + 1 };
+    });
+    if (mayOpen()) link?.send({ t: 'pieces', list });
+  }
+
+  async function openPiece(id) {
+    const p = offered.get(id);
+    if (!p || !mayOpen() || opening) return;
+    opening = true;
+    const ok = await app.openPiece(p.piece, p.name).catch(() => false);
+    opening = false;
+    if (!ok) link?.send({ t: 'openfail', id });
   }
 
   function count(n) {
@@ -306,6 +344,8 @@ export function createHost(app) {
   }
 
   onLang(() => { renderPanel(); renderChip(); });
+  $('#chkTabletShelf').checked = mayOpen();
+  $('#chkTabletShelf').onchange = (e) => { settings.tabletShelf = e.target.checked; app.saveSettings(); e.target.blur(); tellShelf(); };
   $('#tabStart').onclick = () => act('/start');
   $('#tabStop').onclick = () => act('/stop');
   $('#tabUnpair').onclick = () => { if (confirm(tr('Alle gekoppelten Tablets vergessen? Sie müssen danach neu gekoppelt werden.'))) act('/unpair'); };
