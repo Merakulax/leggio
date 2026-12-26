@@ -99,9 +99,9 @@ test.describe('nur unter Windows', () => {
     await leggio.put('demo-minuet.pdf', 'Übungen/Für Elise, leicht & schön.pdf');
     await page.reload();
     await more(page, 'Für Elise', 'Im Ordner zeigen');
-    const run = async (c, f = '') => { const x = shell(c, f); await new Promise((done) => { x.on('close', done); }); return x.said; };
-    const list = "$w = (New-Object -ComObject Shell.Application).Windows(); \"fenster $($w.Count)\"; $w | ForEach-Object { \"$($_.Name) | $($_.LocationURL)\"; $_.Document.SelectedItems() | ForEach-Object { \"  gewaehlt $($_.Path)\" } }; Get-Process explorer -ErrorAction SilentlyContinue | ForEach-Object { \"prozess $($_.Id) sitzung $($_.SessionId) $($_.MainWindowTitle)\" }";
-    for (let i = 0; i < 3; i++) { await sleep(5000); console.log('DIAG', i, await run(list)); }
-    console.log('DIAG kontrolle', await run("explorer.exe C:\\Windows; Start-Sleep 8; explorer.exe '/select,C:\\Windows\\notepad.exe'; Start-Sleep 8; " + list));
+    await sleep(5000);
+    const look = shell("(New-Object -ComObject Shell.Application).Windows() | ForEach-Object { $_.Document.SelectedItems() | ForEach-Object { $_.Path } }");
+    await new Promise((done) => { look.on('close', done); });
+    expect(look.said).toContain('Für Elise, leicht & schön.pdf');
   });
 });
