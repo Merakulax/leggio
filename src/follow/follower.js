@@ -72,7 +72,6 @@ const DEFAULTS = {
   nearBars: 4,
   cluster: 2,            // neighbourhood: ± measures that count as the same place
   lostMatchRate: 0.15,   // recent match rate below which tracking counts as lost (≈ 7 unmatched notes in a row)
-  lostSilenceMs: 10000,  // silence after which the follower reports `lost`
   minTempoFactor: 0.25,  // tempo estimate is clamped to score tempo × [min, max]
   maxTempoFactor: 4,
   confPow: 6, confFull: 0.75, // page turns want certainty: (probability of the neighbourhood)^confPow × match rate
@@ -210,7 +209,6 @@ export class ScoreFollower {
     this.lastNoteTime = NaN;
     this.lastTime = Number.isFinite(this.lastTime) ? this.lastTime : 0;
     this.mismatchLost = false;
-    this.silenceLost = false;
     this.cand = -1;          // place the report is about to move to
     this.candHold = 0;
     this.gone = 0;           // notes since the reported place became impossible
@@ -488,7 +486,6 @@ export class ScoreFollower {
 
     this.noteCount++;
     this.lastNoteTime = t;
-    this.silenceLost = false;
     this._decide(best, t, P);
     this._publish(t);
   }
@@ -637,11 +634,10 @@ export class ScoreFollower {
 
   /**
    * Advance the clock: predicts perfBeat between notes (never past the next expected group),
-   * lets confidence fade during unexpected silence and reports `lost` after a long one.
+   * lets confidence fade during unexpected silence and reports `waiting`. However long the silence, the place is kept.
    */
   tick(timeMs) {
     if (!Number.isFinite(timeMs)) return;
-    if (this.noteCount > 0 && timeMs - this.lastNoteTime > this.opts.lostSilenceMs) this.silenceLost = true;
     this._publish(timeMs);
   }
 
@@ -652,7 +648,8 @@ export class ScoreFollower {
     const r = this.r;
     let perfBeat = N ? this.beat[r] : 0;
     let conf = this.conf;
-    const lost = this.mismatchLost || this.silenceLost;
+    const lost = this.mismatchLost;
+    let waiting = false;
     if (N && this.rOnset === this.rOnset) {
       const next = r + 1 < N ? this.beat[r + 1] : Math.max(this.totalBeats, this.beat[r]);
       const el = Math.max(0, timeMs - this.rOnset);
@@ -660,7 +657,7 @@ export class ScoreFollower {
       // silence clearly beyond the next expected onset: the player has stopped
       const expectedMs = (next - this.beat[r]) * 60000 / this.tempo;
       const excess = timeMs - this.lastNoteTime - Math.max(expectedMs * 1.5, expectedMs + 1500);
-      if (excess > 0) conf *= Math.exp(-excess / 6000);
+      if (excess > 0) { waiting = !lost; conf *= Math.exp(-excess / 6000); }
     }
     const prev = this._state;
     const st = {
@@ -671,11 +668,12 @@ export class ScoreFollower {
       confidence: conf,
       tempoBpm: this.tempo,
       lost,
+      waiting,
       suggestion: this._ask,
       timeMs,
     };
     this._state = st;
-    if (prev && prev.perfIndex === st.perfIndex && prev.lost === st.lost && prev.suggestion === st.suggestion
+    if (prev && prev.perfIndex === st.perfIndex && prev.lost === st.lost && prev.waiting === st.waiting && prev.suggestion === st.suggestion
       && Math.abs(prev.perfBeat - st.perfBeat) < 1e-6 && Math.abs(prev.confidence - st.confidence) < 1e-4
       && Math.abs(prev.tempoBpm - st.tempoBpm) < 1e-6) return;
     for (const fn of this._listeners) {
@@ -683,6 +681,6 @@ export class ScoreFollower {
     }
   }
 
-  /** @returns {{perfIndex:number,eventId:number,measureIndex:number,perfBeat:number,confidence:number,tempoBpm:number,lost:boolean,suggestion:number,timeMs:number}} */
+  /** @returns {{perfIndex:number,eventId:number,measureIndex:number,perfBeat:number,confidence:number,tempoBpm:number,lost:boolean,waiting:boolean,suggestion:number,timeMs:number}} */
   get state() { return this._state; }
 }

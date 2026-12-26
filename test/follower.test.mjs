@@ -27,7 +27,7 @@ function play(f, score, from, to, t0, msPerBeat = 500) {
 
 test('state has the contract shape; note-offs and empty scores are harmless', () => {
   const f = new ScoreFollower(minuet);
-  assert.deepEqual(Object.keys(f.state).sort(), ['confidence', 'eventId', 'lost', 'measureIndex', 'perfBeat', 'perfIndex', 'suggestion', 'tempoBpm', 'timeMs']);
+  assert.deepEqual(Object.keys(f.state).sort(), ['confidence', 'eventId', 'lost', 'measureIndex', 'perfBeat', 'perfIndex', 'suggestion', 'tempoBpm', 'timeMs', 'waiting']);
   assert.equal(f.state.perfIndex, 0);
   assert.equal(f.state.confidence, 0);
   assert.equal(f.state.lost, false);
@@ -98,7 +98,7 @@ test('tempo estimate follows the player', () => {
   assert.ok(acc.finalState.tempoBpm > 150 && acc.finalState.tempoBpm < 215, `accel end tempo ${acc.finalState.tempoBpm}`);
 });
 
-test('a pause: no advance during silence, lost only after a long one, playing resumes in place', () => {
+test('a pause: no advance during silence, waits however long it is, playing resumes in place', () => {
   const f = new ScoreFollower(rondo);
   const stop = perfIndexOfMeasureOrdinal(rondo, 7) + 1; // after the first note of measure 8 (a dotted half)
   const t = play(f, rondo, 0, stop, 1000);
@@ -114,19 +114,22 @@ test('a pause: no advance during silence, lost only after a long one, playing re
   assert.ok(maxBeat <= nextBeat + 1e-9, 'prediction never passes the next expected onset');
   assert.ok(Math.abs(maxBeat - nextBeat) < 1e-9, 'prediction runs up to the next expected onset');
   assert.equal(f.state.lost, false);
+  assert.equal(f.state.waiting, true);
   assert.ok(f.state.confidence < confBefore, 'confidence fades while nothing is played');
   // resume after 5 s
   const t2 = play(f, rondo, stop, stop + 6, t + 5000);
   assert.equal(f.state.perfIndex, stop + 5);
   assert.ok(f.state.confidence > 0.8);
   assert.ok(Math.abs(f.state.tempoBpm - 120) < 10, `pause must not wreck the tempo: ${f.state.tempoBpm}`);
-  // long silence → lost, cleared by the next matching notes
-  f.tick(t2 + 10500);
-  assert.equal(f.state.lost, true);
-  assert.equal(f.state.perfIndex, stop + 5);
-  play(f, rondo, stop + 6, stop + 8, t2 + 11000);
+  // five minutes of reading: still waiting at the same place, the very next note goes on from there
+  for (let dt = 0; dt <= 300000; dt += 1000) f.tick(t2 + dt);
   assert.equal(f.state.lost, false);
-  assert.equal(f.state.perfIndex, stop + 7);
+  assert.equal(f.state.waiting, true);
+  assert.equal(f.state.perfIndex, stop + 5);
+  play(f, rondo, stop + 6, stop + 7, t2 + 300500);
+  assert.equal(f.state.waiting, false);
+  assert.equal(f.state.perfIndex, stop + 6);
+  assert.ok(f.state.confidence > 0.8);
 });
 
 test('prediction between notes advances with the estimated tempo', () => {
