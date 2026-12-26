@@ -317,7 +317,7 @@ Ist dieser Abgleich möglich, ersetzt er die Pixelprüfung der Köpfe und Vorzei
 werden Schriften mit SMuFL-Belegung (Bravura, Leland …) und mit der alten Sonata-Belegung (Opus, Reprise, Maestro,
 Petrucci). Bei Scans, in Pfade umgewandelten Noten oder anderen Schriften bleibt es bei der Pixelprüfung.
 Dort lässt sich nicht nachzählen, ob etwas fehlt; die Zusammenfassung sagt das ausdrücklich.
-Gemessen an zwölf Leadsheets eines Bandes (Sibelius, Reprise): 1.376 Takte, davon 1.375 vollständig gelesen. Offen bleibt einer, in dem fünf Schläge in einem 4/4-Takt stehen. Macht man die kleinen Köpfe zur Probe unbekannt, fallen 134 von 136 Takten auf.
+Gemessen an zwölf Leadsheets eines Bandes (Sibelius, Reprise): 1.376 Takte, davon 1.346 vollständig gelesen; die 29 Takte freies Spiel in „All Was Well“ liest Leggio seither auch. Offen bleibt einer, in dem fünf Schläge in einem 4/4-Takt stehen. Macht man die kleinen Köpfe zur Probe unbekannt, fallen 134 von 136 Takten auf.
 Gemessen bisher an vier Sibelius-PDFs (Opus): alle 43, 25, 53 und 34 Takte vollständig gelesen, je rund 0,1 s.
 Dazu eine Finale-PDF (Maestro, über PDFCreator gedruckt): alle 57 Takte. Enthält eine PDF gar keine lesbaren Bögen,
 bleiben die Halte- und Bindebögen der Erkennung stehen.
