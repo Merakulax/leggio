@@ -1,6 +1,6 @@
 /**
  * Leggio – das Pult: die eine Leiste mit allen Tasten, dazu die Schublade „Mikrofon | Klang | Probelauf“ und die Seite
- * mit den Reitern „Dieses Stück | Allgemein | Tablet | Wo ist was?“ (#more). Wohin eine neue Funktion gehört: docs/ARCHITECTURE.md, „Pult“.
+ * mit den Reitern „Dieses Stück | Allgemein | Tablet | Aufbau“ (#more). Wohin eine neue Funktion gehört: docs/ARCHITECTURE.md, „Pult“.
  *
  * Entscheidet nur, was gerade zu sehen ist, und schreibt es in Attribute am <body>; styles.css blendet danach ein und
  * aus. Was die Tasten bewirken, steht in app.js.

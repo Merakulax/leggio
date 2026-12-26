@@ -86,7 +86,7 @@ Die Leiste mit allen Tasten, neu gegliedert Ende Dezember 2026. Bitte einmal ohn
 - Auf die **Taktzahl** tippen und eine Zahl eingeben, auf das **Tempo** tippen und es ändern.
 - Hinter dem **Stücktitel** steht, was zum Stück gehört, hinter dem **Zahnrad**, was für Leggio gilt. Suchst du etwas auf
   der falschen Seite?
-- **Wo ist was?** (Taste ?): Findet die Suche, was du suchst, mit deinem Wort dafür?
+- **Aufbau** (Taste ?): Findet die Suche, was du suchst, mit deinem Wort dafür?
 - **Englisch** (Zahnrad, „Sprache“): Klingt etwas hölzern, passt ein Wort nicht auf seine Taste, bleibt irgendwo Deutsch
   stehen? „Noten einlesen“ und das Tablet haben ihre englische Fassung auch.
 

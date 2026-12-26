@@ -37,8 +37,6 @@ export const EN = {
   'Schwere Stellen': 'Hard spots',
   'Alles Gezählte zu diesem Stück vergessen': 'Forget everything counted for this piece',
   'Neu zählen': 'Start counting again',
-  'Fünf Schläge langsamer': 'Slower by 5 beats per minute',
-  'Fünf Schläge schneller': 'Faster by 5 beats per minute',
   'Ansicht': 'View',
   'Hier bin ich': 'I’m here',
   'Eintragen': 'Annotate',
@@ -287,7 +285,9 @@ export const EN = {
   'Im Probelauf gezählt, das wird nicht gespeichert.': 'Counted during a test run, this is not saved.',
 
   // ---- Seite zum Stück ----
-  'Wo ist was?': 'What’s where?',
+  'Aufbau': 'Overview',
+  'Funktion suchen': 'Find a feature',
+  'Alles, was Leggio kann, und wo es steht. Ein Klick führt hin.': 'Everything Leggio can do, and where it is. A click takes you there.',
   'Ohne Wiederholungen': 'Skip repeats',
   'Swing': 'Swing',
   'Noten gleichmäßig spielen, wie notiert': 'Play the notes evenly, as written',
@@ -665,7 +665,7 @@ export const EN = {
   'Nach D.S.': 'After D.S.',
   '{0}. Durchgang': 'Pass {0}',
 
-  // ---- „Wo ist was?“ (src/ui/wo.js); die klein geschriebenen Reihen sind Suchwörter ----
+  // ---- „Aufbau“ (src/ui/wo.js); die klein geschriebenen Reihen sind Suchwörter ----
   'Nichts gefunden.': 'Nothing found.',
   'Spielen und Üben': 'Play and practice',
   'Zuhören starten und stoppen': 'Start and stop listening',
@@ -723,7 +723,7 @@ export const EN = {
   'Taktrahmen und Fehlersuche': 'Bar boxes and debug view',
   'debug kasten': 'debugging frames',
   'Diese Liste': 'This list',
-  'hilfe tasten kürzel': 'help keys shortcuts',
+  'hilfe tasten kürzel wo ist was': 'help keys shortcuts',
 
   'gelbe Taste': 'yellow key',
   'gelbe Taste, wenn nur das Bild da ist': 'yellow key, when there is only the picture',
@@ -782,7 +782,7 @@ export const EN = {
   'oben links, wenn der Laptop es erlaubt': 'top left, if the laptop allows it',
   'Zahnrad: Tablet': 'Gear: Tablet',
   'Zahnrad: Allgemein': 'Gear: General',
-  'Zahnrad: Wo ist was?': 'Gear: Where is what?',
+  'Zahnrad: Aufbau': 'Gear: Overview',
   'Sprache, Akkordnamen mit H oder B': 'Language, chord names with H or B',
 
   // ---- „Noten einlesen“: Seite ----

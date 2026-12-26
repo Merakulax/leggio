@@ -25,7 +25,7 @@ du, was du gerade tust: **Spielen**, **Üben**, **Eintragen** oder **Prüfen** (
 zeigt nur die Tasten dafür, darunter vier zum Einstellen: **Ansicht**, **Umblättern**, **Mikrofon** und **Klang**. Tippe auf die Taktzahl, um zu einem Takt zu springen, und auf das Tempo, um es zu ändern.
 Beim Zuhören bleibt nach ein paar Sekunden nur die Stelle stehen; Maus bewegen oder in die Mitte tippen holt das Pult
 zurück. Die Noten verdeckt und verschiebt es dabei nie. Seltenes steht hinter dem Stücktitel (gilt für das Stück) und
-dem Zahnrad (gilt für Leggio). Dort findet **„Wo ist was?“** (Taste ?) jede Funktion. Oben links geht es immer zurück ins
+dem Zahnrad (gilt für Leggio). Dort findet **„Aufbau“** (Taste ?) jede Funktion. Oben links geht es immer zurück ins
 Regal.
 
 **Sprache:** Deutsch oder Englisch, umschaltbar hinter dem Zahnrad. Beim ersten Start gilt die Sprache des Browsers, am
@@ -107,7 +107,7 @@ selbst umblättern. Die Zuordnung wird mit den Annotationen gespeichert.
 | Entf / Rechtsklick | Annotation löschen |
 | + / − | größer / kleiner |
 | Esc | zurück: Taste, Schublade oder Seite schließen, Eintragen beenden |
-| V / E / O / ? | Vollbild / Einstellungen / Datei öffnen / Wo ist was? |
+| V / E / O / ? | Vollbild / Einstellungen / Datei öffnen / Aufbau |
 
 ## Wie es funktioniert
 

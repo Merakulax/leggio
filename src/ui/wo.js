@@ -1,5 +1,5 @@
 /**
- * Leggio – „Wo ist was?“: jede Funktion mit ihrem Ort und Tastenkürzel, durchsuchbar. Ein Klick führt hin.
+ * Leggio – „Aufbau“: jede Funktion mit ihrem Ort und Tastenkürzel, durchsuchbar. Ein Klick führt hin.
  *
  * Neue Funktion? Hier eine Zeile dazu, dann ist sie auffindbar. `is` begrenzt sie: piece (Noten sind offen), pdf,
  * score (mit Noten im Sinn von MusicXML), host (Laptop), tablet, mayopen (Tablet darf Stücke öffnen), server (Leggio läuft über Node), song (eingefügtes Lied).
@@ -79,7 +79,7 @@ export const ORTE = [
     ['Vollbild', 'Zahnrad: Allgemein', 'V', 'fullscreen', '', 'ganzer bildschirm'],
     ['Noten-Ordner', 'Zahnrad: Allgemein', '', 'topic:app:folder', 'host server', 'bibliothek verzeichnis'],
     ['Taktrahmen und Fehlersuche', 'Zahnrad: Allgemein', 'D', 'topic:app:debug', '', 'debug kasten'],
-    ['Diese Liste', 'Zahnrad: Wo ist was?', '?', '', '', 'hilfe tasten kürzel'],
+    ['Diese Liste', 'Zahnrad: Aufbau', '?', '', '', 'hilfe tasten kürzel wo ist was'],
   ]],
 ];
 

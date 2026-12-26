@@ -51,7 +51,7 @@ Follower kennt nur `NoteEvent`s und weiß über `source`/`confidence`, wie sehr 
 | `src/ui/pult.js` | das Pult: was die eine Leiste gerade zeigt, Schublade (Mikrofon, Klang, Probelauf, Kamera), Seiten hinter Stücktitel und Zahnrad | UI |
 | `src/ui/ruhe.js` | wann das Pult beim Spielen zurücktritt (Maus: Zeit, Finger: Tippen) | UI |
 | `src/ui/hardplaces.js` | „Schwere Stellen“: Liste im Pult, eine Stelle wiederholen; markiert mit `src/view/hardmark.js` | UI |
-| `src/ui/wo.js` | „Wo ist was?“: Verzeichnis aller Funktionen mit Ort und Taste | UI |
+| `src/ui/wo.js` | „Aufbau“: Verzeichnis aller Funktionen mit Ort und Taste | UI |
 | `src/score/incoming.js` | MusicXML aus eingefügtem Text lösen, Takte finden, die nicht aufgehen | UI |
 | `src/library.js` | Regal, Daten: Dateien aus dem Noten-Ordner und Stücke im Browser zu einer Liste, Ablegen, Papierkorb | UI |
 | `src/ui/regal.js` | Regal, Oberfläche (Startseite): Suche, Mappen, Liste, Menü am Stück, Rückfragen | UI |
@@ -406,7 +406,7 @@ Eine Leiste für Laptop und Tablet. `pult.js` entscheidet nur, was zu sehen ist,
 | Gilt es nur für dieses Stück und ist selten? | hinter dem Stücktitel, „Dieses Stück“ |
 | Gilt es überall und ist selten? | Zahnrad, „Allgemein“ oder „Tablet“ |
 
-Dazu immer eine Zeile in `ORTE` (`src/ui/wo.js`), sonst findet „Wo ist was?“ sie nicht. Der Name sagt, was die Taste tut, nicht wie
+Dazu immer eine Zeile in `ORTE` (`src/ui/wo.js`), sonst findet „Aufbau“ sie nicht. Der Name sagt, was die Taste tut, nicht wie
 es heißt („Vorspielen“, nicht „Simulator“); wer ihn beim ersten Lesen nicht versteht, braucht eine zweite Zeile (`<small>`).
 
 - „Noten einlesen“ sieht gleich aus, ist aber eine eigene Seite: Aussehen in `werkstatt.css`, Schritte und Haupttaste in

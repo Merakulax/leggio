@@ -35,7 +35,7 @@ for (const [locale, button] of [['de-DE', 'Öffnen'], ['en-US', 'Open']]) {
       await click('#btnErase'); await fits('erase');
       await click('#btnDone');
       await click('#btnTitle');
-      // „Wo ist was?“ fehlt hier: Es hat ein Suchfeld und darf länger werden
+      // „Aufbau“ fehlt hier: Es hat ein Suchfeld und darf länger werden
       for (const tab of ['piece', 'app', 'tablet']) { await click(`#more .tabs [data-part="${tab}"]`); await fits(tab); }
     });
   });

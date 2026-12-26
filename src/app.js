@@ -1103,8 +1103,6 @@ $('#inpBpm').addEventListener('change', (e) => setTempoBpm(parseFloat(e.target.v
 $('#inpBpm').addEventListener('focus', (e) => e.target.select());
 $('#inpBpm').addEventListener('blur', () => updateTempoUi());
 for (const b of $$('[data-bpm]')) b.onclick = () => setTempoBpm(S.tempo.bpm + +b.dataset.bpm);
-$('#btnSlower').onclick = () => setTempoBpm(S.tempo.bpm - 5);
-$('#btnFaster').onclick = () => setTempoBpm(S.tempo.bpm + 5);
 
 // ---------------------------------------------------------------------------
 // Follower & PageTurner
