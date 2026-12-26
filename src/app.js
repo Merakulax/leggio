@@ -2772,8 +2772,11 @@ $('#importInput').addEventListener('change', async (e) => {
 // Einstellungen
 function applyTheme() {
   body.dataset.theme = settings.theme;
+  body.classList.toggle('papered', !!settings.paper);
+  $('#chkPaper').checked = !!settings.paper;
   $$('#themeRow [data-theme]').forEach((b) => press(b, b.dataset.theme === settings.theme));
 }
+$('#chkPaper').addEventListener('change', (e) => { settings.paper = e.target.checked; persistSettings(); applyTheme(); });
 $$('#themeRow [data-theme]').forEach((b) => b.addEventListener('click', () => { settings.theme = b.dataset.theme; persistSettings(); applyTheme(); }));
 function bindRange(id, valId, key, fmt, after) {
   const el = $(id), val = $(valId);
