@@ -522,6 +522,9 @@ Ziel: Der Hauptthread bleibt frei, solange jemand wischt, schreibt oder spielt.
   je Layout an den gedruckten Köpfen aus (`layout.spots`), `beatX` rechnet danach Schlag → Stelle. Ohne sie läuft die Linie gleichmäßig
   durch den Takt. Sie gleitet nur vorwärts im selben Takt, beim Taktwechsel springt sie. Beginnt ein Takt mit Pause oder Haltebogen,
   wechselt sie zur gezählten Zeit hinein (`placeAt`). Ändert sich das Ergebnis der Suche, `SPOTS_VERSION` erhöhen.
+- **Eigener Notensatz (`xmlview.js`):** Die Markierung reicht je Zeile so weit, dass ihre Kante unter der tiefsten und über der höchsten
+  Note frei bleibt (`_reach`), die Welle unter schweren Stellen ebenso. Die letzte Zeile bekommt Takte im Schnitt so breit wie die
+  Zeilen darüber und füllt die Zeile, wenn nur noch wenig fehlt (`lastLineStretch`).
 - **Takte suchen:** `analysis.js` rechnet in einem Worker und wartet, solange Seiten zu zeichnen sind.
   Taktstriche richten sich wie beim Einlesen nach den Linien der PDF (`omr/printbars.js`). Ändert sich die Suche, `BARS_VERSION` erhöhen:
   Ältere Layouts werden dann beim Öffnen einmal neu gesucht und nur ersetzt, wenn in jeder Zeile Kästen und Takte zusammenpassen. Von
