@@ -32,9 +32,11 @@ async function fakeAudiveris(dir) {
 const MAY_MISS = /\/api\/library\/file\?path=[^&]*\.musicxml$/;
 
 export const test = base.extend({
+  /** Wo der Ordner des Tests entsteht */
+  place: [tmpdir(), { option: true }],
   /** { url, dir (Noten-Ordner), desk (Merkzettel für die Attrappe), put(sample, name) } */
-  leggio: async ({}, use, info) => {
-    const home = await mkdtemp(join(tmpdir(), 'Sören Müller ')), dir = join(home, 'Documents', 'Leggio'), desk = join(home, 'attrappe');
+  leggio: async ({ place }, use, info) => {
+    const home = await mkdtemp(join(place, 'Sören Müller ')), dir = join(home, 'Documents', 'Leggio'), desk = join(home, 'attrappe');
     await mkdir(dir, { recursive: true });
     await mkdir(desk);
     const port = await freePort();

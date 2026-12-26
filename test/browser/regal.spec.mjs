@@ -1,8 +1,8 @@
 // Regal: Stücke hineinlegen, umbenennen, in Mappen legen, löschen, zurückholen. Geprüft wird auch, was auf der Platte liegt.
 import { spawn } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { setTimeout as sleep } from 'node:timers/promises';
 import { expect, sample, test } from './buehne.mjs';
 
 const row = (page, name) => page.locator('#library .row', { hasText: name });
@@ -95,13 +95,22 @@ test.describe('nur unter Windows', () => {
     expect(trouble.splice(0)).toEqual([expect.stringMatching(/^409 .*library\/move$/)]);
   });
 
-  test('„Im Ordner zeigen“ markiert die Datei im Explorer', async ({ page, leggio }) => {
-    await leggio.put('demo-minuet.pdf', 'Übungen/Für Elise, leicht & schön.pdf');
-    await page.reload();
-    await more(page, 'Für Elise', 'Im Ordner zeigen');
-    await sleep(5000);
-    const look = shell("(New-Object -ComObject Shell.Application).Windows() | ForEach-Object { $_.Document.SelectedItems() | ForEach-Object { $_.Path } }");
-    await new Promise((done) => { look.on('close', done); });
-    expect(look.said).toContain('Für Elise, leicht & schön.pdf');
+  test.describe('im Dokumente-Ordner', () => {
+    // Im Temp-Ordner markiert der Explorer nie etwas, unter Dokumente jedes Mal (je sechsmal gemessen)
+    test.use({ place: join(homedir(), 'Documents') });
+
+    test('„Im Ordner zeigen“ markiert die Datei im Explorer', async ({ page, leggio }) => {
+      await leggio.put('demo-minuet.pdf', 'Übungen/Für Elise, leicht & schön.pdf');
+      await page.reload();
+      await more(page, 'Für Elise', 'Im Ordner zeigen');
+      const file = join(leggio.dir, 'Übungen', 'Für Elise, leicht & schön.pdf');
+      const windows = async (then) => {
+        const look = shell(`(New-Object -ComObject Shell.Application).Windows() | Where-Object { $_.Document.SelectedItems() | Where-Object { $_.Path -eq $env:DATEI } } | ForEach-Object { ${then} }`, file);
+        await new Promise((done) => { look.on('close', done); });
+        return look.said;
+      };
+      await expect.poll(() => windows("'markiert'"), { timeout: 30_000 }).toContain('markiert');
+      await windows('$_.Quit()');
+    });
   });
 });
