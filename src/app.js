@@ -32,6 +32,8 @@ import { createChords } from './ui/chords.js';
 import { createFingers } from './ui/fingers.js';
 import { countsIn, patternOf } from './chords/grooves.js';
 import { backingOf } from './score/backing.js';
+import { hiddenLines, MOST_VOICES, normalizeVoices, voicesOf } from './score/voices.js';
+import { createVoicePanel } from './ui/voicepanel.js';
 import { printedChords } from './score/harmony.js';
 import { extractNotes } from './omr/notes.js';
 import { askStore, createShelf } from './ui/regal.js';
@@ -358,6 +360,7 @@ async function loadScore({ pdf, xml, xmlKeep = false, pageMapDefault = null, dem
       if (!remote) await fetchBackup(xmlFile.hash);
       if (token !== S.pending) return;
       S.doc = remote ? normalizeDoc(remote, xmlFile) : loadAnnotationDoc(xmlFile.hash, xmlFile.name);
+      view.hidden = voiceChoice().hidden;
       await view.load(xmlText, xml?.name?.replace(/\.[^.]+$/, ''));
       if (token !== S.pending) return;
       if (score && !remote && !song && !demo && !lesson && !/\.midi?$/i.test(xml?.name)) checkBars();
@@ -482,6 +485,7 @@ function showEmpty() {
   S.layout = null; S.layoutStatus = 'none'; S.layoutError = ''; S.layoutJob = null; S.tempo = null; S.lastClick = null;
   S.libPath = null; S.state = null; S.range = null; S.ask = -1; tabletView = null;
   hard.clear();
+  updateVoices();
   updateFollowUi(true);
   updateTempoUi();
   updateRepeatsUi();
@@ -899,6 +903,7 @@ function applyLayout(lay) {
   S.layout = lay; S.layoutStatus = 'ready'; S.layoutError = '';
   S.view.labelFor = (mi) => measureLabel(mi);
   S.view.setMeasureLayout(lay);
+  updateVoices();
   if (S.view.continuous) { annots.render(); updatePageIndicator(); }
   const P = S.view.pageCount;
   if (S.doc.pageMapAuto || !validPageMap(S.doc.pageMap, P)) {
@@ -1113,6 +1118,7 @@ function setupFollower() {
   hidePassMenu();
   if (S.score) applyPlayOrder(S.score, { skipRepeats: S.doc?.skipRepeats });
   updateRepeatsUi();
+  updateVoices();
   if (!S.score) { updateTitle(); updateStatus(); return; }
   const FollowerClass = followMod?.HandFollower;
   if (!FollowerClass) { toast(tr('Mitverfolgen nicht verfügbar (hands.js fehlt).'), { error: true }); updateTitle(); return; }
@@ -1348,6 +1354,33 @@ function toggleSkipRepeats() {
 function updateRepeatsUi() {
   $('#repeatsGroup').hidden = $('#skipHere').hidden = !hasRepeats(S.score);
   $('#chkSkipRepeats').checked = $('#chkSkipHere').checked = !!S.score?.skipRepeats;
+}
+
+// ---- Einzelne Stimmen stumm, hervorgehoben oder ausgeblendet (score/voices.js); steht im Dokument des Stücks ----
+
+const voicePanel = createVoicePanel({ list: $('#voiceList'), mine: $('#voiceMine'), reset: $('#btnVoicesReset'), hiding: $('#voiceHiding'), say: $('#voiceSay') }, (choice) => {
+  if (!S.score || !S.doc) return;
+  if (choice) S.doc.voices = choice; else delete S.doc.voices;
+  saveNow();
+  updateVoices();
+});
+/** Hände oder Instrumente des Stücks und was für sie gilt; `some`: Es gibt etwas zu wählen */
+function voiceChoice() {
+  const all = voicesOf(S.score), some = all.length > 1 && all.length <= MOST_VOICES, choice = some ? normalizeVoices(S.doc?.voices) : null;
+  return { all, some, choice, hidden: S.kind === 'xml' ? hiddenLines(all, choice) : [] }; // eine PDF ist ein festes Bild
+}
+/** Reiter, Notenblatt und laufendes Vorspielen auf die Wahl des Stücks bringen. */
+function updateVoices() {
+  const { all, some, choice, hidden } = voiceChoice();
+  body.classList.toggle('has-voices', some);
+  if (!some && pult.drawer === 'voices') pult.openDrawer(null);
+  const seen = all.filter((v) => !hidden.includes(v.line)), on = seen.flatMap((v, i) => (choice?.front.includes(v.line) ? [i] : []));
+  S.view?.setHidden?.(hidden);
+  S.view?.setFront(on.length && on.length < seen.length ? { on, of: seen.length } : null);
+  const systems = S.kind === 'pdf' && on.length ? S.layout?.systems || [] : [], odd = systems.filter((s) => s.staves?.length !== all.length).length;
+  voicePanel(some ? all : [], choice, S.kind === 'xml', odd ? tr`In ${odd} von ${systems.length} Notensystemen findet Leggio nicht alle Stimmen im Druck. Dort bleibt alles gleich kräftig.` : '');
+  updateSoundUi();
+  S.input?.sim?.setVoices(choice);
 }
 
 function rebuildTurner(force = false) {
@@ -1825,6 +1858,7 @@ async function createInput(kind, aloud = false) {
         synthMod.setVolume(settings.simVolume);
         if (settings.audioOutputId) await synthMod.setOutput(settings.audioOutputId).catch(() => {});
         const sound = (ev, share = 1) => {
+          if (ev.mute) return;
           if (ev.type !== 'off' && (soundAway() || !audible())) return;
           if (ev.type === 'on') synthMod.noteOn(ev.pitch, Math.max(1, ev.velocity * share));
           else if (ev.type === 'off') synthMod.noteOff(ev.pitch);
@@ -1841,6 +1875,7 @@ async function createInput(kind, aloud = false) {
       steady: !!S.doc?.steadyTempo,
       swing: S.doc?.swing,
       flat: !settings.simDynamics,
+      voices: body.classList.contains('has-voices') ? S.doc?.voices : null,
       lively: settings.simVoicing,
       onBacking,
       onPlan: () => { if (soundAway()) feed.begin(); },
@@ -1857,7 +1892,7 @@ async function createInput(kind, aloud = false) {
     });
     feed = new SoundFeed(sim, {
       send: (m) => host?.notes(m),
-      velocity: (ev) => (!audible() ? 0 : ev.type === 'click' ? 1 : Math.max(1, ev.velocity * (ev.backing ? settings.simChordVolume : 1))),
+      velocity: (ev) => (!audible() || ev.mute ? 0 : ev.type === 'click' ? 1 : Math.max(1, ev.velocity * (ev.backing ? settings.simChordVolume : 1))),
       voice: () => ({ tone: settings.sound, volume: settings.simVolume }),
     });
     playSim(startPerfIndex, sim);
@@ -2602,7 +2637,7 @@ const pult = createPult({
 const stopFound = () => $$('#more .found').forEach((e) => e.classList.remove('found'));
 
 const where = createWhere({ list: $('#whereList'), search: $('#whereSearch') }, {
-  is: (x) => ({ piece: !!S.view, pdf: S.kind === 'pdf', score: !!S.score, host: !TABLET, tablet: TABLET, mayopen: body.classList.contains('may-open'), server: body.classList.contains('has-tablet'), song: !!S.song })[x],
+  is: (x) => ({ piece: !!S.view, pdf: S.kind === 'pdf', score: !!S.score, host: !TABLET, tablet: TABLET, mayopen: body.classList.contains('may-open'), server: body.classList.contains('has-tablet'), song: !!S.song, voices: body.classList.contains('has-voices') })[x],
   go(action) {
     const [what, a, b] = action.split(':');
     if (what === 'topic') { pult.topic(a, b); return; }
@@ -2650,7 +2685,7 @@ onLang(() => {
   fingers.updateUi();
   updateInkUi();
   updateAutoTurnUi();
-  updateSoundUi();
+  updateVoices();
   pickStamp();
   $('#clearAsk').hidden = true;
   renderPageMap();
@@ -2819,6 +2854,8 @@ function updateSoundUi() {
   for (const b of $$('[data-sound]')) press(b, b.dataset.sound === settings.sound);
   for (const b of $$('[data-backing]')) press(b, b.dataset.backing === settings.simChords);
   $('#soundText').textContent = (TABLET ? $('#chkTabletSound').checked : soundAway()) ? tr('am Tablet') : TABLET ? tr('am Laptop') : tr(SOUND_NAME[settings.sound] || '');
+  const quiet = body.classList.contains('has-voices') && normalizeVoices(S.doc?.voices)?.mute.length; // sonst wundert man sich später, was fehlt
+  if (quiet) $('#soundText').textContent = tr`${quiet} stumm`;
 }
 updateSoundUi();
 async function refreshOutputs() {
@@ -3057,6 +3094,7 @@ function onDocChanged({ items, fields }) {
   if (items) { annots.render(); fingers.changed(); }
   if (['tempo', 'steadyTempo', 'swing'].some((f) => fields.includes(f))) initTempo();
   if (fields.includes('skipRepeats')) playOrderChanged();
+  if (fields.includes('voices')) updateVoices();
   if (fields.includes('chords')) chords.refresh();
   if (fields.includes('practice')) hard.refresh();
   if (TABLET && fields.includes('layout')) resolveLayout(S.pending, null);

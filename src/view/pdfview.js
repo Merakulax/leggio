@@ -21,6 +21,7 @@ import { validCut } from '../score/rowcut.js';
 import { openPdf } from './pdfhost.js';
 import { Pager } from './pager.js';
 import { hardMark } from './hardmark.js';
+import { pale, veils } from './voiceveil.js';
 import { tr } from '../i18n.js';
 
 const CACHE_PIXELS = 40e6;      // so viele Bildpunkte dürfen gezeichnete Seiten zusammen belegen (4 Byte je Punkt)
@@ -1006,6 +1007,38 @@ export class PdfView {
     }
   }
 
+  /**
+   * Stimmen hervorheben: Die übrigen Zeilen liegen unter einem Schleier.
+   * @param {{on:number[], of:number}|null} front  Zeilen von oben (ab 0) und wie viele ein System hat; Systeme mit anderer Zahl bleiben, wie sie sind
+   */
+  setFront(front) {
+    if (JSON.stringify(front) === JSON.stringify(this.front)) return;
+    this.front = front;
+    this._drawVoices();
+  }
+
+  _drawVoices() {
+    for (const el of this.stage.querySelectorAll('.voice-layer')) el.remove();
+    const L = this.layoutData;
+    if (!this.front || !L) return;
+    const bands = L.systems.map((s) => pale(s.staves, this.front, s.bandTop, s.bandBottom, s.spacing));
+    if (this.continuous) {
+      for (const row of this.rows) {
+        row.el.insertBefore(veils(row.cells.flatMap((c) => (bands[c.system] || []).map(([a, b]) => {
+          const y0 = Math.max(c.y, cellY(c, a)), y1 = Math.min(c.y + c.h, cellY(c, b));
+          return [c.x, y0, c.w, y1 - y0];
+        }))), row.hl);
+      }
+      return;
+    }
+    for (const s of this.slots) {
+      s.el.insertBefore(veils(L.systems.flatMap((sys, k) => (sys.page !== s.page ? [] : bands[k].map(([a, b]) => {
+        const x = sys.x0 - 2 * sys.spacingX, w = sys.x1 - sys.x0 + 4 * sys.spacingX;
+        return [x * s.w, a * s.h, w * s.w, (b - a) * s.h];
+      })))), s.hl);
+    }
+  }
+
   /** Schwere Stellen [{from, to}] mit einer Wellenlinie unter den Takten zeigen, wie sie Lehrer mit Bleistift ziehen. */
   setHard(places) {
     if (JSON.stringify(places) === JSON.stringify(this.hard)) return;
@@ -1035,6 +1068,7 @@ export class PdfView {
   _drawOverlays() {
     this._drawHighlight();
     this._drawRange();
+    this._drawVoices();
     this._drawHard();
     this._drawDebug();
   }

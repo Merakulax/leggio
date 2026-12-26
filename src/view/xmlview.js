@@ -8,6 +8,7 @@
 
 import { Pager } from './pager.js';
 import { hardMark } from './hardmark.js';
+import { pale, veils } from './voiceveil.js';
 import { tr } from '../i18n.js';
 import { readChord } from '../score/chords.js';
 
@@ -51,6 +52,7 @@ export class XmlView {
     this.measures = [];          // mi → { x, w, top, bottom, sys, beats: [{beat, x}], totalBeats }
     this.highlight = null;
     this.offBars = [];           // Takte, deren Länge nicht aufgeht: [{ mi, mark }]
+    this.hidden = [];            // weggelassene Notenzeilen („Stimme/Zeile“, siehe score/voices.js)
     this.range = null;           // Übebereich [von, bis] (Taktindizes): der Rest tritt zurück
     this.labelFor = (mi) => String(mi + 1);
 
@@ -168,6 +170,7 @@ export class XmlView {
     }
     this.effectiveZoom = zoom;
     this.osmd.Zoom = zoom;
+    this.osmd.Sheet.Instruments.forEach((part, pi) => part.Staves.forEach((s, k) => { s.Visible = !this.hidden.includes(`${pi}/${k + 1}`); }));
     this.osmdHost.style.width = `${width}px`;
     this.width = width;
     this.osmd.render();
@@ -216,6 +219,7 @@ export class XmlView {
       this.sheets[best]?.svg.appendChild(node);
     }
     this._drawRange();
+    this._drawVoices();
     this._drawHard();
     this._drawOffBars();
     this.page = this.pages.length ? this.pageOfMeasure(keepMeasure) || 1 : 1;
@@ -247,7 +251,7 @@ export class XmlView {
       sysIndex.set(sys, i);
     });
     gs.MeasureList.forEach((staves, mi) => {
-      const list = (staves || []).filter(Boolean);
+      const list = (staves || []).filter((m) => m?.isVisible()); // ausgeblendete Zeilen stehen weiter in der Liste, ohne Platz im Blatt
       if (!list.length) return;
       const first = list[0];
       const sys = first.ParentMusicSystem;
@@ -472,6 +476,32 @@ export class XmlView {
     if (!force && String(range) === String(this.range)) return;
     this.range = range || null;
     this._drawRange();
+  }
+
+  /** Notenzeilen weglassen und neu setzen. Die Noten selbst bleiben, wie sie sind. @param {string[]} lines */
+  setHidden(lines) {
+    if (String(lines) === String(this.hidden)) return;
+    this.hidden = lines;
+    this.render();
+  }
+
+  /** Stimmen hervorheben, wie in pdfview.js. */
+  setFront(front) {
+    if (JSON.stringify(front) === JSON.stringify(this.front)) return;
+    this.front = front;
+    this._drawVoices();
+  }
+
+  _drawVoices() {
+    for (const el of this.viewport.querySelectorAll('.voice-layer')) el.remove();
+    if (!this.front) return;
+    const u = this.effectiveZoom * UNIT;
+    this.pages.forEach((p, i) => {
+      this.sheets[i].el.insertBefore(veils(p.systems.flatMap((si) => {
+        const s = this.systems[si];
+        return pale(s.staves, this.front, Math.min(s.top, s.staffTop - 2 * u), s.bottom, u).map(([a, b]) => [0, a, this.width, b - a]);
+      })), this.sheets[i].hl);
+    });
   }
 
   /** Schwere Stellen, wie in pdfview.js. */

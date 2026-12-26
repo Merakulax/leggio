@@ -50,7 +50,8 @@ Follower kennt nur `NoteEvent`s und weiß über `source`/`confidence`, wie sehr 
 | `src/view/*` | PDF-Ansicht (pdf.js), MusicXML-Ansicht (OSMD), Layout | UI |
 | `src/remote/*`, `tools/tablet.mjs` | Tablet im Heimnetz: Abgleich, Verbindung, eigener Server (Details: `docs/TABLET.md`) | Tablet |
 | `src/annot/*` | Fingersätze, Notizen, Stift-Striche, Rückgängig, Speicherung, Sicherung im Noten-Ordner | UI |
-| `src/ui/pult.js` | das Pult: was die eine Leiste gerade zeigt, Schublade (Mikrofon, Klang, Probelauf, Kamera), Seiten hinter Stücktitel und Zahnrad | UI |
+| `src/ui/pult.js` | das Pult: was die eine Leiste gerade zeigt, Schublade (Mikrofon, Klang, Stimmen, Probelauf, Kamera), Seiten hinter Stücktitel und Zahnrad | UI |
+| `src/score/voices.js`, `src/ui/voicepanel.js`, `src/view/voiceveil.js` | einzelne Stimmen stumm, hervorgehoben oder ausgeblendet: Namen und Klang, Reiter „Stimmen“, Schleier im Blatt | UI |
 | `src/ui/ruhe.js` | wann das Pult beim Spielen zurücktritt (Maus: Zeit, Finger: Tippen) | UI |
 | `src/ui/hardplaces.js` | „Schwere Stellen“: Liste im Pult, eine Stelle wiederholen; markiert mit `src/view/hardmark.js` | UI |
 | `src/ui/wo.js` | „Aufbau“: Verzeichnis aller Funktionen mit Ort und Taste | UI |
@@ -286,6 +287,24 @@ Anschläge `{ beat, end, written, pitches }` in der Spielfolge, `null` heißt: n
 - Diese Töne tragen `backing: true` und gehen nur an `opts.onBacking`, nie an den Bus: Follower und Anzeige merken nichts davon.
 - Der Anschlagrhythmus ist eine Auslegung. Rhythmusstriche und Wiederholungszeichen über den Noten liest Leggio nicht.
 
+### Stimmen (`src/score/voices.js`)
+
+Eine Stimme ist eine Notenzeile (`„Stimme/Zeile“` wie in `events[].lines`): am Klavier jede Hand, im Quartett jedes Instrument. Die Wahl
+steht im Dokument des Stücks, `voices: { mute: ['0/2'], front: ['0/1'], hide: [] }`, und geht auch vom Tablet aus.
+
+- **Stumm** fehlt nur im Klang. Der Simulator plant die Töne weiter und markiert sie mit `mute: true`, denn der Follower braucht sie,
+  damit die Stelle auch durch lange Pausen läuft. Wer Töne hörbar macht, muss `mute` auslassen (`app.js`, `SoundFeed`).
+- **Hervorgehoben** ist 8 Stufen lauter, der Rest 16 leiser. Schweigt die hervorgehobene Stimme selbst, bleiben die anderen, wie sie sind.
+- **Derselbe Ton in zwei Stimmen:** `events[].shared[i]` nennt alle Besitzer mit ihrer Länge (`null` = nur `lines[i]`). In 15
+  Quartettsätzen betrifft das 3,6 % der Töne. Er klingt, solange eine davon zu hören ist. `graceLines` sagt, zu wem ein Vorschlag gehört.
+- **Namen** stehen in `score.parts` (`name`, `staves`, `clef`). Vier namenlose Stimmen mit den Schlüsseln G G C F gelten als Streichquartett.
+- **Im Blatt** legt `src/view/voiceveil.js` einen Schleier über die anderen Zeilen, aber nur in Systemen, die so viele Zeilen haben wie das
+  Stück Stimmen. Sonst (weggelassene leere Zeilen) ist unklar, welche welche ist; der Reiter sagt, wie viele das betrifft.
+- **Ausgeblendet** fehlt die Zeile im eigenen Notensatz (`XmlView.setHidden`, über die Sichtbarkeit in OSMD), der Klang bleibt. Die
+  MusicXML ändert sich nicht, sonst verschöben sich die Zeilennummern. In der PDF gibt es das nicht, sie ist ein festes Bild.
+  Eine Zeile bleibt immer stehen (`hiddenLines`).
+- Mehr als sechs Stimmen (`MOST_VOICES`): kein Reiter. Für Orchester fehlt die Zuordnung der Zeilen und ein Reiter, der nicht rollt.
+
 ### Begleitmuster für eingefügte Lieder (`src/chords/grooves.js`)
 
 `songToMusicXML` schreibt die Begleitung als Klaviernoten. Welche, bestimmt `entry.pattern`: `held` (ab Werk, einmal je Akkord), `beats`,
@@ -429,7 +448,7 @@ Eine Leiste für Laptop und Tablet. `pult.js` entscheidet nur, was zu sehen ist,
 | Wie sieht das Blatt aus? | Pult „Ansicht“ |
 | Wann und wodurch wird geblättert? | Pult „Umblättern“; was mehr Platz braucht (Kamera), öffnet von dort die Schublade |
 | Wie hört Leggio zu? | Schublade „Mikrofon“ |
-| Wie klingt es, wenn Leggio spielt? | Schublade „Klang“; wie schnell und mit welchem Swing: aufs Tempo tippen |
+| Wie klingt es, wenn Leggio spielt? | Schublade „Klang“, für einzelne Stimmen „Stimmen“; wie schnell und mit welchem Swing: aufs Tempo tippen |
 | Gilt es nur für dieses Stück und ist selten? | hinter dem Stücktitel, „Dieses Stück“ |
 | Gilt es überall und ist selten? | Zahnrad, „Allgemein“ oder „Tablet“ |
 
