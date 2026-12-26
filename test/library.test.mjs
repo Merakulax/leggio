@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, readFile, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { libraryHashes, listTrash, movePiece, purgePiece, restorePiece, trashPiece, listLibrary, readLibraryFile, writeNewFile, writeScoreBeside, resolveInLibrary, validLibraryDir } from '../tools/library.mjs';
+import { libraryHashes, listTrash, movePiece, purgePiece, restorePiece, trashPiece, listLibrary, readLibraryFile, writeNewFile, writeScoreBeside, resolveInLibrary, validLibraryDir, patiently } from '../tools/library.mjs';
 import { readdir, realpath } from 'node:fs/promises';
 import { parse, relative } from 'node:path';
 
@@ -139,4 +139,13 @@ test('Regal: Papierkorb gibt alles zurück, löscht endgültig nur eigene Eintr�
   await symlink(join(base, 'draussen'), join(other, '.leggio'));
   assert.equal(await trashPiece(other, 'a.pdf'), null);
   assert.equal(await readFile(join(other, 'a.pdf'), 'utf8'), 'x');
+});
+
+test('Datei kurz gesperrt (Windows): Leggio versucht es noch einmal; bleibt sie gesperrt oder ist es etwas anderes, kommt der Fehler', async () => {
+  const locked = (times, code = 'EPERM') => { let n = 0; return { step: async () => { if (n++ < times) throw Object.assign(new Error(code), { code }); return 'ersetzt'; }, count: () => n }; };
+  const short = locked(2), long = locked(9), other = locked(1, 'ENOSPC');
+  assert.equal(await patiently(short.step, [1, 1, 1]), 'ersetzt');
+  await assert.rejects(patiently(long.step, [1, 1, 1]), { code: 'EPERM' });
+  await assert.rejects(patiently(other.step, [1, 1, 1]), { code: 'ENOSPC' });
+  assert.deepEqual([short.count(), long.count(), other.count()], [3, 4, 1]);
 });

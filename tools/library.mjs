@@ -125,6 +125,18 @@ export async function readLibraryFile(dir, rel) {
   return readFile(file);
 }
 
+/**
+ * Unter Windows lässt sich eine Datei nicht ersetzen, solange ein anderer sie gerade liest: Leggio selbst, der Virenscanner,
+ * die Cloud-Ablage. Das dauert meist nur Augenblicke, darum bis zu einer guten Sekunde lang noch einmal versuchen.
+ */
+export async function patiently(step, waits = [20, 50, 100, 200, 400, 600]) {
+  for (const ms of waits) {
+    try { return await step(); } catch (e) { if (!['EPERM', 'EACCES', 'EBUSY'].includes(e.code)) throw e; }
+    await new Promise((done) => { setTimeout(done, ms); });
+  }
+  return step();
+}
+
 /** Datei ganz oder gar nicht ersetzen: erst daneben schreiben, dann umbenennen. */
 async function replaceFile(target, text) {
   // Zufälliger Temp-Name, exklusiv angelegt (wx): ein dort liegender Link wird nie beschrieben
@@ -132,7 +144,7 @@ async function replaceFile(target, text) {
   const fh = await open(tmp, 'wx', 0o644);
   try {
     try { await fh.writeFile(text, 'utf8'); } finally { await fh.close(); }
-    await rename(tmp, target);
+    await patiently(() => rename(tmp, target));
   } catch (e) { await rm(tmp, { force: true }); throw e; }
 }
 
