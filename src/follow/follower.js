@@ -10,6 +10,27 @@
  * bleibt; je weiter weg, desto mehr. Im Zweifel bleibt sie stehen.
  */
 
+/**
+ * Tones of grace notes and ornaments, per place in the performance: they may be heard there without anything moving on.
+ * Grace notes belong to the place before their main note and to that note itself (played on the beat), a trill to every
+ * place it sounds through; its neighbour below is there for the closing turn.
+ * @returns {(Set<number>|null)[]}
+ */
+function smallTones(perf, events) {
+  const out = new Array(perf.length).fill(null);
+  const add = (i, tones) => { if (i >= 0) { out[i] ||= new Set(); for (const p of tones) out[i].add(p); } };
+  perf.forEach((pe, i) => {
+    const ev = events.get(pe.eventId);
+    if (ev?.graces) for (const k of [i - 1, i]) add(k, ev.graces.flat());
+    ev?.ornaments?.forEach((o, k) => {
+      if (!o) return;
+      const end = pe.perfBeat + (ev.lens?.[k] || 0) - 1e-6;
+      for (let j = i; j < perf.length && (j === i || perf[j].perfBeat < end); j++) add(j, [ev.pitches[k], o.up, o.down]);
+    });
+  });
+  return out;
+}
+
 /** Cost tables (natural-log likelihoods relative to an expected note). */
 const PARAMS = {
   midi: {
@@ -21,6 +42,7 @@ const PARAMS = {
     skip: -2.5,       // whole group not heard
     skipTone: -0.4,   // … per additional tone of that group
     restrike: -3.5,   // pitch of the current group heard again
+    small: -0.2,      // tone of a grace note, trill, turn … printed here
     back: -4.5,       // small step back (stutter), first group
     backStep: -0.7,   // … per additional group
     chordWin: 90,     // ms within which chord tones arrive without penalty
@@ -33,7 +55,7 @@ const PARAMS = {
   },
   audio: {
     extra: -2.8, wrong: -3.8, near: -3.2, oct: -0.7, miss: -0.35, skip: -1.6, skipTone: -0.2,
-    restrike: -1.2, back: -4.0, backStep: -0.7, chordWin: 200, twin: -7,
+    restrike: -1.2, small: -0.2, back: -4.0, backStep: -0.7, chordWin: 200, twin: -7,
     restart: -5, noiseIn: -6, noise: -1.6, noiseOut: -1.5,
     harmonics: true,
   },
@@ -75,6 +97,7 @@ const DEFAULTS = {
   minTempoFactor: 0.25,  // tempo estimate is clamped to score tempo × [min, max]
   maxTempoFactor: 4,
   confPow: 6, confFull: 0.75, // page turns want certainty: (probability of the neighbourhood)^confPow × match rate
+  smallShare: 0.75,      // share of the time to the next group during which a tone of an ornament does not lead there
   confirmSkip: 3,        // local moves of this many groups or more (and steps back) need a second matching note
 };
 
@@ -130,6 +153,7 @@ export class ScoreFollower {
       this.barStart[i] = i === 0 || perf[i].measureIndex !== perf[i - 1].measureIndex ? 1 : 0;
       this.bar[i] = i ? this.bar[i - 1] + this.barStart[i] : 0;
     }
+    this.small = smallTones(perf, evById);
     this.bars = N ? this.bar[N - 1] + 1 : 1;
     this.view = null;        // visible written measures [from, to]
     this.handLeft = 0;
@@ -189,6 +213,21 @@ export class ScoreFollower {
     this._publish(this.lastTime);
   }
 
+  /** Leggio plays by itself: this group sounds now, there is nothing to guess. */
+  playAt(perfIndex, timeMs) {
+    if (!this.known || perfIndex !== this.r) {
+      const { anchors } = this;
+      this.jumpTo(perfIndex);
+      this.anchors = anchors;
+      this.known = true;
+      this.conf = 1;
+      this.rOnset = timeMs;
+      this._tempoAnchor(this.beat[this.r], timeMs);
+    }
+    this.lastNoteTime = timeMs;
+    this._publish(timeMs);
+  }
+
   _clear(perfIndex) {
     const N = this.N;
     const r = N ? Math.max(0, Math.min(N - 1, perfIndex | 0)) : 0;
@@ -203,6 +242,7 @@ export class ScoreFollower {
       this.active.push(r);
     }
     this.r = r;
+    this.known = false;      // told by playAt, not heard
     this.rOnset = NaN;       // time the reported group was first heard
     this.anchors = [];       // (beat, time) pairs for tempo estimation
     this.noteCount = 0;
@@ -332,6 +372,7 @@ export class ScoreFollower {
   /** Feed a NoteEvent; only type 'on' is used. */
   onNote(ev) {
     if (!ev || ev.type !== 'on' || !this.N) return;
+    this.known = false;
     const p = ev.pitch | 0;
     const t = Number.isFinite(ev.time) ? ev.time : this.lastTime;
     const audio = ev.source === 'audio';
@@ -381,7 +422,8 @@ export class ScoreFollower {
       {
         const e = this._emit(p, i, mask, P);
         const kind = this._emKind;
-        if (kind > 0) {
+        if (kind !== 2 && this.small[i]?.has(p)) this._add(i, s * exp(w * P.small), mask, on, run, 1);
+        else if (kind > 0) {
           let late = 0;
           if (!fresh && el > P.chordWin) late = -Math.min(1.5, 0.5 + (el - P.chordWin) / 400);
           this._add(i, s * exp(w * (e + late)), mask | this._emBit, fresh ? t : on,
@@ -488,7 +530,7 @@ export class ScoreFollower {
 
     this.noteCount++;
     this.lastNoteTime = t;
-    this._decide(best, t, P);
+    this._decide(best, t, p);
     this._publish(t);
   }
 
@@ -521,7 +563,7 @@ export class ScoreFollower {
   }
 
   /** Choose the reported position from the distribution (conservative), update confidence and tempo. */
-  _decide(best, t, P) {
+  _decide(best, t, pitch) {
     const h = this.cur;
     const o = this.opts;
     const N = this.N;
@@ -575,6 +617,9 @@ export class ScoreFollower {
     this.ema += 0.25 * ((best >= 0 && h.a[best] >= h.u[best] && h.lm[best] ? 1 : 0) - this.ema);
 
     if (target >= 0 && !relocated && (target < r || target - r >= o.confirmSkip) && h.run[target] < 2) target = -1;
+    // a tone of the ornament printed here that also comes next: too early for that, so it is still the ornament
+    if (target > r && !relocated && this.small[r]?.has(pitch)
+      && t - this.rOnset < o.smallShare * (this.beat[target] - this.beat[r]) * 60000 / this.tempo) target = -1;
     // the place stays while nonsense or somewhere else is likelier
     if (target >= 0 && h.a[target] >= h.u[target] && h.lm[target]) {
       const on = h.onset[target];
@@ -659,7 +704,7 @@ export class ScoreFollower {
       // silence clearly beyond the next expected onset: the player has stopped
       const expectedMs = (next - this.beat[r]) * 60000 / this.tempo;
       const excess = timeMs - this.lastNoteTime - Math.max(expectedMs * 1.5, expectedMs + 1500);
-      if (excess > 0) { waiting = !lost; conf *= Math.exp(-excess / 6000); }
+      if (excess > 0 && !this.known) { waiting = !lost; conf *= Math.exp(-excess / 6000); }
     }
     const prev = this._state;
     const st = {

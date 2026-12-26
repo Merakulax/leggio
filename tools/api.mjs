@@ -272,14 +272,15 @@ export function createApi(root, { cfgDir = configDir(), tablet = null, anthropic
 
   /** Ein Takt: Claude liest ihn neu. Eingesetzt wird nichts – das entscheidet der Mensch in der Prüfliste. */
   async function correct(body) {
-    const { image, overlay, current, model, effort } = body;
+    const { image, overlay, line, current, model, effort } = body;
     if (!image) throw httpError(400, 'Bild fehlt');
     if (typeof current !== 'string') throw httpError(400, 'Jetzige Noten fehlen');
-    if (['clefs', 'findings', 'timeSig'].some((k) => body[k] !== undefined && !Array.isArray(body[k]))) throw httpError(400, 'Ungültige Angaben zum Takt');
+    if (['clefs', 'findings', 'timeSig', 'questions', 'signs'].some((k) => body[k] !== undefined && !Array.isArray(body[k]))) throw httpError(400, 'Ungültige Angaben zum Takt');
     if (body.printed !== undefined && typeof body.printed !== 'string') throw httpError(400, 'Ungültige Angaben zum Takt');
     const content = [{ type: 'text', text: 'Image 1:' }, imageBlock(image)];
     if (overlay) content.push({ type: 'text', text: 'Image 2:' }, imageBlock(overlay));
-    content.push({ type: 'text', text: correctPrompt({ ...body, overlay: !!overlay }) });
+    if (line) content.push({ type: 'text', text: 'Line image:' }, imageBlock(line));
+    content.push({ type: 'text', text: correctPrompt({ ...body, overlay: !!overlay, line: !!line }) });
     return askClaude({ model: isModel(model) ? model : DEFAULT_CORRECT_MODEL, lang: body.lang, effort: effortOf(effort), system: CORRECT_SYSTEM, content, schema: CORRECT_SCHEMA });
   }
 

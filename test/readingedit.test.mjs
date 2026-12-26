@@ -45,15 +45,16 @@ test('Sicherheit: nur gestützte Änderungen sind sicher, Widerspruch ist kritis
   assert.equal(trust(pitch).level, 'sure');
   assert.equal(trust({ ...pitch, confidence: 'medium' }).level, 'look');
   assert.equal(trust({ ...pitch, checks: [{ ok: false, text: 'Taktlänge' }] }).level, 'critical');
-  assert.equal(trust({ ...pitch, suspicionAfter: { p: 0.6, level: 'high', hints: [] } }).level, 'critical');
+  assert.equal(trust({ ...pitch, suspicionAfter: { p: 0.6, level: 'high', hints: [] } }).level, 'look');
   assert.equal(trust({ ...pitch, placedAfter: { box: {}, notes: [{ id: 'x', check: 'weak' }] } }).level, 'look');
-  assert.equal(trust(base(reading(n('C#4'), n('E4'), n('G4'), n('C5')))).level, 'look'); // Vorzeichen ohne Beleg im Bild
+  assert.equal(trust({ ...pitch, doubts: [{ level: 'ask', text: 'Tonart?' }] }).level, 'look');
+  assert.deepEqual(trust({ ...pitch, doubts: [{ level: 'against', text: 'Auflöser' }] }), { level: 'critical', reasons: ['Auflöser'] });
   const value = base(reading(n('C4', 'eighth'), n('E4'), n('G4'), n('C5')));
   assert.equal(trust(value).level, 'look');
+  assert.equal(trust({ ...value, misfits: [2, 0] }).level, 'sure'); // vorher lagen Noten neben den Köpfen, jetzt nicht mehr
   const chord = reading(n('C4'), n('E4', 'quarter', { chord: true }), n('G4'));
   const gone = trust({ ...pitch, before: chord, rhythmBefore: 'over', diff: diffReadings(chord, reading(n('C4'), n('G4'))) });
   assert.ok(gone.reasons.some((r) => /Akkordton/.test(r)), gone.reasons.join());
-  assert.equal(trust(base(reading(n('C4', 'quarter', { tie: 'start' }), n('E4'), n('G4'), n('C5')))).level, 'look');
 });
 
 test('Auswahl: Vorzeichen, Oktave, Schlüssel und 8va für mehrere Noten auf einmal', () => {

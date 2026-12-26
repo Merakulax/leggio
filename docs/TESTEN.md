@@ -121,7 +121,8 @@ Takte im Notenbild gesucht (dauert pro Seite etwa eine Sekunde, danach gespeiche
 - **Ansicht** im Pult: **Höhe** (die ganze Seite, auf breiten Bildschirmen bis zu drei Seiten
   nebeneinander), **Breite** (scrollt beim Spielen mit), **Zeilen** (Takte neu
   umbrochen, so viele wie in die Breite passen; Notengröße mit + und −). Vorspielen lassen
-  und schauen, ob die Ansicht rechtzeitig mitkommt.
+  und schauen, ob die Ansicht rechtzeitig mitkommt. In **Zeilen** ein Stück mit kurzen Wiederholungen (Türkischer Marsch):
+  Passt eine Wiederholung ganz auf den Bildschirm, bleibt sie stehen, bis sie zweimal gespielt ist.
 - **Zeilen**, vergrößert, bis zwei oder drei Takte in eine Zeile passen (am besten am Handy): Schlüssel stehen nur am
   Zeilenanfang, außer wo sie wirklich wechseln. Haltebögen enden am Zeilenende und beginnen in der nächsten Zeile neu.
   Bei Scans können alte Schlüssel stehen bleiben.

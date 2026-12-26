@@ -37,8 +37,10 @@ export function choices(score, most = DEFAULTS.most) {
 function onlyLines(score, lines) {
   const events = [], ids = new Map(), performance = [], map = [];
   for (const e of score.events) {
-    const pitches = e.pitches.filter((_, k) => lines.includes(e.lines[k]));
-    if (pitches.length) { ids.set(e.id, events.length); events.push({ id: events.length, pitches }); }
+    const mine = (list) => list?.filter((_, k) => lines.includes(e.lines[k])), pitches = mine(e.pitches);
+    if (!pitches.length) continue;
+    ids.set(e.id, events.length);
+    events.push({ id: events.length, pitches, lens: mine(e.lens), ornaments: mine(e.ornaments), graces: e.graces?.filter((_, k) => lines.includes(e.graceLines[k])) });
   }
   score.performance.forEach((p, i) => {
     if (ids.has(p.eventId)) { performance.push({ ...p, eventId: ids.get(p.eventId) }); map.push(i); }
@@ -75,6 +77,15 @@ export class HandFollower {
 
   /** Von Hand gesetzt. Wer spielt, bleibt gemerkt. */
   jumpTo(perfIndex) { for (const x of this.all) x.f.jumpTo(this._to(x, perfIndex)); this._place(perfIndex); }
+
+  /** Leggio spielt selbst vor: Dieser Anschlag klingt jetzt, zu raten gibt es nichts. */
+  playAt(perfIndex, timeMs) {
+    this.best = this.whole;
+    this.set = this.far = -1;
+    for (const x of this.all) if (x !== this.whole && !x.off) x.f.jumpTo(this._to(x, perfIndex)); // falls danach jemand spielt
+    this.whole.f.playAt(perfIndex, timeMs);
+    this._publish();
+  }
 
   _to(x, i) { return x.at ? x.at[Math.max(0, Math.min(this.perf.length - 1, i | 0))] : i; }
 

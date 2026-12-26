@@ -469,37 +469,47 @@ und liefert den ganzen Takt als „Lesung“ (Schema in `src/score/takt.js`).
 Kommt die PDF aus einem Notensatzprogramm, bekommt Claude die gedruckten Köpfe, Werte und Hälse des Takts als feste Vorgabe (`inkText`) und
 muss nur noch ordnen, was wann klingt. Danach zählt Leggio nach: Passt der Vorschlag schlechter zum Druck als der jetzige Stand, verwirft es ihn.
 
-**An der MusicXML ändert sich nichts, bevor der Vorschlag bestätigt ist.** Die Karte in der Prüfliste zeigt:
-- die Änderungen in Worten („Zeile 1, Zählzeit 1: fis'' statt h'“),
-- zwei Bilder desselben Ausschnitts, Original und Partitur nach der Korrektur; „Jetzt in der Partitur“ klappt das dritte auf.
-  Pausen erscheinen als Zeichen in einem braunen Feld (geändert: blau). Sie werden nicht gegen das
-  Bild geprüft, ihre Lage ist nur ungefähr,
-- lokale Prüfungen: Gehört der Ausschnitt laut Claude und laut Pixelvergleich zu diesem Takt? Geht die
-  Taktlänge auf? Liegen danach alle Notenköpfe auf dem Druck?
+**Was Claude bekommt.** Drei Bilder, frisch aus der PDF gezeichnet (`sharpBand` in `src/omr/studio.js`, dreimal so fein wie
+das Seitenbild): den Takt mit etwas vom Nachbartakt, denselben Ausschnitt mit der jetzigen Lesung und die ganze Notenzeile in
+Farbe, in der Tonartwechsel, Schlüssel und Bögen von nebenan zu sehen sind. Dazu die Nachbartakte in derselben Schreibweise und
+gezielte Fragen (`src/omr/askabout.js`): Steht zwischen zwei gleichen Tönen am Taktstrich ein Haltebogen? Bei Scans auch die
+Vorzeichen, die das lokale Netz deutlich liest. Claude nennt außerdem die gedruckte Tonart; weicht sie von der Datei ab, steht
+das als Frage auf der Karte. Mit echten Antworten ist diese Fassung noch nicht gemessen. Rund 8000 Token hinein, grob 5 Cent je
+Takt mit Sonnet 5.6 (Ausgabe geschätzt).
 
-Fällt eine Prüfung durch, heißt der Knopf „Trotzdem übernehmen“ und Enter bestätigt nicht. Nach jeder
+**An der MusicXML ändert sich nichts, bevor der Vorschlag bestätigt ist.** Die Karte in der Prüfliste zeigt:
+- drei Bilder untereinander: „Gedruckt“ (der Ausschnitt der Seite, geänderte Stellen eingekreist), „Jetzt gelesen“
+  und „Claudes Vorschlag“. Die beiden letzten setzt `src/omr/proofview.js` frisch als Noten, damit man Noten mit Noten
+  vergleicht; was sich ändert, ist rot und grün hinterlegt. Beide lassen sich anhören,
+- Claudes Begründung und darunter die offenen Fragen, jede mit einem Blick auf den Druck zu beantworten
+  (`src/omr/proof.js`): „a' wird neu gehalten statt angeschlagen. Steht dort ein Haltebogen von der Note davor?“,
+- die Änderungen in Worten („Zeile 1, Zählzeit 1: fis'' statt h'“),
+- zum Aufklappen die Taktlängen und die lokalen Prüfungen: Gehört der Ausschnitt laut Claude und laut Pixelvergleich zu
+  diesem Takt? Geht die Taktlänge auf? Liegen danach alle Notenköpfe auf dem Druck?
+
+Widerspricht etwas (Stufe „Passt nicht“), heißt der Knopf „Trotzdem übernehmen“ und Enter bestätigt nicht. Nach jeder
 Bestätigung wird gespeichert (Browser und `<name>.musicxml` im Noten-Ordner), Strg+Z nimmt sie samt
 Datei zurück. Das Protokoll (vorher, nachher, Modell, Warnungen) steht im Prüfbericht.
 
-**Übersicht.** Liegen mehrere Vorschläge vor, öffnet sich ein Fenster mit allen auf einmal, die dringenden
-zuerst. Jeder ist eingestuft (`trust` in `src/omr/correct.js`):
+**Übersicht.** Liegen mehrere Vorschläge vor, öffnet sich ein Fenster mit allen auf einmal, je einer pro Zeile mit
+denselben drei Bildern nebeneinander, die dringenden zuerst. Jeder ist eingestuft (`trust` in `src/omr/correct.js`):
 
 | Stufe | Bedeutung |
 |---|---|
-| Sicher | Alle Prüfungen bestanden, Claude ist sich sicher, und jede Änderung ist gestützt: geänderte Köpfe liegen auf dem Druck, neue Notenwerte beheben eine falsche Taktlänge |
-| Kurz ansehen | Nichts spricht dagegen, aber etwas lässt sich lokal nicht nachprüfen: Haltebögen, Vorschlagsnoten, Vorzeichen ohne Auffälligkeit im Bild, entfallene Akkordtöne, Rhythmusänderung bei schon passender Taktlänge, große Umbauten |
-| Kritisch | Eine Prüfung widerspricht, Claude ist unsicher, oder der Takt wirkt auch danach falsch gelesen |
+| Passt zum Druck | Alle Prüfungen bestanden, Taktlänge und Köpfe gehen auf, keine Frage offen |
+| Kurz ansehen | Mindestens eine Frage ist offen: Haltebogen dazu oder weg, Vorzeichen nur aus der Tonart, Kopf ohne Note, entfallener Akkordton, Vorschlagsnoten, neuer Rhythmus ohne besser passende Köpfe, Claude nicht ganz sicher |
+| Passt nicht | Eine Prüfung widerspricht, oder das Netz für Vorzeichen liest im Druck deutlich ein anderes Zeichen |
 
-Claudes Selbsteinschätzung kann nur herabstufen. Die Prozentzahl daneben ist der Fehlerverdacht des Takts
-vor und nach der Korrektur ([VERDACHT.md](VERDACHT.md)). Er ist an Lesefehlern von homr angepasst, übersieht
-einen großen Teil der Fehler und ist **keine Trefferquote der Vorschläge**. „Alle sicheren übernehmen“
-schreibt sie in einem Schritt, „Alle übernehmen“ auch die übrigen; ein Strg+Z nimmt alle zurück. An einem Scan (Arabesque 1, Sonnet 5.6, mittel)
-waren alle 11 als kritisch eingestuften Vorschläge besser als die Lesung davor, 7 davon fehlerlos. Die Einstufung ist bei Scans also zu streng. Stufe und Entscheidung (übernommen, abgelehnt,
+Claudes Selbsteinschätzung kann nur herabstufen. „Die passenden übernehmen“ schreibt sie in einem Schritt, „Alle
+übernehmen“ auch die übrigen; ein Strg+Z nimmt alle zurück. „Alle neu fragen“ schickt alle offenen Takte noch einmal an Claude, nach Rückfrage mit Kosten. Gemessen an einem Scan (Arabesque 1, 21 Vorschläge, Sonnet
+5.6, gegen die Mutopia-Ausgabe und den Druck): 17 stimmen, bei zweien ist nur ein Haltebogen falsch, zwei sind schlechter
+als vorher. Von diesen vier landet einer unter „Passt nicht“, die drei anderen unter „Kurz ansehen“ mit der richtigen Frage;
+alle „Passt zum Druck“ stimmen. Die Regeln sind an genau diesen Takten entstanden, das ist also **keine Trefferquote**. Stufe und Entscheidung (übernommen, abgelehnt,
 bearbeitet) stehen im Prüfbericht unter `corrections`; daraus lässt sich später eine echte Quote rechnen.
 
 **Taktlänge sehen.** Geht ein Takt nicht auf, steht rechts oben am Taktkasten in Rot, wie viel fehlt
 (`−3/20`) oder zu viel ist (`+1/8`). Ein Klick in den Takt zeigt unten den Längenstreifen, auf den
-Vorschlagskarten steht er unter „Jetzt“ und „Nach der Korrektur“: eine Reihe je Stimme, jede Note und Pause so
+Vorschlagskarten steht er unter „Taktlängen“: eine Reihe je Stimme, jede Note und Pause so
 breit wie ihr Wert, Lücken gestrichelt, Überstand rot, Triolen und Quintolen mit ihrer Zahl. „frei“ heißt,
 dass eine Nebenstimme früher endet, ohne dass die Prüfung das für einen Fehler hält
 (`src/omr/rhythmstrip.js`, `lengthMark` in `src/score/rhythmcheck.js`).

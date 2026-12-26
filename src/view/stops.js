@@ -31,3 +31,22 @@ export function nextStop(bands, top, height, dir) {
   while (k > 0 && low - bands[k - 1].top <= height + SLACK) k--;
   return k ? bands[k].top : Math.min(bands[0].top, Math.max(0, low - height));
 }
+
+/**
+ * Wohin beim Mitlaufen: Die gespielte Zeile kommt nach oben. Springt eine Wiederholung bald in eine Zeile
+ * darüber zurück und passt alles bis dahin zusammen auf den Bildschirm, bleibt deren Anfang oben stehen.
+ * @param {Iterable<Band|null>} path  Zeilen in Spielreihenfolge, die gespielte zuerst; null = nicht auf diesem Blatt
+ * @param {number} height  sichtbare Höhe
+ * @returns {number|null}  neuer Stand
+ */
+export function followStop(path, height) {
+  let top = null, bottom = 0;
+  for (const b of path) {
+    if (!b) break;
+    if (top === null) { ({ top, bottom } = b); continue; }
+    const t = Math.min(top, b.top), u = Math.max(bottom, b.bottom);
+    if (u - t > height + SLACK) break;
+    top = t; bottom = u;
+  }
+  return top;
+}

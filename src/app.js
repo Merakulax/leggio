@@ -977,10 +977,22 @@ function updateLayoutUi() {
 function measureAhead(st, beats) {
   const pm = S.score?.performanceMeasures;
   if (!pm?.length || st?.perfBeat == null) return st?.measureIndex ?? null;
-  const target = st.perfBeat + beats;
+  return pm[performedAt(pm, st.perfBeat + beats)].measureIndex;
+}
+
+/** Stelle in `pm` (Takte in Spielreihenfolge), die bei `beat` gespielt wird. */
+function performedAt(pm, beat) {
   let lo = 0, hi = pm.length - 1;
-  while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (pm[mid].perfBeat <= target + 1e-9) lo = mid; else hi = mid - 1; }
-  return pm[lo].measureIndex;
+  while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (pm[mid].perfBeat <= beat + 1e-9) lo = mid; else hi = mid - 1; }
+  return lo;
+}
+
+/** Der gespielte Takt und alle danach, in Spielreihenfolge (mit Wiederholungen). */
+function* measuresFrom(st) {
+  yield st.measureIndex;
+  const pm = S.score?.performanceMeasures;
+  if (!pm?.length || st.perfBeat == null) return;
+  for (let k = performedAt(pm, st.perfBeat) + 1; k < pm.length; k++) yield pm[k].measureIndex;
 }
 
 // ---------------------------------------------------------------------------
@@ -1456,7 +1468,7 @@ function onFollowerState(st) {
   }
   // Mitscrollen (Zeilen, Breite, Zoom): aktueller Takt und ein paar Schläge voraus sollen sichtbar sein
   if (S.kind === 'pdf' && S.layout && settings.autoTurn && S.listening && !S.learn && S.heardNote && !st.lost && !handsOn) {
-    S.view.followMeasure?.(st.measureIndex, measureAhead(st, Math.max(2, settings.leadBeats + 2)));
+    S.view.followMeasure?.(st.measureIndex, measureAhead(st, Math.max(2, settings.leadBeats + 2)), measuresFrom(st));
   }
   // Hinweis an die Audioerkennung (informierte Transkription), nur bei neuer Position
   if (S.input?.kind === 'audio' && st.perfIndex !== S.expectedFor) {
@@ -1728,6 +1740,10 @@ async function startListening(kind = settings.input, aloud = false) {
     if (ev.type === 'on') {
       if (!S.heardNote) { S.heardNote = true; tellEar(); }
       if (S.input?.kind !== 'audio') pulseMeter(ev.velocity / 127);
+    }
+    if (S.input?.aloud) { // beim Vorspielen steht fest, welcher Anschlag klingt
+      if (ev.type === 'on' && ev.perfIndex !== undefined) S.follower.playAt(ev.perfIndex, ev.time);
+      return;
     }
     try { S.follower.onNote(ev); hard.note(ev, S.follower.state); } catch (e) { console.warn(e); }
   });
