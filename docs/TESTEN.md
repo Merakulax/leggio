@@ -66,8 +66,8 @@ Wenn das nicht geht, liegt es nicht am Klavier.
 Die Leiste mit allen Tasten, neu seit Dezember 2026. Bitte einmal ohne Anleitung versuchen und notieren, wo du suchst:
 - Ein Stück aus dem Regal öffnen, zuhören lassen, einen Fingersatz schreiben, zurück ins Regal. Ist immer klar, was als
   Nächstes dran ist?
-- **Ruhe:** Beim Zuhören bleibt nach ein paar Sekunden nur die Stelle stehen. Zu früh, zu spät? Kommt das Pult zurück,
-  wenn du die Maus bewegst oder in die Mitte tippst? Die Noten dürfen dabei nicht rücken.
+- **Ruhe:** Am Laptop bleibt beim Zuhören nach ein paar Sekunden nur die Stelle stehen, aber nie, solange die Maus über dem
+  Pult steht. Am Tablet bleibt das Pult, bis du in die Noten tippst. Kommt es zurück, wenn du die Maus bewegst oder in die Mitte tippst? Die Noten dürfen dabei nicht rücken.
 - Auf die **Taktzahl** tippen und eine Zahl eingeben, auf das **Tempo** tippen und es ändern.
 - Hinter dem **Stücktitel** steht, was zum Stück gehört, hinter dem **Zahnrad**, was für Leggio gilt. Suchst du etwas auf
   der falschen Seite?
@@ -130,7 +130,7 @@ Seite lädt nicht: siehe [TABLET.md](TABLET.md#wenn-die-seite-nicht-lädt).
 ### A5. Wischen und Schreiben auf dem Tablet
 Bisher nur mit nachgebildetem Touchscreen geprüft, nicht auf einem echten Gerät. Am besten mit einem gescannten PDF testen.
 - **Wischen:** Folgt die Seite dem Finger ohne Ruckeln? Kommt je die leere Seite vor der fertigen?
-- **Tippen:** links/rechts am Rand blättert, in der Mitte tritt das Pult zurück oder kommt wieder.
+- **Tippen:** links/rechts am Rand blättert, in der Mitte tritt das Pult zurück oder kommt wieder. Wischen lässt es stehen.
 - **Zwei Finger:** zoomen und verschieben. Wird das Bild nach dem Loslassen scharf?
 - **Stift** (Werkzeug „Stift“): Stift oder Marker, Farbe, Dicke wählen und schreiben. Hängt die Linie hinterher?
 - **S Pen**, falls vorhanden: Er schreibt sofort, auch bei „Spielen“ und „Üben“. Hinterlässt der aufliegende Handballen Striche?

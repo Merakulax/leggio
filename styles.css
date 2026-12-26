@@ -402,6 +402,9 @@ body.listening .meter { display: block; }
 .rest { display: none; position: fixed; z-index: 19; left: 0; bottom: 0; padding: 0; border: 0; background: transparent; cursor: pointer; }
 body.chrome-hidden .rest { display: block; top: 0; width: var(--pult-w); }
 body.chrome-hidden .pult { visibility: hidden; }
+/* Weich kommen und gehen; was stehen bleibt (Takt, Lautstärke, Nachfrage), blendet nicht mit */
+.pult > :not(.p-now, .ask-jump), .p-now > :not(#btnMeasure, .p-loud) { transition: opacity 0.2s ease, visibility 0.2s; }
+body.chrome-hidden :is(.pult > :not(.p-now, .ask-jump), .p-now > :not(#btnMeasure, .p-loud)) { opacity: 0; }
 body.chrome-hidden #btnMeasure { visibility: visible; pointer-events: none; }
 body.chrome-hidden #btnMeasure b { color: var(--text); }
 body.chrome-hidden #btnMeasure .lamp, body.chrome-hidden #nowRest { display: block; }
