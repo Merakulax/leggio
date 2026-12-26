@@ -1,6 +1,6 @@
 # Herkunft der freien Stücke
 
-Alle Ausgaben stammen vom [Mutopia Project](https://www.mutopiaproject.org) (geladen am 26.12.2026). Wer sie gesetzt hat, hat sie dort als
+Die Ausgaben stammen, bis auf die sechs Stücke aus dem Weihnachtsoratorium (ganz unten), vom [Mutopia Project](https://www.mutopiaproject.org) (geladen am 26.12.2026). Wer sie gesetzt hat, hat sie dort als
 **Public Domain** freigegeben; das steht auch auf jeder PDF unten. Eine Ausgabe findet man unter
 `https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=<Nummer>`. Die Komponisten sind alle seit mehr als 70 Jahren tot.
 
@@ -8,7 +8,7 @@ Die Noten zum Mitlaufen (`.mxl`) hat Leggio selbst aus der PDF gelesen. Verglich
 Ausgabe: mindestens 97 % der Töne stimmen, bei den meisten alle. Was fehlt, sind vor allem Verzierungen, die nur die MIDI-Datei als Töne
 zählt; beim Rondo alla turca sind es 12 %, dort alles Vorschläge. Wo kein Tempo gedruckt ist, steht ein geschätztes darin.
 Von Hand am Druck berichtigt sind beim Menuett G-Dur der erste Takt, beim Entertainer das Ende einer Klammer und in der Arabesque
-eine Triole.
+eine Triole. Beim Rondo alla turca stehen die Wiederholungen seit dem 26.12.2026 richtig: Jeder Abschnitt wird für sich wiederholt.
 
 | Datei | Stück | Mutopia-Nummer | Vorlage des Drucks | Lizenz der Ausgabe |
 |---|---|---|---|---|
@@ -49,3 +49,20 @@ eine Triole.
 | debussy-arabesque-1 | Claude Debussy: Arabesque Nr. 1 | 1777 | Durand et Fils (1904) | Public Domain |
 | joplin-entertainer | Scott Joplin: The Entertainer | 263 | Reproduction of original edition (1902) | Public Domain |
 | joplin-maple-leaf-rag | Scott Joplin: Maple Leaf Rag | 23 | Reproduction of original edition (1899) | Public Domain |
+
+## Weihnachtsoratorium
+
+Diese sechs Stücke sind für Leggio neu gesetzt (MuseScore 4.6.5), der Notensatz ist gemeinfrei (CC0 1.0). Die Töne sind Bachs. Gelesen
+sind sie aus den MusicXML-Dateien von [Tobis Notenarchiv](https://tobis-notenarchiv.de) in der Sammlung
+[Bach-corpus](https://github.com/chillipalmer/Bach-corpus). Dort ist vermerkt, dass der Betreiber die Dateien am 13.12.2026 für jede
+Verwendung und ohne Namensnennung freigegeben hat (`sources/permissions/2026-12-13-tobi.md`). Die `.mxl` ist hier die Vorlage des
+Drucks selbst, nicht aus der PDF gelesen. Tempi sind geschätzt, Text und Bezifferung weggelassen.
+
+| Datei | Stück | Was auf dem Klavier liegt | Lizenz der Ausgabe |
+|---|---|---|---|
+| bach-wie-soll-ich-dich-empfangen | Nr. 5, Choral | die vier Singstimmen, unverändert | CC0 |
+| bach-brich-an-morgenlicht | Nr. 12, Choral | die vier Singstimmen, unverändert | CC0 |
+| bach-schaut-hin | Nr. 17, Choral | die vier Singstimmen, unverändert | CC0 |
+| bach-ich-steh-an-deiner-krippen | Nr. 59, Choral | die vier Singstimmen, unverändert | CC0 |
+| bach-bereite-dich-zion | Nr. 4, Arie | rechts der Alt, in den Zwischenspielen Violine und Oboe d'amore; links der Bass | CC0 |
+| bach-hirtenmusik | Nr. 10, Sinfonia | rechts beide Violinen, wo sie schweigen beide Oboen d'amore; links der Bass, wo er schweigt die zweite Oboe da caccia. Töne der zweiten Stimme, die mehr als eine Oktave unter oder über der ersten liegen, fehlen | CC0 |
