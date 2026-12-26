@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';
-import { mkdtemp, readFile } from 'node:fs/promises';
+import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { get as httpGet } from 'node:http';
 import { createServer as createNetServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -130,6 +130,105 @@ test('Tablet: neuer Gesamtstand während des Ladens ersetzt ältere Patches', as
   loaded();
   await tick();
   assert.deepEqual(doc.items.map((i) => i.id + i.value), ['a3', 'b4']);
+});
+
+/** Browser-Umgebung für src/remote/ ohne Browser; liefert den Strom, über den der Server spricht. */
+function fakeBrowser(t, { onPost = () => ({}) } = {}) {
+  const names = ['document', 'window', 'fetch', 'localStorage', 'navigator'];
+  const old = Object.fromEntries(names.map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]));
+  const put = (k, value) => Object.defineProperty(globalThis, k, { value, configurable: true, writable: true });
+  const nop = () => {}, store = new Map(), els = new Map();
+  const el = () => ({ dataset: {}, classList: { add: nop, toggle: nop }, getClientRects: () => [] });
+  put('document', { visibilityState: 'hidden', addEventListener: nop, removeEventListener: nop, body: el(), querySelector: (s) => { if (!els.has(s)) els.set(s, el()); return els.get(s); } });
+  put('window', { addEventListener: nop, removeEventListener: nop });
+  put('navigator', {});
+  put('localStorage', { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: (k) => store.delete(k) });
+  let out;
+  put('fetch', async (url, o = {}) => (/\/stream/.test(url) ? new Response(new ReadableStream({ start(c) { out = c; o.signal?.addEventListener('abort', () => c.error(new Error('zu'))); } })) : Response.json(await onPost(url, o) ?? {})));
+  const last = []; // vor dem Wiederherstellen: Verbindungen schließen
+  t.after(async () => { for (const f of last) await f(); for (const [k, d] of Object.entries(old)) if (d) Object.defineProperty(globalThis, k, d); else delete globalThis[k]; });
+  const tick = () => new Promise((r) => setTimeout(r, 5));
+  return { store, tick, last, say: async (m) => { out.enqueue(new TextEncoder().encode(JSON.stringify(m) + '\n')); await tick(); } };
+}
+
+test('Laptop: Eintragung vom Tablet während des Stückwechsels kommt ins alte Stück', async (t) => {
+  const sent = [];
+  const { say, tick, last } = fakeBrowser(t, { onPost: (url, o) => { if (/\/msg/.test(url)) sent.push(JSON.parse(o.body)); return { running: true }; } });
+  const { createHost } = await import('../src/remote/host.js');
+  const nop = () => {}, piece = (hash) => ({ kind: 'xml', title: hash, files: {}, xmlText: '<x/>', doc: { file: { hash }, items: [] } });
+  let cur = piece('alt');
+  const late = [];
+  const host = createHost({
+    getPiece: () => cur, getState: () => ({}), onDocChanged: nop, onOtherDoc: (hash, patch) => late.push([hash, patch.set[0].id]),
+    onListen: nop, onJump: (pi) => late.push(['sprung', pi]), onFollow: nop, onTabletView: nop, toast: nop,
+  });
+  last.push(() => say({ t: 'replaced' })); // beendet die Verbindung
+  await tick();
+  await say({ t: 'hello', running: true, tablets: 1, piece: null });
+  await tick();
+  const pid = sent.find((m) => m.t === 'piece').piece.id;
+  const patch = (id, from = 'tablet') => ({ t: 'doc', piece: pid, patch: { from, n: 1, set: [item(id, '1')], del: [] } });
+  const alt = cur;
+  await say(patch('offen'));
+  assert.deepEqual(alt.doc.items.map((i) => i.id), ['offen'], 'offenes Stück wie bisher');
+
+  cur = null;                         // Dateien schon neu, Dokument noch nicht geladen
+  await say(patch('frueh'));
+  cur = piece('neu');                 // Dokument schon neu, dem Tablet noch nicht gemeldet
+  await say(patch('spaet'));
+  await say({ t: 'jump', piece: pid, perfIndex: 7 });
+  host.docChanged();
+  assert.ok(!sent.some((m) => m.t === 'doc' && m.piece === pid && m.patch.del.length), 'der neue Stand geht nicht unter der alten Kennung hinaus');
+  host.publish(); await tick();
+  await say(patch('danach'));
+  await say(patch('echo', host.debug.id));
+  assert.deepEqual(cur.doc.items, [], 'nichts im neuen Stück');
+  assert.deepEqual(late, [['alt', 'frueh'], ['alt', 'spaet'], ['alt', 'danach']]);
+
+  cur = alt; host.publish(); await tick(); // dasselbe Stück wieder offen, unter neuer Kennung
+  await say(patch('wieder'));
+  assert.deepEqual(alt.doc.items.map((i) => i.id), ['offen', 'wieder']);
+});
+
+test('Tablet: Eintragung kurz vor dem Stückwechsel geht nicht verloren', async (t) => {
+  const { say, tick, store, last } = fakeBrowser(t);
+  const { createTablet } = await import('../src/remote/tablet.js');
+  const nop = () => {};
+  let doc = null;
+  const tablet = createTablet({
+    openPiece: async (p) => { doc = structuredClone(p.doc); }, closePiece: () => { doc = null; },
+    getDoc: () => doc, onDocChanged: nop, onState: nop, onConnection: nop, toast: nop,
+  });
+  last.push(() => tablet.close());
+  const hello = (id, hash) => ({ t: 'hello', host: true, piece: { id, kind: 'pdf', files: { pdf: { hash } }, doc: { items: [] } } });
+  await tick();
+  await say(hello('1', 'a'));
+  doc.items.push(item('eben', '3')); // noch nicht gespeichert, das passiert erst nach einer Pause
+  await say(hello('2', 'b'));
+  assert.deepEqual(doc.items, []);
+  assert.ok([...store.values()].some((v) => v.includes('"eben"')), 'wartet im Ausgang');
+  await say(hello('3', 'a'));
+  assert.deepEqual(doc.items.map((i) => i.id), ['eben']);
+  doc.items.push(item('zu', '4'));
+  await say({ t: 'hello', host: true, piece: null });
+  await say(hello('4', 'a'));
+  assert.deepEqual(doc.items.map((i) => i.id), ['eben', 'zu'], 'auch beim Schließen');
+});
+
+test('Tablet-Server: Kopplung gilt 180 Tage, auch wenn das Cookie länger lebt', async (t) => {
+  const cfgDir = await mkdtemp(join(tmpdir(), 'leggio-tab-')), port = await freePort(), day = 86400e3;
+  const [alt, frisch] = ['a'.repeat(43), 'b'.repeat(43)];
+  const row = (secret, days) => ({ hash: createHash('sha256').update(secret).digest('hex'), added: Date.now() - days * day });
+  await writeFile(join(cfgDir, 'tablets.json'), JSON.stringify([row(alt, 181), row(frisch, 179)]));
+  const srv = createServer(resolve(fileURLToPath(new URL('..', import.meta.url))), port, { cfgDir, lanPort: await freePort(), addresses: () => [{ address: '127.0.0.1', name: 'Test' }] });
+  await new Promise((r) => srv.listen(port, '127.0.0.1', r));
+  t.after(() => { t.mock.timers.reset(); srv.close(); srv.closeAllConnections(); });
+  const st = await (await fetch(`http://localhost:${port}/api/tablet/start`, { method: 'POST', headers: { 'X-Leggio': '1' } })).json();
+  assert.equal(st.paired, 1, 'abgelaufene zählen nicht mehr');
+  const get = async (secret) => (await fetch(`${st.urls[0].url}styles.css`, { headers: { Cookie: `leggio_tablet=${secret}` } })).status;
+  assert.deepEqual([await get(alt), await get(frisch)], [401, 200]);
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 2 * day });
+  assert.equal(await get(frisch), 401, 'läuft auch ab, während Leggio offen ist');
 });
 
 test('Patches aus dem Netz werden geprüft, unbekannte Arten bleiben', () => {

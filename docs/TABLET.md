@@ -55,6 +55,9 @@ bereit, Leggio nutzt beides von selbst. Ändert sich die Adresse des Laptops, mu
 Reißt das WLAN ab, zeigt das Tablet „getrennt“; die Noten bleiben stehen und lassen sich von Hand blättern.
 Annotationen aus dieser Zeit werden nachgereicht.
 
+Wechselt der Laptop gerade das Stück, kommt eine Annotation vom Tablet in das Stück, für das sie gesetzt wurde. Ist sie beim Wechsel
+noch nicht verschickt, wartet sie auf dem Tablet und geht hinaus, sobald dieses Stück dort wieder offen ist.
+
 ## Wenn die Seite nicht lädt
 
 Am Laptop unter „Tablet verbinden“ hilft **„Das Tablet findet den Laptop nicht?“**. Dort steht, ob überhaupt ein Gerät bei
@@ -85,7 +88,8 @@ Noten-Ordner. Fürs Tablet lauscht erst nach Knopfdruck ein **zweiter Server** (
 - Vom Tablet nimmt er nur an: Zuhören an/aus, „Hier bin ich“, Mithören einstellen (Stufe, Übebereich, Nachfrage), sichtbare Takte, Annotationen, Stückeinstellungen (Tempo, ohne Wiederholungen).
 - Antworten nur an private Netzadressen und nur unter der eigenen IP (gegen DNS-Rebinding).
 - Kopplung per Einmal-Code oder Einmal-Link, zehn Minuten gültig, höchstens zehn Fehlversuche. Danach
-  gilt ein Cookie; auf dem Laptop liegt davon nur der Hash (`tablets.json` neben `config.json`).
+  gilt ein Cookie; auf dem Laptop liegt davon nur der Hash (`tablets.json` neben `config.json`). Nach 180 Tagen nimmt ihn
+  auch der Server nicht mehr an.
   „Kopplungen aufheben“ sperrt alle Tablets sofort aus.
 
 **Grenze:** Die Übertragung ist unverschlüsselt (http), weil es für Heimnetz-Adressen keine Zertifikate gibt,

@@ -32,6 +32,7 @@ import { extractNotes } from './omr/notes.js';
 import { askStore, createShelf } from './ui/regal.js';
 import { createHost } from './remote/host.js';
 import { createTablet, isTablet } from './remote/tablet.js';
+import { applyPatch } from './remote/docsync.js';
 import { keepAwake } from './remote/awake.js';
 import { createScreenUi } from './ui/wach.js';
 import { clipTexts, findSong, handPaste, loadSongs, saveSong } from './chords/store.js';
@@ -2651,6 +2652,13 @@ function onDocChanged({ items, fields }) {
   if (!TABLET) { saveAnnotationDoc(S.doc); backup.soon(S.doc.file.hash); }
 }
 
+/** Eintragung vom Tablet, die erst ankam, als hier schon ein anderes Stück geladen wurde: in ihr eigenes Stück speichern. */
+function onOtherDoc(hash, patch) {
+  const doc = loadAnnotationDoc(hash);
+  const ch = applyPatch(doc, patch);
+  if (ch.items || ch.fields.length) { saveAnnotationDoc(doc); backup.soon(hash); }
+}
+
 function startHost() {
   host = createHost({
     getPiece: () => (shownDoc() ? {
@@ -2666,6 +2674,7 @@ function startHost() {
       };
     },
     onDocChanged,
+    onOtherDoc,
     onListen: (on) => { if (on) startListening(); else stopListening(); },
     onJump: jumpToPerf,
     onFollow: (m) => { if (m.mode) setFollowMode(m.mode); if (m.range !== undefined) setPracticeRange(m.range); if (m.refuse) answerJump(-1, false); },

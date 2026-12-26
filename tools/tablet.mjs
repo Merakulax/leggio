@@ -34,6 +34,7 @@ import { applyPatch, cleanPatch, HOST_FIELDS, TABLET_FIELDS } from '../src/remot
 const COOKIE = 'leggio_tablet';
 const PAIR_MS = 10 * 60e3;
 const PAIR_TRIES = 10;
+const PAIRED_MS = 180 * 86400e3; // so lange gilt eine Kopplung
 const MAX_DEVICES = 20;
 const PING_MS = 5000;
 const MAX_BUFFER = 8e6;        // so viel darf sich für ein eingeschlafenes Tablet höchstens stauen
@@ -73,7 +74,7 @@ export function createTabletShare({ root, cfgDir, port, serveStatic, readBody, a
 
   const ready = readFile(deviceFile, 'utf8').then((t) => {
     const v = JSON.parse(t);
-    if (Array.isArray(v)) devices = v.filter((d) => d && /^[0-9a-f]{64}$/.test(d.hash)).slice(-MAX_DEVICES);
+    if (Array.isArray(v)) devices = v.filter((d) => d && /^[0-9a-f]{64}$/.test(d.hash) && Date.now() - d.added < PAIRED_MS).slice(-MAX_DEVICES);
   }).catch(() => {});
 
   async function saveDevices() {
@@ -287,7 +288,7 @@ export function createTabletShare({ root, cfgDir, port, serveStatic, readBody, a
     const m = new RegExp(`(?:^|;\\s*)${COOKIE}=([\\w-]{20,})`).exec(req.headers.cookie || '');
     if (!m) return null;
     const h = sha(m[1]);
-    return devices.find((d) => d.hash === h) || null;
+    return devices.find((d) => d.hash === h && Date.now() - d.added < PAIRED_MS) || null; // das Cookie allein läuft nur im Browser ab
   }
 
   async function pairDevice() {
@@ -296,7 +297,7 @@ export function createTabletShare({ root, cfgDir, port, serveStatic, readBody, a
     openPairing(); // Code und Link gelten nur einmal
     await saveDevices();
     toHost({ t: 'paired' });
-    return `${COOKIE}=${secret}; Path=/; Max-Age=${180 * 86400}; HttpOnly; SameSite=Strict`;
+    return `${COOKIE}=${secret}; Path=/; Max-Age=${PAIRED_MS / 1000}; HttpOnly; SameSite=Strict`;
   }
 
   async function handleLan(req, res) {
