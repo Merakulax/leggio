@@ -211,7 +211,7 @@ function merged(voices, s) {
 
 /**
  * @param {object} ctx  wie in repairs.js (makeContext): reading, timeSig, want, s, printed, hollow
- * @returns {{reading:object, cost:number, margin:number, triplets:number, clashes:number, before:number}|null}
+ * @returns {{reading:object, cost:number, margin:number, triplets:number, clashes:number}|null}
  *   margin = Abstand zur zweitbesten Lesung mit anderem Klang
  */
 export function solveRhythm(ctx) {
@@ -256,7 +256,7 @@ export function solveRhythm(ctx) {
       return [...o.e.graces, ...o.e.notes.map((n) => ({ ...n, ...valueOf(o) }))];
     }));
   });
-  return { reading, cost: best.cost, margin: (all.find((a) => a !== best && a.per.some((w, i) => !w.keep && keyOf(w) !== keyOf(best.per[i])))?.cost ?? Infinity) - best.cost, triplets, clashes: best.clash, ways: all.slice(0, 3) };
+  return { reading, cost: best.cost, margin: (all.find((a) => a !== best && a.per.some((w, i) => !w.keep && keyOf(w) !== keyOf(best.per[i])))?.cost ?? Infinity) - best.cost, triplets, clashes: best.clash };
 }
 
 const keyOf = (w) => w.rows.flatMap((r) => r.key.split(',')).sort().join();

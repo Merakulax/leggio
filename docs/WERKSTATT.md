@@ -141,7 +141,9 @@ Abstände am besten zu den Taktbreiten der Quelle (`<measure width>`) passen.
 **Farbe:** Gelesen wird ein Graubild, auch homr und Claude bekommen es so. Gezeigt wird die Seite in den
 Farben der PDF, damit eigene Eintragungen (Fingersätze, Pedal) erkennbar bleiben: auf dem Blatt, in den Bildern der
 Vorschläge und im Takt-Editor. `src/omr/pagecolor.js` hält dafür Helligkeit und Farbanteile, und nur
-für Seiten mit Farbe.
+für Seiten mit Farbe. Aus dem Bild zum Lesen verschwinden farbige Eintragungen (`withoutColor` in
+`staffdetect.js`), sonst liest homr sie als Noten. Ist mehr als 40 % der dunklen Pixel farbig, gilt der Druck
+selbst als farbig und alles bleibt. Schwarz oder grau Geschriebenes bleibt im Lesebild.
 
 ### 2. Noten beschaffen
 - **Audiveris** (Open Source, Java, aktuell 5.11) wird lokal im Stapelbetrieb aufgerufen:
@@ -239,6 +241,26 @@ unten): 1,0 % der Takte bekommen eine Meldung, obwohl die Noten stimmen (fast al
 und zwei Rezitativ-Takte bei Schumann). Von künstlich eingebauten Rhythmusfehlern findet die Prüfung
 93 % (Notenwert doppelt 98 %, halb 92 %, Punkt dazu 99 %, Punkt weg 89 %, Note fehlt 89 %). Fehler,
 die sich im Takt ausgleichen (zwei Notenwerte vertauscht), findet sie nicht.
+
+**Triolen ohne gedruckte 3 in Scans** (`src/omr/scanfix.js`, `scanrhythm.js`): homr liest sie als gewöhnliche Achtel. Der Takt
+wird zu lang, und damit es ungefähr passt, erfindet homr Pausen, liest Noten doppelt, zerlegt eine Zeile in Stimmen oder
+schließt auf eine neue Taktart (5/4, 11/8). Nach dem Erkennen mit homr, und einmal beim Öffnen eines gespeicherten Scans,
+setzt Leggio solche Takte neu zusammen: Je Stimme entstehen alle Lesungen, die den Takt genau füllen, jeder Eingriff kostet etwas
+(`COST`), und es gewinnt die billigste, bei der untereinander Gedrucktes zugleich klingt. Gesucht wird nur in Takten, die nicht
+aufgehen oder in denen das nicht stimmt. Übernommen wird nur, was danach ganz zum Bild passt und keine fast gleich gute zweite
+Lesung hat (`ACCEPT`), und nur, wenn mindestens drei Takte des Stücks neue Triolen bekommen. 3/8, 6/8 und Ähnliches bleiben außen
+vor, ebenso Takte, an denen schon jemand gearbeitet hat. Das dauert je Stück etwa 5 bis 10 Sekunden; Strg+Z nimmt alles zurück.
+
+Gemessen gegen die MIDI-Dateien von Mutopia, jeweils homr allein und danach. „Abstände“ = richtige Zeit zwischen zwei Anschlägen:
+
+| Stück | Abstände | Takte ohne Abweichung |
+|---|---|---|
+| Debussy, Arabesque 1, Scan (Durand) mit blauen Eintragungen | 74,6 → 92,3 % | 43 → 62 von 107 |
+| dieselbe, sauberer Druck | 91,0 → 94,8 % | 68 → 78 von 107 |
+| Debussy, Arabesque 2 (nicht zum Einstellen benutzt) | 91,7 → 96,5 % | 79 → 82 von 109 |
+| Clair de lune, Für Elise, Mondschein 1 und 2, op. 49/2, Erlkönig (nicht zum Einstellen benutzt) | unverändert | unverändert |
+
+Im Scan sind 35 Takte besser und 3 schlechter geworden (65, 90, 93). Offen bleiben vor allem Takte, in denen eine Stimme über beide Zeilen läuft.
 
 **Spielreihenfolge** (`playRuns` in `src/score/skeleton.js`): Schritt 4 fragt vor dem Übernehmen, ob die Spielreihenfolge
 mit dem Druck übereinstimmt. Sie steht dort in Worten („Takt 1 bis 20“, „noch einmal Takt 5 bis zum Schluss“), und über den
@@ -589,6 +611,7 @@ mit. Wer sie weitergeben will, fragt AICoevolution vorher nach einer Lizenz (z. 
 | `src/omr/queue.js`, `src/ui/nebenbei.js` | Stücke nebenbei einlesen: Liste, Ablauf, Anzeige im Regal |
 | `src/omr/steps.js` | die vier Schritte: was offen steht, was fertig ist, was die Haupttaste tut |
 | `src/omr/staffdetect.js` | Notenlinien, Systeme, Taktstriche, Tonhöhe↔Höhe, Kopf-Nachweis |
+| `src/omr/scanfix.js`, `src/omr/scanrhythm.js` | Triolen ohne gedruckte 3 in Scans: Takte auswählen, Rhythmus neu zusammensetzen |
 | `src/omr/pagecolor.js` | Farbe der Seite neben dem Graubild, nur für die Anzeige |
 | `src/omr/notes.js` | MusicXML → Noten mit Lage, Beschriftungen, Textfassung für die KI |
 | `src/omr/geometry.js` | Takte ↔ Kästen, Noten platzieren, Pixelprüfung, Seitenzuordnung |

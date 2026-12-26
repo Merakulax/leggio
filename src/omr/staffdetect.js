@@ -35,6 +35,25 @@ export function toGray(rgba, width, height) {
   return g;
 }
 
+const INKED = 40; // Abstand zwischen stärkstem und schwächstem Kanal: darüber ist es Farbe und kein grauer Druck
+const MOSTLY = 0.4; // Ist mehr als dieser Anteil der dunklen Pixel farbig, sind die Noten selbst farbig gedruckt oder vergilbt
+/**
+ * Das Graubild zum Lesen ohne farbige Eintragungen (Fingersätze, Bögen, Pedal): Buntes wird weiß.
+ * @returns {Uint8Array} neues Bild; `gray` bleibt, wie es ist. Bei farbigem Notendruck `gray` selbst
+ */
+export function withoutColor(rgba, gray) {
+  const g = Uint8Array.from(gray);
+  let dark = 0, gone = 0;
+  for (let i = 0, j = 0; j < g.length; i += 4, j++) {
+    const seen = gray[j] < 200;
+    if (seen) dark++;
+    if (Math.max(rgba[i], rgba[i + 1], rgba[i + 2]) - Math.min(rgba[i], rgba[i + 1], rgba[i + 2]) <= INKED) continue;
+    g[j] = 255;
+    if (seen) gone++;
+  }
+  return gone > MOSTLY * dark ? gray : g;
+}
+
 const DARK = 150; // Pixelprüfung der Notenköpfe
 
 /** Schwellen der Seitenanalyse. Längen in Linienabständen, Anteile 0..1. */

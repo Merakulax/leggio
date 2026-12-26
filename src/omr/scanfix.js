@@ -4,7 +4,7 @@
  * Angefasst werden nur Takte, die nicht aufgehen oder in denen Untereinanderstehendes nicht zugleich klingt. Übernommen
  * wird eine Lesung nur, wenn sie danach überall zum Bild passt, mit wenigen Eingriffen auskommt und keine zweite fast
  * genauso gut ist. Außerdem muss das Stück mehrere solche Triolen haben: Eine einzelne ist meist ein anderer Lesefehler.
- * Läuft ohne DOM.
+ * Rechnet einige Sekunden je Stück und macht darum zwischen den Takten Pausen. Läuft ohne DOM.
  */
 
 import { applyCorrection, currentReading, diffReadings } from './correct.js';
@@ -35,7 +35,7 @@ function readingOf(xmlText, extracted, mi) {
  * Takte so lang wie nach der vorigen Taktart, oder geht mit ihr alles deutlich leichter auf, gilt sie weiter.
  * @returns {Array<{measureIndex:number, beats:number, type:number}>|null} alle gültigen Taktarten, null = nichts zu ändern
  */
-function trueTimes(measures, rhythm, look) {
+export function trueTimes(measures, rhythm, look) {
   /** Wie viele Takte sind so, wie sie gelesen sind, in jeder Zeile genau so lang? */
   const fits = (from, to, q) => rhythm.measures.slice(from, to).filter((m) => { const ends = new Map(); for (const v of m.voices) ends.set(v.staff, Math.max(ends.get(v.staff) || 0, v.end)); return ends.size && [...ends.values()].every((e) => Math.abs(e - q) < 1e-3); }).length;
   const times = measures.flatMap((m, mi) => (mi && m.timeSig.join() === measures[mi - 1].timeSig.join() ? [] : [{ measureIndex: mi, beats: m.timeSig[0], type: m.timeSig[1] }]));
@@ -55,11 +55,14 @@ function trueTimes(measures, rhythm, look) {
 }
 
 /**
- * @param {{xmlText:string, extracted:object, placed:Array, pages:Array, images:Array, assignment:object, rhythm:object, skip?:(mi:number)=>boolean}} o
- *   placed = layoutNotes, pages = Seitenanalysen, rhythm = checkRhythm; skip: Takte, an denen jemand gearbeitet hat
- * @returns {{xml:string, changed:Map<number, {before:object, reading:object, diff:Array}>, times:Array<number>}} times: Takte mit entfernter Taktart
+ * @param {{xmlText:string, extracted:object, placed:Array, pages:Array, images:Array, assignment:object, rhythm:object, skip?:(mi:number)=>boolean, pause?:(done:number)=>Promise<void>}} o
+ *   placed = layoutNotes, pages = Seitenanalysen, rhythm = checkRhythm; skip: Takte, an denen jemand gearbeitet hat;
+ *   pause: wird nach jedem Takt abgewartet, done = Anteil 0..1
+ * @returns {Promise<{xml:string, changed:Map<number, {before:object, reading:object, diff:Array}>, times:Array<number>}>} times: Takte mit entfernter Taktart
  */
-export function restoreTriplets({ xmlText, extracted, placed, pages, images, assignment, rhythm, skip = () => false, log = null }) {
+export async function restoreTriplets({ xmlText, extracted, placed, pages, images, assignment, rhythm, skip = () => false, pause = async () => {} }) {
+  const none = { xml: xmlText, changed: new Map(), times: [] }, count = extracted.measures.length;
+  if (!extracted.measures.some((m) => binary(m.timeSig))) return none;
   const cache = new Map();
   const starts = (page) => () => pages[page - 1].systems.flatMap((sys, si) => {
     const first = assignment.boxes.findIndex((b) => b && b.page === page && b.system === si);
@@ -76,21 +79,22 @@ export function restoreTriplets({ xmlText, extracted, placed, pages, images, ass
   };
   const look = (mi, timeSig) => { const f = factsOf(mi); return f && solveRhythm(makeContext({ ...f, timeSig })); };
 
+  for (let mi = 0; mi < count; mi++) { factsOf(mi); await pause((0.8 * (mi + 1)) / count); }
   const times = trueTimes(extracted.measures, rhythm, look), found = new Map();
   let k = 0;
-  extracted.measures.forEach((m, mi) => {
+  for (const [mi, m] of extracted.measures.entries()) {
+    await pause(0.8 + (0.2 * mi) / count);
     while (times?.[k + 1]?.measureIndex <= mi) k++;
     const timeSig = times ? [times[k].beats, times[k].type] : m.timeSig, moved = timeSig.join() !== m.timeSig.join();
-    if (skip(mi) || !binary(timeSig) || m.implicit) return;
+    if (skip(mi) || !binary(timeSig) || m.implicit) continue;
     const wrong = moved || LENGTH.has(rhythm.measures[mi]?.status), f = placed[mi]?.box ? factsOf(mi) : null;
-    if (!f || (!wrong && !conflicts(f.reading, makeContext({ ...f, timeSig })))) return;
+    if (!f || (!wrong && !conflicts(f.reading, makeContext({ ...f, timeSig })))) continue;
     const r = look(mi, timeSig);
-    log?.(mi, r, f, timeSig);
-    if (!r || r.clashes || r.cost > ACCEPT.cost || r.margin < ACCEPT.margin) return;
+    if (!r || r.clashes || r.cost > ACCEPT.cost || r.margin < ACCEPT.margin) continue;
     const diff = diffReadings(f.reading, r.reading);
     if (diff.some((d) => (d.from || d.to).pitch !== 'rest' || (d.to && d.to.pitch !== 'rest'))) found.set(mi, { before: f.reading, reading: r.reading, diff, triplets: r.triplets });
-  });
-  if ([...found.values()].filter((r) => r.triplets).length < ACCEPT.measures) return { xml: xmlText, changed: new Map(), times: [] };
+  }
+  if ([...found.values()].filter((r) => r.triplets).length < ACCEPT.measures) return none;
   let xml = times ? writeHeads(xmlText, extracted, { times, keys: [], clefs: [] }) : xmlText;
   for (const [mi, { reading }] of found) xml = writeClefs(applyCorrection(xml, extracted, mi, reading).xml, mi, reading);
   return { xml, changed: found, times: times ? extracted.measures.filter((m, mi) => mi && m.timeSig.join() !== extracted.measures[mi - 1].timeSig.join() && !times.some((t) => t.measureIndex === mi)).map((m) => m.index) : [] };

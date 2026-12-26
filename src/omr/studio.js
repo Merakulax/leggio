@@ -10,7 +10,7 @@ import { BEAT_UNITS, defaultTempo, metronomeFromXml, parseUnitKey, quarterBpm, t
 import { isMidi } from '../score/midifile.js';
 import { midiToMusicXML } from '../score/writer.js';
 import { pageColor, paintPage } from './pagecolor.js';
-import { analyzePage, toGray } from './staffdetect.js';
+import { analyzePage, toGray, withoutColor } from './staffdetect.js';
 import { extractNotes, measureToText, noteLabel, noteSign } from './notes.js';
 import { assignMeasures, layoutNotes, refineAssignment } from './geometry.js';
 import { assessMeasures } from './suspicion.js';
@@ -45,6 +45,7 @@ import { applyPrint, comparePrint, systemGlyphs } from './printcheck.js';
 import { readHeads, writeHeads } from './printhead.js';
 import { readPrint } from './printread.js';
 import { placesDiffer, readPlaces, writePlaces } from './places.js';
+import { restoreTriplets } from './scanfix.js';
 import { applyPrintReadings, comparePrintReadings } from './printapply.js';
 import { countGaps, uncovered } from './printcover.js';
 import { alignMeasures, matchMeasures, moveReview } from './printmeasures.js';
@@ -107,6 +108,7 @@ const S = {
   edited: new Set(),
   reviewed: new Set(),  // Takt-Indizes, die von Hand als passend markiert wurden
   autoOff: false,       // selbsttätige Korrektur nach der PDF zurückgenommen: nicht noch einmal anwenden
+  scanDone: false,      // Triolen ohne 3 sind für dieses Stück schon gesucht
   kiReviewed: new Set(), // Takt-Indizes, die die KI-Prüfung ohne Befund gesehen hat (schließt keine Regel-Befunde)
   skeletonError: '',    // Fehlertext, falls das Taktgerüst nicht bestimmt werden konnte
   skSystemsOpen: false, // „Takte je System“ aufgeklappt
@@ -654,7 +656,9 @@ async function openPdf(file, { whole = false, libPath, fromBand = false } = {}) 
       const ctx = canvas.getContext('2d', { willReadFrequently: true });
       await page.render({ canvas, canvasContext: ctx, viewport: vp, background: 'rgb(255,255,255)' }).promise;
       const id = ctx.getImageData(0, 0, canvas.width, canvas.height);
-      const gray = { data: toGray(id.data, canvas.width, canvas.height), width: canvas.width, height: canvas.height };
+      const lum = toGray(id.data, canvas.width, canvas.height), color = pageColor(id.data, canvas.width, canvas.height, lum);
+      // Farbige Eintragungen sehen für Leser und Pixelprüfung wie Noten aus: Gelesen wird ohne sie, gezeigt mit ihnen
+      const gray = { data: color ? withoutColor(id.data, lum) : lum, width: canvas.width, height: canvas.height };
       const analysis = analyzePage(gray);
       const texts = await pageTexts(page, vp);
       if (!S.tempoText && analysis.systems.length) S.tempoText = texts.map((t) => t.text + (t.eol ? '\n' : '')).join('') || ' ';
@@ -662,7 +666,7 @@ async function openPdf(file, { whole = false, libPath, fromBand = false } = {}) 
       let glyphs = [];
       try { glyphs = await readPageGlyphs(page, vp, (await loadPdfjs()).OPS); } catch (e) { console.warn('Notenzeichen aus der PDF:', e); }
       if (!boxesByHand) barsFromPrint(analysis, glyphs);
-      S.pages.push({ num: p, width: canvas.width, height: canvas.height, gray, color: pageColor(id.data, canvas.width, canvas.height, gray.data), analysis, glyphs, texts });
+      S.pages.push({ num: p, width: canvas.width, height: canvas.height, gray, color, analysis, glyphs, texts });
       canvas.width = canvas.height = 0;
       page.cleanup();
       meta.querySelector('i').style.width = `${(100 * p) / doc.numPages}%`;
@@ -691,8 +695,10 @@ async function openPdf(file, { whole = false, libPath, fromBand = false } = {}) 
       S.corrections = saved.review?.corrections || [];
       for (const [k, v] of saved.review?.issueState || []) S.issueState.set(k, v);
       S.savedXml = saved.xml;
-      S.autoOff = !!saved.review?.autoOff; S.orderTaken = !!saved.review?.orderTaken;
+      S.autoOff = !!saved.review?.autoOff; S.orderTaken = !!saved.review?.orderTaken; S.scanDone = !!saved.review?.scanDone;
       if (!setXml(saved.xml, saved.source || 'gespeichert', saved.sourceName || '', { keepReview: true })) toast(tr`Gespeicherter Stand vom ${new Date(saved.updated).toLocaleString(locale())} geladen.`, { ms: 5000 });
+      await fixScan((done) => { $('#srcMeta').textContent = tr`Leggio prüft den Rhythmus am Bild, ${Math.round(100 * done)} %`; });
+      $('#srcMeta').innerHTML = sourceLine();
     }
   } catch (e) {
     console.error(e);
@@ -880,7 +886,7 @@ async function recognize() {
       log.scrollTop = log.scrollHeight;
       const n = Math.max(S.pages.length, st.sheet || 1);
       if (st.sheet) runPart(tr`Seite ${st.sheet} von ${n}`, (st.sheet - 1) / n, 1 / n);
-      if (st.state === 'done') { setXml(st.results[0].musicxml, by, by === 'homr' ? '' : st.results[0].name); break; }
+      if (st.state === 'done') { setXml(st.results[0].musicxml, by, by === 'homr' ? '' : st.results[0].name); $('#btnOmrCancel').hidden = true; await fixScan((done) => runPart(tr('Leggio prüft den Rhythmus am Bild'), 0.5 * done, 0.5)); break; }
       if (st.state === 'error') throw new Error(st.error);
     }
   } catch (e) {
@@ -971,7 +977,7 @@ function setXml(text, source, name = '', { keepReview = false } = {}) {
   let fresh = false;
   if (!keepReview) {
     S.undo = []; S.edited = new Set(); S.reviewed = new Set(); S.issueState = new Map();
-    S.kiReviewed = new Set(); S.skeletonConfirmed = null; S.autoOff = false; S.orderTaken = false;
+    S.kiReviewed = new Set(); S.skeletonConfirmed = null; S.autoOff = false; S.orderTaken = false; S.scanDone = false;
     S.proposals = new Map(); S.fixNotes = new Map(); S.corrections = []; S.fixFailed = 0; evalCache.clear();
     S.boxEdits = { ignore: new Set(), merge: new Set() };
     if (source !== 'ki') S.claudeIssues = [];
@@ -1106,7 +1112,7 @@ function printLine() {
 /** Ein Takt gilt erst dann als gelesen, wenn jedes gedruckte Zeichen darin gebraucht wurde und die Noten so in der Partitur stehen. */
 const covered = (mi) => !!S.readDiff[mi] && !S.cover[mi]?.length;
 /** Von Hand oder mit einem angenommenen Vorschlag gesetzt: Darüber hat ein Mensch entschieden. */
-const decided = (mi) => S.reviewed.has(mi) || byHand(mi) || (!!lastChange(mi) && lastChange(mi).source !== 'pdf');
+const decided = (mi) => S.reviewed.has(mi) || byHand(mi) || (!!lastChange(mi) && !['pdf', 'bild'].includes(lastChange(mi).source));
 
 function coverLine() {
   if (!S.print) {
@@ -1643,6 +1649,38 @@ function correctByItself() {
   saveSoon({ beside: false }); // die Datei im Noten-Ordner ändert erst, was man selbst tut
   toast(count === 1 ? tr('Leggio hat 1 Takt nach der PDF berichtigt. Strg+Z nimmt es zurück.') : tr`Leggio hat ${count} Takte nach der PDF berichtigt. Strg+Z nimmt alles zurück.`, { ms: 7000 });
   return count;
+}
+
+/**
+ * Einmal je Stück nach dem Erkennen oder Öffnen eines Scans: Triolen ohne gedruckte 3 ergänzen (scanfix.js). Rechnet
+ * Sekunden, darum mit Pausen für die Oberfläche; solange ist S.busy gesetzt. Strg+Z nimmt es zurück.
+ * @param {(done:number) => void} show  Fortschritt 0..1
+ */
+async function fixScan(show, free = async () => {}) {
+  if (S.scanDone || S.autoOff || S.print || !S.rhythm || S.source !== 'homr') return; // so liest nur homr
+  const old = S.extracted;
+  let last = performance.now(), r;
+  const pause = async (done) => { if (performance.now() - last < 40) return; show(done); await sleep(0); await free(); last = performance.now(); };
+  try {
+    r = await restoreTriplets({ xmlText: S.xmlText, extracted: old, placed: S.placed, pages: S.adjPages, images: S.pages.map((p) => p.gray), assignment: S.assignment, rhythm: S.rhythm, skip: (mi) => S.reviewed.has(mi) || !!lastChange(mi) || byHand(mi), pause });
+    if (S.extracted !== old) return; // inzwischen ist etwas anderes geladen
+    S.scanDone = true;
+    if (r.changed.size || r.times.length) {
+      const now = extractNotes(r.xml), at = new Date().toISOString();
+      pushUndo(); S.undo.at(-1).auto = true;
+      for (const [mi, { before, reading, diff }] of r.changed) {
+        const m = now.measures[mi];
+        forgetMeasure(mi, changedNoteIds(diff, now, mi));
+        S.corrections.push({ measureIndex: mi, measure: m.number, at, source: 'bild', how: 'von selbst', changes: [...(r.times.includes(mi) ? [tr`Taktart ${m.timeSig.join('/')} gilt weiter`] : []), ...describeDiff(diff, { timeSig: m.timeSig, staffCount: now.staffCount })], before: readingToText(before), after: readingToText(reading) });
+      }
+      for (const mi of r.times) if (!r.changed.has(mi)) S.corrections.push({ measureIndex: mi, measure: now.measures[mi].number, at, source: 'bild', how: 'von selbst', changes: [tr`Taktart ${now.measures[mi].timeSig.join('/')} gilt weiter`] });
+      S.xmlText = r.xml;
+      evalCache.clear();
+      recompute(); updateInspector();
+      toast(tr`Leggio hat in ${r.changed.size} Takten Triolen und Pausen nach dem Bild berichtigt. Strg+Z nimmt alles zurück.`, { ms: 7000 });
+    }
+    saveSoon({ beside: false });
+  } catch (e) { console.warn('Triolen im Scan:', e); }
 }
 
 /** Taktart, Tonart und Schlüssel nach der PDF setzen; Noten bleiben, wie sie sind. Liefert die betroffenen Takte. */
@@ -3060,7 +3098,7 @@ async function save({ quiet = false, beside = true } = {}) {
       boxEdits: { ignore: [...S.boxEdits.ignore], merge: [...S.boxEdits.merge] }, claudeIssues: S.claudeIssues,
       open: S.issues.filter((i) => i.state === 'open').length,
       skeleton: S.skeletonConfirmed,
-      kiReviewed: [...S.kiReviewed], autoOff: S.autoOff, orderTaken: S.orderTaken,
+      kiReviewed: [...S.kiReviewed], autoOff: S.autoOff, orderTaken: S.orderTaken, scanDone: S.scanDone,
       proposals: [...S.proposals], corrections: S.corrections,
       rhythm: S.rhythm ? S.rhythm.summary : null,
     },
@@ -3153,6 +3191,7 @@ async function readAside({ item, free }) {
   if (st.state !== 'done') return { state: 'error', say: st.error };
   await free(true);
   setXml(st.results[0].musicxml, item.by, item.by === 'homr' ? '' : st.results[0].name);
+  await fixScan(() => {}, free);
   await saving;
   return S.xmlText && S.savedXml === S.xmlText ? { state: 'done' } : { state: 'error', say: marked('Die gelesenen Noten ließen sich nicht speichern.') };
 }
