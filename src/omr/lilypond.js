@@ -88,6 +88,8 @@ export function lilyKind(name) {
   if (flag) return `flag:${flag[1] - 2}`;
   if (clef) return clef[1];
   if (/^\d$/.test(name)) return `time:${name}`;
+  const finger = ['one', 'two', 'three', 'four', 'five'].indexOf(/^fattened\.(\w+)/.exec(name)?.[1]) + 1; // seit LilyPond 2.25
+  if (finger) return `finger:${finger}`;
   return /^[pmfrsz]$/.test(name) ? `dynamic:${name}` : null;
 }
 
@@ -125,7 +127,7 @@ export function lilyMarks(marks) {
   for (const g of marks) {
     let m = g;
     if (g.type === 'time' && g.value !== undefined) {
-      if (g.size < 0.85 * size) continue; // Fingersatz
+      if (g.size < 0.85 * size) { out.push({ ...g, type: 'finger' }); continue; } // Fingersatz
       m = { ...g, y: g.y - s }; // Ziffern stehen auf der Linie, gemeint ist ihre Mitte
     } else if (g.type === 'arpeggio') m = { ...g, y1: g.y - g.size / 4 };
     else if (g.type === 'beam') {

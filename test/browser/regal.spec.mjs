@@ -5,7 +5,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { expect, sample, test } from './buehne.mjs';
 
-const row = (page, name) => page.locator('#library .row', { hasText: name });
+const row = (page, name) => page.locator('#library .row:not(.in-bin)', { hasText: name });
 const more = async (page, name, what) => { await row(page, name).getByRole('button', { name: /^Mehr zu/ }).click(); await page.getByRole('button', { name: what }).click(); };
 /** Dateien so fallen lassen, wie der Browser es beim Ziehen aus dem Explorer meldet. */
 const drop = (page, files) => page.evaluate((list) => {

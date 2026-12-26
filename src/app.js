@@ -26,6 +26,7 @@ import { createPult } from './ui/pult.js';
 import { createRuhe } from './ui/ruhe.js';
 import { createWhere } from './ui/wo.js';
 import { createChords } from './ui/chords.js';
+import { createFingers } from './ui/fingers.js';
 import { countsIn, patternOf } from './chords/grooves.js';
 import { backingOf } from './score/backing.js';
 import { printedChords } from './score/harmony.js';
@@ -127,7 +128,7 @@ window.leggio = S; // für Fehlersuche in der Konsole
 const inkLayer = new InkLayer(stage);
 const annots = new AnnotationManager({
   getView: () => S.view,
-  onChange: () => scheduleSave(),
+  onChange: () => { scheduleSave(); fingers.changed(); },
   onHistory: () => updateUndoUi(),
   onSize: (size) => { settings.annotSize = size; persistSettings(); },
 });
@@ -303,7 +304,7 @@ async function loadScore({ pdf, xml, xmlKeep = false, pageMapDefault = null, dem
 
     let savedEntry = null;
     if (pdf) {
-      const view = new PdfView(stage, { findCut: (lay) => findRowCut(view, lay), onRendered: onViewRendered, onDrawn: (page) => chords.pageDrawn(page), onPageChange: onPageChanged, onUserTurn });
+      const view = new PdfView(stage, { findCut: (lay) => findRowCut(view, lay), onRendered: onViewRendered, onDrawn: (page) => { chords.pageDrawn(page); fingers.pageDrawn(page); }, onPageChange: onPageChanged, onUserTurn });
       view.labelFor = (mi) => measureLabel(mi);
       view.setLayout({ fit: settings.fit, spread: settings.spread, zoom: settings.fit === 'rows' ? settings.rowZoom || 1 : settings.pdfZoom || 1 });
       S.view = view; S.kind = 'pdf';
@@ -460,7 +461,7 @@ async function loadDemo(withPdf = false) {
 
 function destroyView() {
   flushSave(); // solange S.doc noch zu dieser Ansicht gehört
-  if (S.view) { S.view.destroy(); S.view = null; chords.refresh(); }
+  if (S.view) { S.view.destroy(); S.view = null; chords.refresh(); fingers.refresh(); }
   stage.textContent = '';
 }
 
@@ -863,6 +864,7 @@ async function findBeatSpots(lay) {
     if (!spots || stale()) return;
     lay.spots = spots;
     if (S.doc.layout === lay) scheduleSave();
+    fingers.refresh();
     updateStatus();
   } catch (e) { console.warn('Schläge im Druck suchen:', e); } // dann läuft die Markierung gleichmäßig durch den Takt
 }
@@ -884,6 +886,7 @@ function applyLayout(lay) {
   updateLayoutUi();
   annots.render();
   chords.refresh();
+  fingers.refresh();
   updateStatus();
   findBeatSpots(lay);
 }
@@ -2067,6 +2070,7 @@ function onPageChanged() {
 function onViewRendered() {
   annots.render();
   if (S.kind === 'xml' || S.layout) chords.refresh();
+  fingers.refresh();
   rebuildTurner();
   updateStatus();
   updateViewUi(); // nach dem Drehen passen mehr oder weniger Seiten nebeneinander
@@ -2271,6 +2275,7 @@ function setTool(tool) {
   annots.setMode(WRITING.has(tool) ? tool : 'none');
   if (rangeFrom != null) { rangeFrom = null; updateFollowUi(); }
   updateActivity();
+  fingers.refresh();
   if (tool === 'position') pult.show('here');
   else if (tool === 'range') { updateRangeHint(); pult.show('range'); }
   else if (tool !== 'none') { pult.openDrawer(false); pult.show(null); }
@@ -2348,6 +2353,7 @@ function tapStage(ev) {
   if (/jump|tempo|view/.test(pult.deck)) pult.show(null);
   if (passDismissed && tool === 'none') return;
   if (tool === 'none' && chords.tap(ev)) return;
+  if (tool === 'finger' && fingers.tap(ev)) return;
   if (tool === 'finger' || tool === 'text') { annots.handleScoreClick(ev); return; }
   if (tool === 'select') { annots.select(null); return; } // daneben getippt
   if (tool === 'position') { handlePositionClick(ev); return; }
@@ -2522,6 +2528,10 @@ const chords = createChords({
   reveal: (mi) => { if (!S.view.visiblePages().includes(S.kind === 'xml' ? S.view.pageOfMeasure(mi) : S.layout?.systems[S.layout.measures[mi]?.system]?.page) || S.view.continuous) showPosition(mi); },
 });
 
+const fingers = createFingers({
+  state: () => S, settings, persist: persistSettings, annots, active: () => body.dataset.annotMode === 'finger', stage: () => stage.getBoundingClientRect(), toast,
+});
+
 // Sprache: Was im HTML steht, übersetzt i18n.js; hier kommt alles neu, was app.js selbst schreibt.
 $('#langRow').append(...Object.entries(LANGS).map(([id, name]) => {
   const b = document.createElement('button');
@@ -2543,6 +2553,7 @@ onLang(() => {
   updateJumpTitle();
   updateViewUi();
   chords.refresh();
+  fingers.updateUi();
   updateInkUi();
   updateAutoTurnUi();
   pickStamp();
@@ -2916,7 +2927,7 @@ $('#btnLibDir').onclick = async () => {
 
 /** Fremde Änderungen am Dokument (Annotationen, Tempo, Layout, Seitenzuordnung) anzeigen. */
 function onDocChanged({ items, fields }) {
-  if (items) annots.render();
+  if (items) { annots.render(); fingers.changed(); }
   if (['tempo', 'steadyTempo', 'swing'].some((f) => fields.includes(f))) initTempo();
   if (fields.includes('skipRepeats')) playOrderChanged();
   if (fields.includes('chords')) chords.refresh();

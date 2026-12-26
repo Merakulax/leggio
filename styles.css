@@ -228,6 +228,8 @@ body[data-deck="chords"] .deck[data-for="chords"], body[data-deck="song"] .deck[
 .only-tall { display: none; }
 .fingers, .stamps, .pens, .deck[data-for="write"] [data-say] { display: none; }
 body[data-palette="finger"] .fingers { display: grid; }
+body:not([data-palette="finger"]) .hints { display: none; }
+.hints, .hint-set:not([hidden]) { display: flex; flex-direction: column; gap: 2px; }
 body:is([data-palette="text"]) .stamps, body[data-palette="ink"] .pens { display: flex; flex-direction: column; gap: 8px; }
 .pens { gap: 2px !important; }
 body[data-palette="select"] [data-say="select"], body[data-palette="erase"] [data-say="erase"] { display: block !important; }
@@ -385,6 +387,12 @@ body.listening .meter { display: block; }
   body:is([data-palette="text"], [data-palette="ink"]) .tools { display: none; }
   body:is([data-palette="text"], [data-palette="ink"]) .only-tall { display: flex; padding: 4px 6px 4px 0; gap: 2px; font-weight: 600; }
   .pens #btnFingerDraws { flex: none; width: 120px; }
+  /* Mit Vorschlägen ebenso: Wer sie ausschaltet, hat die anderen Werkzeuge wieder */
+  .deck:has(#hintSet:not([hidden])) > .fingers { flex: 1 1 0 !important; }
+  body[data-palette="finger"] .deck:has(#hintSet:not([hidden])) > .tools { display: none; }
+  .hints, .hint-set:not([hidden]) { flex: none; flex-direction: row; gap: 6px; }
+  .hints .key { width: auto; }
+  #hintSet .g2 { flex: none; width: 140px; }
   .ask-jump { grid-area: deck; flex-direction: row; align-items: center; padding: 0 0 0 14px; }
   .ask-jump p { flex: 1; }
   .ask-jump .g2 { width: 220px; }
@@ -393,6 +401,7 @@ body.listening .meter { display: block; }
 @media (max-aspect-ratio: 1/1) and (max-width: 1000px) { .host-side.act { display: none !important; } }
 @media (max-aspect-ratio: 1/1) and (max-width: 720px) {
   .p-head .title > span, .now.score-only { display: none; }
+  #hintSet .g2, #hintsText { display: none; }
   body .p-head .title { flex: none; width: 40px; padding: 0; justify-content: center; } /* statt des Namens nur der Pfeil */
   body .p-head .title .i { display: block; }
   .act { padding: 4px 8px; font-size: 14px; }
@@ -560,6 +569,14 @@ body:not([data-annot-mode="none"]) .chord { pointer-events: none; }
   font-variant-numeric: lining-nums tabular-nums;
   min-width: 0.9em; padding: 0.05em 0.12em; text-align: center;
 }
+/* Vorschlag: gleiche Stelle und Größe wie eine Eintragung, aber blass, bis man ihn antippt */
+.finger-hint {
+  position: absolute; transform: translate(-50%, -50%); cursor: pointer; border-radius: 3px;
+  font: 700 calc(14px * var(--annot-scale, 1)) / 1 var(--serif); font-variant-numeric: lining-nums tabular-nums;
+  min-width: 0.9em; text-align: center; color: color-mix(in srgb, var(--annot) 62%, var(--paper));
+}
+.finger-hint.unsure { font-weight: 400; color: color-mix(in srgb, var(--annot) 45%, var(--paper)); }
+.finger-hint:hover { background: color-mix(in srgb, var(--annot) 14%, transparent); }
 .annot-text, .annot-count, .annot-hand {
   font: italic 400 calc(10.5px * var(--annot-scale, 1)) / 1.15 var(--serif);
   padding: 0.05em 0.2em;
