@@ -47,6 +47,7 @@ Follower kennt nur `NoteEvent`s und weiß über `source`/`confidence`, wie sehr 
 | `src/ui/pult.js` | das Pult: was die eine Leiste gerade zeigt, Schublade „Zuhören“, Seiten hinter Stücktitel und Zahnrad | UI |
 | `src/ui/ruhe.js` | wann das Pult beim Spielen zurücktritt (Maus: Zeit, Finger: Tippen) | UI |
 | `src/ui/wo.js` | „Wo ist was?“: Verzeichnis aller Funktionen mit Ort und Taste | UI |
+| `src/score/incoming.js` | MusicXML aus eingefügtem Text lösen, Takte finden, die nicht aufgehen | UI |
 | `src/library.js` | Regal, Daten: Dateien aus dem Noten-Ordner und Stücke im Browser zu einer Liste, Ablegen, Papierkorb | UI |
 | `src/ui/regal.js` | Regal, Oberfläche (Startseite): Suche, Mappen, Liste, Menü am Stück, Rückfragen | UI |
 | `tools/library.mjs` | Noten-Ordner auf der Platte: auflisten, neue Dateien, verschieben, `.leggio/papierkorb/` | Server |
@@ -70,6 +71,12 @@ wenn die Datei im Explorer umbenannt wurde. Beim Umbenennen im Regal zieht `libP
 Gelöschtes liegt in `<Noten-Ordner>/.leggio/papierkorb/<id>/` mit `info.json`; nach 30 Tagen räumt das Regal es
 weg. Eintragungen gehen erst beim endgültigen Löschen, und nur, wenn dieselbe PDF nirgends mehr steht. Stücke, die
 nur im Browser liegen, merkt sich der Papierkorb in `leggio.trash`. Das Tablet kann keine Dateien ändern.
+
+Solange das Regal zu sehen ist, liest es alle 3 s die Dateiliste und meldet, was von außen dazugekommen ist (`arrivals`);
+was Leggio selbst ablegt, läuft über `shelf.store` und wird nicht gemeldet. Strg+V im Regal nimmt Dateien und MusicXML,
+auch mit Chat-Text drumherum (`src/score/incoming.js`), und geht dann denselben Weg wie Hineingezogenes. Beim Öffnen einer
+MusicXML ohne PDF rechnet `offBars` die Taktlängen nach. Ob schon gemeldet oder ausgeschaltet, steht je Notendatei in
+`leggio.taktlaengen`.
 
 ### Eintragungen sichern (`src/annot/backup.js`)
 

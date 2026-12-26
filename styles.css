@@ -481,6 +481,15 @@ body[data-activity="write"]:not([data-view="empty"]) .writing-frame { display: b
 body[data-theme="sepia"] .xml-sheet { mix-blend-mode: multiply; }
 .xml-sheet rect[fill="#FFFFFF"], .xml-sheet rect[fill="white"] { fill: transparent; }
 
+/* Takte, deren Länge nicht aufgeht */
+.off-layer { --bad: #b3261e; position: absolute; inset: 0; pointer-events: none; }
+body[data-theme="dark"] .off-layer { --bad: #ff8a75; }
+.off-bar { position: absolute; background: color-mix(in srgb, var(--bad) 11%, transparent); box-shadow: inset 0 -2px 0 var(--bad); }
+.off-bar span { position: absolute; right: 2px; top: calc(100% + 3px); padding: 0 5px; border-radius: 3px; background: var(--paper); color: var(--bad); font: 600 13px/1.4 var(--font); white-space: nowrap; }
+.off-bars { display: flex; flex-wrap: wrap; gap: 4px; max-height: 220px; overflow-y: auto; }
+.off-bars { margin-bottom: 8px; }
+.off-bars .key { width: auto; padding: 4px 12px; }
+
 /* Der Takt, der gerade klingt */
 .hl-layer, .annot-layer { position: absolute; inset: 0; pointer-events: none; }
 .annot-layer > * { pointer-events: auto; }
