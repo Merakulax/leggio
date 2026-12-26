@@ -332,38 +332,39 @@ export function assess({ before, after, newXml, mi, placedBefore, placedAfter, m
 /**
  * Wie dringend sollte ein Mensch den Vorschlag ansehen?
  *
- *   sure     jede Änderung ist durch eine Messung am Bild oder die Taktlänge gestützt
- *   look     nichts spricht dagegen, aber mindestens eine Änderung lässt sich lokal nicht nachprüfen
- *   critical eine Prüfung widerspricht, oder Claude ist selbst unsicher
+ *   sure     Taktlänge und Notenköpfe gehen auf, und nichts Geändertes lässt sich am Druck bezweifeln
+ *   look     mindestens eine bestimmte Frage ist offen; `reasons` nennt sie
+ *   critical der Druck oder eine Prüfung widerspricht, oder Claude ist selbst unsicher
  *
  * Das ist keine gemessene Trefferquote. Claudes eigene Angabe kann nur herabstufen, nie heraufstufen.
+ * Genannt wird nur, was mit der Änderung zu tun hat und wonach man im Druck schauen kann.
  *
- * @param {{checks:Array<{ok:boolean,text:string}>, diff:ReturnType<typeof diffReadings>, before:object, confidence:string,
- *   printed?:boolean (alle Tonhöhen des neuen Takts stehen so in der PDF), rhythmBefore?:string, placedBefore?:object, placedAfter?:object, ids?:Set<string>,
- *   suspicionBefore?:{p:number,level:null|string,hints:Array<{code:string}>}, suspicionAfter?:{p:number,level:null|string,hints:Array<{code:string,text:string}>}}} o
+ * @param {{checks:Array<{ok:boolean,text:string}>, diff:ReturnType<typeof diffReadings>, confidence:string, filled?:number[],
+ *   printed?:boolean (alle Tonhöhen des neuen Takts stehen so in der PDF), rhythmBefore?:string, placedAfter?:object, ids?:Set<string>,
+ *   suspicionAfter?:{p:number,level:null|string,hints:Array<{code:string,text:string}>},
+ *   doubts?:Array<{level:'against'|'ask',text:string}> (signDoubts und tieDoubts aus proof.js),
+ *   misfits?:[number, number] (headMisfits vorher und nachher)}} o
  * @returns {{level:'sure'|'look'|'critical', reasons:string[]}}
  */
-export function trust({ checks, diff, before, confidence, filled = [], rhythmBefore, placedAfter, ids = new Set(), suspicionBefore, suspicionAfter, printed = false }) {
+export function trust({ checks, diff, confidence, filled = [], rhythmBefore, placedAfter, ids = new Set(), suspicionAfter, printed = false, doubts = [], misfits = [0, 0] }) {
   const critical = checks.filter((c) => !c.ok).map((c) => c.text);
-  const look = [];
   if (!placedAfter?.box) critical.push(tr('Der Takt liegt auf keinem Kasten der Seite, das Bild lässt sich nicht vergleichen'));
-  if (!suspicionAfter) look.push(tr('Der Fehlerverdacht ließ sich nicht berechnen'));
-  else if (suspicionAfter.level === 'high') critical.push(tr('Der Takt sieht auch nach der Korrektur falsch gelesen aus'));
-  else if (suspicionAfter.level) look.push(tr('Der Takt bleibt auch nach der Korrektur auffällig'));
-  if (filled.length) look.push(tr`Die letzte Pause in Zeile ${filled.join(tr(' und '))} hat Leggio ergänzt, damit die Gruppe über beide Zeilen aufgeht`);
-  if (confidence === 'medium') look.push(tr('Claude ist sich nicht ganz sicher'));
-  for (const text of new Set((suspicionAfter?.hints || []).filter((h) => !printed || h.code === 'tie').map((h) => h.text))) look.push(text);
+  critical.push(...doubts.filter((d) => d.level === 'against').map((d) => d.text));
 
-  const values = diff.filter((d) => ['value', 'moved', 'added', 'removed'].includes(d.kind) || (d.kind === 'pitch' && d.from.value !== d.to.value));
-  if (values.some((d) => !(d.to || d.from).grace) && !RHYTHM_BAD.has(rhythmBefore)) look.push(tr('Notenwerte oder Notenzahl ändern sich, obwohl die Taktlänge schon vorher aufging'));
-  if (diff.some((d) => d.kind === 'tie' || (d.kind === 'added' && d.to.tie !== 'none'))) look.push(tr('Haltebögen lassen sich am Bild nicht nachprüfen'));
-  if (!printed && diff.some((d) => d.kind === 'removed' && d.from.chord)) look.push(tr('Ob ein entfallener Akkordton wirklich fehlt, lässt sich nicht nachprüfen'));
-  if (!printed && diff.some((d) => (d.to || d.from).grace)) look.push(tr('Vorschlagsnoten lassen sich am Bild kaum nachprüfen'));
-  // Gleiche Stufe, anderes Vorzeichen: der Kopf sitzt gleich, die Kopfprüfung sagt dazu nichts
-  const signs = diff.filter((d) => d.kind === 'pitch' && d.from.pitch.replace(/[#b]/g, '') === d.to.pitch.replace(/[#b]/g, ''));
-  if (!printed && signs.length && !suspicionBefore?.hints?.some((h) => h.code === 'accidental')) look.push(tr('Ein Vorzeichen ändert sich, am Bild war es vorher nicht aufgefallen'));
-  if (!printed && placedAfter?.notes?.some((n) => ids.has(n.id) && !n.rest && n.check !== 'ok')) look.push(tr('Ein geänderter Notenkopf ist im Bild nicht deutlich zu finden'));
-  const total = before.staves.reduce((s, x) => s + x.voices.reduce((k, v) => k + v.length, 0), 0);
-  if (diff.length > Math.max(3, total / 2)) look.push(tr('Mehr als die Hälfte des Takts ändert sich'));
+  const look = doubts.filter((d) => d.level === 'ask').map((d) => d.text);
+  if (confidence === 'medium') look.push(tr('Claude ist sich nicht ganz sicher'));
+  if (filled.length) look.push(tr`Die letzte Pause in Zeile ${filled.join(tr(' und '))} hat Leggio ergänzt, damit die Gruppe über beide Zeilen aufgeht`);
+  if (!printed) {
+    const open = (suspicionAfter?.hints || []).filter((h) => h.code === 'unclaimed').length;
+    if (open) look.push(open === 1 ? tr('Ein gedruckter Notenkopf hat noch keine Note. Fehlt eine?') : tr`${open} gedruckte Notenköpfe haben noch keine Note. Fehlen welche?`);
+    if (placedAfter?.notes?.some((n) => ids.has(n.id) && !n.rest && n.check !== 'ok')) look.push(tr('Ein geänderter Notenkopf ist im Bild nicht deutlich zu finden'));
+    if (diff.some((d) => d.kind === 'removed' && d.from.chord)) look.push(tr('Ein Akkordton entfällt. Steht er wirklich nicht im Druck?'));
+    if (diff.some((d) => (d.to || d.from).grace)) look.push(tr('Vorschlagsnoten lassen sich am Bild kaum nachprüfen'));
+  }
+  for (const h of suspicionAfter?.hints || []) if (h.code === 'clash') look.push(h.text);
+  // Ging der Takt schon auf, stützt nur der Druck einen neuen Rhythmus: Danach müssen die Köpfe besser passen als vorher
+  const rhythm = diff.some((d) => !(d.to || d.from).grace && (d.to || d.from).pitch !== 'rest' && (['value', 'moved', 'added', 'removed'].includes(d.kind) || (d.kind === 'pitch' && d.from.value !== d.to.value)));
+  if (rhythm && !RHYTHM_BAD.has(rhythmBefore) && misfits[1] >= misfits[0]) look.push(tr('Der Takt ging vorher schon auf. Passen Notenwerte und Balken zum Druck?'));
+  if (!look.length && suspicionAfter?.level === 'high') look.push(tr('Der Takt sieht auch nach der Korrektur falsch gelesen aus'));
   return { level: critical.length ? 'critical' : look.length ? 'look' : 'sure', reasons: [...new Set([...critical, ...look])] };
 }
