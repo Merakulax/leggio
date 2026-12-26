@@ -324,7 +324,7 @@ export function createShelf(els, h) {
   function freeShelf() {
     const out = [el('h1', '', tr('Freie Stücke')), el('p', 'intro', tr('Klavierstücke, deren Urheberrecht abgelaufen ist. Leggio kennt ihre Noten schon: öffnen, zuhören lassen, spielen.'))];
     for (const [level, name] of Object.entries(LEVELS)) out.push(bar(tr(name), []), ...FREE.filter((f) => f.level === +level).map((f) => freeRow(freePiece(f))));
-    const from = el('p', 'intro small', `${tr('Notensatz: Mutopia Project, freigegeben als Public Domain.')} `);
+    const from = el('p', 'intro small', `${tr('Notensatz: Weihnachtsoratorium eigens für Leggio, alles andere Mutopia Project, freigegeben als Public Domain.')} `);
     from.append(Object.assign(el('a', '', 'mutopiaproject.org'), { href: 'https://www.mutopiaproject.org/', target: '_blank', rel: 'noopener' }));
     return [...out, from];
   }

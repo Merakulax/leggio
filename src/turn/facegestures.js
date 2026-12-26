@@ -7,13 +7,13 @@
  * Dirigenten schaut, bleibt dort und kommt später oder langsam zurück; außerdem sieht man wieder aufs Blatt,
  * wenn es umblättert. Schnell zur Seite und dabei nach unten ist ein Blick auf die Tasten und zählt nicht.
  *
- * Augen ('wink'): ein Auge zu, das andere bleibt offen. Verglichen wird mit den offenen Augen dieses Menschen, denn
- * jeder hat andere. Blinzeln schließt beide und zählt nicht.
+ * Augen ('wink'): ein Auge ist deutlich weiter zu als das andere, jedes gemessen an den offenen Augen dieses Menschen.
+ * Das andere darf mitkneifen, das tut es bei vielen, oft auf einer Seite mehr. Blinzeln schließt beide gleich und zählt nicht.
  *
  * Rechts (von dir aus) heißt weiter, links zurück.
  */
 
-/** Ab wie viel Grad der Kopf zählt und wie weit ein Auge höchstens noch offen sein darf (Anteil), je Empfindlichkeit 0 … 1 */
+/** Ab wie viel Grad der Kopf zählt und wie weit ein Auge gegen das andere höchstens noch offen sein darf (Anteil), je Empfindlichkeit 0 … 1 */
 export const turnAngle = (sensitivity) => 26 - 16 * sensitivity;
 export const winkOpen = (sensitivity) => 0.6 + 0.24 * sensitivity;
 
@@ -22,7 +22,9 @@ const PAUSE_MS = 700;      // danach zählt so lange nichts, auch nicht das Nach
 const SETTLE_MS = 2500;    // wer so lange anders schaut, sitzt jetzt so
 const GAP_MS = 400;        // so lange darf das Gesicht fehlen, ohne dass alles neu beginnt
 const LEARN_MS = 500;      // so lange lernt Leggio die Haltung, bevor etwas zählt
-const WINK_MS = 230;       // so lange muss ein Auge zu sein; ein Blinzeln ist kürzer oder trifft beide
+const WINK_MS = 180;       // so lange muss ein Auge zu sein; ein Blinzeln ist kürzer oder trifft beide
+const FLICKER_MS = 110;    // so lange darf ein Zwinkern in den Messwerten aussetzen
+const SQUINT = 0.45;       // so weit muss das andere Auge mindestens offen bleiben
 const DOWN = 0.7;          // so viel Nicken je Grad Drehung ist noch keins
 
 /** Haltung und Augen aus dem Ergebnis des Face Landmarkers. `aspect`: Breite durch Höhe des Bilds. */
@@ -47,8 +49,11 @@ export class FaceGestures {
     this.reset();
   }
 
-  /** Ausschlag des Kopfs, −1 … 1; bei 1 ist er weit genug */
-  get share() { return Math.max(-1, Math.min(1, this.turned / turnAngle(this.sensitivity))); }
+  /** Ausschlag des Kopfs oder wie deutlich ein Auge zu ist, −1 … 1; bei 1 reicht es */
+  get share() {
+    const v = this.kind === 'wink' ? this.closed / (1 - winkOpen(this.sensitivity)) : this.turned / turnAngle(this.sensitivity);
+    return Math.max(-1, Math.min(1, v));
+  }
 
   /** Haltung vergessen und neu lernen */
   reset() {
@@ -56,9 +61,10 @@ export class FaceGestures {
     this.since = 0;     // seit wann gelernt wird
     this.last = -Infinity;
     this.swing = null;  // Kopf ist zur Seite unterwegs { at, side, peak, down, over }
-    this.shut = null;   // ein Auge ist zu { at, side, done }
+    this.shut = null;   // ein Auge ist zu { at, seen, side, done }
     this.quiet = -Infinity; // vorher zählt nichts
-    this.turned = 0;    // Ausschlag gegen die Ruhehaltung in Grad, für die Anzeige
+    this.turned = 0;    // Ausschlag gegen die Ruhehaltung in Grad
+    this.closed = 0;    // wie viel weiter ein Auge zu ist als das andere, −1 … 1; + ist das rechte
   }
 
   /**
@@ -107,18 +113,20 @@ export class FaceGestures {
   }
 
   _wink(face, now, dt) {
-    const b = this.base, limit = winkOpen(this.sensitivity);
+    const b = this.base;
     const r = face.right / b.right, l = face.left / b.left;
-    // Von der Seite sind die Augen verschieden breit, da lässt sich nichts vergleichen
+    // Von der Seite sind die Augen verschieden breit, da lässt sich nichts vergleichen. Sind beide zu, auch nicht.
     const front = Math.abs(this.turned) < 12;
-    const side = !front ? 0 : r < limit && l > 0.8 && r / l < limit ? 1 : l < limit && r > 0.8 && l / r < limit ? -1 : 0;
+    this.closed = !front || Math.max(r, l) < SQUINT ? 0 : r < l ? 1 - r / l : l / r - 1;
+    const side = Math.abs(this.closed) > 1 - winkOpen(this.sensitivity) && Math.min(r, l) < 0.85 ? Math.sign(this.closed) : 0;
     if (!side) {
-      this.shut = null;
+      if (this.shut && now - this.shut.seen > FLICKER_MS) this.shut = null;
       if (Math.min(r, l) > 0.8) this._learn(face, dt, 2000);
       else if (!front) this._learn(face, dt, 4000);
       return 0;
     }
     if (this.shut?.side !== side) this.shut = { at: now, side, done: false };
+    this.shut.seen = now;
     if (this.shut.done || now - this.shut.at < WINK_MS) return 0;
     this.shut.done = true; // erst wieder, wenn das Auge offen war
     return side;
