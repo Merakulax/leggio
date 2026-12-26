@@ -332,6 +332,10 @@ Ziel: Der Hauptthread bleibt frei, solange jemand wischt, schreibt oder spielt.
 
   Grundlage sind die Zeichen der PDF (`omr/pdfglyphs.js`). Bei Scans gibt es keine: Dort wird der Kopf im Bild gesucht, was nicht
   überall gelingt, und Bögen bleiben, wie sie gedruckt sind. Ändert sich das Ergebnis der Suche, `CUT_VERSION` erhöhen.
+- **Markierung beim Spielen:** Noten stehen nicht im Verhältnis ihrer Dauer im Takt. `omr/beatspots.js` richtet die Einsätze einmal
+  je Layout an den gedruckten Köpfen aus (`layout.spots`), `beatX` rechnet danach Schlag → Stelle. Ohne sie läuft die Linie gleichmäßig
+  durch den Takt. Sie gleitet nur vorwärts im selben Takt, beim Taktwechsel springt sie. Beginnt ein Takt mit Pause oder Haltebogen,
+  wechselt sie zur gezählten Zeit hinein (`placeAt`). Ändert sich das Ergebnis der Suche, `SPOTS_VERSION` erhöhen.
 - **Takte suchen:** `analysis.js` rechnet in einem Worker und wartet, solange Seiten zu zeichnen sind.
 - **Gesten:** `gestures.js` regelt Stift gegen Finger gegen Handballen, Zwei-Finger-Zoom und Radierer.
 - **Setzen und Auswählen sind getrennt:** Bei Fingersatz und Notiz setzen Finger und Stift immer neu, eine Ziffer genau

@@ -84,3 +84,23 @@ export async function analyzeRowCut(pdf, xmlText, layout, opts = {}) {
     analysis.close();
   }
 }
+
+/**
+ * Wo die Schläge in den gedruckten Takten stehen, für die Markierung beim Spielen.
+ * @returns {Promise<import('../score/layout.js').BeatSpots|null>}
+ */
+export async function analyzeBeatSpots(pdf, xmlText, layout, opts = {}) {
+  const analysis = openAnalysis();
+  try {
+    await analysis.call('spotStart', [layout, xmlText]);
+    for (const p of new Set(layout.systems.map((s) => s.page))) {
+      await opts.beforePage?.();
+      if (opts.isCancelled?.()) return null;
+      const bitmap = await pdf.render(p, ANALYSIS_WIDTH / pdf.sizes[p - 1].w);
+      await analysis.call('spotPage', [p, bitmap], [bitmap]);
+    }
+    return opts.isCancelled?.() ? null : await analysis.call('spotEnd', []);
+  } finally {
+    analysis.close();
+  }
+}

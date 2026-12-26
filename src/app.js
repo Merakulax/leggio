@@ -12,13 +12,13 @@ import { INK_COLORS, INK_SIZES } from './annot/ink.js';
 import { Gestures } from './view/gestures.js';
 import { PdfView } from './view/pdfview.js';
 import { XmlView } from './view/xmlview.js';
-import { validLayout, hitMeasure, pageMapFromLayout, layoutCoverage, describeLayout, measureRect } from './score/layout.js';
+import { validLayout, validSpots, hitMeasure, pageMapFromLayout, layoutCoverage, describeLayout, measureRect } from './score/layout.js';
 import {
   BEAT_UNITS, quarterBpm, convertTempo, unitKey, unitGlyph, unitName, unitQuarters, defaultTempo, roundBpm,
 } from './score/tempo.js';
 import { SWING_RATIO, canSwingEighths, printedSwing, swingInUse } from './score/swing.js';
 import { tempoWarp } from './score/tempomap.js';
-import { applyPlayOrder, hasRepeats, passesOf, nearestPass } from './score/passes.js';
+import { applyPlayOrder, hasRepeats, passesOf, nearestPass, placeAt } from './score/passes.js';
 import { normalizeTempo } from './annot/storage.js';
 import { createFollowPanel, MODE_TEXT } from './view/followpanel.js';
 import { createPult } from './ui/pult.js';
@@ -771,7 +771,22 @@ async function findRowCut(view, lay) {
   } catch (e) { console.warn('Zeilen schneiden:', e); } // dann bleiben die alten Köpfe stehen
 }
 
+/** Wo die Schläge im Druck stehen, für die Markierung beim Spielen. Einmal je Stück, danach steht es im Layout. */
+async function findBeatSpots(lay) {
+  if (TABLET || lay.spots || !S.xmlText) return; // das Tablet bekommt sie vom Laptop
+  const view = S.view, stale = () => S.view !== view || S.layout !== lay;
+  try {
+    const mod = await import('./view/pageanalysis.js');
+    const spots = await mod.analyzeBeatSpots(view.doc, S.xmlText, lay, { isCancelled: stale, beforePage: () => view.whenIdle() });
+    if (!spots || stale()) return;
+    lay.spots = spots;
+    if (S.doc.layout === lay) scheduleSave();
+    updateStatus();
+  } catch (e) { console.warn('Schläge im Druck suchen:', e); } // dann läuft die Markierung gleichmäßig durch den Takt
+}
+
 function applyLayout(lay) {
+  if (lay.spots && !validSpots(lay)) delete lay.spots;
   S.layout = lay; S.layoutStatus = 'ready'; S.layoutError = '';
   S.view.labelFor = (mi) => measureLabel(mi);
   S.view.setMeasureLayout(lay);
@@ -788,6 +803,7 @@ function applyLayout(lay) {
   annots.render();
   chords.refresh();
   updateStatus();
+  findBeatSpots(lay);
 }
 
 function updateLayoutUi() {
@@ -1273,18 +1289,9 @@ function updateStatus() {
   if (S.debug) updateDebug();
   // Markierung (nur MusicXML-Modus kennt Taktpositionen)
   if (S.view && st && S.heardNote && settings.showHighlight) {
-    if (S.kind === 'xml') {
-      S.view.setHighlight({ measureIndex: st.measureIndex, beat: beatInMeasure(st), uncertain: S.listening && fs !== 'follow' });
-    } else {
-      const m = S.score?.measures?.[st.measureIndex];
-      const b = beatInMeasure(st);
-      S.view.setHighlight({
-        page: pdfPageOfMeasure(st.measureIndex),
-        measureIndex: S.layout ? st.measureIndex : null,
-        frac: S.layout && m?.beats && b != null ? b / m.beats : null,
-        uncertain: S.listening && fs !== 'follow',
-      });
-    }
+    const at = placeAt(S.score, st), mi = at?.measureIndex ?? st.measureIndex, uncertain = S.listening && fs !== 'follow';
+    if (S.kind === 'xml') S.view.setHighlight({ measureIndex: mi, beat: at?.beat, uncertain });
+    else S.view.setHighlight({ page: pdfPageOfMeasure(mi), measureIndex: S.layout ? mi : null, beat: at?.beat, beats: S.score?.measures?.[mi]?.beats, uncertain });
   } else S.view?.setHighlight(null);
 }
 

@@ -2,13 +2,14 @@
 import { describePage } from '../omr/pieces.js';
 import { analyzePage, toGray } from '../omr/staffdetect.js';
 import { assignMeasures } from '../omr/geometry.js';
+import { createSpotter } from '../omr/beatspots.js';
 import { extractNotes } from '../omr/notes.js';
 import { buildMeasureLayout } from '../score/layout.js';
 import { createCutter } from '../score/rowcut.js';
 
 export function createAnalysis() {
   const pages = [];
-  let cutter = null;
+  let cutter = null, spotter = null;
   return {
     /** Nächste Seite: Bild → Notenlinien, Systeme, Taktstriche */
     page(bitmap) {
@@ -27,6 +28,13 @@ export function createAnalysis() {
       cutter.page(num, { data: toGray(pixels(bitmap), width, height), width, height }, marks);
     },
     cutEnd() { return cutter.finish(); },
+    /** Wo die Schläge im Druck stehen (beatspots.js), genauso Seite für Seite */
+    spotStart(layout, xmlText) { spotter = createSpotter(layout, extractNotes(xmlText)); },
+    spotPage(num, bitmap) {
+      const { width, height } = bitmap;
+      spotter.page(num, { data: toGray(pixels(bitmap), width, height), width, height });
+    },
+    spotEnd() { return spotter.finish(); },
     /** Takte der MusicXML auf die gefundenen Kästen verteilen */
     layout(xmlText, scoreKey) {
       const extracted = extractNotes(xmlText);

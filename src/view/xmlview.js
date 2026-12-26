@@ -442,6 +442,7 @@ export class XmlView {
     const padY = 1.5 * UNIT * this.effectiveZoom;
     const y = m.top - padY, h = m.bottom - m.top + 2 * padY;
     const key = `${m.x}|${y}|${m.w}|${h}`;
+    const row = `${this.pageOfMeasure(info.measureIndex)}|${y}`;
     if (this._hlKey !== key) { // nur beim Taktwechsel: Breite und Höhe lösen ein Layout aus
       this._hlKey = key;
       this.hlBox.style.transform = `translate(${m.x - 2}px, ${y}px)`;
@@ -449,7 +450,13 @@ export class XmlView {
       this.hlBox.style.height = this.hlLine.style.height = `${h}px`;
     }
     this.hlLine.hidden = info.beat == null;
-    if (info.beat != null) this.hlLine.style.transform = `translate(${this.beatX(m, info.beat).toFixed(1)}px, ${y}px)`;
+    if (info.beat != null) {
+      const x = this.beatX(m, info.beat);
+      // Gleiten nur vorwärts in derselben Zeile, sonst liefe die Linie quer über das Blatt
+      this.hlLine.style.transition = this._hlRow !== row || x < this._hlX ? 'none' : '';
+      this.hlLine.style.transform = `translate(${x.toFixed(1)}px, ${y}px)`;
+      this._hlRow = row; this._hlX = x;
+    }
     layer.classList.add('on');
     layer.classList.toggle('uncertain', !!info.uncertain);
   }
