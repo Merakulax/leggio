@@ -154,6 +154,8 @@ selbst als farbig und alles bleibt. Schwarz oder grau Geschriebenes bleibt im Le
     aufgeht, aber unwahrscheinlich aussieht: ein Takt, der länger ist als die Taktart, und zwei Stimmen gleicher Halsrichtung, die sich überschneiden.
   - **Leere Takte füllt ein Leseprogramm**, wenn eines installiert ist und mehr als ein halbes Prozent der Takte offen ist (`borrowMeasures`). Diese Takte
     bleiben zur Prüfung stehen. Passt dessen Lesung insgesamt besser zum Druck, gilt sie ganz.
+  - **Taktnummern** sind die gedruckten: Der Auftakt ist 0, geteilte Takte zählen einmal, und die Zahlen am Zeilenanfang haben das letzte Wort
+    (`numberBars`). Weitere Sätze zählen weiter, sonst gäbe es jede Nummer mehrmals.
   - Stehen Notenzeilen oder Taktstriche nicht sicher in der PDF (Scan, ungewohnter Satz), liest wie bisher Audiveris oder homr.
   - Gemessen an 169 Stücken aus vielen Notenprogrammen, die meisten davon nie zuvor gesehen: siehe „Leseprobe“ unten.
 - **Audiveris** (Open Source, Java, aktuell 5.11) wird lokal im Stapelbetrieb aufgerufen:
