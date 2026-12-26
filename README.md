@@ -12,7 +12,8 @@ Prototyp, entstanden in einer Nacht. Läuft komplett offline im Browser. Nur fü
 
 1. Ordner herunterladen/entpacken.
 2. `start.bat` doppelklicken. Braucht **Node.js** *oder* **Python** (eins von beiden reicht).
-3. Der Browser öffnet `http://localhost:8765/`. **Chrome oder Edge** verwenden (Web MIDI gibt es nur dort).
+3. Der Browser öffnet `http://localhost:8765/`. Automatisch getestet werden Firefox und Edge. In Firefox lässt
+   sich das Ausgabegerät für den Ton nicht wählen, und MIDI ist dort unerprobt.
 
 Ausführlicher Testplan (Installation, Klavier, MIDI, Noten einlesen): [docs/TESTEN.md](docs/TESTEN.md)
 
@@ -159,6 +160,7 @@ Test entscheidet, wo nachgeschärft werden muss. Regler „Empfindlichkeit“ un
 ```sh
 node tools/serve.mjs          # Server auf :8765
 npm test                      # Tests (node --test)
+npm run test:browser -- --project=firefox  # Browser-Tests (oder edge), siehe docs/ARCHITECTURE.md
 node tools/omr-batch.mjs <ordner> [--jazz]  # PDFs stapelweise mit Audiveris erkennen
 node tools/pruefstand.mjs holen|regeln|selbsttest|vergleich  # Noten-Einlesen an geprüften Referenznoten messen
 node tools/eval-follower.mjs  # Follower-Metriken

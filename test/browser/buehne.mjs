@@ -55,11 +55,11 @@ export const test = base.extend({
     if (info.status !== info.expectedStatus) console.log(`Server: ${said}`);
     await rm(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   },
-  /** Alles, was schiefging, ohne dass man es sieht */
+  /** Alles, was schiefging, ohne dass man es sieht. Erwartetes nimmt ein Test mit splice heraus */
   trouble: async ({ context }, use) => {
     const list = [], left = [], cut = [];
     // Wer weiterklickt, während noch etwas lädt, bricht es ab; Firefox meldet das als Fehler. Ohne Seitenwechsel ist es einer
-    const ABORTED = /NetworkError when attempting to fetch|error loading dynamically imported module|Failed to fetch/;
+    const ABORTED = /NetworkError when attempting to fetch|error loading dynamically imported module|Failed to fetch|PDF-Worker startet nicht/;
     const watch = (page) => page.on('framenavigated', () => left.push(Date.now()));
     context.pages().forEach(watch);
     context.on('page', watch);
@@ -69,11 +69,12 @@ export const test = base.extend({
     });
     context.on('weberror', (e) => list.push(`Absturz: ${e.error().stack || e.error()}`));
     context.on('response', (r) => { if (r.status() >= 400 && !MAY_MISS.test(r.url())) list.push(`${r.status()} ${r.url()}`); });
-    await use(() => [...list, ...cut.filter((c) => !left.some((t) => Math.abs(t - c.at) < 1500)).map((c) => c.text)]);
+    list.aborted = () => cut.filter((c) => !left.some((t) => Math.abs(t - c.at) < 1500)).map((c) => c.text);
+    await use(list);
   },
   page: async ({ page, trouble, leggio }, use) => {
     await page.goto(leggio.url);
     await use(page);
-    expect(trouble(), 'Fehler in der Konsole der Seite').toEqual([]); // jetzt, denn das Schließen bricht Laufendes ab
+    expect([...trouble, ...trouble.aborted()], 'Fehler in der Konsole der Seite').toEqual([]); // jetzt, denn das Schließen bricht Laufendes ab
   },
 });

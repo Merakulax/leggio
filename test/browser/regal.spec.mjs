@@ -1,6 +1,8 @@
 // Regal: Stücke hineinlegen, umbenennen, in Mappen legen, löschen, zurückholen. Geprüft wird auch, was auf der Platte liegt.
+import { spawn } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { expect, sample, test } from './buehne.mjs';
 
 const row = (page, name) => page.locator('#library .row', { hasText: name });
@@ -64,4 +66,42 @@ test('Suche findet Titel und Mappe', async ({ page, leggio }) => {
   await expect(page.locator('#library .row')).toHaveCount(1);
   await page.keyboard.press('Enter');
   await expect(page.locator('#pieceTitle')).toHaveText('Menuett');
+});
+
+test.describe('nur unter Windows', () => {
+  test.skip(process.platform !== 'win32', 'braucht den Explorer und gesperrte Dateien');
+  /** PowerShell-Befehl; der Pfad kommt als $env:DATEI hinein. */
+  const shell = (command, file) => {
+    const child = spawn('powershell.exe', ['-NoProfile', '-Command', `[Console]::OutputEncoding = [Text.Encoding]::UTF8; ${command}`], { env: { ...process.env, DATEI: file } });
+    child.said = '';
+    child.stdout.on('data', (d) => { child.said += d; });
+    child.stderr.on('data', (d) => { child.said += d; });
+    return child;
+  };
+
+  test('In einem anderen Programm offen: Meldung, und nichts geht verloren', async ({ page, trouble, leggio }) => {
+    await leggio.put('demo-minuet.pdf', 'Offen.pdf');
+    await leggio.put('demo-minuet.musicxml', 'Offen.musicxml');
+    await page.reload();
+    const reader = shell("$f = [IO.File]::Open($env:DATEI, 'Open', 'Read', 'Read'); 'offen'; Start-Sleep 60", join(leggio.dir, 'Offen.pdf'));
+    await expect.poll(() => reader.said).toContain('offen');
+    await more(page, 'Offen', 'Umbenennen …');
+    await page.getByRole('textbox', { name: 'Neuer Name' }).fill('Zu');
+    await page.keyboard.press('Enter');
+    await expect(page.getByText('Die Datei ist gerade gesperrt.')).toBeVisible();
+    await expect(row(page, 'Offen')).toContainText('mit Noten');
+    expect(readdirSync(leggio.dir).filter((f) => f[0] !== '.').sort()).toEqual(['Offen.musicxml', 'Offen.pdf']);
+    reader.kill();
+    expect(trouble.splice(0)).toEqual([expect.stringMatching(/^409 .*library\/move$/)]);
+  });
+
+  test('„Im Ordner zeigen“ markiert die Datei im Explorer', async ({ page, leggio }) => {
+    await leggio.put('demo-minuet.pdf', 'Übungen/Für Elise, leicht & schön.pdf');
+    await page.reload();
+    await more(page, 'Für Elise', 'Im Ordner zeigen');
+    await sleep(5000);
+    const look = shell("(New-Object -ComObject Shell.Application).Windows() | ForEach-Object { $_.Document.SelectedItems() | ForEach-Object { $_.Path } }");
+    await new Promise((done) => { look.on('close', done); });
+    expect(look.said).toContain('Für Elise, leicht & schön.pdf');
+  });
 });
