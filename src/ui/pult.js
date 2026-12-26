@@ -14,12 +14,12 @@ import { tr } from '../i18n.js';
 
 // Deck → Tasten, die es öffnen. „setup“ gibt es nur hochkant: Ansicht, Umblättern, Mikrofon und Klang hinter einer Taste
 const DECKS = { jump: ['btnMeasure', 'btnHere'], tempo: ['btnTempo'], view: ['btnView'], turning: ['btnTurning'], chords: ['btnHarmony'], song: ['btnSong'], range: ['btnRange'], hard: ['btnHard'] };
-const DRAWER = { mic: 'btnMic', sound: 'btnSound' }; // Reiter der Schublade → Taste im Pult
+const DRAWER = { mic: 'btnMic', sound: 'btnSound' }; // Reiter der Schublade → Taste im Pult; „camera“ gehört zu „Umblättern“
 
 /**
  * @param {object} app
  * @param {(name:string|null, before:string|null) => void} app.onDeck  ein Deck ging auf (oder null: zu)
- * @param {(tab:string|null) => void} app.onDrawer  'mic' | 'sound' | 'trial', null = geschlossen
+ * @param {(tab:string|null) => void} app.onDrawer  'mic' | 'sound' | 'trial' | 'camera', null = geschlossen
  * @param {(part:string|null) => void} app.onMore  'piece' | 'app' | 'tablet' | 'where', null = geschlossen
  * @param {(text:string) => void} app.onJump       Zahl aus dem Tastenfeld
  */
@@ -38,6 +38,7 @@ export function createPult(app) {
       : body.dataset.view === 'pdf' && !body.classList.contains('tablet') ? 'read' : '';
     for (const [name, keys] of Object.entries(DECKS)) for (const id of keys) press(id, deck === name && !more);
     for (const [name, id] of Object.entries(DRAWER)) press(id, drawer === name);
+    if (drawer === 'camera') press('btnTurning', true);
     press('btnTitle', more === 'piece'); press('btnApp', !!more && more !== 'piece');
     $('#backText').textContent = empty ? tr('Zum Regal') : tr('Zu den Noten');
     $('#listenPanel').hidden = !drawer;
@@ -103,7 +104,11 @@ export function createPult(app) {
   $('#btnMeasure').onclick = $('#btnHere').onclick = () => toggle('jump');
   $('#btnSetup').onclick = () => show('setup');
   $('#btnSetupBack').onclick = () => show(null);
-  $('#btnTurning').onclick = () => toggle('turning');
+  $('#btnTurning').onclick = () => {
+    if (drawer === 'camera') openDrawer(null);
+    else if (body.classList.contains('has-score')) toggle('turning');
+    else openDrawer('camera'); // ohne eingelesene Noten gibt es sonst nichts einzustellen
+  };
   $('#btnTempo').onclick = () => toggle('tempo');
   $('#btnView').onclick = () => toggle('view');
   $('#btnHarmony').onclick = () => toggle('chords');

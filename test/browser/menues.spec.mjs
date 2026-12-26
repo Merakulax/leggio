@@ -27,13 +27,15 @@ for (const [locale, button] of [['de-DE', 'Öffnen'], ['en-US', 'Open']]) {
       for (const id of ['#btnView', '#btnTempo', '#btnTurning', '#btnRange', '#btnHard', '#btnHere']) { await click(id); await fits(id); await page.keyboard.press('Escape'); }
       await click('#btnMic');
       for (const tab of ['mic', 'sound', 'trial']) { await click(`#listenPanel .tabs [data-tab="${tab}"]`); await fits(tab); }
+      await click('#btnTurning'); await click('#btnCamera'); await fits('camera');
       await page.keyboard.press('Escape');
       await click('.act[data-activity="write"]');
       for (const group of ['dyn', 'pedal', 'sign', 'word']) { await click(`.tools [data-group="${group}"]`); await fits(group); }
       await click('#btnErase'); await fits('erase');
       await click('#btnDone');
       await click('#btnTitle');
-      for (const tab of ['piece', 'app', 'tablet', 'where']) { await click(`#more .tabs [data-part="${tab}"]`); await fits(tab); }
+      // „Wo ist was?“ fehlt hier: Es hat ein Suchfeld und darf länger werden
+      for (const tab of ['piece', 'app', 'tablet']) { await click(`#more .tabs [data-part="${tab}"]`); await fits(tab); }
     });
   });
 }

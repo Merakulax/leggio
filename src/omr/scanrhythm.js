@@ -22,7 +22,7 @@ export const COST = {
   triplet: 0.35, unmark: 0.35, oddTriplet: 0.35, quarterTriplet: 0.5, restInTriplet: 0.15,
   dropRest: 0.5, dropInvented: 0.15, dropPrinted: 1.2, absorb: 0.3, changeRest: 0.4, insertRest: 0.7, offBeat: 0.5, fill: 0.7, fillSecond: 0.2,
   addHead: 0.3, skipHead: 0.4, change: 0.6, changeAtRest: 0.3,
-  double: 1, halve: 1.2, dot: 1, undot: 0.8, dropGhost: 0.8, dropTwin: 0.4, dropNote: 4, merge: 0.6,
+  double: 1, halve: 1.2, dot: 1, undot: 0.8, dropGhost: 0.8, dropTwin: 0.4, dropNote: 4, merge: 0.6, cross: 0.6, noHead: 0.4, lean: 0.3,
   clash: 1.2,
 };
 const KEEP = 8, ROWS = 80;
@@ -70,6 +70,10 @@ function locate(evs, cols) {
   }
 }
 
+const REST = { pitch: 'rest', chord: false, grace: false, tuplet: 0, tie: 'none' };
+/** Gedruckte Köpfe einer Spalte als Noten. */
+const headNotes = (ctx, heads, duration) => heads.map((h, i) => { const { pitch, clef } = pitchOfHead(ctx, h); return { pitch, clef, duration, dots: 0, tuplet: 0, tie: 'none', grace: false, chord: i > 0 }; });
+
 /**
  * Gedruckte Köpfe, die keine Note haben: Sie kommen als mögliche Noten dazu, mit dem Wert ihrer Nachbarn. Nur in einer
  * Zeile mit einer Stimme ist klar, wohin sie gehören.
@@ -80,8 +84,7 @@ function addFree(evs, cols, ctx) {
     if (used.has(col)) return;
     const near = notes.slice().sort((a, b) => Math.abs(a.x - c.x) - Math.abs(b.x - c.x))[0], filled = c.heads;
     if (!near || !filled.length || near.base > 48 || near.dots) return;
-    const list = filled.map((h, i) => ({ ...pitchOfHead(ctx, h), duration: near.notes[0].duration, dots: 0, tuplet: 0, tie: 'none', grace: false, chord: i > 0 }))
-      .map(({ pitch, clef, duration, dots, tuplet, tie, grace, chord }) => ({ pitch, clef, duration, dots, tuplet, tie, grace, chord }));
+    const list = headNotes(ctx, filled, near.notes[0].duration);
     const next = out.findIndex((e) => !e.rest && e.x !== null && e.x > c.x);
     out.splice(next < 0 ? out.length : next, 0, { notes: list, graces: [], rest: false, free: true, base: near.base, dots: 0, triplet: false, x: c.x, col });
   });
@@ -192,6 +195,9 @@ function clashes(a, b, s) {
   return bad;
 }
 
+/** Klingt zugleich, was im Druck ein Stück nebeneinander steht (Achtel neben Triolenachtel)? Nur ein Hinweis. */
+const leaning = (a, b, s) => a.reduce((n, p) => n + b.filter((q) => q.on === p.on && Math.abs(q.x - p.x) > 0.45 * s).length, 0);
+
 /** Alle Stimmen einer Zeile zu einer zusammenlegen, nach der Lage im Druck; Pausen fallen weg. Höchstens zwei Noten ohne gefundenen Kopf kommen zwischen ihre Nachbarn. */
 function merged(voices, s) {
   let lost = 0;
@@ -210,18 +216,96 @@ function merged(voices, s) {
 }
 
 /**
+ * Eine Figur, die zwischen den Zeilen wechselt (Arpeggio unter einer gehaltenen Note): Alle kurzen Noten beider Zeilen
+ * sind zusammen eine Stimme, der Reihe nach im Bild. Was länger klingt, beginnt mit dem Kopf der Figur, der darunter oder
+ * darüber steht. homr verteilt so eine Figur auf bis zu vier Stimmen und füllt sie mit Pausen auf.
+ * @returns {Array<{cost:number, reading:object, key:string, triplets:number}>} die billigsten zuerst
+ */
+function crossings(ctx, want, parts) {
+  const { s } = ctx, all = [];
+  // Derselbe Kopf, in zwei Stimmen gelesen, zählt einmal
+  let cost = COST.cross;
+  for (const { st, voices, cols } of parts) for (const v of voices) {
+    const list = v.filter((e) => !e.rest);
+    for (const [i, e] of list.entries()) {
+      let { x } = e;
+      if (x === null) {
+        cost += COST.noHead;
+        const a = list[i - 1]?.x ?? -Infinity, b = list[i + 1]?.x ?? Infinity, first = !i && !v[0].rest;
+        if (e.base >= BASE.half) { if (!first) return []; } else {
+          // Eine Stufe daneben gelesen: Dort steht ein Kopf, zu dem keine Note gehört
+          const free = cols.filter((c) => c.x > a && c.x < b && c.heads.length && !voices.flat().some((o) => o.x !== null && Math.abs(o.x - c.x) < 0.5 * s));
+          x = first ? free.at(-1)?.x : free.length === 1 ? free[0].x : a > -Infinity && b < Infinity ? (a + b) / 2 : undefined;
+          if (x === undefined) return [];
+        }
+      }
+      all.push({ ...e, x, staff: st.staff });
+    }
+  }
+  if (parts.length !== 2 || all.some((e) => e.odd)) return [];
+  const short = all.filter((e) => e.base <= 24 && !e.dots).sort((a, b) => a.x - b.x), long = all.filter((e) => !short.includes(e)), run = [];
+  for (const e of short) {
+    const p = run.at(-1);
+    if (p && e.x - p.x < 0.5 * s) {
+      if (p.staff !== e.staff || p.notes.map((n) => n.pitch).join() !== e.notes.map((n) => n.pitch).join()) return [];
+      cost += COST.dropTwin;
+    } else run.push(e);
+  }
+  if (run.length < 6 || new Set(run.map((e) => e.staff)).size < 2 || run.some((e, i) => i && e.x - run[i - 1].x < 0.8 * s)) return [];
+  // Gelesene Köpfe ohne Note gehören in die Figur
+  for (const { st, cols } of parts) for (const c of cols) {
+    if (!c.heads.length || all.some((e) => e.staff === st.staff && e.x !== null && Math.abs(e.x - c.x) < 0.5 * s)) continue;
+    const near = run.slice().sort((a, b) => Math.abs(a.x - c.x) - Math.abs(b.x - c.x))[0];
+    if (Math.abs(near.x - c.x) < 0.8 * s) return [];
+    run.push({ notes: headNotes(ctx, c.heads, near.notes[0].duration), graces: [], rest: false, free: true, base: near.base, dots: 0, triplet: false, x: c.x, staff: st.staff });
+    run.sort((a, b) => a.x - b.x);
+  }
+  const held = [];
+  for (const e of long) {
+    const at = e.x === null ? -1 : run.findIndex((r) => Math.abs(r.x - e.x) < 1.4 * s);
+    if (at < 0 && e.x !== null && e.x > run[0].x) return [];
+    held.push({ e, at });
+  }
+  const out = [];
+  for (const r of rowsOf(run, want, false)) {
+    if (r.row.some((o) => o.gap) || r.row.length !== run.length) continue;
+    const reading = { ...ctx.reading, staves: parts.map(({ st }) => {
+      const mine = r.row.map((o) => (o.e.staff === st.staff ? [...o.e.graces, ...o.e.notes.map((n) => ({ ...n, ...valueOf(o) }))] : [{ ...REST, clef: st.voices.flat()[0]?.clef, ...valueOf(o), hidden: true }])).flat();
+      return { ...st, voices: [mine] };
+    }) };
+    let extra = cost, fits = true;
+    for (const { e, at } of held) {
+      const st = reading.staves.find((o) => o.staff === e.staff), on = at < 0 ? 0 : r.row[at].on, ticks = Math.min(want - on, e.dots ? 1.5 * e.base : e.base);
+      if (!NAME[ticks] && !NAME[ticks / 1.5]) { fits = false; break; }
+      if (ticks !== (e.dots ? 1.5 * e.base : e.base)) extra += COST.halve;
+      const notes = [...e.graces, ...e.notes.map((n) => ({ ...n, ...valueOf({ ticks, e }) }))], voice = st.voices.slice(1).find((v) => v.end <= on);
+      const v = voice || Object.assign([], { end: 0 });
+      if (!voice) st.voices.push(v);
+      if (on > v.end && restsFor(on - v.end).reduce((q, o) => q + BASE[o.duration] * (o.dots ? 1.5 : 1), 0) !== on - v.end) { fits = false; break; }
+      v.push(...restsFor(on - v.end).map((o) => ({ ...REST, ...o, clef: e.notes[0].clef, hidden: true })), ...notes);
+      v.end = on + ticks;
+    }
+    if (!fits) continue;
+    for (const st of reading.staves) st.voices = st.voices.map((v, i) => (i ? [...v, ...restsFor(want - v.end).map((o) => ({ ...REST, ...o, clef: v[0].clef, hidden: true }))] : [...v]));
+    out.push({ cost: r.cost + extra, reading, key: r.key, triplets: r.row.filter((o) => o.triplet && !o.e.triplet).length });
+  }
+  return out;
+}
+
+/**
  * @param {object} ctx  wie in repairs.js (makeContext): reading, timeSig, want, s, printed, hollow
  * @returns {{reading:object, cost:number, margin:number, triplets:number, clashes:number}|null}
  *   margin = Abstand zur zweitbesten Lesung mit anderem Klang
  */
 export function solveRhythm(ctx) {
   const want = Math.round(ctx.want * Q), { s } = ctx;
-  const staves = [];
+  const staves = [], parts = [];
   for (const st of ctx.reading.staves) {
     const voices = st.voices.map(eventsOf);
     if (voices.some((v) => !v)) return null;
     const cols = columnsOf(ctx, st.staff - 1);
     voices.forEach((v) => locate(v, cols));
+    parts.push({ st, voices, cols });
     const sounding = voices.filter((v) => v.some((e) => !e.rest));
     sounding.forEach((v) => lookForRests(v, ctx, st.staff - 1, sounding.length === 1));
     if (!sounding.length) { staves.push({ st, ways: [{ cost: 0, rows: [], keep: true }] }); continue; }
@@ -237,13 +321,17 @@ export function solveRhythm(ctx) {
     const next = [];
     for (const a of all) for (const w of ways) {
       const c = w.keep ? 0 : clashes(a.spots, w.spots, s);
-      next.push({ cost: a.cost + w.cost + c * COST.clash, clash: a.clash + (w.clash || 0) + c, spots: w.keep ? a.spots : [...a.spots, ...w.spots], per: [...a.per, w] });
+      next.push({ cost: a.cost + w.cost + c * COST.clash + (w.keep ? 0 : COST.lean * leaning(a.spots, w.spots, s)), clash: a.clash + (w.clash || 0) + c, spots: w.keep ? a.spots : [...a.spots, ...w.spots], per: [...a.per, w] });
     }
     all = next.sort((a, b) => a.cost - b.cost).slice(0, ROWS);
   }
   // Eine Zeile, von der nichts übrig bliebe, ist keine Lösung
   all = all.filter((a) => a.per.every((w) => w.keep || w.rows.some((r) => r.key)));
-  const best = all[0];
+  const best = all[0], across = crossings(ctx, want, parts);
+  if (across.length && (!best || across[0].cost < best.cost)) {
+    const [a] = across, other = Math.min(across.find((o) => o.key !== a.key)?.cost ?? Infinity, best?.cost ?? Infinity);
+    return { reading: structuredClone(a.reading), cost: a.cost, margin: other - a.cost, triplets: a.triplets, clashes: 0 };
+  }
   if (!best) return null;
   const reading = structuredClone(ctx.reading);
   let triplets = 0;

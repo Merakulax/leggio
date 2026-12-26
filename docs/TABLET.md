@@ -48,7 +48,10 @@ Bekommt der Laptop eine andere Adresse, noch einmal. Der Ton verlässt das Table
 unverschlüsselt: Wer im selben WLAN die Verbindung manipuliert, könnte ihr anderen Code unterschieben und so mithören. Also
 nur im eigenen WLAN, und die Einstellung wieder auf „Default“, wenn du sie nicht mehr brauchst.
 
-Am echten Tablet ungetestet: ob das Mikrofon das Klavier gut genug hört und ob Android seine Sprachfilter abschaltet.
+Dieselbe Einstellung braucht **Umblättern → Mit der Kamera**. Die Kamera des Tablets sieht dann deinen Kopf, das Tablet
+rechnet selbst, und weder Laptop noch Internet bekommen ein Bild.
+
+Am echten Tablet ungetestet: die Kamera, und ob das Mikrofon das Klavier gut genug hört und ob Android seine Sprachfilter abschaltet.
 
 ## Vom Tablet aus steuern
 

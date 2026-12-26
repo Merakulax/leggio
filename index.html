@@ -27,6 +27,7 @@
     <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6.5" y="6.5" width="11" height="11" rx="1" fill="currentColor"/></symbol>
     <symbol id="i-here" viewBox="0 0 24 24"><path d="M12 21s-6-5.7-6-10.5a6 6 0 0 1 12 0C18 15.3 12 21 12 21z"/><circle cx="12" cy="10.5" r="1.9"/></symbol>
     <symbol id="i-ear" viewBox="0 0 24 24"><path d="M5 10v4M9 7v10M13 4.5v15M17 8v8M21 10.5v3"/></symbol>
+    <symbol id="i-face" viewBox="0 0 24 24"><path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16M9 9.5v1M15 9.5v1M8.8 14.5a4.6 4.6 0 0 0 6.4 0"/></symbol>
     <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
     <symbol id="i-close" viewBox="0 0 24 24"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></symbol>
     <symbol id="i-trash" viewBox="0 0 24 24"><path d="M5 7h14M10 7V4.5h4V7M7 7l.8 12.5h8.4L17 7M10.2 10.5v5.5M13.8 10.5v5.5"/></symbol>
@@ -77,6 +78,7 @@
         <b id="loudName"></b><svg id="loudWay" viewBox="0 0 26 10" aria-hidden="true"><path d="M25 1 1 5l24 4"/></svg><b id="loudHit"></b><span id="loudText"></span>
       </div>
       <div class="p-drill score-only" id="drillNow" role="status" hidden><b></b><span></span></div>
+      <button class="key quiet icon chip" id="camChip" hidden aria-label="Blättern mit der Kamera"><svg class="i" aria-hidden="true"><use href="#i-face"/></svg><span class="chip-dot"></span></button>
       <button class="key quiet icon chip" id="awakeChip" hidden aria-label="Bildschirm"><svg class="i" aria-hidden="true"><use href="#i-screen"/></svg><span class="chip-dot"></span></button>
     </div>
 
@@ -112,7 +114,7 @@
       </div>
       <div class="g2 set" role="group" aria-label="Einstellen">
         <button class="key two" id="btnView" title="Seiten nebeneinander, Größe, Papier, Akkordnamen" aria-pressed="false"><span>Ansicht</span><small id="viewText"></small></button>
-        <button class="key two score-only" id="btnTurning" title="Von selbst umblättern, und wie früh" aria-pressed="false"><span>Umblättern</span><small id="autoText">von selbst</small></button>
+        <button class="key two" id="btnTurning" title="Von selbst oder mit der Kamera umblättern" aria-pressed="false"><span>Umblättern</span><small id="autoText">von selbst</small></button>
         <button class="key two score-only" id="btnMic" title="Womit Leggio dich hört: Mikrofon oder E-Piano" aria-pressed="false"><span id="micTitle">Mikrofon</span><small id="listenText"></small></button>
         <button class="key two score-only" id="btnSound" title="Wie es klingt, wenn Leggio vorspielt: Instrument, Lautstärke" aria-pressed="false"><span>Klang</span><small id="soundText"></small></button>
       </div>
@@ -260,6 +262,7 @@
         <div class="step"><button class="key mid" id="btnLeadLess" aria-label="Später umblättern"><svg class="i" aria-hidden="true"><use href="#i-minus"/></svg></button><span class="cell" id="valLead"></span><button class="key mid" id="btnLeadMore" aria-label="Früher umblättern"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg></button></div>
         <p class="say">So viele Schläge vor dem Ende der Seite. Bei 0 erst mit dem letzten Ton.</p>
       </div>
+      <button class="key two" id="btnCamera" title="Mit einer Kopfbewegung oder einem Zwinkern blättern"><span>Mit der Kamera</span><small id="cameraText"></small></button>
     </div>
 
     <!-- Akkorde -->
@@ -372,15 +375,16 @@
   <!-- Drag-&-Drop-Overlay -->
   <div id="dropOverlay" class="drop-overlay" hidden><div id="dropText"></div></div>
 
-  <!-- Schublade neben dem Pult, drei Reiter: womit Leggio hört, wie es klingt, Probelauf ohne Klavier. Schiebt die Noten zur Seite, statt sie zu verdecken. -->
+  <!-- Schublade neben dem Pult, drei Reiter: womit Leggio hört, wie es klingt, Probelauf ohne Klavier. Dazu ohne Reiter die Kamera (von „Umblättern“). Schiebt die Noten zur Seite, statt sie zu verdecken. -->
   <aside id="listenPanel" class="drawer" hidden aria-label="Mikrofon und Klang" data-tab="mic">
     <header>
       <div class="tabs" role="group" aria-label="Mikrofon und Klang"><button class="key mid" data-tab="mic">Mikrofon</button><button class="key mid" data-tab="sound">Klang</button><button class="key mid laptop-only" data-tab="trial">Probelauf</button></div>
+      <h2 class="cam-head">Mit der Kamera umblättern</h2>
       <button class="key quiet icon" data-close aria-label="Schließen"><svg class="i" aria-hidden="true"><use href="#i-close"/></svg></button>
     </header>
 
     <div class="tab" data-tab="mic">
-      <section class="tablet-only">
+      <section class="tablet-only" id="earSection">
         <h3>Wer hört dir zu?</h3>
         <div class="g2" id="earRow">
           <button class="key mid" data-ear="laptop">Laptop</button>
@@ -392,12 +396,12 @@
           <p class="say" id="earFilter"></p>
         </div>
         <div id="earSetup" hidden>
-          <p class="say">Chrome gibt das Mikrofon für Adressen im Heimnetz erst nach einer Einstellung frei. Nur im eigenen WLAN machen: Die Verbindung ist nicht verschlüsselt.</p>
+          <p class="say">Chrome gibt Mikrofon und Kamera für Adressen im Heimnetz erst nach einer Einstellung frei. Nur im eigenen WLAN machen: Die Verbindung ist nicht verschlüsselt.</p>
           <ol>
             <li>Kopiere die Adresse des Laptops:<div class="copy"><input id="inpEarAddr" readonly aria-label="Adresse des Laptops"><button class="key lift mid" data-copy="#inpEarAddr">Kopieren</button></div></li>
             <li>Öffne in Chrome einen neuen Tab mit dieser Seite:<div class="copy"><input id="inpEarFlag" readonly value="chrome://flags/#unsafely-treat-insecure-origin-as-secure" aria-label="Einstellungsseite"><button class="key lift mid" data-copy="#inpEarFlag">Kopieren</button></div></li>
             <li>Füge die Adresse des Laptops in das Textfeld bei „Insecure origins treated as secure“ ein und stelle daneben auf „Enabled“.</li>
-            <li>Tippe unten auf „Relaunch“, öffne Leggio wieder und tippe auf „Zuhören“. Erlaube dann das Mikrofon.</li>
+            <li>Tippe unten auf „Relaunch“, öffne Leggio wieder und schalte Zuhören oder Kamera ein. Erlaube dann, wonach Chrome fragt.</li>
           </ol>
           <p class="say">Bekommt der Laptop eine andere Adresse, ist das noch einmal nötig.</p>
         </div>
@@ -476,6 +480,25 @@
         <label class="slide"><span>Falscher Rhythmus</span><input type="range" id="rngSimRhythm" min="0" max="1" step="0.01"><output id="valSimRhythm"></output></label>
         <p class="say">Zu früh, zu spät, zu kurz, zu lang, und manchmal stockt es.</p>
         <label class="key switch two"><span>Pausen zum Notenlesen</span><small>hält ab und zu 5 bis 25 Sekunden an</small><input type="checkbox" id="chkSimPauses"></label>
+      </section>
+    </div>
+
+    <div class="tab" data-tab="camera">
+      <section id="camSection">
+        <p class="say">Für Konzerte und Stücke, bei denen Leggio nicht zuhört. Die Bilder bleiben auf diesem Gerät und werden nicht gespeichert.</p>
+        <label class="key switch"><span>Kamera</span><input type="checkbox" id="chkCamera"></label>
+        <div id="camOn" class="cam" hidden>
+          <div class="cam-row">
+            <div class="cam-seen" id="camSeen"><div class="cam-bar" aria-hidden="true"><i id="camSwing"></i></div></div>
+            <p class="say" id="camState" role="status"></p>
+          </div>
+          <div class="g2" id="camKind">
+            <button class="key mid" data-gesture="head">Kopf drehen</button>
+            <button class="key mid" data-gesture="wink">Zwinkern</button>
+          </div>
+          <p class="say" id="camHow"></p>
+          <label class="slide"><span>Empfindlichkeit</span><input type="range" id="rngCam" min="0" max="1" step="0.05"><output id="valCam"></output></label>
+        </div>
       </section>
     </div>
   </aside>

@@ -66,6 +66,9 @@ Wenn das nicht geht, liegt es nicht am Klavier.
 
 - **Probelauf:** „Klang“ → „Probelauf“ → falsche Töne und falschen Rhythmus einstellen → „Probelauf starten“. Findet Leggio trotzdem die
   richtige Stelle?
+- **Mit der Kamera blättern:** „Umblättern“ → „Mit der Kamera“ (ohne eingelesene Noten öffnet „Umblättern“ sie gleich).
+  Blättert das Schnellen nach rechts und links zuverlässig? Dann ein Stück spielen, ohne blättern zu wollen: Wie oft blättert es
+  von selbst, und was hast du da gemacht? Beides auch bei wenig Licht, mit Brille und mit „Zwinkern“.
 
 ### A1. Das Pult
 Die Leiste mit allen Tasten, neu gegliedert Ende Dezember 2026. Bitte einmal ohne Anleitung versuchen und notieren, wo du suchst:
