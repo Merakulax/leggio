@@ -58,6 +58,7 @@ und Verfolgung bleiben am Laptop. Braucht Node.js und dasselbe WLAN. Details: [d
 | **Tempowechsel im Simulator**: neue Metronomzahlen, rit., accel., a tempo, Fermaten; abschaltbar beim Tempo | ✅ |
 | **Laut und leise im Simulator**: p, f, Gabeln, cresc./dim., Akzente, Staccato und Pedal, wie sie in den Noten stehen; abschaltbar unter „Zuhören einstellen“ | ✅ |
 | **Lebendig spielen**: Oberstimme tritt etwas hervor, Anschläge nicht maschinengenau; gedruckte Zeichen gehen vor, abschaltbar | ✅ |
+| **Akkorde mitspielen**: Stehen über der Melodie nur Akkordnamen (Leadsheet), spielt der Simulator Bass und Griff dazu, leiser und abschaltbar | ✅ |
 | **Gebrochene Akkorde** (Wellenlinie) im Simulator von unten nach oben; fehlende Wellenlinien kommen aus der PDF | ✅ |
 | **Swing im Simulator**: Achtel oder Sechzehntel, leicht, triolisch oder hart; aus den Noten oder je Stück gewählt (aufs Tempo tippen) | ✅ |
 | Blättern ~2 Schläge vor Seitenende (einstellbar), hält bei Unsicherheit, auch Rückwärts-Blättern bei Wiederholungen | ✅ |

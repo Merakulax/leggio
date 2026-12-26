@@ -433,11 +433,12 @@ export function parseMusicXML(text, opts = {}) {
             }
             const key = Math.round(onset * BEAT_KEY);
             let g = onsets.get(key);
-            if (!g) { g = { beat: key / BEAT_KEY, pitches: new Set(), lens: new Map(), graces: [], lines: new Map(), touch: new Map(), chords: new Set() }; onsets.set(key, g); }
+            if (!g) { g = { beat: key / BEAT_KEY, pitches: new Set(), lens: new Map(), graces: [], lines: new Map(), touch: new Map(), vels: new Map(), chords: new Set() }; onsets.set(key, g); }
             g.pitches.add(midi);
             chord.tones.push(midi); g.chords.add(chord);
             if (!g.lines.has(midi)) g.lines.set(midi, line);
             if (touch) g.touch.set(midi, touch);
+            if (el.attrs.dynamics > 0) g.vels.set(midi, Math.round(el.attrs.dynamics * 0.9)); // Prozent von f = 90
             g.lens.set(midi, Math.max(g.lens.get(midi) || 0, dur));
             if (before.length) { g.graces.push(...before); before = []; }
             hold({ g, at });
@@ -525,6 +526,7 @@ export function parseMusicXML(text, opts = {}) {
       const rolls = rollsOf(g.chords);
       if (rolls.length) ev.rolls = rolls;
       if (g.touch.size) ev.touch = pitches.map((p) => g.touch.get(p) || null);
+      if (g.vels.size) ev.vels = pitches.map((p) => g.vels.get(p) || null);
       events.push(ev);
       sounding.push([ev, g]);
     }

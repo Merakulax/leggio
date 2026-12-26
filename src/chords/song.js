@@ -27,7 +27,7 @@ export const turnKey = (semitones, by) => ((semitones + by + 17) % 12) - 5;
  */
 export function newEntry({ text, song, lines, kinds, doubts }, old) {
   return {
-    ...(old?.pattern && { pattern: old.pattern }), id: old?.id || crypto.randomUUID(), title: old?.title || song.title || firstWords(song), raw: text, lines, kinds, doubts, given: {}, picks: {},
+    ...(old?.pattern && { pattern: old.pattern }), ...(old?.count !== undefined && { count: old.count }), id: old?.id || crypto.randomUUID(), title: old?.title || song.title || firstWords(song), raw: text, lines, kinds, doubts, given: {}, picks: {},
     song: old ? keepBeats(old.song, song) : song, semitones: old?.semitones || 0, german: old?.german ?? song.german, bpm: old?.bpm || song.bpm || 90, ...(old?.bpmSet && { bpmSet: true }),
   };
 }

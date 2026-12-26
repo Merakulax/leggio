@@ -229,6 +229,17 @@ export function noteOn(pitch, velocity = 80) {
   };
 }
 
+/** Zählzeit: kurzer, trockener Klick, der erste im Takt höher */
+export function click(strong) {
+  const c = ensureContext(), t = c.currentTime, o = c.createOscillator(), g = c.createGain();
+  o.frequency.value = strong ? 1600 : 1100;
+  g.gain.setValueAtTime(strong ? 0.12 : 0.09, t);
+  g.gain.exponentialRampToValueAtTime(0.0005, t + 0.05);
+  o.connect(g).connect(master);
+  o.onended = () => g.disconnect();
+  o.start(t); o.stop(t + 0.06);
+}
+
 const ringing = new Set(); // losgelassen, klingt aber ohne Dämpfer weiter
 
 export function noteOff(pitch) {

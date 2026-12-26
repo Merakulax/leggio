@@ -239,7 +239,7 @@ const boats = (more = {}) => ({ ...newEntry({ ...bestOf([BOATS]), text: BOATS })
 const sung = (xml) => xml.split('</measure>').map((m) => [...m.matchAll(/<text xml:space="preserve">([^<]*)</g)].map((t) => t[1]).join(' | '));
 
 test('Klaviernoten: Akkorde, Text und Auftakt stehen im richtigen Takt, die Töne gehören zum Akkord', () => {
-  const xml = songToMusicXML(boats()), x = extractNotes(xml), score = parseMusicXML(xml);
+  const xml = songToMusicXML(boats({ pattern: 'beats' })), x = extractNotes(xml), score = parseMusicXML(xml);
   const names = ['G', 'D/F#', 'G', 'D/F#', 'Em7', 'C', 'N.C.', 'C7sus4', 'Cadd9'];
   assert.deepEqual(x.measures.flatMap((m) => m.harmonies.map((h) => h.text)), names);
   assert.equal(printedChords(x).length, names.length - 1); // N.C. hat keinen Griff
@@ -253,9 +253,9 @@ test('Klaviernoten: Akkorde, Text und Auftakt stehen im richtigen Takt, die Tön
   assert.ok(!score.events.some((e) => e.measureIndex === 6), 'N.C. bleibt stumm');
 });
 
-test('Klaviernoten: rechte Hand liegt, schlägt Viertel oder bricht den Griff; Längen und Tonart gelten', () => {
+test('Klaviernoten: Griff einmal, in Vierteln oder gebrochen; Längen und Tonart gelten', () => {
   const onsets = (more) => parseMusicXML(songToMusicXML(boats(more))).events.filter((e) => e.measureIndex === 0).length;
-  assert.deepEqual(['held', 'beats', 'broken'].map((pattern) => onsets({ pattern })), [1, 4, 8]);
+  assert.deepEqual(['held', 'beats', 'broken', undefined].map((pattern) => onsets({ pattern })), [1, 4, 8, 1]);
   assert.equal((songToMusicXML(boats({ pattern: 'broken' })).match(/<beam number="1">begin/g) || []).length, 2 * 8);
   const up = songToMusicXML(boats({ semitones: 1 }));
   assert.match(up, /<fifths>-4</);

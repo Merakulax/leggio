@@ -25,6 +25,7 @@ Follower kennt nur `NoteEvent`s und weiß über `source`/`confidence`, wie sehr 
 | `src/input/detector.js` | `AudioNoteDetector`, rein rechnend, in Node testbar | Pipeline |
 | `src/input/simulator.js` | spielt ein Score-Modell als NoteEvents ab (Tempo, Fehler) | Pipeline |
 | `src/score/dynamics.js` | Laut und leise, Akzente, Staccato, Pedal für den Simulator | Following |
+| `src/score/backing.js` | Leadsheets: Bass und Griffe aus den Akkordnamen | Following |
 | `src/score/expression.js` | Lebendig spielen: kleine Zugaben, wo nichts gedruckt ist | Following |
 | `src/score/swing.js` | Swing: Angaben lesen, Zeitachse für den Simulator | Following |
 | `src/score/tempomap.js` | Tempowechsel und Fermaten → Zeitachse für den Simulator | Following |
@@ -37,7 +38,7 @@ Follower kennt nur `NoteEvent`s und weiß über `source`/`confidence`, wie sehr 
 | `src/score/chords.js` | ein Akkord als Daten: lesen, transponieren, benennen (B oder H), Töne mit Rolle, Lage auf der Tastatur; ohne DOM | alle |
 | `src/score/harmony.js` | Akkorde aus den Noten rechnen, Notentext für Claude, dessen Antwort lesen und verbinden; ohne DOM | UI |
 | `src/ui/chords.js`, `src/view/chordband.js`, `src/ui/chordcard.js`, `griffkarte.css`, `tools/akkordfrage.mjs` | Akkorde in der Notenansicht: Ablauf und Deck, Namen auf dem Blatt, Griffkarte, Frage an Claude | UI |
-| `src/chords/*`, `akkorde.html`, `akkorde.css` | kopierter Liedtext mit Akkorden: Zeilen sortieren (`sheet.js`), Längen und Tonart (`song.js`), Klaviernoten daraus (`piano.js`), Ablage im Browser (`store.js`), Liedblatt (`page.js`) | UI |
+| `src/chords/*`, `akkorde.html`, `akkorde.css` | kopierter Liedtext mit Akkorden: Zeilen sortieren (`sheet.js`), Längen und Tonart (`song.js`), Klaviernoten daraus (`piano.js`), Begleitmuster (`grooves.js`), Ablage im Browser (`store.js`), Liedblatt (`page.js`) | UI |
 | `src/follow/follower.js` | `ScoreFollower` | Following |
 | `src/turn/pageturner.js` | Blätterlogik (Seiten-Mapping, Vorlauf, Halten bei Unsicherheit) | Following |
 | `src/view/*` | PDF-Ansicht (pdf.js), MusicXML-Ansicht (OSMD), Layout | UI |
@@ -195,6 +196,32 @@ Gemessen an (n)ASAP (Klavieraufnahmen, Note für Note der Partitur zugeordnet; n
 fast nur Klassik: Der oberste Ton ist im Mittel 11 Stufen lauter als die linke Hand und 8 lauter als die übrige rechte. In 83 % der Takte
 ist die obere Linie die lautere. Die Zahlen oben stammen aus der einen Hälfte der Stücke. An der anderen steigt der Zusammenhang mit der
 gespielten Lautstärke von 0,36 (nur gedruckte Zeichen) auf 0,47. Betonte Taktanfänge ließen sich nicht nachweisen und fehlen deshalb.
+
+### Akkorde mitspielen (`src/score/backing.js`)
+
+In einem Leadsheet stehen über der Melodie nur Akkordnamen. `backingOf(score, printedChords(extractNotes(xml)), pattern)` macht daraus
+Anschläge `{ beat, end, written, pitches }` in der Spielfolge, `null` heißt: nichts zu tun.
+
+- Links der Basston (e bis dis'), rechts höchstens vier Töne um a, in der Umkehrung mit dem kürzesten Weg vom vorigen Griff.
+- `held`: ein Anschlag je Akkord und Takt; `beats`: der Griff auf jede Zählzeit (6/8 in punktierten Vierteln); `broken`: Achtel nacheinander.
+- Nichts wird doppelt gespielt: Hat mehr als ein Viertel der Takte eine zweite Zeile oder Akkorde aus drei Tönen, gibt es keine Begleitung.
+  Sonst schweigt sie in Takten mit zweiter Zeile und unter einzelnen ausgeschriebenen Akkorden. Nach N.C. ist Pause.
+- Der Simulator plant sie nach der Melodie (`opts.backing`), mit Tempo, Swing und p/f der Stelle. Einen Ton, den die Melodie hält, lässt er weg.
+- Diese Töne tragen `backing: true` und gehen nur an `opts.onBacking`, nie an den Bus: Follower und Anzeige merken nichts davon.
+- Der Anschlagrhythmus ist eine Auslegung. Rhythmusstriche und Wiederholungszeichen über den Noten liest Leggio nicht.
+
+### Begleitmuster für eingefügte Lieder (`src/chords/grooves.js`)
+
+`songToMusicXML` schreibt die Begleitung als Klaviernoten. Welche, bestimmt `entry.pattern`: `held` (ab Werk, einmal je Akkord), `beats`,
+`alternate` (Wechselbass), `bossa`, `broken`.
+
+- Ein Muster ist eine Tabelle aus Schlag, Länge, Stärke und Rolle (`bass`, `fifth`, `grip`, `upper`, `top`, 0 bis 3). Tonhöhen stehen nie darin,
+  deshalb klingt nur, was zum Akkord gehört. `test/muster.test.mjs` prüft das für alle Muster, viele Akkorde und Längen.
+- Wechselt der Akkord dort, wo das Muster schweigt, kommen Bass und Griff dazu. Auf dem Wechsel ersetzt der Basston die Quinte.
+- Die Stärke steht als `dynamics` an der Note und kommt als `events[].vels` zurück. Nur Lieder spielen danach (`ownVelocity`), in anderen
+  Stücken gelten weiter die gedruckten Zeichen.
+- `opts.count` im Simulator: ein Klick je Zählzeit, nur an `onBacking`. `countsIn(entry)`: ohne eigene Wahl an, solange `held` gilt.
+- Lieder stehen immer im 4/4-Takt.
 
 ### Swing (`src/score/swing.js`)
 

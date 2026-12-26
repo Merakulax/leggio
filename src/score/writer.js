@@ -133,12 +133,13 @@ const LEGATO = 1;
  * @returns {Array<Array<{on:number, dur:number, pitches:number[]}>>} mindestens eine Stimme
  */
 function voicesOf(notes, q) {
-  const byOnset = new Map();
+  const byOnset = new Map(), vels = new Map();
   for (const n of notes) {
     const on = Math.max(0, q(n.onset)), dur = Math.max(1, q(n.dur));
     if (!byOnset.has(on)) byOnset.set(on, new Map());
     const at = byOnset.get(on);
     at.set(n.midi, Math.max(at.get(n.midi) || 0, dur));
+    if (n.vel) vels.set(on, n.vel);
   }
   const voices = [[]], end = (v) => (v.length ? v.at(-1).on + v.at(-1).dur : 0);
   for (const [on, at] of [...byOnset].sort((a, b) => a[0] - b[0])) {
@@ -146,7 +147,7 @@ function voicesOf(notes, q) {
     const chords = [];
     for (const [midi, dur] of [...at].sort((a, b) => b[1] - a[1])) {
       const c = chords.find((x) => x.dur - dur <= LEGATO);
-      if (c) c.pitches.push(midi); else chords.push({ on, dur, pitches: [midi] });
+      if (c) c.pitches.push(midi); else chords.push({ on, dur, vel: vels.get(on), pitches: [midi] });
     }
     for (const c of chords) c.pitches.sort((a, b) => a - b);
     // Angeschlagene Taste: Der Ton endet dort in jeder anderen Stimme
@@ -166,12 +167,13 @@ function voicesOf(notes, q) {
 
 /**
  * @param {{title?:string, timeSigs?:Array<{beat:number,num:number,den:number}>, keyFifths?:number|null,
- *          tempoBpm?:number|null, pickupBeats?:number, staves:Array<{clef:'G'|'F'|'C', notes:Array<{onset:number, dur:number, midi:number}>}>,
+ *          tempoBpm?:number|null, pickupBeats?:number, staves:Array<{clef:'G'|'F'|'C', notes:Array<{onset:number, dur:number, midi:number, vel?:number}>}>,
  *          harmonies?:Array<{beat:number, symbol:string, kind?:string, degrees?:Array<{value:number, alter:number, type:string}>}>, totalBeats?:number,
  *          software?:string, measureNumbers?:string[], composer?:string,
  *          spell?:(midi:number, beat:number) => {step:string, alter:number}|undefined,
  *          lyrics?:Array<{beat:number, text:string}>, marks?:Array<{beat:number, text:string}>, beams?:boolean}} input
  *   spell: Schreibweise eines Tons, der bei beat beginnt; ohne Angabe entscheidet die Tonart.
+ *   vel: Anschlagstärke (1 bis 127), steht als dynamics an der Note.
  *   beams: Achtel je halbem Takt mit Balken verbinden, sonst stehen sie einzeln.
  *   lyrics: Text unter dem oberen System, an dem Ton oder der Pause, die bei beat beginnt. marks: Abschnittsnamen.
  * @returns {string} MusicXML 3.1 partwise
@@ -252,7 +254,7 @@ export function neutralToMusicXML(input) {
         if (!inBar(g)) continue;
         const gEnd = g.on + g.dur;
         const s = Math.max(g.on, m.start), e = Math.min(gEnd, mEnd);
-        items.push({ s, e, pitches: g.pitches, on: g.on, tieIn: g.on < m.start, tieOut: gEnd > mEnd });
+        items.push({ s, e, vel: g.vel, pitches: g.pitches, on: g.on, tieIn: g.on < m.start, tieOut: gEnd > mEnd });
       }
       if (!items.length) {
         if (top) for (const h of harmonies) if (h.pos >= m.start && h.pos < mEnd) out.push(`      ${harmonyXml(h, h.pos - m.start)}`);
@@ -272,7 +274,12 @@ export function neutralToMusicXML(input) {
       // Alle Symbole bis upTo vor das Ereignis bei „at“ setzen; spätere bekommen einen <offset>
       const flushH = (upTo, at) => { while (pendingH.length && pendingH[0].pos <= upTo) { const h = pendingH.shift(); out.push(`      ${harmonyXml(h, Math.max(0, h.pos - at))}`); } };
       // Lücken der Nebenstimmen bleiben frei, sonst stünde das System voller Pausen
-      const emitRest = (len) => { if (v > 0) { out.push(`      <forward><duration>${len}</duration><voice>${voice}</voice><staff>${staff}</staff></forward>`); cursor += len; return; } for (const [l, type, dots] of splitLength(len)) { flushH(cursor + l - 1, cursor); out.push(`      <note><rest/><duration>${l}</duration><voice>${voice}</voice><type>${type}</type>${'<dot/>'.repeat(dots)}<staff>${staff}</staff>${sung(cursor, top)}</note>`); cursor += l; } };
+      const emitRest = (len) => {
+        // Beginnt mitten in der Pause ein Stück Text, teilt es sie
+        const cut = top ? [...lyrics.keys()].filter((at) => at > cursor && at < cursor + len).sort((a, b) => a - b)[0] - cursor : 0;
+        if (cut > 0) { restOf(cut); emitRest(len - cut); } else restOf(len);
+      };
+      const restOf = (len) => { if (v > 0) { out.push(`      <forward><duration>${len}</duration><voice>${voice}</voice><staff>${staff}</staff></forward>`); cursor += len; return; } for (const [l, type, dots] of splitLength(len)) { flushH(cursor + l - 1, cursor); out.push(`      <note><rest/><duration>${l}</duration><voice>${voice}</voice><type>${type}</type>${'<dot/>'.repeat(dots)}<staff>${staff}</staff>${sung(cursor, top)}</note>`); cursor += l; } };
       for (const [i, it] of items.entries()) {
         if (it.s > cursor) emitRest(it.s - cursor);
         flushH(it.e - 1, it.s);
@@ -282,7 +289,7 @@ export function neutralToMusicXML(input) {
           const tieStop = pi > 0 || it.tieIn;
           it.pitches.forEach((midi, ci) => {
             const p = pitchOf(midi, it.on);
-            let x = '      <note>';
+            let x = it.vel ? `      <note dynamics="${+(it.vel / 0.9).toFixed(1)}">` : '      <note>';
             if (ci > 0) x += '<chord/>';
             x += `<pitch><step>${p.step}</step>${p.alter ? `<alter>${p.alter}</alter>` : ''}<octave>${p.octave}</octave></pitch>`;
             x += `<duration>${l}</duration>`;

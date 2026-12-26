@@ -9,6 +9,7 @@ import { loadSettings } from '../annot/storage.js';
 import { keepAwake } from '../remote/awake.js';
 import { applyLabels, bestOf, buildSong, countChords, readSong } from './sheet.js';
 import { handsOf } from './piano.js';
+import { countsIn } from './grooves.js';
 import { BAR, firstWords, inKey, keepBeats, newEntry, nextLength, setBeats, steps, tappedLength, turnKey } from './song.js';
 import { clipTexts, deleteSong, findSong, loadSongs, saveSong, takePaste } from './store.js';
 
@@ -28,6 +29,7 @@ let at = 0;            // Stelle in seq
 let mode = '';         // '' | 'run' | 'tap'
 let since = 0;         // seit wann der jetzige Akkord dran ist
 let starts = 0;         // zählt Starts, damit ein alter nicht weiterläuft
+let ticks = 0;         // gezählte Schläge des jetzigen Akkords
 let sound = localStorage.getItem('leggio.songs.quiet') !== '1', sounding = []; // Begleitung ist an, bis man sie abschaltet
 let claude = false, asking = false;
 let chordEls = new Map(), lineEls = new Map(), gripEls = new Map();
@@ -205,7 +207,7 @@ function chordButton(line, chord) {
   const b = button('c', view.name(chord.name), () => {
     at = Math.max(0, seq.findIndex((s, i) => s.chord === chord && (mode ? i >= at : true)));
     if (seq[at]?.chord !== chord) at = seq.findIndex((s) => s.chord === chord);
-    since = performance.now(); mark(); wake().then(strike);
+    since = performance.now(); ticks = 0; mark(); wake().then(strike);
   });
   if (chord.beats && chord.beats !== BAR) b.append(el('small', null, String(chord.beats)));
   chordEls.set(chord, b);
@@ -282,6 +284,7 @@ function side() {
   $('valBpm').textContent = E.bpm;
   $('btnSpelling').setAttribute('aria-pressed', E.german);
   $('btnSound').setAttribute('aria-pressed', sound);
+  $('btnCount').setAttribute('aria-pressed', countsIn(E));
   const { capo } = E.song, there = E.semitones === capo;
   $('btnCapo').hidden = !capo;
   if (capo) {
@@ -363,7 +366,7 @@ async function start(how) {
   const mine = ++starts;
   await wake();
   if (mode !== how || mine !== starts) return; // inzwischen angehalten
-  since = performance.now();
+  since = performance.now(); ticks = 0;
   strike();
   if (how === 'run') requestAnimationFrame(tick);
 }
@@ -375,7 +378,13 @@ function tick(t) {
     if (at + 1 >= seq.length) { halt(); return; }
     // War das Fenster verdeckt, steht die Uhr des Browsers: von hier weiter, statt alles nachzuholen
     since = t - since > long + 1000 ? t : since + long;
-    at++; strike(); mark();
+    at++; ticks = 0; strike(); mark();
+  }
+  // Die Eins ist betont, gezählt ab dem Anfang des Lieds
+  const beat = Math.min(seq[at].beats - 1, Math.floor((t - since) / (60000 / E.bpm)));
+  if (beat >= ticks) {
+    ticks = beat + 1;
+    if (sound && countsIn(E)) synth.click((seq.slice(0, at).reduce((n, s) => n + s.beats, 0) + beat) % BAR === 0);
   }
   requestAnimationFrame(tick);
 }
@@ -405,6 +414,7 @@ $('btnCapo').onclick = () => { E.semitones = E.semitones === E.song.capo ? 0 : E
 const pace = (by) => { E.bpm = Math.max(30, Math.min(240, E.bpm + by)); E.bpmSet = true; keep(); side(); };
 $('btnSlower').onclick = () => pace(-4);
 $('btnFaster').onclick = () => pace(4);
+$('btnCount').onclick = () => { E.count = !countsIn(E); keep(); side(); };
 $('btnSpelling').onclick = () => { E.german = !E.german; keep(); draw(); };
 const stretch = (by) => { const s = seq[at]; if (!s) return; setBeats(E.song, s.line, s.chord, nextLength(s.beats, by)); keep(); draw(); };
 $('btnShorter').onclick = () => stretch(-1);
@@ -422,7 +432,7 @@ addEventListener('keydown', (e) => {
   else if ((e.key === 'ArrowRight' || e.key === 'ArrowLeft') && seq.length) {
     e.preventDefault();
     at = Math.max(0, Math.min(seq.length - 1, at + (e.key === 'ArrowRight' ? 1 : -1)));
-    since = performance.now(); strike(); mark();
+    since = performance.now(); ticks = 0; strike(); mark();
   }
 });
 

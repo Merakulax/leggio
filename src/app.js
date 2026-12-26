@@ -24,6 +24,10 @@ import { createFollowPanel, MODE_TEXT } from './view/followpanel.js';
 import { createPult } from './ui/pult.js';
 import { createWhere } from './ui/wo.js';
 import { createChords } from './ui/chords.js';
+import { countsIn, patternOf } from './chords/grooves.js';
+import { backingOf } from './score/backing.js';
+import { printedChords } from './score/harmony.js';
+import { extractNotes } from './omr/notes.js';
 import { askStore, createShelf } from './ui/regal.js';
 import { createHost } from './remote/host.js';
 import { createTablet, isTablet } from './remote/tablet.js';
@@ -449,15 +453,21 @@ const firstBar = () => S.view?.pageMap?.()[S.view.page - 1]?.firstMeasureIndex |
 function updateSongUi() {
   body.classList.toggle('has-song', !!S.song);
   if (!S.song) return;
-  const { key, keyText } = inKey(S.song.song, S.song), pattern = S.song.pattern || 'beats';
+  const { key, keyText } = inKey(S.song.song, S.song), pattern = patternOf(S.song);
   $('#songKey').textContent = key.minor ? tr`${keyText}-Moll` : tr`${keyText}-Dur`;
   $('#songText').textContent = $('#songKey').textContent;
   $$('[data-pattern]').forEach((b) => press(b, b.dataset.pattern === pattern));
+  $('#chkCount').checked = countsIn(S.song);
 }
 const changeSong = (change) => openSong(S.song.id, change);
 $('#btnKeyDown').onclick = () => changeSong({ semitones: turnKey(S.song.semitones, -1) });
 $('#btnKeyUp').onclick = () => changeSong({ semitones: turnKey(S.song.semitones, 1) });
 $$('[data-pattern]').forEach((b) => { b.onclick = () => changeSong({ pattern: b.dataset.pattern }); });
+$('#chkCount').onchange = (e) => {
+  S.song.count = e.target.checked; e.target.blur();
+  try { saveSong({ ...findSong(S.song.id) || S.song, count: S.song.count }); } catch (err) { toast(said(err), { error: true }); }
+  S.input?.sim?.setCount(S.song.count);
+};
 $('#btnSongText').onclick = () => { flushSave(); location.href = `akkorde.html?lied=${encodeURIComponent(S.song.id)}`; };
 $('#btnHearSong').onclick = () => { const on = S.input?.aloud; stopListening(); if (!on) startListening('sim', true); };
 
@@ -1422,6 +1432,19 @@ function toggleListening() {
   if (S.listening) stopListening(); else startListening();
 }
 
+/** Begleitung aus den Akkordnamen der Noten, oder null: abgeschaltet, keine Namen, schon ausgeschrieben. */
+let namedChords = {}; // { xmlText, list } der zuletzt gelesenen Fassung
+function simBacking() {
+  if (settings.simChords === 'off' || !S.score || !S.xmlText) return null;
+  try {
+    if (namedChords.xmlText !== S.xmlText) {
+      namedChords = { xmlText: S.xmlText, list: null };
+      namedChords.list = printedChords(extractNotes(S.xmlText));
+    }
+    return backingOf(S.score, namedChords.list, settings.simChords);
+  } catch (e) { console.warn('Begleitung:', e); return null; }
+}
+
 /** Laufenden Simulator ab `from` spielen lassen, im Übebereich nur bis zu dessen Ende. */
 let simTimer = 0; // Pause am Ende, bevor die Stelle von vorn beginnt oder das Zuhören endet
 function playSim(from, sim = S.input?.sim) {
@@ -1431,6 +1454,7 @@ function playSim(from, sim = S.input?.sim) {
   sim.stop();
   sim.opts.startPerfIndex = from;
   sim.opts.endPerfIndex = end < 0 ? undefined : end;
+  sim.opts.backing = simBacking(); // jedes Mal neu: Der Ablauf kann sich geändert haben
   sim.start();
 }
 
@@ -1444,16 +1468,20 @@ async function createInput(kind, aloud = false) {
     const startPerfIndex = S.state?.perfIndex ?? S.follower?.state?.perfIndex ?? 0;
     // Klang: muss in der Klick-Geste gestartet werden, sonst bleibt Chrome stumm
     // Klang immer verbinden; ob er erklingt, entscheidet der Ton-Knopf (ohne Neustart des Simulators)
-    let unsubSound = null;
+    let unsubSound = null, onBacking = null;
     if (synthMod) {
       try {
         if (settings.simSound || aloud) await synthMod.resumeSynth();
         synthMod.setVolume(settings.simVolume);
         if (settings.audioOutputId) await synthMod.setOutput(settings.audioOutputId).catch(() => {});
-        unsubSound = bus.subscribe((ev) => {
-          if (ev.type === 'on') { if (settings.simSound || aloud) synthMod.noteOn(ev.pitch, ev.velocity); }
+        const sound = (ev, share = 1) => {
+          if (ev.type === 'on') { if (settings.simSound || aloud) synthMod.noteOn(ev.pitch, Math.max(1, ev.velocity * share)); }
           else if (ev.type === 'off') synthMod.noteOff(ev.pitch);
-        });
+          else if (ev.type === 'click' && (settings.simSound || aloud)) synthMod.click(ev.strong);
+        };
+        unsubSound = bus.subscribe((ev) => sound(ev));
+        // Die Begleitung ist nur zu hören: Follower und Anzeige bekommen sie nicht
+        onBacking = (ev) => sound(ev, settings.simChordVolume);
       } catch (e) { toast(tr`Kein Ton: ${said(e)}`, { error: true }); }
     }
     const sim = new Sim(S.score, bus, {
@@ -1463,6 +1491,9 @@ async function createInput(kind, aloud = false) {
       swing: S.doc?.swing,
       flat: !settings.simDynamics,
       lively: settings.simLively,
+      onBacking,
+      count: !!S.song && countsIn(S.song),
+      ownVelocity: !!S.song,
       tempoDrift: 0.01,
       seed: (Date.now() & 0xffff) + 1,
       onEnd: () => {
@@ -2351,6 +2382,9 @@ $('#chkSimDynamics').checked = settings.simDynamics;
 $('#chkSimDynamics').onchange = (e) => { settings.simDynamics = e.target.checked; persistSettings(); e.target.blur(); S.input?.sim?.setStyle({ flat: !settings.simDynamics }); };
 $('#chkSimLively').checked = settings.simLively;
 $('#chkSimLively').onchange = (e) => { settings.simLively = e.target.checked; persistSettings(); e.target.blur(); S.input?.sim?.setStyle({ lively: settings.simLively }); };
+$('#selSimChords').value = settings.simChords;
+$('#selSimChords').onchange = (e) => { settings.simChords = e.target.value; persistSettings(); e.target.blur(); S.input?.sim?.setBacking(simBacking()); };
+bindRange('#rngSimChordVol', '#valSimChordVol', 'simChordVolume', (v) => `${Math.round(v * 100)} %`);
 synthMod?.setSound(settings.sound);
 $('#selSound').value = settings.sound;
 $('#selSound').onchange = (e) => { settings.sound = e.target.value; persistSettings(); e.target.blur(); synthMod?.setSound(settings.sound); };

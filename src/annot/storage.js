@@ -42,6 +42,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
   simVolume: 0.6,
   simDynamics: true,       // Simulator spielt laut und leise, Akzente, Staccato und Pedal
   simLively: true,         // … und hebt die Oberstimme etwas hervor, nicht ganz maschinengenau
+  simChords: 'held',       // … und zu Leadsheets eine Begleitung: 'off' | 'held' | 'beats' | 'broken', siehe score/backing.js
+  simChordVolume: 0.6,     // wie laut, gemessen an der Melodie
   sound: 'grand',          // Klang beim Abspielen: 'grand' | 'epiano' | 'plain', siehe input/synth.js
   audioOutputId: '',       // Lautsprecher/Kopfhörer für den Simulator ('' = Standard)
   xmlZoom: 1,
