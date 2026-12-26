@@ -81,6 +81,10 @@ Die Leiste mit allen Tasten, neu seit Dezember 2026. Bitte einmal ohne Anleitung
 Regal, am besten mit Kopien von Noten:
 - Eine PDF auf die Startseite ziehen. Beim ersten Mal erklärt ein Fenster, wohin die Kopie kommt. Ist das verständlich?
   „Nur ansehen“ legt nichts ab. Danach mehrere Dateien auf einmal ziehen, auch eine PDF mit gleichnamiger MusicXML.
+- Leggio neben ein anderes Fenster legen und dort eine MusicXML in den Noten-Ordner speichern: Sie soll nach ein paar
+  Sekunden mit der Meldung „Neu im Regal“ erscheinen.
+- ChatGPT einen Song als MusicXML abschreiben lassen, den Text kopieren und im Regal Strg+V drücken. Sind Takte rot
+  markiert: Stimmt dort wirklich etwas nicht?
 - Drei Punkte am Stück: umbenennen, in eine neue Mappe legen, „Im Ordner zeigen“. Der Explorer soll die Datei
   markieren (auf echtem Windows noch ungetestet), Fingersätze und Noten sollen am Stück bleiben.
 - Löschen: Kommt immer erst die Rückfrage? Danach im Papierkorb „Zurück ins Regal“.

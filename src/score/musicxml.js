@@ -18,7 +18,7 @@ import { readTempoWord } from './tempomap.js';
 
 const NAMED_ENTITIES = { lt: '<', gt: '>', amp: '&', quot: '"', apos: "'" };
 
-function decodeEntities(s) {
+export function decodeEntities(s) {
   if (s.indexOf('&') < 0) return s;
   return s.replace(/&(#x[0-9a-fA-F]+|#[0-9]+|[A-Za-z][A-Za-z0-9]*);/g, (m, body) => {
     if (body[0] === '#') {
