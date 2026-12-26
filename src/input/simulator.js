@@ -123,7 +123,6 @@ export class ScoreSimulator {
     const vel0 = o.velocity ?? 80;
     const touch = o.flat ? null : dynamicsOf(sc);
     const lively = o.lively ? expressionOf(sc) : null, hand = makeRng((o.seed ?? 1) + 7919); // eigene Zufallsfolge: Spielfehler bleiben dieselben
-    const spread = touch || lively ? 4 : 8;
     /** Anschlagstärke von Ton i: Zeichen der Noten, dazu die kleinen Zugaben */
     const strength = (ev, i) => o.ownVelocity && !o.flat && ev.vels?.[i] ? ev.vels[i] : vel0 + (touch ? touch.velocity(ev, i) - NEUTRAL : 0) + (lively ? lively(ev, i) : 0);
     const out = [];
@@ -215,7 +214,8 @@ export class ScoreSimulator {
         if (lively) time += clamp(hand.normal() * FINGER_MS, -1.5 * FINGER_MS, 1.5 * FINGER_MS) * Math.min(1, room / 100);
         if (o.timingJitterMs) time += rnd.normal() * o.timingJitterMs;
         if (audio) time += (o.latencyMs || 0) + rnd.normal() * 12;
-        const velocity = clamp(Math.round(strength(ev, ev.pitches.indexOf(p0)) + rnd.normal() * spread), 1, 127);
+        const velocity = clamp(Math.round(strength(ev, ev.pitches.indexOf(p0))), 1, 127);
+        rnd.normal(); // die Zufallsfolge bleibt, wie sie war: gleiche Fehler bei gleichem Startwert
         const confidence = audio ? Math.round((0.35 + 0.55 * rnd()) * 100) / 100 : 1;
         const e = { type: 'on', pitch: p, velocity, time, source, confidence, perfIndex: i };
         if (tag) e.sim = tag;

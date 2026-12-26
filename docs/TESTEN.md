@@ -39,7 +39,8 @@ läuft mit und blättert kurz vor Seitenende. Darauf achten:
   Simulator und wirken ohne Neustart. Knackt oder stottert es?
 - **Tempo:** auf das Tempo im Pult tippen und ändern. Folgt die Markierung, blättert sie trotzdem rechtzeitig?
 - **Laut und leise:** ein Stück mit p, f und Gabeln abspielen. Ist der Unterschied zu groß, zu klein? Klingt Staccato zu kurz, das Pedal
-  verwaschen? Abschalten: „Zuhören einstellen“ → „Laut und leise“.
+  verwaschen? Stimmt das Zeichen im Pult mit den Noten überein? Schon eingelesene Stücke dafür einmal neu bis „Übernehmen“ durchgehen.
+  Abschalten: „Zuhören einstellen“ → „Laut und leise“.
 - **Gebrochene Akkorde:** Stück mit Wellenlinien neu bis „Übernehmen“ durchgehen und abspielen. Zu schnell, zu langsam, fehlt eine?
 - **Sprünge:** Stück mit D.S. al Coda einlesen. Stimmt in Schritt 4 die Reihenfolge? Ab dem Takt vor dem Sprung abspielen: springt die Markierung und blättert Leggio?
 - **Gedruckte Akkorde:** Leadsheet-PDF einlesen. Steht jeder Akkord auf der richtigen Zählzeit? Im Takt-Editor (**E**) einen ändern, einen

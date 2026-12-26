@@ -76,6 +76,13 @@ function curveOf(marks, barAt) {
   return out;
 }
 
+/** Was vom letzten Zeichen bis hier gilt: der Name, dazu die Richtung, solange eine Gabel oder ein „cresc.“ läuft. */
+function signOf({ curve, named }, w) {
+  const sign = named.findLast((m) => m.w <= w + EPS), run = curve.findLast((x) => x.w <= w + EPS);
+  const way = run && run.end > w + EPS ? Math.sign(run.b - run.a) : 0;
+  return sign || way ? { name: sign?.name || '', since: sign?.measureIndex ?? null, way } : null;
+}
+
 function valueAt(curve, w) {
   const s = curve.findLast((x) => x.w <= w + EPS);
   if (!s) return NEUTRAL;
@@ -84,7 +91,8 @@ function valueAt(curve, w) {
 
 /**
  * @param {object} score
- * @returns {null | {velocity:(ev:object, i:number)=>number, share:(ev:object, i:number)=>number, held:(ev:object, i:number, beats:number)=>number}}
+ * @returns {null | {velocity:(ev:object, i:number)=>number, signs:(ev:object)=>Array<{name:string, since:number|null, way:-1|0|1}>, accents:(ev:object)=>string[], share:(ev:object, i:number)=>number, held:(ev:object, i:number, beats:number)=>number}}
+ *   signs: Zeichen, die beim Anschlag gelten, von oben nach unten, gleiche nur einmal; accents: was nur ihn trifft („sf“, „>“, „^“).
  *   je Ton `ev.pitches[i]`: Anschlagstärke; klingender Anteil der notierten Länge; Länge in Vierteln samt Pedal.
  *   null, wenn in den Noten nichts davon steht
  */
@@ -102,7 +110,7 @@ export function dynamicsOf(score) {
     const [part, staff] = line.split('/').map(Number);
     const own = loud.filter((m) => m.part === part);
     const mine = own.filter((m) => !m.staff || m.staff === staff || !own.some((x) => x.staff === staff && Math.abs(x.w - m.w) < 0.5 && !x.way === !m.way));
-    const c = { curve: curveOf(mine, barAt), hits: mine.filter((m) => m.accent) };
+    const c = { curve: curveOf(mine, barAt), hits: mine.filter((m) => m.accent), named: mine.filter((m) => m.level && m.name) };
     curves.set(line, c);
     return c;
   };
@@ -114,6 +122,15 @@ export function dynamicsOf(score) {
       const hit = Math.max(ev.touch?.[i]?.accent || 0, ...hits.filter((h) => Math.abs(h.w - ev.writtenBeat) < 0.02).map((h) => h.accent));
       return clamp(valueAt(curve, ev.writtenBeat) + hit);
     },
+    signs(ev) {
+      const lines = [...new Set(ev.lines || ['0/1'])].sort(), out = lines.map((l) => signOf(forLine(l), ev.writtenBeat)).filter(Boolean);
+      return out.filter((s, i) => out.findIndex((x) => x.name === s.name && x.way === s.way) === i);
+    },
+    accents(ev) {
+      const hits = [...new Set(ev.lines || ['0/1'])].flatMap((l) => forLine(l).hits).filter((h) => Math.abs(h.w - ev.writtenBeat) < 0.02).map((h) => h.name);
+      const own = (ev.touch || []).map((t) => (t?.accent >= ACCENT.marcato ? '^' : t?.accent ? '>' : ''));
+      return [...new Set([...hits, ...own])].filter(Boolean);
+    },
     share: (ev, i) => ev.touch?.[i]?.share ?? 1,
     held(ev, i, beats) {
       const part = Number((ev.lines?.[i] || '0/1').split('/')[0]), end = ev.writtenBeat + beats;
@@ -121,4 +138,14 @@ export function dynamicsOf(score) {
       return p ? p.until - ev.writtenBeat : beats;
     },
   };
+}
+
+/**
+ * Gedruckte Lautstärkezeichen in der Reihenfolge der Noten, für die Übersicht in den Einstellungen.
+ * @returns {{signs:Array<{measureIndex:number, name:string}>, accents:number}}  name: „mf“, „cresc.“, „dim.“; accents = betonte Anschläge
+ */
+export function loudnessOf(score) {
+  const marks = (score?.dynamicMarks || []).filter((m) => m.name || m.way).map((m) => ({ measureIndex: m.measureIndex, beat: m.beat, name: m.name || (m.way > 0 ? 'cresc.' : 'dim.') }));
+  const signs = marks.sort((a, b) => a.measureIndex - b.measureIndex || a.beat - b.beat).filter((m, i, all) => all.findIndex((x) => x.measureIndex === m.measureIndex && x.name === m.name) === i);
+  return { signs: signs.map(({ measureIndex, name }) => ({ measureIndex, name })), accents: (score?.events || []).filter((e) => e.touch?.some((t) => t?.accent)).length };
 }

@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ScoreSimulator } from '../src/input/simulator.js';
-import { dynamicsOf, readDynamic, readDynamicWord } from '../src/score/dynamics.js';
+import { dynamicsOf, loudnessOf, readDynamic, readDynamicWord } from '../src/score/dynamics.js';
 import { parseMusicXML } from '../src/score/musicxml.js';
 
 const note = (step = 'C', { dur = 1, octave = 4, staff = 1, chord = false, art = '', extra = '' } = {}) => `<note>${chord ? '<chord/>' : ''}<pitch><step>${step}</step><octave>${octave}</octave></pitch><duration>${dur}</duration><voice>${staff}</voice><staff>${staff}</staff>${art || extra ? `<notations>${art && `<articulations>${art}</articulations>`}${extra}</notations>` : ''}</note>`;
@@ -20,6 +20,19 @@ test('Ein Zeichen gilt bis zum nächsten; ohne Zeichen bleibt alles, wie es war'
   const plain = piece(four());
   assert.equal(dynamicsOf(plain), null);
   assert.deepEqual(play(plain), play(plain, { flat: true }));
+  // Nichts schwankt von selbst: gleiche Stärke, wo kein Zeichen wechselt
+  assert.deepEqual([...new Set(play(plain).filter((e) => e.type === 'on').map((e) => e.velocity))], [80]);
+});
+
+test('Anzeige: welches Zeichen gilt, seit wann, wohin es geht und was nur einen Anschlag trifft', () => {
+  const sc = piece(four(), dyn('p') + note() + wedge('crescendo') + note() + note() + wedge('stop') + note('E', { art: '<accent/>' }), dyn('f') + four(), dyn('sf') + note());
+  const d = dynamicsOf(sc), at = (i) => d.signs(sc.events[i]);
+  assert.deepEqual(at(0), []);
+  assert.deepEqual([4, 5, 8].map((i) => at(i)[0]), [{ name: 'p', since: 1, way: 0 }, { name: 'p', since: 1, way: 1 }, { name: 'f', since: 2, way: 0 }]);
+  assert.deepEqual([4, 7, 12].map((i) => d.accents(sc.events[i])), [[], ['>'], ['sf']]);
+  assert.deepEqual(loudnessOf(sc), { signs: [{ measureIndex: 1, name: 'p' }, { measureIndex: 1, name: 'cresc.' }, { measureIndex: 2, name: 'f' }, { measureIndex: 3, name: 'sf' }], accents: 1 });
+  const apart = piece(dyn('p', 2) + dyn('f', 1) + four({ octave: 5 }) + back + four({ staff: 2, octave: 3 }));
+  assert.deepEqual(dynamicsOf(apart).signs(apart.events[0]).map((s) => s.name), ['f', 'p']); // obere Zeile zuerst
 });
 
 test('Gabel und „cresc.“ führen zum nächsten Zeichen, ohne Zeichen eine Stufe weiter', () => {

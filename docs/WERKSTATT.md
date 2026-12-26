@@ -273,6 +273,9 @@ liest sie beim Öffnen (`src/omr/pdfglyphs.js`) und gleicht jede Note damit ab (
   Druckhöhe eingetragen sind, und Töne, bei denen ein Haltebogen über den Taktstrich entscheidet.
 - **Wellenlinien** vor gebrochenen Akkorden (`src/omr/arpsigns.js`) kommen beim Schritt „Übernehmen“ dazu. Von 140 in
   drei Sibelius-PDFs trug Audiveris 84 ein, danach stehen alle 140 an ihrem Akkord. Enthält die PDF keine bekannten Wellenzeichen, bleibt, was Audiveris erkannt hat.
+- **Lautstärkezeichen, Gabeln, Akzente und Staccato** (`src/omr/loudsigns.js`) richten sich beim Schritt „Übernehmen“ nach der PDF:
+  Was nicht gedruckt ist, fällt weg, was fehlt, kommt dazu. Audiveris erfindet mitunter ein p und übersieht Akzente. Das gilt nur für
+  Seiten, deren Noten aus einer bekannten Notenschrift stammen. Akzente über Rhythmusstrichen gehören zur Begleitung und zählen nicht.
 - **Akkordsymbole** (`src/omr/chordsigns.js`) kommen gleich nach dem Einlesen dazu, denn weder Audiveris noch homr liefert sie:
   je Name ein `<harmony>` auf der Zählzeit, über der er steht, notfalls ohne Note darunter. Takte mit von Hand geänderten
   Akkorden bleiben. Gelesen werden die Akkordschriften von Sibelius und gewöhnlicher Text, wenn fast nur Akkorde darin stehen.
@@ -542,6 +545,7 @@ mit. Wer sie weitergeben will, fragt AICoevolution vorher nach einer Lizenz (z. 
 | `src/omr/printhead.js` | Taktart, Tonart und Schlüssel am Zeilenanfang aus der PDF |
 | `src/omr/temposigns.js` | Tempowörter, Metronomangaben und Fermaten aus der PDF in die MusicXML schreiben |
 | `src/omr/arpsigns.js` | Wellenlinien vor gebrochenen Akkorden aus der PDF in die MusicXML schreiben |
+| `src/omr/loudsigns.js` | Lautstärkezeichen, Gabeln, Akzente und Staccato der MusicXML nach der PDF richten |
 | `src/omr/chordsigns.js` | Akkordsymbole aus der PDF in die MusicXML schreiben, Akkorde eines Takts ändern |
 | `src/omr/printbars.js` | Notenlinien, Zeilenende und Taktstriche nach den Linien der PDF richten |
 | `src/omr/correct.js` | Korrekturvorschlag: anwenden, Unterschied in Worten, lokale Prüfungen |

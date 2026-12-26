@@ -168,7 +168,11 @@ die Erwartung nichts Messbares; in einem härteren Test blätterte er für Spiel
 
 ### Laut und leise (`src/score/dynamics.js`)
 
-`dynamicsOf(score)` gibt `null` (nichts notiert) oder `{ velocity, share, held }` je Ton: Anschlagstärke, klingender Anteil, Länge samt Pedal.
+`dynamicsOf(score)` gibt `null` (nichts notiert) oder je Ton `velocity`, `share`, `held`: Anschlagstärke, klingender Anteil, Länge samt Pedal.
+Ohne Zeichen hat jeder Ton dieselbe Stärke, der Simulator streut sie nicht.
+
+Was gilt, ist zu sehen: `signs(ev)` und `accents(ev)` liefern die Anzeige im Pult (`#loudNow`, auch bei ausgeblendetem Pult),
+`loudnessOf(score)` die Liste in den Einstellungen. Beide lesen dieselben Zeichen wie der Klang.
 
 | Zeichen | Regel (Richtwerte) |
 |---|---|
@@ -181,6 +185,8 @@ die Erwartung nichts Messbares; in einem härteren Test blätterte er für Spiel
 Anschlagzeiten ändern sich nicht, der Follower merkt also nichts davon. `flat: true` schaltet alles ab.
 
 ### Lebendig spielen (`src/score/expression.js`)
+
+Ab Werk aus (`simVoicing`), denn es ändert die Lautstärke auch dort, wo in den Noten nichts steht.
 
 `expressionOf(score)(ev, i)` ist eine kleine Zugabe zur Anschlagstärke aus `dynamics.js`, höchstens +10 und -4. Dazu streut der Simulator
 die Töne um wenige Millisekunden (`FINGER_MS`), aus einer eigenen Zufallsfolge, damit Spielfehler gleich bleiben.

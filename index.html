@@ -70,6 +70,9 @@
         <div class="detail" id="stateMore" hidden><span id="statConf"></span> sicher, gespielt <span id="statTempo"></span></div>
         <div class="learn" id="learnBadge" hidden>Seitenanfänge werden gelernt</div>
       </div>
+      <div class="p-loud score-only" id="loudNow" title="Lautstärke nach den Zeichen in den Noten" hidden>
+        <b id="loudName"></b><svg id="loudWay" viewBox="0 0 26 10" aria-hidden="true"><path d="M25 1 1 5l24 4"/></svg><b id="loudHit"></b><span id="loudText"></span>
+      </div>
       <button class="key quiet icon chip" id="awakeChip" hidden aria-label="Bildschirm"><svg class="i" aria-hidden="true"><use href="#i-screen"/></svg><span class="chip-dot"></span></button>
     </div>
 
@@ -354,14 +357,15 @@
         <label class="key switch"><span>Hörbar abspielen</span><input type="checkbox" id="chkSimSound"></label>
         <label class="key switch"><span>Laut und leise</span><input type="checkbox" id="chkSimDynamics"></label>
         <p class="say">Spielt p, f, Crescendo, Akzente, Staccato und Pedal, wie sie in den Noten stehen.</p>
+        <p class="say score-only" id="loudList"></p>
         <label class="key switch"><span>Lebendig spielen</span><input type="checkbox" id="chkSimLively"></label>
-        <p class="say">Hebt die Oberstimme etwas hervor und schlägt nicht maschinengenau an. Zeichen in den Noten gehen vor.</p>
+        <p class="say">Hebt die Oberstimme hervor und schlägt nicht maschinengenau an, auch wo keine Zeichen stehen.</p>
         <label class="field"><span>Akkorde mitspielen</span><select id="selSimChords"><option value="off">Aus</option><option value="held">Griff liegt</option><option value="beats">Auf jede Zählzeit</option><option value="broken">Gebrochen</option></select></label>
         <label class="slide"><span>Lautstärke der Akkorde</span><input type="range" id="rngSimChordVol" min="0.2" max="1" step="0.05"><output id="valSimChordVol"></output></label>
         <p class="say">Stehen über der Melodie nur Akkordnamen, spielt Leggio dazu Bass und Griff. Ausgeschriebene Begleitung bleibt, wie sie ist.</p>
         <label class="field"><span>Klang</span><select id="selSound"><option value="grand">Konzertflügel</option><option value="epiano">E-Piano</option><option value="plain">Einfach</option></select></label>
         <label class="slide"><span>Lautstärke</span><input type="range" id="rngSimVol" min="0" max="1" step="0.05"><output id="valSimVol"></output></label>
-        <label class="slide"><span>Spielfehler</span><input type="range" id="rngSimErr" min="0" max="0.3" step="0.01"><output id="valSimErr"></output></label>
+        <label class="slide"><span>Spielfehler</span><input type="range" id="rngSimErr" min="0" max="1" step="0.01"><output id="valSimErr"></output></label>
         <label class="field"><span>Ausgabe</span><select id="selOutput" title="Lautsprecher oder Kopfhörer für den Simulator"><option value="">Standard (Windows)</option></select></label>
         <p class="say" id="outputHint"></p>
       </div>

@@ -187,6 +187,12 @@ body:not(.tablet) .title { order: 1; flex: 1 0 100%; }
 .p-state .detail { padding-left: 17px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .p-state .learn { color: var(--light); }
 #statTempo { font-family: var(--signs), var(--font); }
+.p-loud { grid-column: 1 / -1; display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; font-size: 14px; color: var(--muted); white-space: nowrap; }
+.p-loud[hidden] { display: none; }
+.p-loud b { font: italic 700 21px/1 var(--serif); letter-spacing: -0.02em; color: var(--text); }
+.p-loud b:empty, .p-loud[data-way="0"] svg { display: none; }
+.p-loud svg { flex: none; width: 26px; height: 10px; fill: none; stroke: var(--text); stroke-width: 1.4; }
+.p-loud[data-way="-1"] svg { transform: scaleX(-1); }
 .lamp { flex: none; width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid var(--muted); }
 body:is([data-follow="follow"], [data-follow="unsure"]) .lamp { border-color: var(--light); }
 body[data-follow="follow"] .lamp { background: var(--light); }
@@ -323,7 +329,8 @@ body.listening .meter { display: block; }
   .now .lamp { display: block; }
   body:is([data-follow="wait"], [data-follow="unsure"], [data-follow="lost"], [data-follow="offline"]) #nowState { display: block; }
   body:is([data-follow="wait"], [data-follow="unsure"], [data-follow="lost"], [data-follow="offline"]) #nowLabel { display: none; }
-  .p-state, .p-gap { display: none; }
+  .p-state, .p-gap, #loudText { display: none; }
+  .p-loud { height: 62px; min-width: 62px; justify-content: center; }
   .p-acts { grid-area: acts; flex-direction: row; }
   .act { width: auto; padding: 4px 14px; }
   .p-main { grid-area: main; min-width: 134px; margin-left: 6px; }
@@ -399,6 +406,7 @@ body.chrome-hidden #btnMeasure { visibility: visible; pointer-events: none; }
 body.chrome-hidden #btnMeasure b { color: var(--text); }
 body.chrome-hidden #btnMeasure .lamp, body.chrome-hidden #nowRest { display: block; }
 body.chrome-hidden :is(#nowLabel, #nowState) { display: none !important; }
+body.chrome-hidden .p-loud { visibility: visible; pointer-events: none; }
 body.chrome-hidden .ask-jump { visibility: visible; }
 body.chrome-hidden { cursor: none; }
 @media (max-aspect-ratio: 1/1) { body.chrome-hidden .rest { top: auto; width: 100%; height: var(--pult-h); } }

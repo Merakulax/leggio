@@ -330,8 +330,8 @@ export function parseMusicXML(text, opts = {}) {
         const close = (key) => { const m = open.get(key); if (m) m.until = at; open.delete(key); return m; };
         for (const type of el.name === 'direction' ? childrenOf(el, 'direction-type') : [el]) {
           for (const d of childrenOf(type, 'dynamics')) for (const x of d.children) {
-            const read = readDynamic(x.name === 'other-dynamics' ? x.text : x.name, percent);
-            if (read) add(read);
+            const name = (x.name === 'other-dynamics' ? x.text : x.name).trim(), read = readDynamic(name, percent);
+            if (read) add({ ...read, name });
           }
           for (const w of childrenOf(type, 'wedge')) {
             const key = `wedge/${pi}/${w.attrs.number || 1}`;

@@ -17,6 +17,7 @@ import {
   BEAT_UNITS, quarterBpm, convertTempo, unitKey, unitGlyph, unitName, unitQuarters, defaultTempo, roundBpm,
 } from './score/tempo.js';
 import { SWING_RATIO, canSwingEighths, printedSwing, swingInUse } from './score/swing.js';
+import { dynamicsOf, loudnessOf } from './score/dynamics.js';
 import { tempoWarp } from './score/tempomap.js';
 import { applyPlayOrder, hasRepeats, passesOf, nearestPass, placeAt } from './score/passes.js';
 import { normalizeTempo } from './annot/storage.js';
@@ -1291,6 +1292,32 @@ function showNumber() {
 }
 let passShown = -1;
 
+let loud = null; // { score, dynamics, signs, accents }: Lautstärkezeichen des offenen Stücks
+function loudness() {
+  if (loud?.score !== S.score) loud = { score: S.score, dynamics: S.score && dynamicsOf(S.score), ...loudnessOf(S.score) };
+  return loud;
+}
+/** Welches Zeichen gilt an dieser Stelle? Nur für Stücke, in denen welche stehen. */
+function showLoudness() {
+  const { dynamics, signs, accents } = loudness(), box = $('#loudNow'), shown = signs.length + accents > 0;
+  if (box.hidden === shown) box.hidden = !shown;
+  if (!shown) return;
+  const pe = S.score.performance[S.state?.perfIndex ?? 0], ev = pe && eventById(pe.eventId), now = ev ? dynamics.signs(ev) : [], way = now.find((s) => s.way)?.way || 0, since = now.find((s) => s.name)?.since;
+  setText($('#loudName'), [...new Set(now.map((s) => s.name).filter(Boolean))].join(' / '));
+  box.dataset.way = way;
+  setText($('#loudHit'), ev ? dynamics.accents(ev).join(' ') : '');
+  setText($('#loudText'), way ? (way > 0 ? tr('wird lauter') : tr('wird leiser')) : since == null ? tr('gleich laut') : tr`seit Takt ${measureLabel(since)}`);
+}
+/** Alle Zeichen des Stücks in den Einstellungen, damit nachzulesen ist, wonach der Simulator spielt. */
+const MOST_SIGNS = 12;
+function listLoudness() {
+  const { signs, accents } = loudness(), rest = signs.length - MOST_SIGNS;
+  const parts = signs.slice(0, MOST_SIGNS).map((s) => tr`${s.name} Takt ${measureLabel(s.measureIndex)}`);
+  if (rest > 0) parts.push(tr`${rest} weitere`);
+  if (accents) parts.push(accents === 1 ? tr('1 Akzent') : tr`${accents} Akzente`);
+  setText($('#loudList'), parts.length ? tr`In diesem Stück: ${parts.join(', ')}.` : tr('Dieses Stück hat keine Lautstärkezeichen, es klingt durchgehend gleich laut.'));
+}
+
 function updateStatus() {
   const st = S.state;
   const fs = followState(st);
@@ -1298,6 +1325,7 @@ function updateStatus() {
   setText($('#stateText'), tr(STATE_TEXT[fs]));
   setText($('#nowState'), tr(STATE_TEXT[fs]));
   showNumber();
+  if (S.score) { showLoudness(); listLoudness(); }
   if (S.score && st && st.perfIndex !== passShown) {
     passShown = st.perfIndex;
     const passes = passesOf(S.score, st.measureIndex);
@@ -1490,7 +1518,7 @@ async function createInput(kind, aloud = false) {
       steady: !!S.doc?.steadyTempo,
       swing: S.doc?.swing,
       flat: !settings.simDynamics,
-      lively: settings.simLively,
+      lively: settings.simVoicing,
       onBacking,
       count: !!S.song && countsIn(S.song),
       ownVelocity: !!S.song,
@@ -2380,8 +2408,8 @@ $('#chkSimSound').onchange = (e) => {
 };
 $('#chkSimDynamics').checked = settings.simDynamics;
 $('#chkSimDynamics').onchange = (e) => { settings.simDynamics = e.target.checked; persistSettings(); e.target.blur(); S.input?.sim?.setStyle({ flat: !settings.simDynamics }); };
-$('#chkSimLively').checked = settings.simLively;
-$('#chkSimLively').onchange = (e) => { settings.simLively = e.target.checked; persistSettings(); e.target.blur(); S.input?.sim?.setStyle({ lively: settings.simLively }); };
+$('#chkSimLively').checked = settings.simVoicing;
+$('#chkSimLively').onchange = (e) => { settings.simVoicing = e.target.checked; persistSettings(); e.target.blur(); S.input?.sim?.setStyle({ lively: settings.simVoicing }); };
 $('#selSimChords').value = settings.simChords;
 $('#selSimChords').onchange = (e) => { settings.simChords = e.target.value; persistSettings(); e.target.blur(); S.input?.sim?.setBacking(simBacking()); };
 bindRange('#rngSimChordVol', '#valSimChordVol', 'simChordVolume', (v) => `${Math.round(v * 100)} %`);
@@ -2411,6 +2439,13 @@ $('#selOutput').onchange = async (e) => {
 refreshOutputs();
 onLang(refreshOutputs);
 navigator.mediaDevices?.addEventListener?.('devicechange', refreshOutputs);
+{ // beim Ziehen rastet der Regler ein, mit den Pfeiltasten geht jeder Wert
+  const el = $('#rngSimErr');
+  let dragging = false;
+  el.addEventListener('pointerdown', () => { dragging = true; });
+  for (const end of ['pointerup', 'pointercancel', 'blur']) el.addEventListener(end, () => { dragging = false; });
+  el.addEventListener('input', () => { if (dragging && Math.abs(el.value - 0.69) < 0.035) el.value = 0.69; });
+}
 bindRange('#rngSimErr', '#valSimErr', 'simErrors', (v) => `${Math.round(v * 100)} %`);
 function setAutoTurn(on) {
   settings.autoTurn = on; persistSettings();
