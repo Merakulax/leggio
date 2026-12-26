@@ -196,8 +196,13 @@ export function joinTies(xml, old, mi) {
     if (!L || !R) continue;
     const outs = L.notes.filter((n) => !n.rest && Math.abs(n.onset + n.dur - L.lenBeats) < 1e-3), ins = R.notes.filter((n) => !n.rest && n.onset < 1e-6);
     const linked = (n, key) => old.measures[+n.id.split(':')[0]]?.notes.find((o) => o.id === n.id)?.[key]; // Noten des Nachbartakts behalten ihre ID
+    // Haben zwei Stimmen denselben Ton, genügt es, wenn gleich viele Bögen abgehen wie ankommen
+    const open = (a) => outs.filter((o) => same(o, a) && o.tieStart).length - ins.filter((o) => same(o, a) && o.tieStop).length, balance = new Map();
     for (const a of outs) for (const b of ins) {
       if (!same(a, b) || !!a.tieStart === !!b.tieStop) continue;
+      const tone = `${a.staff}|${a.step}${a.alter}${a.octave}`, left = balance.get(tone) ?? open(a);
+      if (!left) continue;
+      balance.set(tone, left - Math.sign(left));
       const [mine, other, key, type] = k === mi ? [a.tieStart, b, 'tieFrom', 'stop'] : [b.tieStop, a, 'tieTo', 'start'];
       if (mine) todo.push([other.id, type, true]);
       else if (linked(other, key)) todo.push([other.id, type, false]);

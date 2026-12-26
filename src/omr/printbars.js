@@ -7,7 +7,7 @@
  */
 
 import { measuresFromBarlines } from './staffdetect.js';
-import { bySystem } from './printcheck.js';
+import { bySystem } from './printlayers.js';
 
 /** Senkrechte Linien und schmale Rechtecke, die alle Zeilen des Systems überdecken: [{ x, ends, exact }]. */
 function uprights(sys, staves, glyphs) {

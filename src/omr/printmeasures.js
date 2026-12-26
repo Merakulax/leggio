@@ -10,7 +10,7 @@
 import { parseXML } from '../score/musicxml.js';
 import { serializeXML } from './edit.js';
 import { stepBelowTop } from './inkcheck.js';
-import { bySystem } from './printcheck.js';
+import { bySystem } from './printlayers.js';
 
 /** Übereinstimmung zweier Mengen (F1); zwei leere passen zueinander. */
 function overlap(a, b) {
@@ -47,7 +47,14 @@ export function printedMeasures(pages, glyphs) {
 export function matchMeasures(extracted, pages, glyphs) {
   const systems = pages.flatMap((p) => p.systems);
   if (!systems.length || !systems.every((s) => s.exact)) return null;
-  const boxes = printedMeasures(pages, glyphs), read = extracted.measures.map((m) => m.notes.filter((n) => !n.rest && !n.grace).map((n) => `${n.staff}:${stepBelowTop(n, n.clef || m.clefs[n.staff])}`));
+  // Wechselt die Zahl der Zeilen von System zu System, sagt die Zeile nichts über den Takt; dann zählen nur die Stufen,
+  // und Noten, die in zwei gelesenen Zeilen doppelt stehen, einmal
+  const mixed = systems.some((s) => s.staffIdx.length !== extracted.staffCount);
+  const boxes = printedMeasures(pages, glyphs).map((b) => (mixed ? { ...b, heads: b.heads.map((h) => h.split(':')[1]) } : b));
+  const read = extracted.measures.map((m) => {
+    const list = m.notes.filter((n) => !n.rest && !n.grace).map((n) => ({ n, k: stepBelowTop(n, n.clef || m.clefs[n.staff]) }));
+    return mixed ? list.filter(({ n, k }) => !list.some((o) => o.n.staff < n.staff && o.k === k && o.n.onset === n.onset)).map(({ k }) => String(k)) : list.map(({ n, k }) => `${n.staff}:${k}`);
+  });
   const M = read.length, B = boxes.length, W = B + 1, GAP = -0.6;
   if (!M || !B) return null;
   // Vergessene Stimmen sollen die Zuordnung nicht stören: Es zählt vor allem, ob das Gelesene gedruckt ist
