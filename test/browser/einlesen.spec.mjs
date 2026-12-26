@@ -1,13 +1,19 @@
 // Noten einlesen: von der PDF im Regal bis zum gespielten Stück, Takt-Editor, Einlesen nebenbei. Audiveris ist nachgestellt.
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, sample, test } from './buehne.mjs';
 
 const main = (page) => page.locator('#btnMain');
 const studio = (page, fn, arg) => page.evaluate(fn, arg);
-/** „Noten einlesen“ aus dem Regal öffnen und erkennen lassen, bis Schritt 3. */
-async function recognize(page, leggio, name = 'Menüett') {
-  await leggio.put('demo-minuet.pdf', `${name}.pdf`);
+/** Das Menüett steht vollständig in der PDF; Audiveris liest nur mit, wenn man es verlangt. */
+async function useAudiveris(page) {
+  await page.locator('#swSum').click();
+  await page.getByLabel('Wer liest die Noten?').selectOption('audiveris');
+  await page.locator('section[data-side="switches"] [data-shut]').click();
+}
+/** „Noten einlesen“ aus dem Regal öffnen und erkennen lassen, bis Schritt 3. Das Menüett liest Leggio direkt aus der PDF, das Rondo ist ein Scan. */
+async function recognize(page, leggio, { from = 'demo-minuet.pdf', name = 'Menüett' } = {}) {
+  await leggio.put(from, `${name}.pdf`);
   await page.reload();
   await page.locator('#library .row', { hasText: name }).getByRole('button', { name: 'Einlesen', exact: true }).click();
   await expect(page.locator('body')).toHaveAttribute('data-step', '2', { timeout: 20_000 });
@@ -21,6 +27,7 @@ async function recognize(page, leggio, name = 'Menüett') {
 
 test('Von der PDF bis zum Spielen', async ({ page, leggio }) => {
   await recognize(page, leggio);
+  expect(await studio(page, () => [leggioWerkstatt.source, leggioWerkstatt.issues.length])).toEqual(['pdf', 0]);
   // Haupttaste drücken, bis nichts mehr zu tun ist
   for (let i = 0; i < 12 && await page.locator('body').getAttribute('data-step') === '3'; i++) {
     const open = await studio(page, () => leggioWerkstatt.issues.filter((x) => x.state === 'open').length);
@@ -38,13 +45,13 @@ test('Von der PDF bis zum Spielen', async ({ page, leggio }) => {
 });
 
 test('Takt-Editor: Note ändern, anhören, rückgängig, übernehmen', async ({ page, leggio }) => {
-  await recognize(page, leggio);
+  await recognize(page, leggio, { from: 'demo-rondo.pdf', name: 'Rondo' });
   const pitches = (measure) => studio(page, (n) => leggioWerkstatt.extracted.measures[n - 1].notes.map((x) => `${x.midi}:${x.dur}`).join(' '), measure);
   const editor = page.locator('#dlgEdit'), tool = (name) => editor.getByRole('button', { name, exact: true });
   const right = await studio(page, async (path) => {
     const { extractNotes } = await import('/src/omr/notes.js');
     return extractNotes(await (await fetch(path)).text()).measures.slice(0, 2).map((m) => m.notes.map((x) => `${x.midi}:${x.dur}`).join(' '));
-  }, '/samples/demo-minuet.musicxml');
+  }, '/samples/demo-rondo.musicxml');
   expect(await pitches(1)).not.toBe(right[0]);
 
   /** Kopf anklicken: der wievielte von links, bei gleicher Lage der obere zuerst. Das Bild fängt den Klick, nicht der Kopf. */
@@ -85,6 +92,7 @@ test('Abbrechen beendet Audiveris wirklich', async ({ page, leggio }) => {
   await page.reload();
   await page.locator('#library .row', { hasText: 'Lang' }).getByRole('button', { name: 'Einlesen', exact: true }).click();
   await expect(page.locator('body')).toHaveAttribute('data-step', '2', { timeout: 20_000 });
+  await useAudiveris(page);
   await main(page).click();
   const pid = join(leggio.desk, 'pid');
   await expect.poll(() => existsSync(pid) && readFileSync(pid, 'utf8')).toBeTruthy();
@@ -114,8 +122,9 @@ test('Vor Audiveris schaut Claude auf den Scan, ohne Schlüssel oder abgeschalte
   page.on('request', (r) => { if (r.url().includes('/api/omr?')) orders.push(new URL(r.url()).searchParams.get('switches')); });
   const look = page.getByRole('group', { name: 'Hier hilft dein Blick' }), sum = page.locator('#swSum');
   const ask = look.getByRole('button', { name: 'Claude nachsehen lassen' });
-  const read = async (from, name) => {
+  const read = async (from, name, more = '') => {
     await leggio.put(from, `${name}.pdf`);
+    if (more) appendFileSync(join(leggio.dir, `${name}.pdf`), more);
     await page.goto(leggio.url);
     await page.locator('#library .row', { hasText: name }).getByRole('button', { name: 'Einlesen', exact: true }).click();
     await expect(main(page)).toBeEnabled({ timeout: 20_000 });
@@ -123,7 +132,7 @@ test('Vor Audiveris schaut Claude auf den Scan, ohne Schlüssel oder abgeschalte
   };
 
   // Ohne Schlüssel: Leggio fragt selbst, und Audiveris bekommt die Häkchen
-  await read('demo-minuet.pdf', 'Ohne Zugang');
+  await read('demo-rondo.pdf', 'Ohne Zugang');
   await expect(sum).toHaveText('Audiveris-Standard');
   await expect(ask).toBeHidden();
   await look.getByLabel('Klein gedruckte Noten').check();
@@ -139,7 +148,7 @@ test('Vor Audiveris schaut Claude auf den Scan, ohne Schlüssel oder abgeschalte
   // Mit Schlüssel: von selbst, und Audiveris bekommt die Häkchen
   const key = await page.request.post(`${leggio.url}api/config`, { headers: { 'X-Leggio': '1' }, data: { apiKey: 'sk-ant-nur-zum-testen' } });
   expect(key.ok()).toBe(true);
-  await read('demo-rondo.pdf', 'Von selbst');
+  await read('demo-wiegenlied.pdf', 'Von selbst');
   await expect(sum).toHaveText('1 abweichend vom Standard');
   await expect(look).toBeHidden();
   expect(sent).toHaveLength(1);
@@ -150,7 +159,7 @@ test('Vor Audiveris schaut Claude auf den Scan, ohne Schlüssel oder abgeschalte
 
   // Abgeschaltet: Leggio fragt selbst und bietet Claude nur an
   await page.evaluate(() => localStorage.setItem('leggio.ws.autoPrescan', '0'));
-  await read('demo-wiegenlied.pdf', 'Abgeschaltet');
+  await read('demo-wiegenlied.pdf', 'Abgeschaltet', '\n'); // ein Byte mehr: ein anderer Scan, den Claude noch nicht kennt
   await expect(ask).toBeVisible();
   expect(sent).toHaveLength(1);
   await ask.click();

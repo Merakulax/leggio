@@ -69,6 +69,12 @@ test('Übergroße Taktart, die unten aus der Zeile hängt, wird gelesen', () => 
   assert.deepEqual(h.times.map((t) => [t.measureIndex, t.beats, t.type]), [[0, 6, 8]]);
 });
 
+test('Hohe Ziffern wie in Petaluma stehen weiter auseinander, bei gewöhnlicher Schrifthöhe', () => {
+  const tall = (st) => [[2, 4], [4, 39]].map(([value, dy]) => ({ type: 'time', value, x: 45, y: st.top + dy, w: 20, size: 40 }));
+  const h = heads(score({ fifths: -1, top: ['G', 2] }), [[...print()[0].filter((g) => g.type !== 'time'), ...tall(up), ...tall(low)]]);
+  assert.deepEqual(h.times.map((t) => [t.measureIndex, t.beats, t.type]), [[0, 2, 4]]);
+});
+
 test('Tonartwechsel mitten in der Zeile gilt nur, wenn er gedruckt ist', () => {
   const xml = score({ time: [12, 8], top: ['G', 2] }).replace('<measure number="2">', '<measure number="2"><attributes><key><fifths>1</fifths></key></attributes>');
   const sharp = (x, y) => ({ type: 'accidental', alter: 1, x, y, w: 8, size: 40 });
