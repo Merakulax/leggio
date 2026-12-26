@@ -27,8 +27,8 @@ function inOrder(spots) {
 export function createSpotter(layout, extracted) {
   const bars = layout.measures.map(() => null);
   return {
-    /** @param {number} num  @param {{data:Uint8Array,width:number,height:number}} gray */
-    page(num, gray) {
+    /** @param {number} num  @param {{data:Uint8Array,width:number,height:number}} gray  @param {Array} [marks] Zeichen der PDF in Bildpixeln */
+    page(num, gray, marks = []) {
       const { width: W, height: H } = gray, found = analyzePage(gray).staves;
       const pg = { width: W, height: H, staves: [], systems: [] }, at = new Map();
       layout.systems.forEach((s, k) => {
@@ -43,7 +43,7 @@ export function createSpotter(layout, extracted) {
         at.set(k, pg.systems.push({ staffIdx, spacing: sp, x0, x1, top: s.top * H, bottom: s.bottom * H }) - 1);
       });
       const boxes = layout.measures.map((m) => (m && at.has(m.system) ? { page: 1, system: at.get(m.system), x0: m.x0 * W, x1: m.x1 * W } : null));
-      for (const pm of layoutNotes(extracted, [pg], [gray], { boxes })) {
+      for (const pm of layoutNotes(extracted, [pg], [gray], { boxes }, [marks])) {
         const m = layout.measures[pm.measureIndex], byOnset = new Map();
         for (const n of pm.notes) {
           if (n.note.grace || n.note.measureRest) continue;

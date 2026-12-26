@@ -7,6 +7,16 @@
 import { ledgered } from './printmarks.js';
 import { staffAt, stepAt } from './staffdetect.js';
 
+/** Zeile und Stufe eines gedruckten Kopfs: Zwischen zwei Zeilen entscheiden die Hilfslinien, sonst der Abstand. */
+export function headPlace(img, staves) {
+  const step = (staff, x, y) => Math.round(stepAt(staffAt(staves[staff], x), y));
+  return (x, y) => {
+    const c = staves.map((_, staff) => { const k = step(staff, x, y); return { staff, k, far: Math.max(-k, k - 8, 0) }; }).sort((a, b) => a.far - b.far);
+    const { staff, k } = c.find((o) => o.far <= 1) || c.find((o) => ledgered(img, staves[o.staff], o.k, x)) || c[0];
+    return { staff, k };
+  };
+}
+
 /**
  * @param {Array} list Zeichen dieses Systems (systemGlyphs in printcheck.js)
  * @param {number} size übliche Kopfgröße; deutlich kleinere Köpfe sind Vorschlagsnoten
@@ -14,12 +24,7 @@ import { staffAt, stepAt } from './staffdetect.js';
  * @returns {{printed:Array, hollow:Array, small:Array, clefs:Array, cues:Array, signs:Array<{x:number, y:number, alter:number}>}}
  */
 export function glyphMarks(list, size, { img, staves, s, box }) {
-  const step = (staff, x, y) => Math.round(stepAt(staffAt(staves[staff], x), y));
-  /** Zeile eines Kopfs: Zwischen zwei Zeilen entscheiden die Hilfslinien, sonst der Abstand. */
-  const place = (x, y) => {
-    const c = staves.map((_, staff) => { const k = step(staff, x, y); return { staff, k, far: Math.max(-k, k - 8, 0) }; }).sort((a, b) => a.far - b.far);
-    return c.find((o) => o.far <= 1) || c.find((o) => ledgered(img, staves[o.staff], o.k, x)) || c[0];
-  };
+  const place = headPlace(img, staves);
   const out = { printed: [], hollow: [], small: [], clefs: [], cues: [], signs: [] };
   for (const g of list) {
     const x = g.x + g.w / 2;

@@ -33,7 +33,7 @@ const FRAC = { whole: '1/1', half: '1/2', quarter: '1/4', eighth: '1/8', '16th':
 const ACC = { '-2': '♭♭', '-1': '♭', 0: '♮', 1: '♯', 2: '×' };
 const FIRST = 6, MIN_RANK = 50; // so viele Vorschläge zeigt die Liste gleich; schwächer belegte erst auf Wunsch
 const valueText = (n) => { if (n.grace) return tr('Vorschlagsnote ohne eigene Zeit'); const d = tr(SHORT[n.duration]); return `${n.dots > 1 ? tr`${d} doppelt punktiert` : n.dots ? tr`${d} punktiert` : d}${n.tuplet ? `, ${R.tupletName(n.tuplet)}` : ''}`; };
-const print = (n) => [n.pitch, n.duration, n.dots, n.grace, n.tuplet, n.tie, n.clef?.sign, n.clef?.octaveChange || 0, !!n.hidden].join('|');
+const print = (n) => [n.pitch, n.duration, n.dots, n.grace, n.tuplet, n.tie, n.clef?.sign, n.clef?.octaveChange || 0, !!n.hidden, n.x?.toFixed(1)].join('|');
 const bowKey = (s) => [s.from, s.to, s.far].join('>');
 const plain = (r) => JSON.stringify([r.staves.map((s) => s.voices.map((v) => v.map((n) => `${print(n)}|${n.chord}`))), (r.slurs || []).map(bowKey).sort(), r.chords || []]);
 
@@ -234,9 +234,11 @@ export function createEditor({ begin, render, onAccept, onNext, toast, hear, hus
     if (!drag) { hover(p); return; }
     if (ed.insert) { ghost(p); return; }
     if (drag.pull) { pull(p); return; }
+    if (drag.slide) { slide(p); return; }
     const dx = Math.abs(e.clientX - drag.cx), dy = Math.abs(e.clientY - drag.cy);
     if (!drag.box && Math.hypot(dx, dy) < 5) return;
     if (!drag.box && drag.grab && dy >= dx) { const { n } = drag.grab; if (!ed.sel.has(n.u)) { ed.sel = new Set([n.u]); update(false); } drag.pull = tones(); pull(p); return; }
+    if (!drag.box && canSlide(drag.grab)) { const { n } = drag.grab; if (!ed.sel.has(n.u)) { ed.sel = new Set([n.u]); update(false); } drag.slide = tones(); slide(p); return; }
     drag.box = true;
     const [xa, xb] = [drag.from.x, p.x].sort((a, b) => a - b), [ya, yb] = [drag.from.y, p.y].sort((a, b) => a - b);
     // Wer gedruckte Köpfe umrahmt, meint die Noten, die dorthin gehören
@@ -252,7 +254,7 @@ export function createEditor({ begin, render, onAccept, onNext, toast, hear, hus
     if (!ed || !drag) return;
     const d = drag, p = at(e);
     drag = null;
-    if (d.pull) { ed.ghost = null; if (d.to) commit(d.to); else update(false); return; }
+    if (d.pull || d.slide) { ed.ghost = null; if (d.to) commit(d.to); else update(false); return; }
     if (d.box) { update(false); return; }
     if (ed.insert) { place(p); return; }
     const hits = under(p);
@@ -267,6 +269,19 @@ export function createEditor({ begin, render, onAccept, onNext, toast, hear, hus
   });
   page.addEventListener('pointercancel', stopDrag);
   function stopDrag() { drag = null; if (ed) { ed.ghost = null; update(false); } }
+  /** Waagerecht ziehen verschiebt Noten, die auf keinem Kopf sitzen, und ausgewählte; sonst zieht man einen Rahmen auf. */
+  const canSlide = (x) => !!x && (ed.sel.has(x.n.u) || ['nohead', 'offstep', 'weak'].includes(ed.now.ctx.pos.get(x.n.u)?.check));
+  /** Nur die Lage im Bild ändern (places.js): Ton, Notenwert und Zählzeit bleiben. Rastet auf einem freien gedruckten Kopf derselben Höhe ein. */
+  function slide(p) {
+    const { n, staff } = drag.grab, { ctx } = ed.now, { s, box } = ed.view, q = ctx.pos.get(n.u), k = E.stepOf(n.pitch, n.clef);
+    const want = Math.min(box.x1, Math.max(box.x0, q.x + p.x - drag.from.x));
+    const h = ed.free.filter((o) => o.staff === staff - 1 && o.k === k && Math.abs(o.x - want) < 0.8 * s).sort((a, b) => Math.abs(a.x - want) - Math.abs(b.x - want))[0];
+    const by = (h ? h.x : want) - q.x;
+    drag.to = Math.abs(by) < 0.1 * s ? null : E.mapNotes(ed.reading, new Set(drag.slide.map((x) => x.n.u)), (o) => (ctx.pos.has(o.u) ? { x: ctx.pos.get(o.u).x + by } : {}));
+    ed.ghost = drag.slide.map((x) => { const o = ctx.pos.get(x.n.u); return o ? ledgers(staffAt(ed.staves[x.staff - 1], o.x + by), E.stepOf(x.n.pitch, x.n.clef), o.x + by) + head(o.x + by, o.y, 'ghost', x.n.grace ? 0.65 : 1) : ''; }).join('');
+    $('#edSel').innerHTML = `${esc(R.name(n.pitch))} <small>${tr('Nur die Lage im Bild ändert sich, Ton und Zählzeit bleiben.')}</small>`;
+    draw();
+  }
   /** Kopf senkrecht ziehen: Er rastet auf den Stufen ein, bei einem gedruckten Kopf in der Spalte auf diesem. Ausgewählte gehen mit. */
   function pull(p) {
     const { n, staff } = drag.grab, { ctx } = ed.now, { s } = ed.view, q = ctx.pos.get(n.u), k0 = E.stepOf(n.pitch, n.clef);
@@ -315,12 +330,16 @@ export function createEditor({ begin, render, onAccept, onNext, toast, hear, hus
   function mate(h) {
     if (h.small) return null;
     const { ctx } = ed.now, far = (x) => Math.abs(ctx.pos.get(x.n.u).y - h.y);
-    return E.allNotes(ed.reading).filter((x) => x.staff === h.staff + 1 && !E.isRest(x.n) && !x.n.grace && ['nohead', 'offstep'].includes(ctx.pos.get(x.n.u)?.check) && Math.abs(ctx.pos.get(x.n.u).x - h.x) < 1.3 * ctx.s).sort((a, b) => far(a) - far(b))[0] || null;
+    const lost = E.allNotes(ed.reading).filter((x) => x.staff === h.staff + 1 && !E.isRest(x.n) && !x.n.grace && ['nohead', 'offstep'].includes(ctx.pos.get(x.n.u)?.check)), aside = (x) => Math.abs(ctx.pos.get(x.n.u).x - h.x);
+    return lost.filter((x) => aside(x) < 1.3 * ctx.s).sort((a, b) => far(a) - far(b))[0]
+      || lost.filter((x) => sameStep(x, h)).sort((a, b) => aside(a) - aside(b))[0] || null; // richtig gelesen, nur waagerecht daneben
   }
+  const sameStep = (x, h) => E.stepOf(x.n.pitch, x.n.clef) === h.k;
   /** Gedruckten Kopf übernehmen: eine danebenliegende Note dorthin rücken, sonst eine neue setzen. */
   function take(h) {
     if (h.small) { addGrace(h); return; }
     const m = mate(h);
+    if (m && sameStep(m, h)) { commit(E.mapNotes(ed.reading, new Set([m.n.u]), () => ({ x: h.x })), new Set([m.n.u])); return; }
     if (m) { commit(E.mapNotes(ed.reading, new Set([m.n.u]), () => ({ pitch: R.pitchOfHead(ed.now.ctx, h).pitch })), new Set([m.n.u])); return; }
     const r = R.takeHead(ed.now.ctx, h).reading;
     commit(r, added(r));
@@ -567,7 +586,7 @@ export function createEditor({ begin, render, onAccept, onNext, toast, hear, hus
   }
   function idle() {
     if (ed.insert) $('#edSel').innerHTML = `${tr('Neue Note')} <small>${esc(ed.ghost ? tr`Klick setzt ${ed.say}` : ed.sel.size ? tr`Eben gesetzt: ${chosen().map((x) => R.name(x.n.pitch)).join(', ')}. Vorzeichen und Höhe lassen sich gleich ändern` : ed.insert.rest ? tr('Ins Bild klicken, wo die Pause hin soll') : ed.insert.grace ? tr('Ins Bild klicken: kleine Note vor der nächsten') : tr('Ins Bild klicken. Über oder unter einer Note entsteht ein Akkordton, mit anderem Wert eine eigene Stimme'))}</small>`;
-    else $('#edSel').innerHTML = `<small>${tr('Kopf anklicken oder einen Rahmen um mehrere ziehen. Kopf senkrecht ziehen ändert die Höhe, Doppelklick wählt alle gleichen Töne.')}</small>`;
+    else $('#edSel').innerHTML = `<small>${tr('Kopf anklicken. Hoch/runter ziehen: Tonhöhe. Ausgewählt zur Seite ziehen: nur die Lage. Doppelklick: alle gleichen Töne.')}</small>`;
   }
   /** Werkzeugleiste: nur zeigen, was für Auswahl oder Modus gilt. */
   function tools() {
