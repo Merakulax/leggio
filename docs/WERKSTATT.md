@@ -18,7 +18,7 @@ immer nur der Schritt, der dran ist**, das Wichtigste zuerst. Einzelheiten öffn
 | Schritt | Was man dort wissen und tun muss | Einen Klick weiter |
 |---|---|---|
 | 1 PDF | PDF öffnen oder hineinziehen; bei langen PDFs: Welches Stück? | Nur ein Stück daraus einlesen |
-| 2 Erkennen | Was für Noten sind das? Dann erkennen | Erkennung einstellen (Leser, Audiveris-Schalter, Vorabscan), Andere Wege (eigene MusicXML oder MIDI, KI-Abschrift für Handschrift), Protokoll |
+| 2 Erkennen | Was für Noten sind das? Beim Scan ohne Claude: Was kommt darin vor? Dann erkennen | Erkennung einstellen (Leser, Audiveris-Schalter, Vorabscan), Andere Wege (eigene MusicXML oder MIDI, KI-Abschrift für Handschrift), Protokoll |
 | 3 Prüfen | Wie viele Stellen sind offen, und die nächste davon | Claude prüfen lassen, So wurde verglichen (Pixel-Abgleich), Ansicht und Tasten |
 | 4 Übernehmen | Stimmen Spielreihenfolge und Tempo? Dann in Leggio öffnen | Nein, ändern (Wiederholungen und Sprünge), Taktgerüst mit allen Eckdaten, Als Datei sichern (MusicXML, Prüfbericht) |
 
@@ -180,11 +180,14 @@ selbst als farbig und alles bleibt. Schwarz oder grau Geschriebenes bleibt im Le
 - **Erkennungs-Schalter (Vorabscan):** Audiveris sucht manche Zeichen nur, wenn ein „Processing
   switch“ an ist; ab Werk aus sind u. a. *Small heads* und *Small beams* (Vorschlags- und
   Stichnoten), *Fingerings*, *Tremolos*, *Cross heads*, *Chord names*. Darum fehlten z. B.
-  Vorschlags-Sechzehntel durchgehend. Nach dem Laden einer PDF schaut Claude (Standard: Haiku 5.5,
-  einstellbar) auf bis zu 4 Seiten, in Streifen von höchstens 1100 px Höhe bei voller
-  Analysebreite, damit kleine Köpfe nicht weggerechnet werden, und meldet je Merkmal
-  vorhanden/Konfidenz/Fundstelle (`/api/prescan`, `tools/prescan.mjs`). Eingeschaltet wird bei
-  Konfidenz „mittel“ oder „hoch“; „unsicher“ steht nur als Hinweis da. Die Schalter stehen in
+  Vorschlags-Sechzehntel durchgehend. Ist ein Claude-Schlüssel hinterlegt, schaut Claude (Standard:
+  Haiku 5.5, einstellbar) bei Scans von selbst nach, bevor Audiveris liest. Wer das bei privaten oder
+  geschützten Noten nicht will, schaltet es unter „Erkennung einstellen“ ab. Hat Claude nicht geschaut
+  (kein Schlüssel, abgeschaltet, Fehler), fragt der Kasten „Hier hilft dein Blick“ in Schritt 2 den
+  Menschen; seine Häkchen sind dieselben Schalter. Claude bekommt bis zu 4 Seiten,
+  in Streifen von höchstens 1100 px Höhe bei voller Analysebreite, damit kleine Köpfe nicht weggerechnet
+  werden, und meldet je Merkmal vorhanden/Konfidenz/Fundstelle (`/api/prescan`, `tools/prescan.mjs`).
+  Eingeschaltet wird bei Konfidenz „mittel“ oder „hoch“; „unsicher“ steht nur als Hinweis da. Die Schalter stehen in
   Schritt 2 unter „Erkennung einstellen“, mit Herkunft (Claude / Standard / von Hand) und Begründung,
   und lassen sich ankreuzen; Handänderungen und Ergebnis werden je PDF im Browser gemerkt. War der
   Vorabscan einmal da, klappt sein Kasten zu: Was er gefunden hat, zeigen dann die Häkchen.
@@ -381,7 +384,7 @@ liest sie beim Öffnen (`src/omr/pdfglyphs.js`) und gleicht jede Note damit ab (
   „Swing“, „Shuffle“ und „Straight“ kommen ebenso hinein, dazu `<sound><swing>` für andere Programme.
 - **Claude** wird nur noch nach Takten gefragt, die sich nicht vollständig aus der PDF lesen lassen. Offene Vorschläge
   zu Takten, in denen Partitur und PDF übereinstimmen, fallen weg. Sehen mindestens 60 % der Takte falsch aus, warnt Leggio vor dem Lauf.
-- **Der Vorabscan** läuft hier nicht von selbst. Seine Vorschläge für kleine Köpfe und Balken gelten nicht: Audiveris hält damit
+- **Der Vorabscan** läuft hier nicht. Seine Vorschläge für kleine Köpfe und Balken gelten nicht: Audiveris hält damit
   Taktart-Ziffern für Vorschlagsnoten und verliert Schlüssel und Takte. Von Hand lassen sie sich weiter einschalten.
 
 Ist dieser Abgleich möglich, ersetzt er die Pixelprüfung der Köpfe und Vorzeichen in der Prüfliste. Gelesen
