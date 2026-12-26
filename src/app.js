@@ -893,17 +893,20 @@ function applyLayout(lay) {
   findBeatSpots(lay);
 }
 
+let pmDone = null; // alles gefunden: die Seiten stehen zugeklappt da, bis sie jemand sehen will
 function updateLayoutUi() {
-  let html = '';
+  let html = '', done = false;
   if (S.kind !== 'pdf') html = '';
   else if (!S.score) html = tr('Welcher Takt auf welcher Seite beginnt, steht hier, sobald die Noten eingelesen sind.');
   else if (S.layoutStatus === 'searching') html = tr`Die Takte werden im Notenbild gesucht … ${Math.round((S.layoutProgress || 0) * 100)} %`;
   else if (S.layoutStatus === 'ready') {
     const auto = JSON.stringify(S.doc.pageMap) === JSON.stringify(pageMapFromLayout(S.layout, S.view.pageCount));
     const n = S.layout.measures.filter(Boolean).length;
+    done = auto;
     html = tr`<b>${n} von ${S.layout.measures.length} Takten</b> im Notenbild gefunden${S.layout.source === 'einlesen' ? tr(' und beim Einlesen geprüft') : ''}. ${auto ? tr('Die Seitenanfänge kommen von dort, zu tun ist nichts.') : tr('Die Seitenanfänge sind von Hand geändert.')}`;
   } else if (S.layoutStatus === 'failed') html = tr('<b class="bad">Die Takte wurden im Notenbild nicht gefunden.</b> Trag die Seitenanfänge ein, oder lass sie Leggio beim Spielen lernen.');
   $('#pmStatus').innerHTML = html;
+  if (pmDone !== done) { pmDone = done; $('#pmBox').open = !done; }
   $('#pmActions').hidden = !S.score;
   $('#btnPmLayout').disabled = $('#btnPmFrames').disabled = S.layoutStatus !== 'ready';
   press($('#btnPmFrames'), S.debug);
@@ -1020,7 +1023,7 @@ function updateSwingUi() {
   $('[data-swing="eighth"]').disabled = !canSwingEighths(S.score);
   $('#swingRow').hidden = style === 'straight';
   for (const b of document.querySelectorAll('[data-ratio]')) press(b, Math.abs(ratioOf(b) - ratio) < 0.01);
-  $('#swingHint').textContent = printed && printed.style !== 'straight' ? tr('In den Noten steht Swing. Leggio spielt ihn so vor.') : tr('Gilt, wenn Leggio vorspielt.');
+  $('#swingHint').textContent = printed && printed.style !== 'straight' ? tr('In den Noten steht Swing. Leggio spielt ihn so vor.') : canSwingEighths(S.score) ? tr('Gilt, wenn Leggio vorspielt.') : tr('Achtel lassen sich hier nicht swingen: Sie sind schon der Grundschlag.');
 }
 
 function updateTempoUi() {
@@ -1321,8 +1324,8 @@ function toggleSkipRepeats() {
   toast(S.doc.skipRepeats ? tr('Wiederholungen werden ausgelassen, von Klammern gilt die letzte.') : tr('Wiederholungen werden gespielt.'));
 }
 function updateRepeatsUi() {
-  $('#repeatsGroup').hidden = !hasRepeats(S.score);
-  $('#chkSkipRepeats').checked = !!S.score?.skipRepeats;
+  $('#repeatsGroup').hidden = $('#skipHere').hidden = !hasRepeats(S.score);
+  $('#chkSkipRepeats').checked = $('#chkSkipHere').checked = !!S.score?.skipRepeats;
 }
 
 function rebuildTurner(force = false) {
@@ -1517,6 +1520,7 @@ function updateListenLabel() {
   const plays = TABLET ? r?.play : S.input?.aloud, tries = !!S.input?.sim && !S.input.aloud;
   $('#playText').textContent = plays ? tr('Stopp') : r?.starting === 'play' ? tr('Startet …') : tr('Vorspielen');
   press($('#btnPlay'), !!plays);
+  $('#playIcon').setAttribute('href', plays ? '#i-stop' : '#i-play');
   $('#trialText').textContent = tries ? tr('Probelauf beenden') : tr('Probelauf starten');
   press($('#btnTrial'), tries);
   if (!TABLET) return;
@@ -1956,8 +1960,9 @@ function renderInputPanel() {
   $$('#inputKindRow [data-input]').forEach((b) => press(b, b.dataset.input === kind));
   $$('#listenPanel .input').forEach((sec) => { sec.hidden = sec.dataset.for !== kind; });
   const id = settings.audioDeviceId;
+  $('#micTitle').textContent = !TABLET && kind === 'midi' ? tr('E-Piano') : tr('Mikrofon');
   $('#listenText').textContent = TABLET ? (settings.tabletMic ? tr('am Tablet') : tr('am Laptop'))
-    : kind === 'midi' ? tr('E-Piano') : id ? shortLabel(said(micDevices.find((d) => d.deviceId === id)?.label || settings.audioDeviceLabel || '')) : tr('Standard');
+    : kind === 'midi' ? 'MIDI' : id ? shortLabel(said(micDevices.find((d) => d.deviceId === id)?.label || settings.audioDeviceLabel || '')) : tr('Standard');
   if (!pult.drawer) return;
 
   if (kind === 'audio') {
@@ -2466,8 +2471,8 @@ $('#btnAttach').onclick = () => openDialog(true);
 $('#rest').onclick = () => showChrome();
 
 let attachNext = false;
-$('#tabletChip').onclick = () => pult.topic('tablet', 'pair');
-$('#btnTabletEmpty').onclick = () => { host?.share(); pult.topic('tablet', 'pair'); }; // bewusst gedrückt: gleich mit QR-Code
+$('#tabletChip').onclick = () => pult.openMore('tablet');
+$('#btnTabletEmpty').onclick = () => { host?.share(); pult.openMore('tablet'); }; // bewusst gedrückt: gleich mit QR-Code
 function openDialog(attach = false) { attachNext = attach; $('#fileInput').value = ''; $('#fileInput').click(); }
 $('#fileInput').addEventListener('change', (e) => { const a = attachNext; attachNext = false; if (a) openFiles(e.target.files, { attachXml: true }); else takeIn(e.target.files); });
 
@@ -2488,7 +2493,8 @@ function updateViewUi() {
   const zoom = xml ? settings.xmlZoom : S.view?.continuous ? settings.rowZoom : settings.pdfZoom;
   $('#zoomText').textContent = `${Math.round((zoom || 1) * 100)} %`;
   const n = S.view?.spreadCount || 1;
-  $('#viewText').textContent = xml ? (m ? tr`${barsText(m)} pro Zeile` : tr('automatisch'))
+  if (S.score) $('#viewText').textContent = settings.chords ? tr('Akkorde an') : tr('Akkorde aus'); // was nebeneinander liegt, sieht man; dass die Akkorde hier sind, nicht
+  else $('#viewText').textContent = xml ? (m ? tr`${barsText(m)} pro Zeile` : tr('automatisch'))
     : settings.fit === 'rows' ? tr('Zeilen') : (n === 1 ? tr('eine Seite') : pagesText(n)) + (settings.fit === 'width' ? tr(', ganze Breite') : '');
 }
 function setPdfLayout(p) {
@@ -2631,7 +2637,8 @@ onLang(() => {
 for (const b of document.querySelectorAll('[data-swing]')) b.onclick = () => setSwing(b.dataset.swing);
 for (const b of document.querySelectorAll('[data-ratio]')) b.onclick = () => setSwing(swingInUse(S.score, S.doc?.swing).style, ratioOf(b));
 $('#chkTempoChanges').onchange = (e) => { e.target.blur(); toggleSteadyTempo(); };
-$('#chkSkipRepeats').onchange = (e) => { e.target.blur(); toggleSkipRepeats(); };
+for (const c of [$('#chkSkipRepeats'), $('#chkSkipHere')]) c.onchange = () => { c.blur(); toggleSkipRepeats(); };
+$('#btnSwingHere').onclick = () => pult.show('tempo');
 $('#chkDebug').onchange = (e) => { e.target.blur(); setDebug(e.target.checked); };
 $('#chkFull').onchange = (e) => { e.target.blur(); toggleFullscreen(); };
 document.addEventListener('fullscreenchange', () => { $('#chkFull').checked = !!document.fullscreenElement; });
@@ -2644,6 +2651,7 @@ $('#btnClear').onclick = () => {
   $('#clearAsk').hidden = false;
 };
 $('#btnClearYes').onclick = () => { $('#clearAsk').hidden = true; annots.clearAll(); toast(tr('Gelöscht. Unter „Eintragen“ lässt es sich rückgängig machen.')); };
+$('#btnEraseAll').onclick = () => { if (S.doc?.items.length) pult.topic('piece', 'written'); $('#btnClear').click(); };
 $('#btnClearNo').onclick = () => { $('#clearAsk').hidden = true; };
 $('#btnPmLayout').onclick = () => {
   if (S.kind !== 'pdf' || !S.layout) return;

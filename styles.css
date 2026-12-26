@@ -187,11 +187,14 @@ select option { background: var(--key); }
 .to-shelf { flex: 1; gap: 4px; padding: 4px 6px; color: var(--muted); font-weight: 600; }
 body:is(:not(.tablet), .may-open) .title { order: 1; flex: 1 0 100%; }
 .title { flex: 1; width: auto; gap: 4px; padding: 4px 2px 4px 10px; font: 400 21px/1.12 var(--serif); }
-.title > span { min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.title > span { min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; hyphens: auto; }
 .brand { flex: 1; padding-left: 10px; font: 400 30px/40px var(--serif); }
 .p-now { flex: none; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 2px; margin-top: -6px; }
 .now { flex-direction: column; align-items: flex-start; justify-content: space-between; gap: 0; width: auto; min-width: 78px; height: 82px; padding: 5px 8px 4px 10px; }
 .now .lab { display: flex; align-items: center; gap: 7px; font-size: 13px; line-height: 17px; font-weight: 400; color: var(--muted); white-space: nowrap; }
+/* Takt und Tempo sind Tasten und sehen so aus; in Ruhe steht nur die Zahl da */
+.pult .now:not([aria-pressed="true"]) { background: var(--key); }
+body.chrome-hidden .pult .now { background: transparent; }
 .now[aria-pressed="true"] .lab { color: #5b5346; }
 .now b { font: 400 54px/52px var(--serif); font-variant-numeric: lining-nums; white-space: nowrap; }
 .now b[data-len="3"] { font-size: 42px; }
@@ -237,6 +240,9 @@ body[data-deck="chords"] .deck[data-for="chords"], body[data-deck="song"] .deck[
 .units .key { font: 400 24px/28px var(--signs); }
 .steps .key { font-size: 18px; }
 .deck[data-for="listen"], .deck[data-for="view"] { gap: 8px; }
+.play-row { grid-template-columns: 4fr 3fr; }
+.play-row .key { gap: 4px; }
+#playIcon { fill: currentColor; }
 .play-row + #btnHere { margin-top: -6px; }
 body:not(.has-score) .set { --n: 1; } /* ohne eingelesene Noten gibt es nur die Ansicht */
 .deck[data-for="song"] { gap: 4px; }
@@ -247,14 +253,15 @@ body:not(.has-score) .set { --n: 1; } /* ohne eingelesene Noten gibt es nur die 
 /* Eintragen */
 .deck[data-for="write"] { gap: 8px; }
 .only-tall, .narrow-only { display: none; }
-.fingers, .stamps, .pens, .deck[data-for="write"] [data-say], .p-tools { display: none; }
+.fingers, .stamps, .pens, [data-say], .p-tools { display: none; }
 body[data-deck="write"] .p-tools { display: flex; flex: none; flex-direction: column; gap: 6px; }
 body[data-palette="finger"] .fingers { display: grid; }
 body:not([data-palette="finger"]) .hints { display: none; }
 .hints { display: flex; flex-direction: column; gap: 2px; }
 body[data-palette="text"] .stamps { display: block; }
 body[data-palette="ink"] .pens { display: flex; flex-direction: column; gap: 2px; }
-body[data-palette="select"] [data-say="select"], body[data-palette="erase"] [data-say="erase"] { display: block !important; }
+body[data-palette="finger"] [data-say="finger"], body[data-palette="text"] [data-say="text"], body[data-palette="select"] [data-say="select"], body[data-palette="erase"] [data-say="erase"] { display: block; }
+[data-say="erase"] .key { margin-top: 6px; }
 .digit { min-height: calc(var(--h) + 8px); font: 700 25px/1 var(--serif); }
 /* Zeichen mit seinem Namen darunter */
 .key.stamp { align-items: center; gap: 0; min-height: 48px; padding: 3px 2px; text-align: center; }
@@ -294,6 +301,8 @@ body.listening .meter { display: block; }
 
 .p-acts { flex: none; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px; }
 .act { font-size: 16px; font-weight: 600; }
+.act .slim { display: none; }
+.act .wide { font-stretch: 80%; white-space: nowrap; }
 /* Ohne „Prüfen“ bleibt keine Lücke */
 body:is(.tablet, :not([data-view="pdf"]), :not(.has-score)) .act[data-activity="write"] { grid-column: 1 / -1; }
 
@@ -306,7 +315,8 @@ body:is(.tablet, :not([data-view="pdf"]), :not(.has-score)) .act[data-activity="
 /* Schmale Leiste */
 @media (max-width: 1499px) and (max-aspect-ratio: 7/4), (max-width: 1099px) {
   .title { font-size: 18px; padding-left: 8px; }
-  body.tablet .title .i { display: none; }
+  body.tablet:not(.may-open) .title .i { display: none; }
+  .play-row .key { padding: 4px 2px; font-stretch: 76%; white-space: nowrap; }
   .deck .key { font-stretch: 84%; }
   .deck .key.two > span { white-space: nowrap; }
   .now { min-width: 70px; padding-left: 8px; }
@@ -321,6 +331,7 @@ body:is(.tablet, :not([data-view="pdf"]), :not(.has-score)) .act[data-activity="
   .say { padding: 4px 8px; }
   .tools .key { padding: 4px 2px 4px 7px; font-stretch: 78%; font-size: 14.5px; }
   .act { padding: 4px 2px 4px 8px; font-size: 15px; font-stretch: 82%; }
+  .act .wide { display: none; } .act .slim { display: inline; }
   .set .key.two > span { font-stretch: 78%; font-size: 14.5px; }
   .set .key.two { padding-inline: 7px 2px !important; }
   .step { grid-template-columns: 38px minmax(0, 1fr) 38px; }
@@ -335,7 +346,7 @@ body:is(.tablet, :not([data-view="pdf"]), :not(.has-score)) .act[data-activity="
 }
 /* Flache Fenster: Zweitzeilen und Sätze weg, damit die Tasten Platz haben */
 @media (max-height: 840px) {
-  #tempoHint, #tempoChanges .say, #swingHint { display: none; }
+  #tempoHint, #tempoChanges .say { display: none; }
   .pult { gap: 8px; }
   .p-now { margin-top: -8px; }
   .now { height: 74px; }
@@ -346,7 +357,7 @@ body:is(.tablet, :not([data-view="pdf"]), :not(.has-score)) .act[data-activity="
 }
 @media (max-width: 1499px) and (max-aspect-ratio: 7/4) and (min-aspect-ratio: 1/1) and (pointer: coarse) { .fingers { --n: 6; } .fingers > * { grid-column: span 2; } .fingers > :nth-child(n + 4) { grid-column: span 3; } }
 /* Flach und mit Finger bedient: Beim Eintragen treten Takt und Tempo zurück, die Tasten brauchen die Höhe */
-@media (min-aspect-ratio: 1/1) and (max-height: 840px) and (pointer: coarse) { .pult { gap: 5px; } body[data-deck="write"] .p-now, .deck[data-for="song"] .say, body:is([data-deck="view"], [data-deck="chords"], [data-deck="jump"], [data-deck="song"]) :is(.p-state, .p-loud) { display: none; } .deck[data-for="view"] { gap: 4px; } }
+@media (min-aspect-ratio: 1/1) and (max-height: 840px) and (pointer: coarse) { .pult { gap: 5px; } #swingHint, body[data-deck="jump"] .p-loud, body[data-deck="write"] .p-now, [data-palette="text"] [data-say="text"].say, .deck:has(#btnHintsTake:not([hidden])) [data-say="finger"].say, .deck[data-for="song"] .say, body:is([data-deck="view"], [data-deck="chords"], [data-deck="song"]) .p-now { display: none; } .deck[data-for="view"] { gap: 4px; } }
 
 /* ---------- Pult, hochkant: unten, zwei Reihen ---------- */
 @media (max-aspect-ratio: 1/1) {
@@ -404,9 +415,9 @@ body:is(.tablet, :not([data-view="pdf"]), :not(.has-score)) .act[data-activity="
   .deck:has(> #remoteSay:not([hidden])) > :not(.tablet-only) { display: none; }
   #tempoHint, #swingHint, #tempoChanges .say, #rowsText { display: none; }
   /* Spielweise in einer eigenen Zeile, sonst bleibt für Bezugsnoten und Schritte kein Platz */
-  body:is([data-deck="tempo"], [data-deck="view"], [data-deck="chords"], [data-deck="song"]) .pult { height: calc(var(--pult-h) + 64px); background: var(--bg); grid-template-rows: 126px 62px; }
-  .deck:is([data-for="tempo"], [data-for="view"], [data-for="chords"], [data-for="song"]) { flex-wrap: wrap; align-content: space-between; row-gap: 2px; }
-  .deck:is([data-for="tempo"], [data-for="view"], [data-for="chords"], [data-for="song"]) > * { height: 62px; }
+  body:is([data-deck="tempo"], [data-deck="view"], [data-deck="chords"], [data-deck="song"], [data-deck="jump"]) .pult { height: calc(var(--pult-h) + 64px); background: var(--bg); grid-template-rows: 126px 62px; }
+  .deck:is([data-for="tempo"], [data-for="view"], [data-for="chords"], [data-for="song"], [data-for="jump"]) { flex-wrap: wrap; align-content: space-between; row-gap: 2px; }
+  .deck:is([data-for="tempo"], [data-for="view"], [data-for="chords"], [data-for="song"], [data-for="jump"]) > * { height: 62px; }
   .deck[data-for="view"] > .stack { flex: 1 1 auto; }
   .deck[data-for="song"] .stack { flex: 1 1 auto; } .deck[data-for="song"] .switch { flex: 1 1 170px; } .deck[data-for="song"] .say { flex: 2 1 300px; height: auto; }
   .deck[data-for="view"] > .stack > .key { flex: 1; }
@@ -423,6 +434,11 @@ body:is(.tablet, :not([data-view="pdf"]), :not(.has-score)) .act[data-activity="
   .deck[data-for="hard"] { overflow-x: auto; scrollbar-width: none; }
   .deck[data-for="hard"] > * { flex: none; }
   .deck[data-for="hard"] > .say { flex: 1 0 200px; }
+  .deck[data-for="jump"] > .say { flex: 1 1 0; height: auto; } .deck[data-for="jump"] > .big { line-height: 62px; }
+  .deck > #jumpPad.pad { flex: 1 0 100%; }
+  [data-say="finger"], [data-say="text"] { display: none !important; }
+  body[data-palette="erase"] [data-say="erase"] { display: flex; align-items: center; flex: 1; gap: 6px; }
+  [data-say="erase"] .key { flex: none; width: auto; margin: 0; padding-inline: 18px; }
   #chordSet { display: contents; }
   .deck[data-for="chords"] :is(.g2, .g3, #btnChordsAsk) { flex: 1 0 auto; width: auto; }
   .deck[data-for="chords"] .g3 { min-width: 190px; } .deck[data-for="chords"] .g2 { min-width: 136px; }
@@ -453,8 +469,11 @@ body:is(.tablet, :not([data-view="pdf"]), :not(.has-score)) .act[data-activity="
   .host-side.act { display: none !important; }
 }
 /* Kein Platz für alles: Beim Üben tritt „Hier bin ich“ zurück, dieselbe Karte öffnet das große Takt-Feld */
-@media (max-aspect-ratio: 1/1) and (max-width: 1000px), (min-aspect-ratio: 1/1) and (max-height: 799px) and (pointer: coarse) {
+@media (max-aspect-ratio: 1/1) and (max-width: 1000px), (min-aspect-ratio: 1/1) and (max-height: 744px) and (pointer: coarse) {
   body[data-activity="practice"] #btnHere { display: none; }
+}
+@media (min-aspect-ratio: 1/1) and (max-height: 799px) and (pointer: coarse) {
+  body:is(:not(.tablet), .may-open)[data-activity="practice"] #btnHere { display: none; } /* mit der Zeile „Regal“ oder „Stücke“ */
 }
 /* Noch weniger: „Schwere Stellen“ steht unter „Nur hier üben“ */
 @media (min-aspect-ratio: 1/1) and (max-height: 690px), (min-aspect-ratio: 1/1) and (max-height: 720px) and (pointer: coarse), (max-aspect-ratio: 1/1) and (max-width: 720px) {
@@ -465,7 +484,7 @@ body:is(.tablet, :not([data-view="pdf"]), :not(.has-score)) .act[data-activity="
   .p-head .title > span, .now.score-only { display: none; }
   #hintsText { display: none; }
   body .p-head .title { flex: none; width: 40px; padding: 0; justify-content: center; } /* statt des Namens nur der Pfeil */
-  body .p-head .title .i { display: block; }
+  body .p-head .title .i { display: block !important; }
   .act { padding: 4px 8px; font-size: 14px; }
   .p-main { min-width: 104px; }
   .main { padding: 4px 8px; }
@@ -479,8 +498,11 @@ body:is(.tablet, :not([data-view="pdf"]), :not(.has-score)) .act[data-activity="
 /* Handy: drei Reihen, damit Haupttaste und Tätigkeiten ganz zu sehen sind. Was man öffnet, wächst nach oben. */
 @media (max-aspect-ratio: 1/1) and (max-width: 560px) {
   :root { --h: 58px; --pult-h: 192px; }
-  .pult, body:is([data-deck="tempo"], [data-deck="view"], [data-deck="chords"], [data-deck="song"]) .pult { height: auto; min-height: var(--pult-h); background: var(--bg); grid-template: "deck deck deck" minmax(58px, auto) "head now main" 58px "acts acts pages" 58px / auto minmax(0, 1fr) auto; row-gap: 4px; }
-  body[data-deck="write"] .pult { grid-template: "deck deck deck deck" 50px "tools tools tools tools" 80px "head undo pages main" 46px / auto 1fr auto auto; }
+  .pult, body:is([data-deck="tempo"], [data-deck="view"], [data-deck="chords"], [data-deck="song"], [data-deck="jump"]) .pult { height: auto; min-height: var(--pult-h); background: var(--bg); grid-template: "deck deck deck" minmax(58px, auto) "head now main" 58px "acts acts pages" 58px / auto minmax(0, 1fr) auto; row-gap: 4px; }
+  body[data-deck="write"] .pult { grid-template: "deck deck deck deck" 50px "tools tools tools tools" 80px "head undo pages main" 46px / auto minmax(0, 1fr) auto auto; }
+  body[data-deck="write"] :is(.to-shelf, .title, .gear) { width: 36px; min-width: 0; padding-inline: 0; justify-content: center; }
+  body[data-deck="write"] :is(.undo, .p-pages) { grid-template-columns: 40px 40px; }
+  body[data-deck="write"] .p-main { min-width: 94px; margin-left: 2px; }
   body[data-view="empty"] .pult { min-height: 0; }
   .deck[data-for="listen"] { flex-wrap: wrap; row-gap: 2px; }
   .deck[data-for="listen"] > * { flex: 1 0 auto; min-height: 58px; }
@@ -790,6 +812,7 @@ body.drawer-open { --drawer: 424px; }
 .col .say { padding: 6px 0 0; }
 .col h3 + .say { padding: 0 0 10px; }
 .col .say + .key { margin-top: 10px; }
+#pmBox > summary { margin: 6px 0; }
 .col .lab { padding: 10px 0 2px; }
 .col > section.found h3::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 8px; border-radius: 50%; background: var(--light); }
 .pages { display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 14px 12px; max-height: 420px; margin-bottom: 12px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
@@ -811,6 +834,7 @@ body.drawer-open { --drawer: 424px; }
 #tabletPanel .field { padding: 0; margin: 0 0 10px; }
 #tabletPanel .net-bad { margin: 0 0 12px; padding: 8px 12px; border-left: 3px solid var(--bad); color: var(--text); }
 .net-help .ask { margin: 8px 0 4px; }
+#libSettings .ask { grid-template-columns: 1fr; } /* der ganze Pfad ist zu lesen */
 .net-help .net-result { color: var(--text); }
 .search { position: relative; margin: 12px 0; }
 .search .i { position: absolute; left: 10px; top: 11px; color: var(--muted); pointer-events: none; }
@@ -967,6 +991,7 @@ body.tablet.offline .tablet-wait { display: none; }
 .chip-dot { position: absolute; right: 6px; top: 8px; width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid var(--muted); background: var(--bg); }
 .chip[data-on="true"] { color: var(--text); }
 .chip[data-on="true"] .chip-dot { border-color: var(--light); background: var(--light); }
+#awakeChip:not(.alarm) .chip-dot { display: none; } /* die helle Sonne genügt, ein Punkt sieht nach Warnung aus */
 @media (max-aspect-ratio: 1/1) { #awakeChip .chip-dot { top: 14px; } }
 /* Sonne: hält Leggio den Bildschirm an? Quer rechts neben dem Zustand, hochkant neben dem Tempo */
 .p-now { position: relative; }

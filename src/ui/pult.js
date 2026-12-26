@@ -131,6 +131,8 @@ export function createPult(app) {
       for (const s of document.querySelectorAll('#more .found')) s.classList.remove('found');
       if (!sec) return;
       sec.classList.add('found');
+      const box = sec.querySelector('details');
+      if (box) box.open = true;
       sec.scrollIntoView({ block: 'nearest' });
     },
     /** Schließt, was offen ist (das Oberste zuerst); true, wenn etwas offen war. */

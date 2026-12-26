@@ -54,7 +54,7 @@ export function createFollowPanel(els, app) {
   const rangeText = (r) => (r[0] === r[1] ? tr`Takt ${app.label(r[0])}` : tr`Takt ${app.label(r[0])}–${app.label(r[1])}`);
 
   function render() {
-    els.button.querySelector('.follow-text').textContent = cur.range ? rangeText(cur.range) : tr('ganzes Stück');
+    els.button.querySelector('.follow-text').textContent = cur.range ? rangeText(cur.range) : tr('aus');
     els.quick.checked = cur.quick;
     if (document.activeElement !== from && document.activeElement !== to) {
       from.value = cur.range ? app.label(cur.range[0]) : '';
