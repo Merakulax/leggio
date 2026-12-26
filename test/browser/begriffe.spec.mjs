@@ -45,7 +45,13 @@ test('Eigener Notensatz: Begriffe stehen im Pult, im Blatt markiert, und die Kar
   await page.locator('#termSearch').fill('dolce');
   await page.keyboard.press('Enter');
   await expect(page.locator('.term-card')).toContainText('Weicher, runder Ton');
-  await page.keyboard.press('Escape'); await page.keyboard.press('Escape');
+  // Klangbeispiel: startet, hört auf Wunsch auf und verstummt mit der Karte
+  const hear = page.locator('.term-hear');
+  await hear.click();
+  await expect(hear).toHaveText('Stopp');
+  await hear.click();
+  await expect(hear).toHaveText('Anhören');
+  await page.keyboard.press('Escape'); // der Fokus ist in der Karte: Sie geht zu, das Deck bleibt
   await page.keyboard.press('w');
   await expect(page.locator('.term-mark')).toHaveCount(0);
   await expect(page.locator('.term-card')).toBeHidden();

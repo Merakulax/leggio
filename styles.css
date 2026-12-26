@@ -237,6 +237,10 @@ body[data-deck="chords"] .deck[data-for="chords"], body[data-deck="terms"] .deck
   body[data-deck="terms"] :is(.p-acts, .p-gap) { display: none; }
   body[data-deck="terms"] .deck[data-for="terms"] { flex: 1 1 0; }
 }
+/* Akkorde und Begriffe teilen sich eine Zeile, sonst passt „Ansicht“ am Laptop nicht aufs Bild */
+.halves { display: flex; gap: 2px; }
+.halves .key { flex: 1 1 0; gap: 4px; width: auto; padding-inline: 10px 8px; }
+#btnHarmony { flex-grow: 1.35; }
 #btnHarmony small { margin-left: auto; color: var(--muted); }
 .slower .cell { background: transparent; color: var(--muted); font-size: 14px; }
 

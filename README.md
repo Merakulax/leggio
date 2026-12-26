@@ -185,7 +185,7 @@ Dazu serverseitig `@anthropic-ai/sdk` (nur für die optionale KI-Prüfung; `star
 - Ohne MusicXML/MIDI keine Verfolgung. Aus PDFs kommt MusicXML über „Noten einlesen“ (Audiveris lokal installiert nötig, für Scans besser homr).
 - Im PDF-Modus keine Takt-Markierung auf der Seite, nur ein Balken; Takt-Positionen im PDF sind unbekannt.
 - Notengleiche Passagen sind nicht unterscheidbar, bis die Musik abweicht.
-- Verzierungen, Triller, Vorschläge werden nicht ausgeschrieben (gelten als Zusatztöne).
+- Verzierungen, Triller, Vorschläge werden beim Mitlesen nicht ausgeschrieben (gelten als Zusatztöne); die Simulation spielt Triller, Doppelschläge und Praller.
 - Swing spielt nur der Simulator, nicht das Anhören einzelner Takte beim Korrigieren. Andere Rhythmusmuster (Bossa, Reggae …) gibt es nicht.
 - Wellenlinien liest Leggio nur aus PDFs mit Sibelius- oder SMuFL-Schrift sicher, sonst zählt, was Audiveris erkennt. Beim Anhören einzelner Takte im Takt-Editor klingen die Akkorde weiter zugleich.
 - Tempowechsel spielt nur der Simulator. Wie stark ein „rit.“ bremst, ist ein Richtwert (`src/score/tempomap.js`). Wie laut ein f ist, ist ebenso ein Richtwert (`src/score/dynamics.js`). „Lebendig spielen“ hält die oberste Zeile für die Melodie; liegt sie links und oben bewegt sich trotzdem etwas, stimmt die Betonung nicht. Lautstärkezeichen kommen aus der MusicXML und werden bei PDFs aus Notensatzprogrammen mit dem Druck abgeglichen; auf Scans fehlt, was die Notenerkennung überliest. Bögen spielt er nicht, Tempowörter ohne Zahl („Andante“) ändern nichts.

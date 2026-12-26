@@ -2583,7 +2583,7 @@ const fingers = createFingers({
 });
 
 const terms = createTerms({ list: $('#termList'), search: $('#termSearch'), say: $('#termSay') }, {
-  state: () => S, saveDoc: scheduleSave, labelFor: (mi) => measureLabel(mi), showBar: showPosition, showPage: manualShow,
+  state: () => S, saveDoc: scheduleSave, labelFor: (mi) => measureLabel(mi), listening: () => !!S.listening, toast, showBar: showPosition, showPage: manualShow,
 });
 
 // Sprache: Was im HTML steht, übersetzt i18n.js; hier kommt alles neu, was app.js selbst schreibt.

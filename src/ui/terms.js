@@ -9,7 +9,9 @@
  */
 import { JOINING, entryOf } from '../score/glossary.js';
 import { findEntries, plain, readTerm, termsInScore } from '../score/terms.js';
+import { exampleOf } from '../score/termsound.js';
 import { hitMeasure } from '../score/layout.js';
+import { playNotes, resumeSynth } from '../input/synth.js';
 import { WORDS_VERSION, createTermReader } from '../view/scantext.js';
 import { lang, said, tr } from '../i18n.js';
 import { placeCard } from './chordcard.js';
@@ -27,15 +29,17 @@ export const meaning = (e) => e.text[lang()] || e.text.de;
 /** Kurz, was eine Wendung heißt. Ein Beiwort davor gehört dazu, denn „meno mosso“ ist das Gegenteil von „mosso“; „und“ und „aber“ nicht. */
 export function short(ids) {
   const out = [];
-  let before = [];
+  let before = [], last = null;
   for (const e of ids.map(entryOf)) {
     const what = meaning(e)[0];
     if (e.group === 'little') { if (!JOINING.has(e.id)) before.push(e); continue; }
     // Bei allem, was sich ändert, passt die zweite Bedeutung: „viel lauter“, „plötzlich leise“; und „più dim.“ hieße „mehr leiser“
     const change = e.group === 'loud' || e.group === 'change';
     out.push([...before.filter((b) => !(e.group === 'loud' && b.id === 'più')).map((b) => meaning(b)[0].split(', ').at(change ? -1 : 0)), what].join(' '));
-    before = [];
+    before = []; last = change;
   }
+  // „diminuendo molto“ ist dasselbe wie „molto diminuendo“
+  if (last && out.length === 1 && before.length === 1 && ['molto', 'poco', 'assai'].includes(before[0].id)) return `${meaning(before[0])[0].split(', ').at(-1)} ${out[0]}`;
   out.push(...(out.length ? before.map((b) => meaning(b)[0].split(',')[0]) : [])); // „ma non troppo“ steht dahinter
   return out.length ? out.join(', ') : ids.map((id) => meaning(entryOf(id))[0]).join(', ');
 }
@@ -48,11 +52,15 @@ const keyOf = (t) => (t.text ? plain(t.text) || t.text : t.ids.join('+'));
  * @param {() => object} app.state           S aus app.js: view, kind, xmlText, doc, layout
  * @param {() => void} app.saveDoc
  * @param {(mi:number) => string} app.labelFor
+ * @param {() => boolean} app.listening   Leggio hört zu oder spielt: Ein Beispiel brächte es durcheinander
+ * @param {(text:string, opt?:object) => void} app.toast
  * @param {(mi:number) => void} app.showBar   zu einem Takt blättern  @param {(page:number) => void} app.showPage
  */
 export function createTerms(els, app) {
   let open = false, found = [], marks = [], piece = null, job = 0, reading = '', trouble = '';
   let picked = null;     // { key, ids, text, at } was die Karte erklärt; at: Kasten auf dem Bildschirm, wenn es nicht im Blatt steht
+
+  let sounding = null;   // { stop, timer } das Klangbeispiel, das gerade läuft
 
   const card = el('section', 'grip-card term-card');
   card.hidden = true;
@@ -163,7 +171,8 @@ export function createTerms(els, app) {
     const q = els.search.value.trim(), all = rows(), hits = q ? findEntries(q, lang()) : [], ids = new Set(hits.map((e) => e.id)), text = plain(q);
     const here = q ? all.filter((r) => r.ids.some((id) => ids.has(id)) || (text && plain(r.text).includes(text))) : all;
     const other = hits.filter((e) => !here.some((r) => r.ids.includes(e.id))).slice(0, MOST);
-    const list = here.map((r) => row(r, r.places.length));
+    const list = here.map((r) => row(r, r.places.length)), signs = here.findIndex((r) => !r.text);
+    if (signs > 0) list.splice(signs, 0, el('p', 'say', tr('Zeichen')));
     if (other.length) {
       if (here.length) list.push(el('p', 'say', tr('Nicht im Stück')));
       list.push(...other.map((e) => row({ key: `=${e.id}`, ids: [e.id], text: e.sign ? '' : nameOf(e), places: [] }, 0)));
@@ -222,6 +231,7 @@ export function createTerms(els, app) {
 
   /** @param {object|null} r  Zeile aus rows()  @param {HTMLElement} [from]  worauf getippt wurde  @param {object} [t]  diese Fundstelle */
   function pick(r, from, t) {
+    hush();
     picked = r && { ...r, from };
     if (r && !t && r.places.length) { // aus der Liste: hinblättern, wenn es nicht zu sehen ist
       const pages = app.state().view.visiblePages();
@@ -249,8 +259,11 @@ export function createTerms(els, app) {
     const head = el('header'), x = button('grip-x', '✕', () => pick(null)), entries = picked.ids.map(entryOf);
     card.setAttribute('aria-label', tr('Erklärung'));
     x.setAttribute('aria-label', tr('Schließen'));
-    head.append(el('strong', 'grip-name term-name', title(picked)), x);
+    head.append(el('strong', 'grip-name term-name', title(picked)));
     card.replaceChildren(head);
+    const sound = exampleOf(picked.ids);
+    if (sound) head.append(hearButton(sound));
+    head.append(x);
     for (const e of entries) {
       const [what, how] = meaning(e), p = el('p', 'term-text');
       // Der Name nur, wo er nicht schon darüber steht
@@ -259,8 +272,34 @@ export function createTerms(els, app) {
       if (how) p.append(el('span', '', how));
       card.append(p);
     }
+    if (sound?.compared || sound?.taste) card.append(el('p', 'grip-tones', sound.compared ? tr('Anhören: erst ohne, dann mit.') : tr('Anhören: eine Möglichkeit von vielen.')));
     places();
     placeCard(card, spot());
+  }
+
+  // ---- Klangbeispiel ----
+
+  function hush() {
+    if (!sounding) return;
+    clearTimeout(sounding.timer); sounding.stop?.();
+    sounding = null;
+    const b = card.querySelector('.term-hear');
+    if (b) b.textContent = tr('Anhören');
+  }
+  function hearButton(sound) {
+    const b = button('term-hear', sounding ? tr('Stopp') : tr('Anhören'), async () => {
+      if (sounding) { hush(); return; }
+      if (app.listening()) { app.toast(tr('Erst das Zuhören beenden, sonst hört Leggio das Beispiel mit.')); return; }
+      const mine = sounding = {};
+      b.textContent = tr('Stopp');
+      try {
+        await resumeSynth();
+        if (sounding !== mine) return; // inzwischen gestoppt oder weitergeblättert
+        mine.stop = playNotes(sound.notes);
+        mine.timer = setTimeout(hush, sound.length * 1000 + 400);
+      } catch (e) { hush(); app.toast(tr`Kein Ton: ${said(e)}`, { error: true }); }
+    });
+    return b;
   }
 
   /** Wo es noch steht: Takte, bei vielen nur Seiten */
@@ -295,6 +334,7 @@ export function createTerms(els, app) {
       if (on === open) return;
       open = on;
       if (on) { collect(); read(); return; }
+      hush();
       job++; reading = ''; picked = null; card.hidden = true;
       draw();
     },

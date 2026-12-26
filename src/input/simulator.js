@@ -44,11 +44,25 @@ const nowMs = () => (typeof performance !== 'undefined' ? performance.now() : Da
 const GRACE_MS = 90;
 /** Abstand der Töne eines gebrochenen Akkords; gemessen, siehe docs/ARCHITECTURE.md */
 const ROLL_MS = 65;
+/** Ein Ton eines Trillers, und so lange höchstens dauern Doppelschlag und Pralltriller zusammen */
+const TRILL_MS = 75;
 /** Streuung im Akkord; gemessen: die Hälfte aller Akkorde liegt binnen 14 ms */
 const FINGER_MS = 8;
 /** Anteil der Länge, den ein Ton der Begleitung klingt */
 const BACKING_LEGATO = 0.95;
 const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
+
+/**
+ * Töne einer Verzierung, der Hauptton zuerst; `step` ist die Dauer jedes Tons außer dem letzten. null: keine, oder der Ton ist zu kurz dafür
+ * @param {{kind:'trill'|'turn'|'mordent'|'short', up:number, down:number}|null} [o]  score/musicxml.js
+ */
+function ornament(o, pitch, ms) {
+  if (!o) return null;
+  const { up, down } = o, n = o.kind === 'trill' ? 2 * Math.floor((ms / TRILL_MS - 1) / 2) + 1 : 0;
+  const notes = { trill: Array.from({ length: Math.max(0, n) }, (_, k) => (k % 2 ? up : pitch)), turn: [pitch, up, pitch, down, pitch], mordent: [pitch, down, pitch], short: [pitch, up, pitch] }[o.kind];
+  if (notes.length < 3 || ms < notes.length * TRILL_MS * 0.6) return null;
+  return Object.assign(notes, { step: o.kind === 'trill' ? ms / n : Math.min(TRILL_MS, ms / notes.length) });
+}
 
 /**
  * @typedef {Object} SimOptions
@@ -197,6 +211,7 @@ export class ScoreSimulator {
         const share = touch ? touch.share(ev, at) : 1, sounding = len * share, held = touch ? touch.held(ev, at, sounding) : len;
         const full = timeAt(pe.perfBeat + held - (stops[i - start] ? 1e-6 : 0), i) - on; // vor einer Pause, nicht erst danach, loslassen
         if (share < 1 || held > sounding) return Math.max(40, full);
+        if (touch?.joined(ev, at)) return Math.max(40, full);
         return Math.max(40, full - (1 - legato) * Math.min(full, 60000 / baseBpm));
       };
       // Vorschläge kurz vor dem Schlag, höchstens über die halbe Zeit seit dem letzten Anschlag
@@ -242,7 +257,14 @@ export class ScoreSimulator {
         const e = { type: 'on', pitch: p, velocity, time, source, confidence, perfIndex: i };
         if (tag) e.sim = tag;
         out.push(e);
-        out.push({ type: 'off', pitch: p, velocity: 0, time: time + lead + dur, source, confidence: 1, perfIndex: i });
+        // Verzierungen: Der Hauptton zählt als Anschlag, was danach kommt, ist nur zu hören wie ein Vorschlag
+        const turns = audio || tag || p !== p0 ? null : ornament(ev.ornaments?.[ev.pitches.indexOf(p0)], p, dur);
+        if (turns) turns.forEach((q, k) => {
+          const from = time + k * turns.step, to = k === turns.length - 1 ? Math.max(from + turns.step, time + lead + dur) : from + turns.step;
+          if (k) out.push({ type: 'on', pitch: q, velocity: clamp(velocity - 8, 1, 127), time: from, source, confidence: 1, sim: 'grace' });
+          out.push({ type: 'off', pitch: q, velocity: 0, time: to, source, confidence: 1, ...(!k && { perfIndex: i }) });
+        });
+        else out.push({ type: 'off', pitch: p, velocity: 0, time: time + lead + dur, source, confidence: 1, perfIndex: i });
         // Audio: gelegentlich Oberton als Geisterton
         if (audio && rnd() < 0.05) {
           const g = p + (rnd() < 0.6 ? 12 : 19);

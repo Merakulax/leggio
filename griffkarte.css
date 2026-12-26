@@ -38,6 +38,7 @@
 /* Karte zu einem Begriff im Blatt (src/ui/terms.js) */
 .term-card { width: 340px; }
 .term-name { font-family: var(--serif, serif); font-weight: 400; font-style: italic; overflow-wrap: anywhere; }
+.grip-card .term-hear { min-width: 84px; }
 .term-text { margin: 0; font-size: 16px; }
 .term-text i { margin-right: 4px; color: #cfc8b9; font-family: var(--serif, serif); }
 .term-text span { display: block; margin-top: 2px; color: #cfc8b9; }

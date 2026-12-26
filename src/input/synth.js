@@ -263,6 +263,27 @@ export function click(strong, at = 0) {
   o.start(t); o.stop(t + 0.06);
 }
 
+/**
+ * Ein kurzes Stück auf einmal einplanen, unabhängig von noteOn: Es klingt genau im Takt, und was sonst spielt, läuft weiter.
+ * @param {Array<{at:number, len:number, pitch:number, velocity:number}>} notes  Sekunden ab jetzt
+ * @returns {() => void}  sofort aufhören
+ */
+export function playNotes(notes) {
+  const c = ensureContext(), out = c.createGain(), t0 = c.currentTime + 0.06;
+  out.connect(master);
+  if (master.room) { out.room = c.createGain(); out.room.connect(master.room); }
+  const all = notes.map((n) => {
+    const v = strike(c, out, sound, n.pitch, n.velocity, t0 + n.at);
+    v.stop(t0 + n.at + n.len);
+    v.source.onended = () => v.gain.disconnect();
+    return v;
+  });
+  return () => {
+    for (const g of [out, out.room]) if (g) { g.gain.setTargetAtTime(0, c.currentTime, 0.03); setTimeout(() => g.disconnect(), 300); }
+    for (const v of all) { try { v.source.stop(c.currentTime + 0.3); } catch { /* schon gestoppt */ } }
+  };
+}
+
 const ringing = new Set(); // losgelassen, klingt aber ohne Dämpfer weiter
 
 export function noteOff(pitch, at = 0) {

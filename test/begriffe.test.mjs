@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { GLOSSARY, entryOf } from '../src/score/glossary.js';
 import { findEntries, plain, readScanned, readTerm, signTerm, termsInScore, termsOnPage } from '../src/score/terms.js';
+import { exampleOf } from '../src/score/termsound.js';
 import { textSheet, textSpots } from '../src/omr/scanwords.js';
 import { normalizeDoc } from '../src/annot/storage.js';
 import { short } from '../src/ui/terms.js';
@@ -124,4 +125,28 @@ test('Gelesenes bleibt beim Stück', () => {
   const words = { v: 1, pages: { 1: [] } }, file = { name: 'a.pdf', hash: 'h' };
   assert.deepEqual(normalizeDoc({ words }, file).words, words);
   assert.equal(normalizeDoc({ words: { v: 1 } }, file).words, undefined);
+});
+
+test('Klangbeispiel: jede Spielart hat eines, Sprünge und Handangaben nicht', () => {
+  const silent = [];
+  for (const e of GLOSSARY.filter((x) => x.group !== 'little')) {
+    const x = exampleOf([e.id]);
+    if (!x) { silent.push(e); continue; }
+    assert.ok(x.length > 1 && x.length < 9, `${e.id}: ${x.length} s`);
+    for (const n of x.notes) assert.ok(n.at >= 0 && n.len > 0 && n.pitch >= 21 && n.pitch <= 108 && n.velocity >= 1 && n.velocity <= 127, e.id);
+  }
+  assert.deepEqual(silent.filter((e) => !['hands', 'form', 'band'].includes(e.group)).map((e) => e.id), ["l'istesso tempo", 'simile']);
+  for (const list of [['da capo'], ['mano destra'], ['poco'], ['non', 'legato'], []]) assert.equal(exampleOf(list), null, list.join(' '));
+});
+
+test('Klangbeispiel: Beiwörter zählen, auch dahinter', () => {
+  const long = (...list) => exampleOf(list).length, top = (...list) => Math.max(...exampleOf(list).notes.map((n) => n.velocity));
+  assert.ok(long('poco', 'ritardando') < long('ritardando') && long('ritardando') < long('molto', 'ritardando'));
+  assert.equal(long('ritardando', 'molto'), long('molto', 'ritardando'));
+  assert.ok(long('meno', 'mosso') > long('più', 'mosso'));
+  assert.ok(top('crescendo', 'poco') < top('crescendo'));
+  assert.ok(long('andante') > long('allegretto'));
+  const [first, last] = [0, 3].map((t) => exampleOf(['piano']).notes.filter((n) => n.at >= t && n.at < t + 2.4).map((n) => n.velocity)); // erst ohne, dann leise
+  assert.ok(Math.min(...first) > Math.min(...last));
+  assert.equal(short(['diminuendo', 'molto']), 'viel leiser werden');
 });

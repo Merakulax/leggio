@@ -8,7 +8,7 @@
  */
 
 import { quartersPerMinute } from './tempo.js';
-import { readDynamic, readDynamicWord, touchOf } from './dynamics.js';
+import { readDynamic, readDynamicWord, readTouchWord, touchOf } from './dynamics.js';
 import { readSwingWord, swingOf } from './swing.js';
 import { readTempoWord } from './tempomap.js';
 
@@ -180,6 +180,23 @@ function midiOf(el, transpose) {
   const midi = Math.round(12 * (octave + 1) + step + numOf(p, 'alter', 0) + transpose);
   return midi < 0 || midi > 127 ? null : midi;
 }
+const ORNAMENTS = { 'trill-mark': 'trill', turn: 'turn', 'delayed-turn': 'turn', mordent: 'mordent', 'inverted-mordent': 'short' };
+const ALTER = { sharp: 1, flat: -1, natural: 0, 'double-sharp': 2, 'flat-flat': -2 };
+/**
+ * Verzierung einer <note> mit den Nachbartönen aus der Tonart; ein Vorzeichen am Zeichen geht vor. Vorzeichen im Takt zählen nicht mit.
+ * @returns {null | {kind:'trill'|'turn'|'mordent'|'short', up:number, down:number}}  short: Pralltriller
+ */
+function ornamentOf(el, midi, fifths) {
+  const signs = childrenOf(el, 'notations').flatMap((n) => childrenOf(n, 'ornaments')).flatMap((o) => o.children), kind = signs.map((s) => ORNAMENTS[s.name]).find(Boolean), p = child(el, 'pitch');
+  if (!kind || !p) return null;
+  const letters = 'CDEFGAB', i = letters.indexOf(textOf(p, 'step').toUpperCase()), home = midi - numOf(p, 'alter', 0), marks = signs.filter((s) => s.name === 'accidental-mark');
+  const next = (dir) => {
+    const k = (i + dir + 7) % 7, order = 'FCGDAEB'.indexOf(letters[k]), wrap = k === 0 && dir > 0 ? 12 : k === 6 && dir < 0 ? -12 : 0;
+    const given = marks.find((m) => (m.attrs.placement === 'below') === (dir < 0)), alter = ALTER[given?.text.trim()] ?? (order < fifths ? 1 : 6 - order < -fifths ? -1 : 0);
+    return home - STEP_SEMITONE[letters[i]] + STEP_SEMITONE[letters[k]] + wrap + alter;
+  };
+  return { kind, up: next(1), down: next(-1) };
+}
 const BEAT_KEY = 5040; // beat quantisation for merging parts (divisible by 2..10, 12, 16, ...)
 const isYes = (v) => v !== undefined && v !== null && v !== '' && v !== 'no';
 
@@ -345,8 +362,9 @@ export function parseMusicXML(text, opts = {}) {
             if (['stop', 'discontinue'].includes(kind)) close(key);
           }
         }
-        const way = readDynamicWord(childrenOf(el, 'direction-type').flatMap((t) => childrenOf(t, 'words')).map((w) => w.text).join(' '));
+        const text = childrenOf(el, 'direction-type').flatMap((t) => childrenOf(t, 'words')).map((w) => w.text).join(' '), way = readDynamicWord(text), word = readTouchWord(text);
         if (way) add({ way });
+        if (word) add(word);
       };
       const readTempo = (el) => {
         const beat = cursor + numOf(el, 'offset', 0) / st.divisions;
@@ -386,6 +404,8 @@ export function parseMusicXML(text, opts = {}) {
               const bn = b.split('+').reduce((a, x) => a + Number(x), 0);
               if (bn > 0 && bt > 0) timeSig = [bn, bt];
             }
+            const key = child(el, 'key');
+            if (key) st.fifths = numOf(key, 'fifths', 0);
             const tr = child(el, 'transpose');
             if (tr) st.transpose = numOf(tr, 'chromatic', 0) + 12 * numOf(tr, 'octave-change', 0);
             break;
@@ -434,11 +454,13 @@ export function parseMusicXML(text, opts = {}) {
             }
             const key = Math.round(onset * BEAT_KEY);
             let g = onsets.get(key);
-            if (!g) { g = { beat: key / BEAT_KEY, pitches: new Set(), lens: new Map(), graces: [], lines: new Map(), touch: new Map(), vels: new Map(), chords: new Set() }; onsets.set(key, g); }
+            if (!g) { g = { beat: key / BEAT_KEY, pitches: new Set(), lens: new Map(), graces: [], lines: new Map(), touch: new Map(), ornaments: new Map(), vels: new Map(), chords: new Set() }; onsets.set(key, g); }
             g.pitches.add(midi);
             chord.tones.push(midi); g.chords.add(chord);
             if (!g.lines.has(midi)) g.lines.set(midi, line);
             if (touch) g.touch.set(midi, touch);
+            const turned = ornamentOf(el, midi, st.fifths || 0);
+            if (turned) g.ornaments.set(midi, turned);
             if (el.attrs.dynamics > 0) g.vels.set(midi, Math.round(el.attrs.dynamics * 0.9)); // Prozent von f = 90
             g.lens.set(midi, Math.max(g.lens.get(midi) || 0, dur));
             if (before.length) { g.graces.push(...before); before = []; }
@@ -527,6 +549,7 @@ export function parseMusicXML(text, opts = {}) {
       const rolls = rollsOf(g.chords);
       if (rolls.length) ev.rolls = rolls;
       if (g.touch.size) ev.touch = pitches.map((p) => g.touch.get(p) || null);
+      if (g.ornaments.size) ev.ornaments = pitches.map((p) => g.ornaments.get(p) || null);
       if (g.vels.size) ev.vels = pitches.map((p) => g.vels.get(p) || null);
       events.push(ev);
       sounding.push([ev, g]);

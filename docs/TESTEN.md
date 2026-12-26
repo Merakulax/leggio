@@ -122,6 +122,7 @@ Takte im Notenbild gesucht (dauert pro Seite etwa eine Sekunde, danach gespeiche
 - **Begriffe** (Ansicht → „Begriffe“ oder **W**): Sind die Wörter im Blatt markiert? Eines antippen: Stimmt die Erklärung, hilft sie
   beim Spielen? „dolce“ oder „langsamer“ suchen. Bei einem Scan liest Leggio erst die Seiten, etwa zwei Sekunden je Seite. Mit dem
   Stift „rit.“ in Druckbuchstaben schreiben und „Begriffe“ neu öffnen: Wird es erkannt? Welche Wörter fehlen?
+  „Anhören“ in der Karte: Passt das Beispiel zum Begriff, vor allem bei Stimmungen wie „dolce“ oder „agitato“?
 - **Seitenanfänge** (Stücktitel antippen) zeigt, ob die Takte gefunden wurden; nur wenn nicht, muss man dort etwas eintragen.
 
 ### A4. Tablet als Notenpult
