@@ -166,6 +166,7 @@ Test entscheidet, wo nachgeschärft werden muss. Regler „Empfindlichkeit“ un
 node tools/serve.mjs          # Server auf :8765
 npm test                      # Tests (node --test)
 npm run test:browser -- --project=firefox  # Browser-Tests (oder edge), siehe docs/ARCHITECTURE.md
+npm run kernprobe             # liest und folgt der Kern noch wie beim letzten Stand? Eigene Noten: -- --ordner <ordner>
 node tools/omr-batch.mjs <ordner> [--jazz]  # PDFs stapelweise mit Audiveris erkennen
 node tools/pruefstand.mjs holen|regeln|selbsttest|vergleich  # Noten-Einlesen an geprüften Referenznoten messen
 node tools/eval-follower.mjs  # Follower-Metriken

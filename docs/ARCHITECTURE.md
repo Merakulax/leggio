@@ -58,6 +58,7 @@ Follower kennt nur `NoteEvent`s und weiß über `source`/`confidence`, wie sehr 
 | `src/i18n.js`, `src/i18n.en.js`, `tools/texte.mjs` | Sprache: Deutsch im Code, englisches Wörterbuch, Prüfung auf Lücken | alle |
 | `src/app.js`, `index.html`, `styles.css` | Verdrahtung, Oberfläche | UI |
 | `test/*.test.mjs` | `node --test` | alle |
+| `tools/kernprobe.mjs`, `test/kernprobe.json` | Kern-Probe, siehe unten | Test |
 | `test/browser/`, `playwright.config.mjs`, `.github/workflows/test.yml` | Browser-Tests, siehe unten | alle |
 
 Rechenmodule (`detector`, `musicxml`, `follower`, `pageturner`, `simulator`) dürfen **keine** DOM-APIs
@@ -116,6 +117,25 @@ steuert es über WebDriver BiDi, `channel: 'moz-firefox'`), bei 1440×780 und 20
 
 Am eigenen Rechner: `npm ci`, dann `npm run test:browser -- --project=firefox`. Liegt Firefox woanders, zeigt
 `LEGGIO_FIREFOX` auf das Programm (für Chromium statt Edge `LEGGIO_CHROMIUM`).
+
+## Kern-Probe
+
+`npm run kernprobe` beantwortet nach jeder Änderung am Kern zwei Fragen: Liest Leggio noch dieselben Noten, und folgt es noch
+genauso gut?
+
+- **Lesen:** je Stück ein Abdruck jedes Takts (Töne, Zeiten, Dauern, Notenzeile) und der Ablauf mit Wiederholungen. Jede
+  Abweichung wird mit Stück und Takt genannt.
+- **Folgen:** simuliertes Üben (`tools/uebung.mjs`) in mehreren Spielweisen: alles, nur rechts, nur links, nur die erste
+  Stimme, nur die Begleitung, wechselnd. Je Spielweise steht da, wie viel Prozent der Zeit Leggio mehr als einen Takt daneben
+  steht. 1,5 Punkte schlechter im Mittel gelten als Rückschritt, einzelne Stücke ab 15 Punkten werden genannt.
+
+Die Demo-Stücke laufen auch in `npm test` mit, ihr Stand liegt in `test/kernprobe.json`. Eigene Noten kommen mit
+`-- --ordner <ordner>[,<ordner>…]` dazu; der Ordner wird gemerkt, der Stand bleibt in `.leggio/` auf dem Rechner. Gelesen
+werden alle Dateien, verfolgt 16 gleichmäßig verteilte (`--stuecke`). Rund 900 Dateien dauern so eine Viertelminute.
+
+Ist eine Änderung gewollt, macht `-- --merken` das heutige Ergebnis zum neuen Stand. In `test/kernprobe.json` steht je Stück
+eine Zeile, git zeigt also, was sich geändert hat. Der Vergleich sagt nur „anders als vorher“, nicht „richtig“: Fälle mit
+bekannter Lösung stehen in `test/musicxml.test.mjs`.
 
 ## Verträge
 
