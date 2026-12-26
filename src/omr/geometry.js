@@ -33,6 +33,11 @@ export function assignMeasures(pages, xml) {
   const all = systems.flatMap((s) => s.boxes);
   const med = median(all.map((b) => b.x1 - b.x0));
   const log = [];
+  // Taktstriche aus der PDF und je gedrucktem Takt ein Takt der Partitur (printmeasures.js): Da gibt es nichts zu raten
+  if (all.length === M && systems.every((s) => s.sys.exact)) {
+    const boxes = systems.flatMap((s) => s.boxes.map((b) => ({ page: s.page, system: s.system, x0: b.x0, x1: b.x1 })));
+    return { boxes, pageMap: pageMapOf(boxes, pages.length), log: [tr('Taktstriche stehen in der PDF: jeder gedruckte Takt hat seinen Takt.')], exact: true, printed: true };
+  }
 
   // Kopf-Kästen (Schlüssel/Vorzeichen/Taktart vor einem Wiederholungsbeginn) erkennen
   const isHeader = (s) => {
@@ -138,7 +143,7 @@ function staffMap(xml, m, count) {
  *   `unread`: gedruckte Takte, zu denen es keinen gelesenen gibt; `before` = Index des nächsten gelesenen Takts
  */
 export function refineAssignment(xml, pages, images, assignment) {
-  if (!images?.length || !images.every(Boolean)) return assignment;
+  if (assignment.printed || !images?.length || !images.every(Boolean)) return assignment;
   const M = xml.measures.length;
   const boxes = [];
   const printed = readPrinted(images, pages);

@@ -37,8 +37,18 @@ const SONATA = new Map([
 const SIBELIUS = 'opus|reprise|inkpen2?|helsinki|norfolk|pori';
 const SONATA_FONT = new RegExp(`^(${SIBELIUS}|maestro|petrucci|sonata|engraver)(std)?([-,].*)?$`, 'i');
 const SPECIAL_FONT = new RegExp(`^(${SIBELIUS})special`, 'i'), TEXT_FONT = new RegExp(`^(${SIBELIUS})text`, 'i'), CHORD_FONT = new RegExp(`^(${SIBELIUS})chords`, 'i');
-/** Sibelius setzt Punkte, Oktavzeichen und die Wellen der Arpeggios aus Opus Special, die Ziffern der N-tolen aus Opus Text. */
-const OPUS_SPECIAL = new Map([[0x2122, 'dot'], [0xaa, 'dot'], [0x201c, 'ottava:1'], [0xd2, 'ottava:1'], [0x220f, 'arpeggio:1'], [0xb8, 'arpeggio:1'], [0x56, 'slash']]);
+/** Zeichen, die bekannt sind, an Tonhöhe und Dauer aber nichts ändern; beim Aufrechnen (printcover.js) gelten sie als erklärt. */
+for (const [code, name] of [[0x2d, 'tenuto'], [0x22, 'caesura'], [0x28, 'paren'], [0x29, 'paren'], [0x178, 'trill'], [0xd9, 'trill'], [0x2264, 'strong-accent'], [0x7e, 'wave'], [0xb0, 'pedal'], [0x20, 'space']]) SONATA.set(code, `sign:${name}`);
+for (const code of [0xbf, 0xc0]) SONATA.set(code, 'cross'); // Kreuz statt Kopf: Schlagzeug
+for (const code of [0x2018, 0xd4]) SONATA.set(code, 'barrepeat:1'); // „wie der Takt davor“
+/**
+ * Sibelius setzt Punkte, Oktavzeichen und die Wellen der Arpeggios aus Opus Special, die Ziffern der N-tolen aus Opus Text.
+ * Auch die etwas kleineren Köpfe einer zweiten Stimme (Stichnoten) stehen in dieser Schrift, nicht bei den übrigen Köpfen.
+ */
+const OPUS_SPECIAL = new Map([[0x2122, 'dot'], [0xaa, 'dot'], [0x201c, 'ottava:1'], [0xd2, 'ottava:1'], [0x220f, 'arpeggio:1'], [0xb8, 'arpeggio:1'],
+  [0x65, 'head'], [0x45, 'half'], [0x25, 'whole'], [0x56, 'slash'], [0x3f, 'slash'], [0x2b, 'slash'], [0x2022, 'barrepeat:2'], [0x2260, 'barrepeat:4'],
+  ...[[0x7b, 'brace'], [0xc6, 'grace-slash'], [0xde, 'grace-slash'], [0x201d, 'va'], [0x3a, 'paren'], [0x3b, 'paren'], [0x3c, 'paren'], [0x3e, 'paren'], [0xf9, 'bend'], [0xfb, 'bend'], [0x20, 'space'],
+    ...[0x2020, 0xa2, 0xb0, 0xfc].map((c) => [c, 'repeat-wing'])].map(([c, name]) => [c, `sign:${name}`])]);
 /** Segno, Coda und die Buchstaben der Lautstärkezeichen stehen bei Sibelius in der Textschrift; geprüft an Reprise und Opus. */
 const OPUS_TEXT = new Map([[0x24, 'segno'], [0xd8, 'coda'], ...[...'pmfrsz'].map((c) => [c.charCodeAt(0), `dynamic:${c}`])]);
 const ALTER = { dflat: -2, flat: -1, natural: 0, sharp: 1, dsharp: 2 };
@@ -50,7 +60,20 @@ export const isMusicFont = (fontName) => SPECIAL_FONT.test(bare(fontName)) || SO
 export const isChordFont = (fontName) => CHORD_FONT.test(bare(fontName));
 const bare = (fontName) => String(fontName || '').replace(/^[A-Z]{6}\+/, '');
 
-/** Zeichen einordnen: { type:'head'|'accidental'|'clef'|'rest'|'flag'|'dot'|'digit'|'ottava'|'fermata'|'arpeggio'|'time'|'segno'|'coda'|'dynamic'|'accent'|'strong-accent'|'staccato'|'slash' (Rhythmusstrich), … } oder null. */
+/** SMuFL-Bereiche, in denen Schlüssel, Köpfe, Fähnchen, Vorzeichen, Pausen und Taktwiederholungen liegen; der Rest ist Beiwerk. */
+const SMUFL_NOTES = [[0xe050, 0xe1ff], [0xe240, 0xe49f], [0xe4e0, 0xe50f]];
+/**
+ * Wie classifyGlyph, aber nichts geht still verloren: Ein Zeichen einer Notenschrift, das Leggio nicht kennt, kommt als
+ * { type:'unknown' } zurück. Text gibt null.
+ */
+export function nameGlyph(fontName, code) {
+  const known = classifyGlyph(fontName, code);
+  if (known) return known;
+  if (code >= 0xe000 && code <= 0xefff) return SMUFL_NOTES.some(([a, b]) => code >= a && code <= b) ? { type: 'unknown', font: bare(fontName), code } : { type: 'sign', name: 'smufl' };
+  return isMusicFont(fontName) ? { type: 'unknown', font: bare(fontName), code } : null;
+}
+
+/** Zeichen einordnen: { type:'head'|'accidental'|'clef'|'rest'|'flag'|'dot'|'digit'|'ottava'|'fermata'|'arpeggio'|'time'|'segno'|'coda'|'dynamic'|'accent'|'strong-accent'|'staccato'|'slash' (Rhythmusstrich)|'cross' (Kreuz statt Kopf)|'barrepeat' (Taktwiederholung, value = Takte)|'sign' (Beiwerk, name), … } oder null. */
 export function classifyGlyph(fontName, code) {
   const name = bare(fontName);
   let k = SMUFL.get(code);
@@ -61,9 +84,10 @@ export function classifyGlyph(fontName, code) {
   if (!k && code >= 0xe880 && code <= 0xe889) return { type: 'digit', value: code - 0xe880 };
   if (!k && TEXT_FONT.test(name) && code >= 0x30 && code <= 0x39) return { type: 'digit', value: code - 0x30 };
   if (!k) return null;
-  if (['dot', 'segno', 'coda', 'accent', 'strong-accent', 'staccato', 'slash'].includes(k)) return { type: k };
+  if (['dot', 'segno', 'coda', 'accent', 'strong-accent', 'staccato', 'slash', 'cross'].includes(k)) return { type: k };
   const [group, value] = k.split(':');
   if (group === 'time') return /\d/.test(value) ? { type: 'time', value: Number(value) } : { type: 'time', symbol: value };
+  if (group === 'sign') return { type: 'sign', name: value };
   if (group === 'dynamic') return { type: 'dynamic', text: value };
   if (value) return group === 'rest' ? { type: 'rest', duration: value } : { type: group, value: Number(value) };
   if (k === 'head' || k === 'half' || k === 'whole') return { type: 'head', shape: k };
@@ -123,7 +147,7 @@ export function glyphsFromOperators(list, OPS, viewport, fontName) {
       if (typeof it === 'number') { tm = mul(tm, [1, 0, 0, 1, (-it / 1000) * g.size * g.scale, 0]); continue; }
       if (!it) continue;
       const w = ((it.width || 0) / 1000) * g.size;
-      const kind = g.visible ? classifyGlyph(g.font, String(it.unicode || '').codePointAt(0) ?? 0) : null;
+      const kind = g.visible ? nameGlyph(g.font, String(it.unicode || '').codePointAt(0) ?? 0) : null;
       if (kind) {
         const m = mul(ctm, mul(tm, [g.scale, 0, 0, 1, 0, g.rise]));
         const right = m[0] * w + m[4];
@@ -157,6 +181,7 @@ export function glyphsFromOperators(list, OPS, viewport, fontName) {
       case OPS.constructPath: {
         const d = a[1]?.[0], mark = d?.length && a[0] !== OPS.endPath ? classifyPath(d, ctm, g.dashed) : null;
         if (mark?.type === 'curve') Object.assign(mark, { op: i, stroke: a[0] === OPS.fill || a[0] === OPS.eoFill ? 0 : g.lineWidth * Math.hypot(ctm[0], ctm[1]) });
+        if (mark?.type === 'line') mark.stroke = g.lineWidth * Math.hypot(ctm[0], ctm[1]);
         if (mark) out.push(mark);
         break;
       }
