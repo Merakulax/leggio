@@ -14,6 +14,7 @@
 // Annotationen bleiben in Seitenkoordinaten (Seite, x, y in 0..1) gespeichert und werden in beiden
 // Darstellungen an die richtige Stelle gerechnet.
 
+import { nextStop } from './stops.js';
 import { beatX, cellV, cellY, flowRows, measureRect, measuresBySystem } from '../score/layout.js';
 import { arcPath, pageBows, rowBows, scaleMarks } from '../score/rowbows.js';
 import { validCut } from '../score/rowcut.js';
@@ -149,7 +150,7 @@ export class PdfView {
     if (this.continuous) {
       const keep = this._firstVisibleMeasure();
       this.layout();
-      if (keep != null) this._scrollToMeasure(keep, { smooth: false, at: 0.04 });
+      if (keep != null) this._scrollToMeasure(keep, { smooth: false });
       return;
     }
     if (!zoom || fit || spread) { this.layout(); return; }
@@ -225,12 +226,28 @@ export class PdfView {
     if (max <= 4) return false;
     if (dir > 0 && st.scrollTop >= max - 4) return false;
     if (dir < 0 && st.scrollTop <= 4) return false;
-    st.scrollBy({ top: dir * st.clientHeight * 0.85, behavior: 'smooth' });
+    // Beim schnellen Weiterblättern vom Ziel aus rechnen, nicht von irgendwo unterwegs
+    const now = performance.now(), aim = this._aim, from = aim && aim.st === st && now - aim.at < 500 && this._userScrollAt < aim.at ? aim.top : st.scrollTop;
+    const bands = this._bands(), top = bands.length ? nextStop(bands, from, st.clientHeight, dir) : from + dir * st.clientHeight * 0.85;
+    if (top === null && this.continuous) return false;
+    // auf der Seite kommt hinter der letzten Zeile noch ihr Rand
+    const to = Math.max(0, Math.min(max, top ?? (dir > 0 ? max : 0)));
+    this._aim = { st, top: to, at: now };
+    st.scrollTo({ top: to, behavior: 'smooth' });
     return true;
   }
 
+  /** Lage der Zeilen im Scrollbereich; leer, wenn sie nicht bekannt sind oder zwei Seiten nebeneinander liegen. */
+  _bands() {
+    if (this.continuous) return this.rows.map((r) => ({ top: r.index ? r.el.offsetTop : 0, bottom: r.el.offsetTop + r.height }));
+    const slots = this.spreads[this.pager.index]?.slots || [], L = this.layoutData;
+    if (!L || slots.length !== 1) return [];
+    const y = slots[0].el.getBoundingClientRect(), y0 = y.top - this.scroller.getBoundingClientRect().top + this.scroller.scrollTop;
+    return L.systems.filter((s) => s.page === slots[0].page).map((s) => ({ top: y0 + s.bandTop * y.height, bottom: y0 + s.bandBottom * y.height })).sort((a, b) => a.top - b.top);
+  }
+
   canNext() {
-    if (this.continuous) { const st = this.scroller; return st.scrollTop < st.scrollHeight - st.clientHeight - 4; }
+    if (this.continuous) { const st = this.scroller; return nextStop(this._bands(), st.scrollTop, st.clientHeight, 1) !== null; }
     return this.pager.index < this.spreads.length - 1;
   }
   canPrev() {
@@ -248,7 +265,7 @@ export class PdfView {
       const r = this.rows.find((row) => row.cells.some((c) => c.page >= page));
       if (!r) return false;
       if (this.visiblePages().includes(page)) return false;
-      this._scrollRowTo(r, 0.02, true);
+      this._scrollRowTo(r);
       return true;
     }
     return this.pager.goTo(this.spreads.findIndex((s) => s.pages.includes(page)), { animate });
@@ -522,7 +539,7 @@ export class PdfView {
     this._resizeTimer = setTimeout(() => {
       const keep = this.continuous ? this._firstVisibleMeasure() : null;
       this.layout();
-      if (keep != null) this._scrollToMeasure(keep, { smooth: false, at: 0.04 });
+      if (keep != null) this._scrollToMeasure(keep, { smooth: false });
       this.opts.onPageChange?.(this.page); // Seitenzahl nebeneinander kann sich geändert haben
     }, 120);
   }
@@ -603,6 +620,8 @@ export class PdfView {
       return { ...r, index: i, el, hl, dbg, layer, canvas: null, near: false };
     });
     box.appendChild(inner);
+    // unten Luft, damit auch die letzte Zeile ganz nach oben kann
+    if (rows.length) inner.style.paddingBottom = `${Math.max(8, Math.ceil(box.clientHeight - rows.at(-1).height))}px`;
     box.addEventListener('scroll', () => this._onRowsScroll(), { passive: true });
     this.rowsBox = box; this.rowsInner = inner;
     // Zeilen nur in der Nähe des sichtbaren Bereichs zeichnen und danach wieder freigeben:
@@ -779,7 +798,7 @@ export class PdfView {
     const pages = new Set();
     for (const r of this.rows) {
       const y0 = r.el.offsetTop, y1 = y0 + r.height;
-      if (y1 < top || y0 > bottom) continue;
+      if (y1 <= top + 1 || y0 >= bottom - 1) continue;
       for (const c of r.cells) pages.add(c.page);
     }
     if (!pages.size && this.rows.length) for (const c of this.rows[0].cells) pages.add(c.page);
@@ -791,7 +810,7 @@ export class PdfView {
     if (!this.continuous || this._dead) return;
     const mi = this._firstVisibleMeasure(), moved = this.scroller.scrollTop > 4;
     this.layout();
-    if (moved && mi !== null) this._scrollToMeasure(mi, { smooth: false, at: 0.02 });
+    if (moved && mi !== null) this._scrollToMeasure(mi, { smooth: false });
   }
 
   _firstVisibleMeasure() {
@@ -805,14 +824,14 @@ export class PdfView {
     return this.rows.find((r) => r.cells.some((c) => c.kind === 'measure' && c.mi === mi)) || null;
   }
 
-  _scrollRowTo(row, at = 0.08, smooth = true) {
-    const top = Math.max(0, row.el.offsetTop - at * this.scroller.clientHeight);
-    this.scroller.scrollTo({ top, behavior: smooth ? 'smooth' : 'auto' });
+  /** Die Zeile genau an den oberen Rand: Darüber soll kein Rest der vorigen stehen. */
+  _scrollRowTo(row, smooth = true) {
+    this.scroller.scrollTo({ top: row.index ? row.el.offsetTop : 0, behavior: smooth ? 'smooth' : 'auto' });
   }
 
-  _scrollToMeasure(mi, { smooth = true, at = 0.08 } = {}) {
+  _scrollToMeasure(mi, { smooth = true } = {}) {
     const row = this._rowOfMeasure(mi);
-    if (row) this._scrollRowTo(row, at, smooth);
+    if (row) this._scrollRowTo(row, smooth);
   }
 
   /**
@@ -834,8 +853,8 @@ export class PdfView {
     let need = cur.top < viewTop || cur.bottom > viewBottom - margin;
     if (!need && ahead && ahead.bottom > viewBottom && ahead.top > cur.top) need = true;
     if (!need) return;
-    // aktuelle Zeile oben (mit etwas Luft), damit möglichst viel Kommendes sichtbar ist
-    const top = Math.max(0, cur.top - H * 0.06);
+    // aktuelle Zeile oben, damit möglichst viel Kommendes sichtbar ist
+    const top = Math.max(0, cur.top);
     st.scrollTo({ top, behavior: 'smooth' });
   }
 
@@ -843,7 +862,7 @@ export class PdfView {
   revealMeasure(mi) {
     const r = measureRect(this.layoutData, mi);
     if (!r) return false;
-    if (this.continuous) { this._scrollToMeasure(mi, { at: 0.08 }); return true; }
+    if (this.continuous) { this._scrollToMeasure(mi); return true; }
     if (!this.visiblePages().includes(r.page)) this.showPage(r.page);
     this._userScrollAt = -Infinity;
     requestAnimationFrame(() => this.followMeasure(mi));

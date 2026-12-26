@@ -954,8 +954,9 @@ html[lang="en"] .loading::after { content: "Loading …"; }
 
 /* ---------- PDF: Zeilen (Takte neu umbrochen) ---------- */
 .pdf-rows-box { position: absolute; inset: 0; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
-/* ein durchgehendes Blatt: Zeilen ohne Fugen, unten Luft, damit auch die letzte nach oben scrollen kann */
-.pdf-rows { position: relative; display: flex; flex-direction: column; align-items: flex-start; min-height: 100%; padding: 8px 8px 40vh; background: var(--paper); box-shadow: var(--sheet-shadow, none); isolation: isolate; }
+/* ein durchgehendes Blatt: Zeilen ohne Fugen; mit dem Finger rastet es an einem Zeilenanfang ein */
+@media (pointer: coarse) { .pdf-rows-box { scroll-snap-type: y proximity; } .pdf-row { scroll-snap-align: start; } .pdf-row:first-child { scroll-margin-top: 8px; } }
+.pdf-rows { position: relative; display: flex; flex-direction: column; align-items: flex-start; min-height: 100%; padding: 8px; background: var(--paper); box-shadow: var(--sheet-shadow, none); isolation: isolate; }
 .pdf-row { box-shadow: none; }
 
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }

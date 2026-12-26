@@ -437,6 +437,8 @@ Ziel: Der Hauptthread bleibt frei, solange jemand wischt, schreibt oder spielt.
   - Bögen über einen Taktstrich lässt pdf.js beim Zeichnen weg (`operationsFilter`), `score/rowbows.js` zieht sie neu: ganz, wenn
     beide Enden in einer Zeile stehen, sonst als zwei Hälften mit Platz davor.
 
+**Haltepunkte beim Blättern** (`src/view/stops.js`): Weiter und zurück, Mitlaufen und Springen halten in der Zeilenansicht immer genau an einem Zeilenanfang, nie bei einem festen Anteil der Bildschirmhöhe. Vorwärts kommt die erste Zeile nach oben, die noch nicht ganz zu sehen war. Mit dem Finger rastet es per `scroll-snap` ein (nur bei Touch). Auf hoch gezoomten einzelnen Seiten gelten dieselben Haltepunkte, nur am Seitenende nicht: Dort endet das Scrollen am Blattrand.
+
   Grundlage sind die Zeichen der PDF (`omr/pdfglyphs.js`). Bei Scans gibt es keine: Dort wird der Kopf im Bild gesucht, was nicht
   überall gelingt, und Bögen bleiben, wie sie gedruckt sind. Ändert sich das Ergebnis der Suche, `CUT_VERSION` erhöhen.
 - **Markierung beim Spielen:** Noten stehen nicht im Verhältnis ihrer Dauer im Takt. `omr/beatspots.js` richtet die Einsätze einmal
