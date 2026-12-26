@@ -407,7 +407,9 @@ export function createTabletShare({ root, cfgDir, port, serveStatic, readBody, a
       const out = { t: 'follow', piece: piece.id };
       if (['hier', 'ueben', 'frei'].includes(m.mode)) out.mode = m.mode;
       if (m.range !== undefined) out.range = cleanRange(m.range);
+      if (m.drill !== undefined) out.drill = cleanRange(m.drill);
       if (m.refuse === true) out.refuse = true;
+      if (m.recount === true) out.recount = true;
       toHost(out);
     } else if (m.t === 'view' && piece && m.piece === piece.id) toHost({ t: 'view', piece: piece.id, range: cleanRange(m.range), byHand: m.byHand === true });
     else if (m.t === 'ear' && piece && m.piece === piece.id && Number.isInteger(m.perfIndex) && m.perfIndex >= -1) toHost({ t: 'ear', piece: piece.id, on: m.on === true, perfIndex: m.perfIndex, skip: m.skip === true });

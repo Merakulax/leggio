@@ -7,6 +7,7 @@
 // Alle Koordinaten (measures, systems, pages) bleiben Pixel im gesamten Satz („Inhalt“).
 
 import { Pager } from './pager.js';
+import { hardMark } from './hardmark.js';
 import { tr } from '../i18n.js';
 import { readChord } from '../score/chords.js';
 
@@ -214,6 +215,7 @@ export class XmlView {
       this.sheets[best]?.svg.appendChild(node);
     }
     this._drawRange();
+    this._drawHard();
     this._drawOffBars();
     this.page = this.pages.length ? this.pageOfMeasure(keepMeasure) || 1 : 1;
     this.pager.setPanes(this.sheets.map((s) => s.pane), this.page - 1);
@@ -469,6 +471,24 @@ export class XmlView {
     if (!force && String(range) === String(this.range)) return;
     this.range = range || null;
     this._drawRange();
+  }
+
+  /** Schwere Stellen, wie in pdfview.js. */
+  setHard(places) {
+    if (JSON.stringify(places) === JSON.stringify(this.hard)) return;
+    this.hard = places;
+    this._drawHard();
+  }
+
+  _drawHard() {
+    for (const el of this.viewport.querySelectorAll('.hard-mark')) el.remove();
+    const u = this.effectiveZoom * UNIT;
+    for (const p of this.hard || []) {
+      for (let mi = p.from; mi <= p.to; mi++) {
+        const m = this.measures[mi], sheet = m && this.sheets[this.pageOfMeasure(mi) - 1];
+        if (sheet) sheet.el.insertBefore(hardMark(m.x, m.bottom + 1.3 * u, m.w, u), sheet.hl);
+      }
+    }
   }
 
   _drawRange() {

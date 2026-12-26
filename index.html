@@ -75,6 +75,7 @@
       <div class="p-loud score-only" id="loudNow" title="Lautstärke nach den Zeichen in den Noten" hidden>
         <b id="loudName"></b><svg id="loudWay" viewBox="0 0 26 10" aria-hidden="true"><path d="M25 1 1 5l24 4"/></svg><b id="loudHit"></b><span id="loudText"></span>
       </div>
+      <div class="p-drill score-only" id="drillNow" role="status" hidden><b></b><span></span></div>
       <button class="key quiet icon chip" id="awakeChip" hidden aria-label="Bildschirm"><svg class="i" aria-hidden="true"><use href="#i-screen"/></svg><span class="chip-dot"></span></button>
     </div>
 
@@ -87,6 +88,8 @@
 
     <!-- Nachfrage vor einem weiten Sprung, bleibt auch in Ruhe sichtbar; den Inhalt baut src/view/followpanel.js -->
     <div id="jumpAsk" class="ask-jump" hidden role="status"></div>
+    <!-- Eine schwere Stelle sitzt: weiter mit der nächsten? (src/ui/hardplaces.js) -->
+    <div id="drillAsk" class="ask-jump" hidden role="status"></div>
 
     <!-- Startseite -->
     <div class="deck" data-for="home">
@@ -105,6 +108,7 @@
       <button class="key two score-only play-only" id="btnAutoTurn" title="Automatisch umblättern"><span>Umblättern</span><small id="autoText">von selbst</small></button>
       <div class="practice-only score-only stack">
         <div class="split"><button class="key two" id="btnRange" title="Einen Übebereich festlegen (B)" aria-pressed="false"><span>Nur hier üben</span><small class="follow-text">ganzes Stück</small></button><button class="key mid" id="btnRangeOff" hidden title="Übebereich aufheben" aria-label="Übebereich aufheben"><svg class="i" aria-hidden="true"><use href="#i-close"/></svg></button></div>
+        <button class="key two" id="btnHard" title="Takte, an denen du öfter hängen bleibst" aria-pressed="false"><span>Schwere Stellen</span><small class="hard-text"></small></button>
         <div class="g3 slower"><button class="key mid" id="btnSlower" title="Fünf Schläge langsamer">−5</button><span class="cell">Tempo</span><button class="key mid" id="btnFaster" title="Fünf Schläge schneller">+5</button></div>
       </div>
       <button class="key two score-only" id="btnListenSetup" title="Wie weit Leggio folgt, Umblättern, Eingabe wählen und testen" aria-pressed="false"><span>Zuhören einstellen</span><small id="listenText"></small></button>
@@ -268,8 +272,17 @@
     <div class="deck" data-for="range">
       <button class="key quiet back" data-back><svg class="i s" aria-hidden="true"><use href="#i-back"/></svg>Nur hier üben</button>
       <p class="say" id="rangeHint"></p>
+      <button class="key two narrow-only" id="btnHardNarrow" title="Takte, an denen du öfter hängen bleibst"><span>Schwere Stellen</span><small class="hard-text"></small></button>
       <button class="key" id="btnRangePage">Diese Seite</button>
       <button class="key" id="btnRangeAll">Ganzes Stück</button>
+    </div>
+
+    <!-- Schwere Stellen: was beim Üben hakt, siehe src/ui/hardplaces.js -->
+    <div class="deck" data-for="hard">
+      <button class="key quiet back" data-back><svg class="i s" aria-hidden="true"><use href="#i-back"/></svg>Schwere Stellen</button>
+      <div class="stack" id="hardList" role="group" aria-label="Schwere Stellen"></div>
+      <p class="say" id="hardSay"></p>
+      <button class="key" id="btnHardReset" title="Alles Gezählte zu diesem Stück vergessen">Neu zählen</button>
     </div>
 
     <!-- Blättern steht bei Spielen, Üben und Eintragen an derselben Stelle -->
