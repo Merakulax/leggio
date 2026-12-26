@@ -55,17 +55,25 @@ export const test = base.extend({
     if (info.status !== info.expectedStatus) console.log(`Server: ${said}`);
     await rm(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   },
-  /** Alles, was schiefging, ohne dass man es sieht. Ein Test darf erwartete Einträge herausnehmen. */
+  /** Alles, was schiefging, ohne dass man es sieht */
   trouble: async ({ context }, use) => {
-    const list = [];
-    context.on('console', (m) => { if (['error', 'warning'].includes(m.type()) && !/^Failed to load resource/.test(m.text())) list.push(`${m.type()}: ${m.text()}`); });
+    const list = [], left = [], cut = [];
+    // Wer weiterklickt, während noch etwas lädt, bricht es ab; Firefox meldet das als Fehler. Ohne Seitenwechsel ist es einer
+    const ABORTED = /NetworkError when attempting to fetch|error loading dynamically imported module|Failed to fetch/;
+    const watch = (page) => page.on('framenavigated', () => left.push(Date.now()));
+    context.pages().forEach(watch);
+    context.on('page', watch);
+    context.on('console', (m) => {
+      if (!['error', 'warning'].includes(m.type()) || /^Failed to load resource/.test(m.text())) return;
+      if (ABORTED.test(m.text())) cut.push({ at: Date.now(), text: m.text() }); else list.push(`${m.type()}: ${m.text()}`);
+    });
     context.on('weberror', (e) => list.push(`Absturz: ${e.error().stack || e.error()}`));
     context.on('response', (r) => { if (r.status() >= 400 && !MAY_MISS.test(r.url())) list.push(`${r.status()} ${r.url()}`); });
-    await use(list);
-    expect(list, 'Fehler in der Konsole der Seite').toEqual([]);
+    await use(() => [...list, ...cut.filter((c) => !left.some((t) => Math.abs(t - c.at) < 1500)).map((c) => c.text)]);
   },
   page: async ({ page, trouble, leggio }, use) => {
     await page.goto(leggio.url);
     await use(page);
+    expect(trouble(), 'Fehler in der Konsole der Seite').toEqual([]); // jetzt, denn das Schließen bricht Laufendes ab
   },
 });

@@ -34,7 +34,13 @@ test('Vorspielen: es klingt, die Markierung läuft mit und Leggio blättert um',
   await page.keyboard.press('Enter');
   await expect(page.locator('body')).toHaveClass(/listening/);
   await expect.poll(() => app(page, () => leggio.state?.measureIndex ?? 0), { timeout: 20_000 }).toBeGreaterThan(47);
-  if (!process.env.LEGGIO_STUMM) expect(await app(page, async () => (await import('/src/input/synth.js')).canSound())).toBe(true);
+  // Ohne Lautsprecher bleibt Firefox stumm (Chromium nicht) und Leggio sagt es
+  const silent = page.getByText('Dieser Rechner gibt keinen Ton aus.');
+  if (process.env.LEGGIO_STUMM) await expect(silent).toBeVisible();
+  else {
+    await expect.poll(() => app(page, async () => (await import('/src/input/synth.js')).canSound())).toBe(true);
+    await expect(silent).toBeHidden();
+  }
   await expect.poll(() => app(page, () => leggio.view.page), { timeout: 40_000 }).toBeGreaterThan(before);
   await page.keyboard.press('Enter');
   await expect(page.locator('body')).not.toHaveClass(/listening/);
