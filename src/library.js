@@ -160,7 +160,7 @@ export const stem = (name) => name.replace(/\.[^.]+$/, '');
 /** Die Demo steht als letzte im Regal und rückt wie jedes Stück nach vorn, wenn man sie öffnet. */
 const DEMOS = [
   { key: 'demo-pdf', demo: 'pdf', name: 'Kleines Menuett in G', kind: 'pdf', file: 'samples/demo-minuet.pdf' },
-  { key: 'demo-xml', demo: 'xml', name: 'Kleines Menuett in G', kind: 'score' },
+  { key: 'demo-xml', demo: 'xml', name: 'Kleines Menuett in G', kind: 'score', file: 'samples/demo-minuet.musicxml' },
 ];
 
 /**

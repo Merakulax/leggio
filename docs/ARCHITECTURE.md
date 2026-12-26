@@ -44,7 +44,7 @@ Follower kennt nur `NoteEvent`s und weiß über `source`/`confidence`, wie sehr 
 | `src/ui/fingers.js`, `src/view/fingerghosts.js` | Fingersätze vorschlagen: was schon dasteht, blasse Ziffern auf dem Blatt, übernehmen | UI |
 | `src/chords/*`, `akkorde.html`, `akkorde.css` | kopierter Liedtext mit Akkorden: Zeilen sortieren (`sheet.js`), Längen und Tonart (`song.js`), Klaviernoten daraus (`piano.js`), Begleitmuster (`grooves.js`), Ablage im Browser (`store.js`), Liedblatt (`page.js`) | UI |
 | `src/edit/*`, `bearbeiten.html`, `bearbeiten.css` | importierte Noten ohne PDF Takt für Takt ändern (siehe „Noten ohne PDF bearbeiten“) | UI |
-| `src/score/rows.js`, `src/score/excerpt.js` | Notenzeilen auflisten und weglassen; ein Takt als eigene kleine Partitur; ohne DOM | alle |
+| `src/score/rows.js`, `src/score/excerpt.js` | Notenzeilen auflisten und weglassen; der Anfang oder ein Takt als eigene Partitur; ohne DOM | alle |
 | `src/follow/follower.js` | `ScoreFollower` | Following |
 | `src/follow/hands.js` | `HandFollower`: ein `ScoreFollower` je Hand und Stimme, gemeldet wird, wer am besten passt (docs/MITHOEREN.md, „Eine Hand, eine Stimme“) | Following |
 | `src/follow/practice.js` | `PracticeLog`, `hardPlaces`, `Drill`: mitzählen, wo es beim Üben hakt (docs/MITHOEREN.md, „Schwere Stellen“) | Following |
@@ -93,6 +93,10 @@ was Leggio selbst ablegt, läuft über `shelf.store` und wird nicht gemeldet. St
 auch mit Chat-Text drumherum (`src/score/incoming.js`), und geht dann denselben Weg wie Hineingezogenes. Beim Öffnen einer
 MusicXML ohne PDF rechnet `offBars` die Taktlängen nach. Ob schon gemeldet oder ausgeschaltet, steht je Notendatei in
 `leggio.taktlaengen`.
+
+Vorschaubilder entstehen beim Ansehen, eines nach dem anderen, und halten bis zum Neuladen der Seite. Bei einer PDF ist es
+die erste Seite. Noten ohne PDF setzt `src/view/xmlcover.js` mit OSMD, aber nur die ersten 32 Takte: Ein ganzes Stück
+hielte das Regal sekundenlang an. Wurden die Noten in Leggio bearbeitet, zeigt das Bild diese Fassung.
 
 ### Klavier lernen und Freie Stücke
 
