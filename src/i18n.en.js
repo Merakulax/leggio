@@ -979,6 +979,8 @@ export const EN = {
   'offen': 'open',
   'alle': 'all',
   'Am besten zuerst: Leggio liest diese Takte direkt aus der PDF. Kostenlos, ohne KI. Was du von Hand geändert hast, bleibt.': 'Best done first: Leggio reads these bars straight from the PDF. Free, no AI. Anything you changed by hand stays.',
+  'Alle neu fragen': 'Ask again for all',
+  'Claude liest alle offenen Takte noch einmal und ersetzt seine Vorschläge. Vorher siehst du die Kosten': 'Claude reads all open bars again and replaces its suggestions. You see the cost first',
   'Nur nicht passende exportieren': 'Export mismatches only',
   'Alle exportieren': 'Export all',
   'Eine Datei nur mit den nicht passenden Takten, mit allen Bildern': 'One file with only the bars that do not match, including all images',

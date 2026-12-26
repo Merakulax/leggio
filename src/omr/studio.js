@@ -3192,6 +3192,8 @@ function renderOverview() {
   $('#ovAll').hidden = usable < 2 || usable === sure;
   $('#ovAll').disabled = S.busy;
   $('#ovAll').textContent = tr`Alle ${usable} übernehmen`;
+  $('#ovAgain').hidden = all.length < 2;
+  $('#ovAgain').disabled = S.busy || !S.status?.claude.sdk;
   $('#ovExport').hidden = !all.length;
   $('#ovExportCritical').hidden = !of('critical').length || of('critical').length === all.length;
   $('#ovBody').innerHTML = all.length ? `<div class="ov-grid">${['critical', 'look', 'sure'].flatMap(of).map(ovCard).join('')}</div>` : `<p class="ov-empty">${tr('Alle Vorschläge sind entschieden.')}</p>`;
@@ -3219,6 +3221,7 @@ $('#dlgOverview').addEventListener('click', (e) => {
   const act = e.target.closest('[data-ov]')?.dataset.ov;
   if (!act) return;
   if (act === 'sure' || act === 'all') { acceptMany(act === 'all'); renderOverview(); return; }
+  if (act === 'again') { closeOverview(); runProposals(openProposals().map((i) => i.measureIndex)); return; }
   if (act === 'export' || act === 'exportCritical') { exportProposals(act === 'exportCritical'); return; }
   const mi = Number(e.target.closest('[data-mi]').dataset.mi), it = openProposals().find((i) => i.measureIndex === mi);
   if (!it) return;
