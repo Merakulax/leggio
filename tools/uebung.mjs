@@ -48,6 +48,27 @@ export function profil(name) {
   return Object.assign({}, PROFILE[p], ...z.map((k) => ZUSATZ[k]));
 }
 
+/**
+ * Schwere Stellen: In einem Teil der Takte (Gruppen von 1 bis 3) passieren die Fehler gehäuft, sonst seltener. Gibt das Profil je notiertem Takt.
+ * `mal`: wievielmal so oft dort; `sonst`: Faktor in den übrigen Takten. `abbruch` je Anschlag: mitten im Takt aufhören und neu ansetzen.
+ */
+export function schwereTakte(score, P, seed, { anteil = 0.1, mal = 4, sonst = 0.5, abbruch = 0.05 } = {}) {
+  const rand = rng(seed * 6151 + 3);
+  const gespielt = [...new Set(score.performance.map((p) => p.measureIndex))];
+  const schwer = new Set();
+  while (schwer.size < Math.max(1, Math.round(anteil * gespielt.length))) {
+    const a = Math.floor(rand() * gespielt.length);
+    for (let k = 0, n = 1 + Math.floor(rand() * 3); k < n && a + k < gespielt.length; k++) schwer.add(gespielt[a + k]);
+  }
+  const mit = (f, ab) => {
+    const x = { ...P, abbruch: ab };
+    for (const k of ['falsch', 'fehlt', 'zusatz', 'stocken', 'stottern', 'ansatz', 'schleife']) x[k] = Math.min(0.45, P[k] * f);
+    return x;
+  };
+  const S = mit(mal, abbruch), L = mit(sonst, abbruch / 20);
+  return { schwer, von: (mi) => (schwer.has(mi) ? S : L) };
+}
+
 /** Was zwischen Klavier und Follower schiefgeht. `zimmer`: Laptop-Mikrofon im Raum, deutlich schlechter als der Synth-Test. */
 export const QUELLEN = {
   midi: null,
@@ -64,12 +85,13 @@ export function seiten(score, takte = 18) {
 
 /**
  * @param {object} score
- * @param {{seed?:number, profil?:object, quelle?:'midi'|'audio'|'zimmer', minuten?:number, pageMap?:object[], selbstBlaettern?:number}} o
+ * @param {{seed?:number, profil?:object, quelle?:'midi'|'audio'|'zimmer', minuten?:number, pageMap?:object[], selbstBlaettern?:number,
+ *   schwer?:{von:(measureIndex:number)=>object}}} o  schwer: siehe `schwereTakte`
  * @returns {{schritte:Array<{ev?:object, blaettern?:number, time:number, truth:number, fremd?:boolean, geist?:boolean, sprung?:object}>, spruenge:object[], endTime:number}}
  */
 export function uebe(score, o = {}) {
   const rand = rng((o.seed ?? 1) * 7919 + 13);
-  const P = o.profil || PROFILE.anfang;
+  let P = o.profil || PROFILE.anfang;
   const Q = QUELLEN[o.quelle || 'midi'];
   const ende = (o.minuten ?? 5) * 60000;
   const pageMap = o.pageMap || seiten(score);
@@ -133,6 +155,7 @@ export function uebe(score, o = {}) {
   let i = 0;
   let schleife = null; // { von, bis, rest }
   while (t < ende) {
+    if (o.schwer) P = o.schwer.von(perf[i].measureIndex);
     const taktStart = i === first[ord[i]];
     if (P.pause && !sprung && rand2() < P.pause / anschlaege(ord[i])) {
       // Noten lesen: lange nichts, dann weiter
@@ -156,7 +179,7 @@ export function uebe(score, o = {}) {
       if (!schleife && k + 3 < M && rand() < P.schleife) schleife = { von: k, bis: Math.min(M - 1, k + int(1, 4)), rest: int(2, 5) };
       if (schleife && k > schleife.bis) {
         if (schleife.rest-- > 0) { t += between(300, 1500); i = springe(i, first[schleife.von], 'nah'); } else schleife = null;
-      } else if (!schleife && k > 0 && rand() < P.ansatz) {
+      } else if (!schleife && k > 0 && rand() < (o.schwer && rand() < 0.5 ? o.schwer.von(perf[i - 1]?.measureIndex) : P).ansatz) { // hängen geblieben: im Takt davor oder vor diesem
         t += between(300, 2500);
         i = springe(i, first[Math.max(0, k - int(1, rand() < 0.7 ? 2 : 6))], 'nah');
       } else if (!schleife && rand() < P.weit) {
@@ -205,7 +228,10 @@ export function uebe(score, o = {}) {
     const bpm = (score.tempoBpm || 100) * P.tempo * drift;
     if (i + 1 >= perf.length) { t += between(2000, 5000); schleife = null; i = springe(i, 0, 'weit'); continue; }
     t += laenge * Math.min(6000, (perf[i + 1].perfBeat - pe.perfBeat) * 60000 / bpm);
-    if (ps.length && rand() < P.stottern) { t += between(150, 800); i = Math.max(0, i - int(0, 2)); } else i++;
+    if (P.abbruch && !schleife && rand() < P.abbruch) {
+      t += between(300, 2500);
+      i = springe(i, first[Math.max(0, ord[i] - int(0, 2))], 'nah');
+    } else if (ps.length && rand() < P.stottern) { t += between(150, 800); i = Math.max(0, i - int(0, 2)); } else i++;
   }
   schritte.sort((a, b) => a.time - b.time);
   return { schritte, spruenge, pausen, endTime: t, pageMap };
@@ -214,8 +240,9 @@ export function uebe(score, o = {}) {
 /**
  * Lässt einen Follower samt Blätterlogik zuhören. Der Follower darf `setView(von, bis, vonHand)` anbieten:
  * sichtbare notierte Takte (bis inklusive); `vonHand` heißt, der Mensch hat gerade selbst geblättert.
+ * `danach(ev, truth)` läuft nach jedem gehörten Ton, `danach(null)` nach einem bejahten Vorschlag.
  */
-export function miss(score, sess, follower, { antwort = true } = {}) {
+export function miss(score, sess, follower, { antwort = true, danach = null } = {}) {
   const f = follower;
   const pm = sess.pageMap;
   const perf = score.performance;
@@ -256,7 +283,7 @@ export function miss(score, sess, follower, { antwort = true } = {}) {
     if (v >= 0) {
       const stimmt = near(perf[v].measureIndex, tm, 2);
       if (!frage) { frage = clock; r.gefragt++; if (!stimmt) r.falschGefragt++; }
-      if (antwort && stimmt && clock - frage > 1500) { f.jumpTo(v); frage = 0; last = f.state.measureIndex; }
+      if (antwort && stimmt && clock - frage > 1500) { f.jumpTo(v); danach?.(null); frage = 0; last = f.state.measureIndex; }
     } else frage = 0;
     const x = turner.update(f.state);
     if (x && x.page !== shown) { if (!ok.has(x.page)) r.falschGeblaettert++; show(x.page, false); }
@@ -289,6 +316,7 @@ export function miss(score, sess, follower, { antwort = true } = {}) {
       if (!near(perf[truth].measureIndex, f.state.measureIndex, 1)) offen = { s: s.sprung };
     }
     f.onNote(s.ev);
+    danach?.(s.ev, truth);
     r.tics++;
     check();
     if (!s.geist) vorPause = near(f.state.measureIndex, perf[truth].measureIndex, 1);

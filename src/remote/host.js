@@ -29,7 +29,7 @@ const api = async (path, opts = {}) => {
  * @param {() => Promise<{key:string, piece:object, name:string, folder:string, kind:string, at:number}[]>} app.listPieces  für das Regal am Tablet
  * @param {(piece:object, name:string) => Promise<boolean>} app.openPiece
  * @param {(perfIndex:number, skip:boolean) => void} app.onJump
- * @param {(m:{mode?:string, range?:number[]|null, refuse?:boolean}) => void} app.onFollow  Mithören einstellen
+ * @param {(m:{mode?:string, range?:number[]|null, drill?:number[]|null, recount?:boolean, refuse?:boolean}) => void} app.onFollow  Mithören einstellen
  * @param {(range:number[]|null, byHand:boolean) => void} app.onTabletView  was das Tablet zeigt; null = kein Tablet mehr
  * @param {(m:{on:boolean, perfIndex?:number, skip?:boolean}) => void} app.onEar  ein Tablet hört selbst zu und ist an dieser Stelle
  * @param {(on:boolean) => void} app.onSound      Ton aus dem Tablet an/aus

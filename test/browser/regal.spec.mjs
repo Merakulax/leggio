@@ -24,6 +24,23 @@ test('PDF hineinziehen: erst die Erklärung, dann liegt sie im Ordner und ist of
   await expect(row(page, 'Für Übermut')).toContainText('nur Bild');
 });
 
+test('PDF öffnet sich auch, wenn der erste Worker stehen bleibt', async ({ page, leggio }) => {
+  await leggio.put('demo-rondo.pdf', 'Rondo.pdf');
+  await page.addInitScript(() => {
+    const Real = window.Worker;
+    let stuck = false;
+    window.Worker = class extends Real {
+      constructor(url, opts) { super(url, opts); this.host = String(url).includes('pdfhost.worker'); }
+      // Nicht das Vorschaubild, sondern die geöffnete PDF: Ihr erster Auftrag geht verloren
+      postMessage(msg, ...rest) { if (this.host && msg.open && !stuck && document.body.classList.contains('loading')) { stuck = window.stuck = true; return; } super.postMessage(msg, ...rest); }
+    };
+  });
+  await page.reload();
+  await row(page, 'Rondo').locator('button').first().click();
+  await expect(page.locator('#pieceTitle')).toHaveText('Rondo');
+  expect(await page.evaluate(() => window.stuck)).toBe(true);
+});
+
 test('Umbenennen, in eine Mappe legen, löschen und zurückholen', async ({ page, leggio }) => {
   await leggio.put('demo-minuet.pdf', 'Menuett.pdf');
   await leggio.put('demo-minuet.musicxml', 'Menuett.musicxml');
@@ -84,7 +101,7 @@ test.describe('nur unter Windows', () => {
     await leggio.put('demo-minuet.musicxml', 'Offen.musicxml');
     await page.reload();
     const reader = shell("$f = [IO.File]::Open($env:DATEI, 'Open', 'Read', 'Read'); 'offen'; Start-Sleep 60", join(leggio.dir, 'Offen.pdf'));
-    await expect.poll(() => reader.said).toContain('offen');
+    await expect.poll(() => reader.said, { timeout: 40_000 }).toContain('offen');
     await more(page, 'Offen', 'Umbenennen …');
     await page.getByRole('textbox', { name: 'Neuer Name' }).fill('Zu');
     await page.keyboard.press('Enter');

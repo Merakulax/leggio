@@ -197,7 +197,7 @@ export function createTablet(app) {
     openPiece(id) { return connected && link.send({ t: 'open', id }); },
     /** perfIndex gilt nur für denselben Ablauf, daher `skip` (ohne Wiederholungen) dazu */
     jump(perfIndex, skip) { return !!piece && connected && link.send({ t: 'jump', piece: piece.id, perfIndex, skip: !!skip }); },
-    /** Mithören einstellen: { mode } | { range } | { refuse } */
+    /** Mithören einstellen: { mode } | { range } | { drill } | { recount } | { refuse } */
     follow(m) { return !!piece && connected && link.send({ t: 'follow', piece: piece.id, ...m }); },
     /** Dieses Tablet hört selbst zu (oder hört auf damit) und ist an dieser Stelle; -1 = noch nichts gehört */
     ear(m) { if (piece && connected && (ready || !m.on)) link.send({ t: 'ear', piece: piece.id, ...m }, 'ear'); },

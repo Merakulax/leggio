@@ -19,6 +19,7 @@ import { arcPath, pageBows, rowBows, scaleMarks } from '../score/rowbows.js';
 import { validCut } from '../score/rowcut.js';
 import { openPdf } from './pdfhost.js';
 import { Pager } from './pager.js';
+import { hardMark } from './hardmark.js';
 import { tr } from '../i18n.js';
 
 const CACHE_PIXELS = 40e6;      // so viele Bildpunkte dürfen gezeichnete Seiten zusammen belegen (4 Byte je Punkt)
@@ -958,9 +959,36 @@ export class PdfView {
     }
   }
 
+  /** Schwere Stellen [{from, to}] mit einer Wellenlinie unter den Takten zeigen, wie sie Lehrer mit Bleistift ziehen. */
+  setHard(places) {
+    if (JSON.stringify(places) === JSON.stringify(this.hard)) return;
+    this.hard = places;
+    this._drawHard();
+  }
+
+  _drawHard() {
+    for (const el of this.stage.querySelectorAll('.hard-mark')) el.remove();
+    const L = this.layoutData;
+    if (!L || !this.hard?.length) return;
+    const hit = (mi) => this.hard.some((p) => mi >= p.from && mi <= p.to);
+    if (this.continuous) {
+      for (const row of this.rows) for (const c of row.cells) {
+        if (c.kind !== 'measure' || !hit(c.mi)) continue;
+        const r = measureRect(L, c.mi), gap = r.spacing * this._rowPageSize(c.page).h;
+        row.el.insertBefore(hardMark(c.x, cellY(c, r.bottom) + 1.3 * gap, c.w, gap), row.hl);
+      }
+      return;
+    }
+    L.measures.forEach((m, mi) => {
+      const r = hit(mi) && measureRect(L, mi), s = r && this.slots.find((x) => x.page === r.page);
+      if (s) s.el.insertBefore(hardMark(r.x0 * s.w, (r.bottom + 1.3 * r.spacing) * s.h, (r.x1 - r.x0) * s.w, r.spacing * s.h), s.hl);
+    });
+  }
+
   _drawOverlays() {
     this._drawHighlight();
     this._drawRange();
+    this._drawHard();
     this._drawDebug();
   }
 

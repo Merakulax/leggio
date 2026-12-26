@@ -34,6 +34,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
   sensitivity: 0.5,
   input: 'sim',            // 'audio' | 'midi' | 'sim'
   tabletMic: false,        // Tablet: selbst zuhören statt des Laptops
+  cameraGesture: 'head',   // Blättern mit der Kamera: 'head' (Kopf drehen) | 'wink' (zwinkern); an ist sie nie von selbst
+  cameraSensitivity: 0.5,
   audioDeviceId: '',
   audioDeviceLabel: '',    // Name des Mikrofons (findet es wieder, falls sich die ID ändert)
   midiInputId: '',
@@ -167,6 +169,11 @@ export function normalizeDoc(doc, file) {
   if (doc.steadyTempo === true) out.steadyTempo = true;
   // Von Claude bestimmte Akkorde (src/ui/chords.js); welche noch gelten, zeigt die Kennung je Takt
   if (Array.isArray(doc.chords?.bars)) out.chords = doc.chords;
+  // Beim Üben gezählt (src/ui/hardplaces.js): je notiertem Takt eine Ziffer je Mal
+  if (Number.isInteger(doc.practice?.n) && doc.practice.bars && typeof doc.practice.bars === 'object') {
+    const bars = Object.fromEntries(Object.entries(doc.practice.bars).filter(([m, v]) => +m >= 0 && +m < doc.practice.n && typeof v === 'string' && /^[0-7]{1,12}$/.test(v)));
+    if (Object.keys(bars).length) out.practice = { n: doc.practice.n, bars };
+  }
   const swing = normalizeSwing(doc.swing);
   if (swing) out.swing = swing;
   // Takt-Layout (wo die Takte auf den Seiten stehen) – Inhalt prüft src/score/layout.js beim Benutzen

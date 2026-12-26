@@ -22,7 +22,7 @@ am Tablet die alte Seite (solange der Laptop dieselbe IP-Adresse hat, sonst neu 
 | Noten einlesen, Dateien ordnen und löschen, Eingabegerät wählen, Seitenanfänge | ✅ | – |
 | Stück öffnen | ✅ | wenn es am Laptop erlaubt ist |
 | Mikrofon | ✅ | ✅ zur Probe, siehe „Das Tablet hört selbst zu“ |
-| Vorspielen, Zuhören starten/stoppen, Spielen/Üben, Übebereich, „Hier bin ich“, Tempo, ohne Wiederholungen | ✅ | ✅ |
+| Vorspielen, Zuhören starten/stoppen, Spielen/Üben, Übebereich, schwere Stellen, „Hier bin ich“, Tempo, ohne Wiederholungen | ✅ | ✅ |
 | „Ton aus dem Tablet“ an/aus (Klang und Lautstärke am Laptop) | ✅ | ✅ |
 | Annotationen setzen, ändern, löschen | ✅ | ✅ (gespeichert wird am Laptop) |
 | Blättern, Zoom, Darstellung | eigene | eigene |
@@ -48,7 +48,10 @@ Bekommt der Laptop eine andere Adresse, noch einmal. Der Ton verlässt das Table
 unverschlüsselt: Wer im selben WLAN die Verbindung manipuliert, könnte ihr anderen Code unterschieben und so mithören. Also
 nur im eigenen WLAN, und die Einstellung wieder auf „Default“, wenn du sie nicht mehr brauchst.
 
-Am echten Tablet ungetestet: ob das Mikrofon das Klavier gut genug hört und ob Android seine Sprachfilter abschaltet.
+Dieselbe Einstellung braucht **Mit der Kamera umblättern** (im selben Fenster). Die Kamera des Tablets sieht dann deinen Kopf, das Tablet
+rechnet selbst, und weder Laptop noch Internet bekommen ein Bild.
+
+Am echten Tablet ungetestet: die Kamera, und ob das Mikrofon das Klavier gut genug hört und ob Android seine Sprachfilter abschaltet.
 
 ## Vom Tablet aus steuern
 
@@ -128,7 +131,7 @@ Noten-Ordner. Fürs Tablet lauscht erst nach Knopfdruck ein **zweiter Server** (
 - Er kennt keine der `/api/`-Funktionen. Ausgeliefert werden die Tablet-Ansicht und das gerade geöffnete Stück.
 - Titel und Mappen des Regals gibt er nur heraus, wenn am Laptop „Tablet darf Stücke öffnen“ an ist, und nie Pfade oder Datei-Hashes. Öffnen
   lässt sich nur, was in der letzten Liste stand, über eine zufällige Kennung und höchstens alle zwei Sekunden. Das prüfen Server und Laptop-Fenster.
-- Vom Tablet nimmt er nur an: Vorspielen und Zuhören an/aus, Titel anfordern und Stück öffnen (siehe oben), „Hier bin ich“, Mithören einstellen (Stufe, Übebereich, Nachfrage), sichtbare Takte, „höre selbst zu, Stelle …“, Ton aus dem Tablet an/aus, Annotationen, Stückeinstellungen (Tempo, ohne Wiederholungen).
+- Vom Tablet nimmt er nur an: Vorspielen und Zuhören an/aus, Titel anfordern und Stück öffnen (siehe oben), „Hier bin ich“, Mithören einstellen (Stufe, Übebereich, Nachfrage, schwere Stelle üben, neu zählen), sichtbare Takte, „höre selbst zu, Stelle …“, Ton aus dem Tablet an/aus, Annotationen, Stückeinstellungen (Tempo, ohne Wiederholungen) und beim eigenen Zuhören Gezähltes (`practice`).
 - Antworten nur an private Netzadressen und nur unter der eigenen IP (gegen DNS-Rebinding).
 - Kopplung per Einmal-Code oder Einmal-Link, zehn Minuten gültig, höchstens zehn Fehlversuche. Danach
   gilt ein Cookie; auf dem Laptop liegt davon nur der Hash (`tablets.json` neben `config.json`). Nach 180 Tagen nimmt ihn

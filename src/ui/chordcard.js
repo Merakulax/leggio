@@ -29,10 +29,10 @@ function roleName(note, chord, tones) {
   return STEP[away] ? tr(STEP[away]) : tr('Zusatzton');
 }
 
-/** Klaviatur als SVG; die Tasten der Töne tragen Farbe und Namen. */
-export function keyboard(keys, nameOf) {
+/** Klaviatur als SVG; die Tasten der Töne tragen Farbe und Namen. @param {[number, number]} [span]  so weit reicht sie mindestens */
+export function keyboard(keys, nameOf, span = []) {
   const NS = 'http://www.w3.org/2000/svg', make = (tag, a, text) => { const e = document.createElementNS(NS, tag); for (const k in a) e.setAttribute(k, a[k]); if (text != null) e.textContent = text; return e; };
-  const midis = keys.map((k) => k.midi);
+  const midis = [...keys.map((k) => k.midi), ...span];
   let lo = Math.min(...midis), hi = Math.max(...midis);
   lo -= lo % 12 >= 5 ? (lo % 12) - 5 : lo % 12;
   hi += (hi % 12 <= 4 ? 4 : 11) - (hi % 12);

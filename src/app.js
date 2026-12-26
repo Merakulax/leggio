@@ -25,6 +25,9 @@ import { createFollowPanel, MODE_TEXT } from './view/followpanel.js';
 import { createPult } from './ui/pult.js';
 import { createRuhe } from './ui/ruhe.js';
 import { createWhere } from './ui/wo.js';
+import { createHardPlaces } from './ui/hardplaces.js';
+import { createLessons } from './ui/lessons.js';
+import { FREE, freePiece } from './learn/free.js';
 import { createChords } from './ui/chords.js';
 import { createFingers } from './ui/fingers.js';
 import { countsIn, patternOf } from './chords/grooves.js';
@@ -40,6 +43,7 @@ import { createTabletShelf } from './ui/tabletregal.js';
 import { applyPatch } from './remote/docsync.js';
 import { SoundFeed } from './remote/sound.js';
 import { keepAwake } from './remote/awake.js';
+import { createFaceCam } from './ui/facecam.js';
 import { createScreenUi } from './ui/wach.js';
 import { offBars, pastedScore } from './score/incoming.js';
 import { clipTexts, findSong, handPaste, loadSongs, saveSong } from './chords/store.js';
@@ -146,7 +150,7 @@ function toast(msg, { error = false, ms = 3200 } = {}) {
   setTimeout(() => el.remove(), ms);
 }
 
-let saveTimer = 0;
+let saveTimer = 0, countTimer = 0; // Eintragungen; beim Üben Gezähltes
 function scheduleSave() {
   clearTimeout(saveTimer);
   // Beim Schreiben erst in einer Pause speichern: das Dokument als JSON abzulegen darf keinen Strich stören
@@ -177,8 +181,9 @@ async function fetchBackup(hash) {
   if (await backup?.sync(hash) === 'restored' && annotCount(hash)) toast(tr('Deine Eintragungen sind aus dem Noten-Ordner zurück.'));
 }
 function flushSave() {
-  if (!saveTimer) return;
-  clearTimeout(saveTimer); saveTimer = 0;
+  if (!saveTimer && !countTimer) return;
+  clearTimeout(saveTimer); clearTimeout(countTimer);
+  saveTimer = countTimer = 0;
   saveNow();
 }
 // Tablets beenden Hintergrund-Tabs ohne Vorwarnung
@@ -277,7 +282,7 @@ function parseScore(text, name) {
  * @param {{pdf?, xml?, xmlKeep?, pageMapDefault?, demo?, remote?}} p  Dateien als {name, bytes, kind};
  *   demo: welches Demostück (src/library.js), remote: Annotationsdokument vom Laptop (nur auf dem Tablet), Dateien bringen dann ihren Hash mit
  */
-async function loadScore({ pdf, xml, xmlKeep = false, pageMapDefault = null, demo, remote = null, song = null }) {
+async function loadScore({ pdf, xml, xmlKeep = false, pageMapDefault = null, demo, remote = null, song = null, lesson = null }) {
   const token = (S.pending = {});
   body.classList.add('loading');
   stopListening();
@@ -292,15 +297,17 @@ async function loadScore({ pdf, xml, xmlKeep = false, pageMapDefault = null, dem
     }
     const pdfFile = pdf ? { name: pdf.name, hash: pdf.hash || await hashBytes(pdf.bytes) } : null;
     const libPath = (pdf || xml)?.libPath || null;
-    if (!remote && !song && (pdfFile || xml)) libMod?.rememberRecent({ name: (pdf || xml).name, hash: pdfFile?.hash, libPath: libPath || undefined, demo, kind: pdf ? 'pdf' : 'xml' });
+    if (!remote && !song && !lesson && (pdfFile || xml)) libMod?.rememberRecent({ name: (pdf || xml).name, hash: pdfFile?.hash, libPath: libPath || undefined, demo, kind: pdf ? 'pdf' : 'xml' });
     if (token !== S.pending) return;
 
     destroyView();
     S.score = score; S.xmlText = xmlText; S.song = song;
+    lessons?.opened(lesson, score);
     S.files = { pdf: pdfFile, xml: xmlFile };
     S.offBars = [];
     S.libPath = pdf ? libPath : null;
     S.state = null; S.heardNote = false; S.lastClick = null; S.range = null; tabletView = null;
+    hard.clear();
 
     let savedEntry = null;
     if (pdf) {
@@ -343,7 +350,8 @@ async function loadScore({ pdf, xml, xmlKeep = false, pageMapDefault = null, dem
     } else {
       const view = new XmlView(stage, { onRendered: onViewRendered, onPageChange: onPageChanged, onUserTurn, onLayout: onXmlLayout });
       view.labelFor = (mi) => measureLabel(mi);
-      view.setTaktZoom({ zoom: settings.xmlZoom, measuresPerSystem: settings.xmlMeasuresPerSystem });
+      view.setTaktZoom({ zoom: settings.xmlZoom, measuresPerSystem: lesson ? 4 : settings.xmlMeasuresPerSystem }); // im Kurs groß genug, um vom Notenpult zu lesen
+      view.barNumbers = !lesson;
       S.view = view; S.kind = 'xml';
       body.dataset.view = 'xml';
       pult.sync();
@@ -352,7 +360,7 @@ async function loadScore({ pdf, xml, xmlKeep = false, pageMapDefault = null, dem
       S.doc = remote ? normalizeDoc(remote, xmlFile) : loadAnnotationDoc(xmlFile.hash, xmlFile.name);
       await view.load(xmlText, xml?.name?.replace(/\.[^.]+$/, ''));
       if (token !== S.pending) return;
-      if (score && !remote && !song && !demo && !/\.midi?$/i.test(xml?.name)) checkBars();
+      if (score && !remote && !song && !demo && !lesson && !/\.midi?$/i.test(xml?.name)) checkBars();
     }
     annots.setDoc(S.doc);
     setupFollower();
@@ -419,6 +427,7 @@ async function attachScoreToPdf(xml) {
     const score = parseScore(text, xml.name);
     if (!score) return;
     S.score = score; S.xmlText = text; S.range = null; tabletView = null;
+    hard.clear();
     S.files.xml = { name: xml.name, hash: await hashBytes(xml.bytes) };
     if (S.doc?.pageMapAuto || !validPageMap(S.doc.pageMap, S.view.pageCount)) {
       S.doc.pageMap = evenPageMap(S.view.pageCount);
@@ -469,9 +478,10 @@ function showEmpty() {
   stopListening();
   destroyView();
   hidePassMenu();
-  S.kind = 'empty'; S.offBars = []; S.song = null; S.score = null; S.doc = null; S.follower = null; S.turner = null;
+  S.kind = 'empty'; lessons?.opened(null); S.offBars = []; S.song = null; S.score = null; S.doc = null; S.follower = null; S.turner = null;
   S.layout = null; S.layoutStatus = 'none'; S.layoutError = ''; S.layoutJob = null; S.tempo = null; S.lastClick = null;
   S.libPath = null; S.state = null; S.range = null; S.ask = -1; tabletView = null;
+  hard.clear();
   updateFollowUi(true);
   updateTempoUi();
   updateRepeatsUi();
@@ -542,6 +552,9 @@ async function openPiece(p, act, fresh = false) {
       const files = [await libMod.fetchLibraryFile(p.path)];
       if (p.score) files.push(await libMod.fetchLibraryFile(p.score));
       ok = await openFiles(files, { libPath: p.path, fresh });
+    } else if (p.notesFile) {
+      const [pdf, xml] = await Promise.all([p.file, p.notesFile].map(fetchItem));
+      ok = await loadScore({ pdf, xml, demo: p.demo });
     } else if (p.demo) ok = await loadDemo(p.demo === 'pdf');
     else {
       const e = await omrStore?.getEntry(p.stored);
@@ -562,10 +575,25 @@ async function forgetPiece(hash) {
   localStorage.removeItem(`leggio.ws.switches.${hash}`);
   libMod.forgetRecent(hash);
 }
+// ---- Klavierkurs (src/ui/lessons.js) ----
+
+const lessons = TABLET ? null : createLessons({ now: $('#btnLesson'), step: $('#lessonStep'), ask: $('#lessonAsk') }, {
+  open: async (lesson, text) => {
+    const ok = await loadScore({ xml: { kind: 'xml', name: `${tr(lesson.title)}.musicxml`, bytes: new TextEncoder().encode(text) }, lesson });
+    if (ok) { setTool('none'); setActivity('practice'); }
+    return ok;
+  },
+  // „Selbst spielen“ heißt Mikrofon oder MIDI; ab Werk steht hier der Simulator
+  listen: () => { stopListening(); if (settings.input === 'sim') { settings.input = 'audio'; persistSettings(); renderInputPanel(); updateListenLabel(); } startListening(); },
+  play: () => { stopListening(); jumpToPerf(0); startListening('sim', true); },
+  again: () => jumpToPerf(0),
+  close: () => { showEmpty(); shelf?.showCourse(); },
+});
+
 const shelf = TABLET || !libMod ? null : createShelf({
   host: $('#library'), aside: $('#asideBar'), box: $('#shelfHead'), scroll: $('#empty'), nav: $('#shelfNav'), navHome: $('#shelfNavHome'), search: $('#shelfSearch'),
   maps: $('#shelfMaps'), info: $('#shelfInfo'), bin: $('#btnBin'), binCount: $('#binCount'),
-}, { open: openPiece, read: (p) => { location.href = studioUrl(p); }, store: omrStore, written: async (hash) => { await backup.sync(hash); return annotCount(hash); }, forget: forgetPiece, toast });
+}, { open: openPiece, read: (p) => { location.href = studioUrl(p); }, store: omrStore, lessons, written: async (hash) => { await backup.sync(hash); return annotCount(hash); }, forget: forgetPiece, toast });
 function refreshLibrary() {
   if (S.kind !== 'empty') return;
   const songs = TABLET ? [] : loadSongs().slice(0, 3);
@@ -866,7 +894,7 @@ async function findBeatSpots(lay) {
     if (S.doc.layout === lay) scheduleSave();
     fingers.refresh();
     updateStatus();
-  } catch (e) { console.warn('Schläge im Druck suchen:', e); } // dann läuft die Markierung gleichmäßig durch den Takt
+  } catch (e) { if (!stale()) console.warn('Schläge im Druck suchen:', e); } // dann läuft die Markierung gleichmäßig durch den Takt
 }
 
 function applyLayout(lay) {
@@ -1106,6 +1134,8 @@ function setupFollower() {
     if (!TABLET) toast(tr('Übebereich aufgehoben: Er kommt in diesem Ablauf nicht vor.'), { ms: 3500 });
   }
   if (S.range) S.follower?.setRange?.(...S.range);
+  if (!remote()) hard.ranged(S.range);
+  if (S.listening && !playsAloud() && !remote()) countHard(); else hard.refresh();
   viewKey = '';
   rebuildTurner(true);
   updateTitle();
@@ -1221,6 +1251,7 @@ function applyRange(range) {
   const before = S.follower.state?.perfIndex;
   S.follower.setRange?.(...(range || []));
   S.turner?.setRange?.(range);
+  hard.ranged(range);
   const pi = S.follower.state?.perfIndex;
   if (range && pi !== before) jumpToPerf(pi); // stand außerhalb: zum Anfang des Bereichs
   playSim(S.follower.state?.perfIndex ?? 0);
@@ -1232,6 +1263,38 @@ function answerJump(perfIndex, yes) {
   if (yes) jumpToPerf(perfIndex);
   else if (remote()) tablet.follow({ refuse: true });
   else { S.follower?.refuseSuggestion?.(); updateFollowUi(); host?.stateChanged(); }
+}
+
+// ---- Schwere Stellen: beim Üben zählen, was hakt, und es wiederholen (src/ui/hardplaces.js) ----
+
+const hard = createHardPlaces({ list: $('#hardList'), say: $('#hardSay'), text: $$('.hard-text'), reset: $('#btnHardReset'), now: $('#drillNow'), ask: $('#drillAsk') }, {
+  score: () => S.score, doc: shownDoc, label: (mi) => measureLabel(mi),
+  show: (places) => S.view?.setHard(places),
+  onStart: (place) => {
+    pult.show(null);
+    toast(tr('Wiederhol die Stelle, bis sie dreimal ohne Stocken geht.'), { ms: 4500 });
+    if (!TABLET || tellFollow({ drill: place })) startDrill(place);
+  },
+  onEnd: () => setPracticeRange(null),
+  onReset: () => { if (!TABLET || tellFollow({ recount: true })) recountHard(); },
+  onBar: (mi, what, trial) => lessons?.bar(mi, what, trial),
+  onCount: () => { countTimer ||= setTimeout(flushSave, 15000); },
+  onDrill: () => host?.stateChanged(),
+});
+/** Mitzählen, wo es hakt; nur dort, wo der Follower läuft. Was der Simulator spielt, wird nicht gespeichert. */
+const countHard = () => hard.listen(S.score, S.range, S.input?.kind === 'sim');
+function startDrill(place) {
+  if (!S.score || !S.follower) return;
+  const range = hard.rangeOf(place);
+  applyRange(range);
+  if (String(S.range) !== String(range)) return; // dort gibt es nichts zu spielen
+  if (S.follower.state?.perfIndex !== firstPerf()) jumpToPerf(firstPerf());
+  hard.start(place, range);
+  host?.stateChanged();
+}
+function recountHard() {
+  hard.reset();
+  saveNow();
 }
 
 const followPanel = createFollowPanel({ body: $('#followBody'), ask: $('#jumpAsk'), button: $('#btnRange') }, {
@@ -1515,6 +1578,7 @@ function onRemoteState(m, jumped, late) {
   S.heardNote = m.heard;
   S.followMode = m.mode; S.ask = m.ask ?? -1;
   if (String(m.range) !== String(S.range)) { S.range = m.range || null; S.turner?.setRange?.(S.range); }
+  hard.drill = m.drill;
   if (m.layout === 'failed' && S.layoutStatus === 'searching') { S.layoutStatus = 'failed'; updateLayoutUi(); }
   // Uhrzeit des Tablets eintragen: die Blättersperre rechnet mit der eigenen Uhr
   const st = m.st ? { ...m.st, timeMs: performance.now() } : null;
@@ -1586,12 +1650,13 @@ async function startListening(kind = settings.input, aloud = false) {
   keepAwake(true, 'listen'); // sonst schläft das Gerät ein, während niemand es berührt
   body.classList.add('listening');
   updateListenLabel();
+  if (!aloud) countHard();
   unsubNotes = S.bus.subscribe((ev) => {
     if (ev.type === 'on') {
       if (!S.heardNote) { S.heardNote = true; tellEar(); }
       if (S.input?.kind !== 'audio') pulseMeter(ev.velocity / 127);
     }
-    try { S.follower.onNote(ev); } catch (e) { console.warn(e); }
+    try { S.follower.onNote(ev); hard.note(ev, S.follower.state); } catch (e) { console.warn(e); }
   });
   const offs = [];
   if (S.bus.on) {
@@ -1601,7 +1666,8 @@ async function startListening(kind = settings.input, aloud = false) {
   }
   unsubLevel = () => offs.forEach((f) => typeof f === 'function' && f());
   tickTimer = setInterval(() => {
-    try { S.follower.tick?.(performance.now()); } catch (e) { console.warn(e); }
+    const now = performance.now();
+    try { S.follower.tick?.(now); hard.tick(now); } catch (e) { console.warn(e); }
     if (S.input?.kind !== 'audio') decayMeter();
   }, 50);
   armAutoHide();
@@ -1633,6 +1699,8 @@ function stopListening() {
   unsubLevel?.(); unsubLevel = null;
   try { S.input?.stop(); } catch (e) { console.warn(e); }
   S.input = null;
+  hard.stop();
+  flushSave();
   body.classList.remove('listening');
   updateListenLabel();
   showChrome();
@@ -2159,6 +2227,7 @@ function jumpToPerf(pi, skip = !!S.score?.skipRepeats) {
   }
   try {
     S.follower.jumpTo(pi);
+    hard.cut();
     playSim(pi);
   } catch (e) { console.warn(e); }
   const pe = S.score.performance[pi];
@@ -2516,9 +2585,10 @@ const where = createWhere({ list: $('#whereList'), search: $('#whereSearch') }, 
     if (what === 'fullscreen') { toggleFullscreen(); return; }
     pult.close(); // die Noten zeigen
     ({
-      listen: toggleListening, play: () => askLaptop(true, true), pieces: () => tabShelf.toggle(), here: () => setTool('position'), range: () => setTool('range'), tool: () => setTool(a),
+      listen: toggleListening, play: () => askLaptop(true, true), pieces: () => tabShelf.toggle(), here: () => setTool('position'), range: () => setTool('range'), hard: () => pult.show('hard'), tool: () => setTool(a),
       jump: () => pult.show('jump'), tempo: () => pult.show('tempo'), view: () => pult.show('view'), listenSetup: () => pult.openDrawer(true),
       open: () => openDialog(), close: showEmpty, read: openStudio, chords: () => { location.href = 'akkorde.html'; }, harmony: () => pult.show('chords'), song: () => pult.show('song'), search: () => { if (S.kind !== 'empty') showEmpty(); shelf?.focusSearch(); },
+      course: () => { if (S.kind !== 'empty') showEmpty(); shelf?.showCourse(); }, free: () => { if (S.kind !== 'empty') showEmpty(); shelf?.showFree(); },
     })[what]();
   },
 });
@@ -2565,6 +2635,8 @@ onLang(() => {
   pult.sync();
   where.render();
   annots.render();
+  hard.refresh();
+  lessons?.refresh();
   updateFollowUi(true);
   refreshLibrary();
 });
@@ -2661,7 +2733,9 @@ bindRange('#rngSens', '#valSens', 'sensitivity', (v) => `${Math.round(v * 100)} 
 function canHear() { return window.isSecureContext && !!navigator.mediaDevices?.getUserMedia; }
 function showEarSetup() {
   for (const b of $$('#earRow [data-ear]')) press(b, (b.dataset.ear === 'tablet') === settings.tabletMic);
-  $('#earSetup').hidden = !settings.tabletMic || canHear();
+  const camera = !!faceCam?.blocked; // auch die Kamera braucht die Chrome-Einstellung; die Schritte stehen dort, wo man sie gerade will
+  $(camera ? '#camSection' : '#earSection').append($('#earSetup'));
+  $('#earSetup').hidden = canHear() || !(settings.tabletMic || camera);
   $('#earReady').hidden = !settings.tabletMic || !canHear();
   $('#inpEarAddr').value = location.origin;
   const got = S.ear && S.input?.obj?.stream?.getAudioTracks()[0]?.getSettings?.();
@@ -2679,6 +2753,15 @@ for (const b of $$('#earSetup [data-copy]')) b.onclick = () => {
   inp.blur();
   toast(ok ? tr('Kopiert.') : tr('Kopieren ging nicht. Halte den Finger auf das Feld und wähle „Kopieren“.'), { ms: 2500 });
 };
+let faceCam = null;
+faceCam = createFaceCam({
+  settings, persist: persistSettings, tablet: TABLET, toast,
+  turn: (dir) => { if (!pult.more) manualTurn(dir); },
+  awake: (on) => keepAwake(on, 'camera'),
+  open: () => pult.openDrawer(true),
+  changed: () => { if (TABLET) showEarSetup(); },
+});
+bindRange('#rngCam', '#valCam', 'cameraSensitivity', (v) => `${Math.round(v * 100)} %`, () => faceCam.apply());
 bindRange('#rngEarSens', '#valEarSens', 'sensitivity', (v) => `${Math.round(v * 100)} %`, () => S.input?.obj?.setSensitivity?.(settings.sensitivity));
 bindRange('#rngSimVol', '#valSimVol', 'simVolume', (v) => `${Math.round(v * 100)} %`, () => synthMod?.setVolume(settings.simVolume));
 $('#chkSimSound').checked = settings.simSound;
@@ -2931,6 +3014,7 @@ function onDocChanged({ items, fields }) {
   if (['tempo', 'steadyTempo', 'swing'].some((f) => fields.includes(f))) initTempo();
   if (fields.includes('skipRepeats')) playOrderChanged();
   if (fields.includes('chords')) chords.refresh();
+  if (fields.includes('practice')) hard.refresh();
   if (TABLET && fields.includes('layout')) resolveLayout(S.pending, null);
   if (TABLET && (fields.includes('pageMap') || fields.includes('pageMapAuto'))) { rebuildTurner(true); updateStatus(); }
   // Auf dem Laptop sofort speichern: das Tablet hält die Änderung schon für angekommen
@@ -2955,9 +3039,10 @@ function listenForTablet(on, play) {
 
 /** Was das Tablet von einem Stück erfährt, siehe host.js. */
 async function piecesForTablet() {
-  const recent = (await shelf?.list() || []);
+  const pieces = (await shelf?.list() || []).filter((p) => !p.notesFile);
+  const recent = [...pieces, ...FREE.map((f) => ({ ...freePiece(f), folder: tr('Freie Stücke'), at: 0 }))];
   return [
-    ...recent.map((p) => ({ key: p.key, piece: p, name: p.name, folder: p.folder, kind: p.demo ? `demo-${p.demo}` : p.notes ? 'score' : 'image', at: p.at })),
+    ...recent.map((p) => ({ key: p.key, piece: p, name: p.name, folder: p.folder, kind: p.demo && !p.notesFile ? `demo-${p.demo}` : p.notes ? 'score' : 'image', at: p.at })),
     ...loadSongs().map((s) => ({ key: `lied:${s.id}`, piece: { song: s.id }, name: s.title, folder: '', kind: 'song', at: s.at })),
   ];
 }
@@ -2982,7 +3067,7 @@ function startHost() {
         listening: S.listening, play: !!S.input && S.input.kind === 'sim', input: hearKind(), trouble: S.trouble,
         starting: !starting ? '' : starting.slow ? 'ask' : starting.aloud ? 'play' : 'hear',
         heard: S.heardNote, skip: !!S.score?.skipRepeats, layout: S.layoutStatus,
-        mode: settings.followMode, range: S.range, sound: settings.tabletSound,
+        mode: settings.followMode, range: S.range, drill: hard.drill, sound: settings.tabletSound,
         ask: S.listening ? S.follower?.suggestion ?? -1 : -1, // S.ask zieht erst mit dem nächsten Bild nach
         st: st ? { perfIndex: st.perfIndex, eventId: st.eventId, measureIndex: st.measureIndex, perfBeat: st.perfBeat, confidence: st.confidence, tempoBpm: st.tempoBpm, lost: st.lost, waiting: st.waiting } : null,
       };
@@ -2993,7 +3078,7 @@ function startHost() {
     listPieces: piecesForTablet,
     openPiece: openForTablet,
     onJump: jumpToPerf,
-    onFollow: (m) => { if (m.mode) setFollowMode(m.mode); if (m.range !== undefined) setPracticeRange(m.range); if (m.refuse) answerJump(-1, false); },
+    onFollow: (m) => { if (m.mode) setFollowMode(m.mode); if (m.range !== undefined) setPracticeRange(m.range); if (m.refuse) answerJump(-1, false); if (m.drill) startDrill(m.drill); if (m.recount) recountHard(); },
     onTabletView,
     onEar: onTabletEar,
     onSound: setTabletSound,
@@ -3031,4 +3116,4 @@ function startTablet() {
 
 // Für automatisierte Tests
 window.leggioApi = {
-  get remote() { return (host || tablet)?.debug; }, openFiles, loadDemo, jumpToMeasure, manualTurn, setTool, setFollowMode, setPracticeRange, startListening, stopListening, get state() { return S; } };
+  get remote() { return (host || tablet)?.debug; }, openFiles, loadDemo, jumpToMeasure, manualTurn, setTool, setFollowMode, setPracticeRange, startDrill, startListening, stopListening, get state() { return S; } };

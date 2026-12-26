@@ -109,6 +109,43 @@ Demo-Stücken, geprüft an den zurückgehaltenen Stücken (4 Durchläufe, 358 mi
 
 In den rohen Aufnahmen (196 Töne) bleiben 1474 statt 2505 falsche Töne, alle 192 richtig gehörten bleiben erhalten.
 
+## Schwere Stellen (`src/follow/practice.js`, `src/ui/hardplaces.js`)
+
+Solange zugehört wird, zählt Leggio je notiertem Takt mit, was hakt: **neu angesetzt** (mittendrin abgebrochen und weiter
+vorn wieder angefangen), **gezögert** (vor einem Anschlag mindestens 0,8 s und anderthalb Schläge länger als im eigenen Tempo,
+aber keine 20 s) und, nur per MIDI, **falsch gegriffen**. Übers Mikrofon sind falsche Töne von Hörfehlern nicht zu
+unterscheiden. Ein Neuansatz gilt erst, wenn es an der neuen Stelle drei Anschläge weitergeht, sonst hat nur die Verfolgung
+gezuckt. „Hier bin ich“, Stopp und das Ende des Übebereichs zählen nicht. Wer immer wieder dieselben Takte übt, ohne einen
+Übebereich zu setzen, sagt damit auch, wo es hakt: Das zählt als neu angesetzt.
+
+Höchstens fünf Stellen erscheinen unter **Üben → Schwere Stellen** (wo dafür kein Platz ist, etwa hochkant am Tablet, unter „Nur hier üben“) und mit einer
+Wellenlinie im Blatt. Eine Stelle wird es ab etwa dreimal Hängenbleiben, wenn es dort öfter hakt als sonst im Stück. Antippen
+setzt den Übebereich auf die Stelle mit einem Takt davor und danach. Nach drei Durchgängen hintereinander ohne Stocken fragt
+Leggio nach der nächsten; dreimal glatt durch heißt auch, dass die Stelle aus der Liste fällt.
+
+Gemerkt werden je Takt die letzten 12 Male als Ziffern (`doc.practice` bei den Eintragungen des Stücks, also auch am Tablet
+und in der Sicherung), alle 15 s und beim Stoppen. Gezählt wird auf dem Gerät, das zuhört. Der Simulator zählt nur zum
+Ausprobieren. Ändert sich die Taktzahl durch neues Einlesen, beginnt die Zählung von vorn.
+
+    node tools/eval-schwer.mjs --korpus <ordner> [--split holdout]
+
+Der simulierte Spieler macht in einem Zehntel der Takte viermal so viele Fehler wie sonst. Gefragt ist, ob Leggio diese Takte
+nennt. Eingestellt an Trainingsstücken, einmal geprüft an 10 zurückgehaltenen (je 15 min, drei Könnensstufen):
+
+| | MIDI | Mikrofon (gut und schlecht) |
+|---|---|---|
+| gemeldete Stellen je Sitzung | 2,4 | 1,5 |
+| davon höchstens einen Takt neben einem schweren (gewürfelt wären es rund 29 %) | 79 % | 65 % |
+| gefundene schwere Takte | 52 % | 27 % |
+| fehlerlos gespielt: gemeldete Stellen je Sitzung | 0 | 0,07 |
+
+Spielfehler lassen sich also von Hörfehlern trennen. Was falsch gemeldet wird, sind meist Takte, in denen der Spieler wirklich
+mehrmals hängen geblieben ist (96 %), nur nicht die absichtlich schweren. Übers Mikrofon liegt die Verfolgung beim
+Neuansatz oft kurz daneben, das kostet Treffer. Mit echtem Flügelklang durch den Detektor (`--quellen klang --toene`, Töne aus
+`tools/fluegeltoene.mjs`, Trainingsstücke) ist es ähnlich: 60 %. In 87 Stücken mit echten Einspielungen, je vier Pianisten
+nacheinander (`--aufnahmen`, ASAP-Datensatz, CC BY-NC-SA, nicht im Repo), meldet Leggio 0,97 Stellen je Stück, obwohl niemand
+übt: freies Tempo und Triller sehen wie Zögern und Fehlgriffe aus.
+
 ## Grenzen
 
 - **Alles simuliert.** Auch mit echtem Klang: Einzeltöne sind addiert, ohne Pedal, leise heißt nur leiser. Das Fehlerbild ist ausgedacht, echtes Üben kann anders aussehen. Echte Aufnahmen entscheiden.
@@ -118,4 +155,5 @@ In den rohen Aufnahmen (196 Töne) bleiben 1474 statt 2505 falsche Töne, alle 1
   auf den zurückgehaltenen war es umgekehrt (1,1 statt 7,8 %).
 - Weite Sprünge fanden sich bei fremdem Fehlerbild seltener (41,5 statt 35,0 % verpasst, rund 40 Fälle).
 - Gleich klingende Stellen bleiben ununterscheidbar, bis die Musik abweicht.
+- Schwere Stellen sind nie an echtem Üben geprüft. Stark freies Spiel kann Takte melden, die gar nicht haken.
 - In der Zeilen-Ansicht kennt der Follower die sichtbaren Takte nicht; dann springen „Spielen“ und „Üben“ gleich.
