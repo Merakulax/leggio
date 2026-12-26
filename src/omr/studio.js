@@ -38,15 +38,15 @@ import { createPicker } from './picker.js';
 import { describePage, suggestStarts } from './pieces.js';
 import { barsFromPrint, dropPictures } from './printbars.js';
 import { chordMarks, chordsIn, countChords, describeChords, readChordSigns, writeChords } from './chordsigns.js';
-import { readTempoSigns, writeTempoSigns } from './temposigns.js';
-import { readArpeggios, writeArpeggios } from './arpsigns.js';
-import { readLoudness, writeLoudness } from './loudsigns.js';
-import { applyPrint, comparePrint, systemGlyphs } from './printcheck.js';
+import { applyPrint, comparePrint, dropProven, systemGlyphs } from './printcheck.js';
 import { readHeads, writeHeads } from './printhead.js';
 import { readPrint } from './printread.js';
 import { placesDiffer, readPlaces, writePlaces } from './places.js';
 import { restoreTriplets } from './scanfix.js';
 import { applyPrintReadings, comparePrintReadings } from './printapply.js';
+import { pageFromPrint } from './printstaves.js';
+import { addSigns, partialBars, readAlone } from './printengine.js';
+import { borrowMeasures, rateReading, isWeak, isBetter } from './secondreader.js';
 import { joinMovements } from './movements.js';
 import { countGaps, uncovered } from './printcover.js';
 import { alignMeasures, evenParts, matchMeasures, moveReview } from './printmeasures.js';
@@ -208,17 +208,23 @@ function learned(key) {
 const printBars = () => (S.extracted ? new Set([...(S.heads?.measures || []), ...printFixes().map((d) => d.measureIndex), ...readFixes()]).size : 0);
 
 /** Was „Noten erkennen“ tut oder warum es gerade nicht geht. */
-const omrTitle = () => ({ homr: tr('PDF mit homr in MusicXML umwandeln'), audiveris: tr('PDF mit Audiveris in MusicXML umwandeln') }[reader()] || (S.status ? tr('Audiveris nicht gefunden (siehe Einstellungen)') : tr('Der Leggio-Server antwortet nicht.')));
+const omrTitle = () => ({ pdf: tr('Leggio liest die Noten direkt aus der PDF'), homr: tr('PDF mit homr in MusicXML umwandeln'), audiveris: tr('PDF mit Audiveris in MusicXML umwandeln') }[reader()] || (S.status ? tr('Audiveris nicht gefunden (siehe Einstellungen)') : tr('Der Leggio-Server antwortet nicht.')));
+
+/** Notenzeilen, Taktstriche und Noten stehen auf jeder Seite als Linien und Zeichen in der PDF: Dann braucht es kein Leseprogramm (printengine.js). */
+const readsAlone = () => hasPrintedNotes() && S.pages.every((p) => p.analysis.systems.every((sys) => sys.exact));
+const hasReader = (by) => (by === 'homr' ? !!S.status?.homr?.found : !!S.status?.audiveris.found);
 
 /**
- * Wer die Noten liest. Von selbst nimmt homr die PDFs ohne lesbare Notenzeichen, also Scans; bei allen anderen berichtigt
- * Leggio die Lesung von Audiveris nach der PDF. Fehlt der eine Leser, liest der andere.
- * @returns {'homr'|'audiveris'|null}
+ * Wer die Noten liest. Von selbst liest Leggio exportierte PDFs selbst. Sonst nimmt es für PDFs ohne lesbare Notenzeichen,
+ * also Scans, homr; bei den übrigen berichtigt es die Lesung von Audiveris nach der PDF. Fehlt der eine Leser, liest der andere.
+ * @param {{alone?:boolean}} [options]  alone: false, wenn nur ein Leseprogramm infrage kommt
+ * @returns {'pdf'|'homr'|'audiveris'|null}
  */
-function reader() {
-  const has = { homr: !!S.status?.homr?.found, audiveris: !!S.status?.audiveris.found };
-  const want = $('#selReader').value || (S.pages.length && !hasPrintedNotes() && $('#selStyle').value !== 'jazz' ? 'homr' : 'audiveris');
-  return has[want] ? want : has.audiveris ? 'audiveris' : has.homr ? 'homr' : null;
+function reader({ alone = true } = {}) {
+  const chosen = $('#selReader').value;
+  if (alone && (!chosen || chosen === 'pdf') && readsAlone()) return 'pdf';
+  const want = ['homr', 'audiveris'].includes(chosen) ? chosen : S.pages.length && !hasPrintedNotes() && $('#selStyle').value !== 'jazz' ? 'homr' : 'audiveris';
+  return hasReader(want) ? want : hasReader('audiveris') ? 'audiveris' : hasReader('homr') ? 'homr' : null;
 }
 
 /** Beschriftung und Wirkung der Haupttaste. Welche dran ist, entscheidet mainAction. */
@@ -252,7 +258,7 @@ function renderSteps() {
     b.querySelector('small').textContent = note[n] || '';
   }
   // Haupttaste
-  const act = mainAction({ ...st, handwriting: $('#selStyle').value === 'jazz', printBars: bars, proposals });
+  const act = mainAction({ ...st, handwriting: $('#selStyle').value === 'jazz' && !readsAlone(), printBars: bars, proposals });
   const [text, run, title = '', off = false, key = ''] = MAIN[act](act === 'printFix' ? bars : proposals);
   runMain = run; mainKey = act;
   $('#mainText').textContent = text; $('#mainKbd').textContent = key;
@@ -269,7 +275,9 @@ function renderSteps() {
   $('#btnOmr').hidden = act === 'recognize';
   $('#btnOmr').textContent = st.score ? tr('Neu erkennen') : reader() === 'homr' ? tr('Trotzdem mit homr erkennen') : tr('Trotzdem mit Audiveris erkennen');
   $('#btnTranscribe').hidden = act === 'transcribe';
-  $('#srcSay').textContent = st.score && S.status && !reader() ? tr('Audiveris nicht gefunden (siehe Einstellungen)') : st.score || S.recognizing || (act === 'recognize' && !isNew('recognize')) ? '' : act === 'transcribe' ? tr('An Handschrift scheitert Audiveris oft. Claude liest jedes System als Bild, das kostet je Seite einige Cent.') : reader() === 'homr' ? tr('homr liest die Noten auf diesem Rechner. Das kostet nichts und dauert je Seite etwa eine halbe Minute.') : tr('Audiveris liest die Noten auf diesem Rechner. Das kostet nichts und dauert je Seite 10 bis 60 Sekunden.');
+  $('#yourLook').hidden = act !== 'recognize' || S.recognizing || !lookHelps();
+  $('#askScan').hidden = !claudeReady();
+  $('#srcSay').textContent = st.score && S.status && !reader() ? tr('Audiveris nicht gefunden (siehe Einstellungen)') : st.score || S.recognizing || (act === 'recognize' && !isNew('recognize')) ? '' : act === 'transcribe' ? tr('An Handschrift scheitert Audiveris oft. Claude liest jedes System als Bild, das kostet je Seite einige Cent.') : reader() === 'pdf' ? tr('Die Noten stehen lesbar in dieser PDF. Leggio liest sie direkt daraus, meist in wenigen Sekunden.') : reader() === 'homr' ? tr('homr liest die Noten auf diesem Rechner. Das kostet nichts und dauert je Seite etwa eine halbe Minute.') : tr('Audiveris liest die Noten auf diesem Rechner. Das kostet nichts und dauert je Seite 10 bis 60 Sekunden.');
   $('#btnOverview').hidden = !proposals || act === 'overview';
   $('#btnOverview').textContent = proposals === 1 ? tr('Vorschlag in der Übersicht') : tr`Alle ${proposals} Vorschläge ansehen`;
   // Prüfen: wie viel noch offen ist und was jetzt hilft
@@ -362,7 +370,7 @@ async function refreshStatus() {
   $('#pillHomr').className = 'pill ' + (st.homr?.found ? 'on' : 'off');
   $('#pillHomr').textContent = st.homr?.found ? tr('homr bereit') : tr('homr fehlt');
   $('#homrHint').hidden = !!st.homr?.found;
-  $('#readerField').hidden = !(st.homr?.found && st.audiveris.found);
+  $('#readerField').hidden = !(st.homr?.found || st.audiveris.found);
   $('#pillClaude').className = 'pill ' + (st.claude.configured && st.claude.sdk ? 'on' : 'off');
   $('#pillClaude').textContent = !st.claude.sdk ? tr('Claude: npm install fehlt') : st.claude.configured ? tr('Claude bereit') : tr('Claude: Schlüssel fehlt');
   $('#pillClaude').title = st.claude.source ? tr`Zugang über ${said(st.claude.source)}` : tr('API-Schlüssel in den Einstellungen eintragen');
@@ -409,7 +417,7 @@ $('#chkAutoFix').addEventListener('change', (e) => localStorage.setItem('leggio.
 $('#selPrescanModel').addEventListener('change', (e) => localStorage.setItem('leggio.ws.prescanModel', e.target.value));
 $('#chkTeach').checked = stored('leggio.ws.teach', false);
 $('#chkTeach').addEventListener('change', (e) => { localStorage.setItem('leggio.ws.teach', JSON.stringify(e.target.checked)); renderSteps(); });
-$('#chkAutoPrescan').addEventListener('change', (e) => localStorage.setItem('leggio.ws.autoPrescan', e.target.checked ? '1' : '0'));
+$('#chkAutoPrescan').addEventListener('change', (e) => { localStorage.setItem('leggio.ws.autoPrescan', e.target.checked ? '1' : '0'); renderSteps(); });
 $('#claudeSetup').onclick = (e) => { e.preventDefault(); $('#btnSettings').click(); };
 $('#btnSettings').onclick = () => {
   $('#inpAudiveris').value = S.status?.audiveris.configured || '';
@@ -533,8 +541,12 @@ function renderSwitches() {
   const wasOpen = list.querySelector('details')?.open;
   list.innerHTML = main.map(item).join('') + (more.length ? `<li class="sw-more"><details${wasOpen ? ' open' : ''}><summary>${tr`Weitere (${more.length})`}</summary><ul class="sw-list">${more.map(item).join('')}</ul></details></li>` : '');
   const on = Object.entries(eff).filter(([k, v]) => v.value !== catalog[k].audiveris).map(([k]) => said(catalog[k].label).replace(/ \(.*\)$/, ''));
-  $('#homrSwitches').hidden = reader() !== 'homr';
-  $('#swSum').textContent = reader() === 'homr' ? 'homr' : on.length ? tr`${on.length} abweichend vom Standard` : tr('Audiveris-Standard');
+  for (const box of $$('[data-look]')) box.checked = box.dataset.look.split(' ').every((k) => eff[k]?.value);
+  $('#homrSwitches').hidden = !['homr', 'pdf'].includes(reader());
+  $('#homrSwitches').textContent = reader() === 'pdf' ? tr('Leggio liest diese PDF selbst. Die Liste unten gilt nur, wenn Audiveris liest.') : tr('homr liest ohne Häkchen. Die Liste unten gilt nur für Audiveris.');
+  $('#selReader option[value="pdf"]').disabled = !readsAlone();
+  for (const by of ['homr', 'audiveris']) $(`#selReader option[value="${by}"]`).disabled = !hasReader(by);
+  $('#swSum').textContent = reader() === 'homr' ? 'homr' : reader() === 'pdf' ? tr('direkt aus der PDF') : on.length ? tr`${on.length} abweichend vom Standard` : tr('Audiveris-Standard');
   $('#swSum').title = on.join(', ');
   $('#btnSwReset').hidden = !Object.keys(S.prescan.overrides).length;
   const st = $('#swStatus');
@@ -552,16 +564,17 @@ function renderSwitches() {
   else st.textContent = S.status?.claude?.sdk ? tr('Noch nicht geprüft.') : tr('Ohne Claude-Zugang gelten die Audiveris-Standardwerte (von Hand änderbar).');
 }
 
-$('#swList').addEventListener('change', (e) => {
-  const k = e.target.dataset?.sw;
-  if (!k) return;
+/** Häkchen von Hand, rechts in der Liste oder im Kasten „Hier hilft dein Blick“ */
+function setSwitches(keys, on) {
   const ov = { ...S.prescan.overrides };
-  const fromScan = effectiveSwitches(S.status?.switches, suggestedSwitches(), {})[k].value;
-  if (e.target.checked === fromScan) delete ov[k]; else ov[k] = e.target.checked;
+  const fromScan = effectiveSwitches(S.status?.switches, suggestedSwitches(), {});
+  for (const k of keys) if (on === fromScan[k].value) delete ov[k]; else ov[k] = on;
   S.prescan.overrides = ov;
   savePrescan();
   renderSwitches();
-});
+}
+$('#swList').addEventListener('change', (e) => { if (e.target.dataset?.sw) setSwitches([e.target.dataset.sw], e.target.checked); });
+$('#yourLook').addEventListener('change', (e) => setSwitches(e.target.dataset.look.split(' '), e.target.checked));
 $('#btnSwReset').onclick = () => { S.prescan.overrides = {}; savePrescan(); renderSwitches(); };
 
 /** Ausschnitte (Streifen in voller Analyse-Auflösung) als JPEG für den Vorabscan. */
@@ -580,6 +593,13 @@ function prescanImages() {
     return c.toDataURL('image/jpeg', 0.85);
   });
 }
+
+const claudeReady = () => !!(S.status?.claude?.sdk && S.status.claude.configured);
+const isScan = () => S.pages.some((p) => p.analysis.systems.length) && !hasPrintedNotes();
+/** Von selbst schaut Claude vor jedem Lesen mit Audiveris, wenn ein Zugang hinterlegt ist und man es nicht abgeschaltet hat. */
+const scansByItself = () => claudeReady() && $('#chkAutoPrescan').checked && S.prescan.state === 'idle' && isScan();
+/** Hat Claude nicht geschaut, fragt Schritt 2 den Menschen, was in den Noten vorkommt. homr hat keine Schalter. */
+const lookHelps = () => !!S.status?.switches && reader() === 'audiveris' && isScan() && ['idle', 'error'].includes(S.prescan.state) && !scansByItself();
 
 async function runPrescan({ auto = false } = {}) {
   if (!S.pages.length || S.prescan.state === 'running') return;
@@ -608,6 +628,7 @@ async function runPrescan({ auto = false } = {}) {
   }
 }
 $('#btnPrescan').onclick = () => runPrescan();
+$('#btnAskScan').onclick = async () => { await runPrescan(); if (S.prescan.state === 'error') toast(S.prescan.error, { error: true }); };
 
 // ---------------------------------------------------------------------------------------------
 // PDF laden und analysieren
@@ -636,7 +657,7 @@ async function openPdf(file, { whole = false, libPath, fromBand = false } = {}) 
     }
     S.pdf = { name: file.name, hash, bytes, doc, libPath, origin: saved?.origin };
     S.prescan = { state: 'idle', result: null, suggested: null, overrides: {}, error: '' }; // Schalter der vorigen PDF nicht stehen lassen
-    S.pages = []; S.starts = []; $('#selReader').value = ''; // die Wahl gilt für ein Stück
+    S.pages = []; S.starts = []; S.boxesByHand = false; $('#selReader').value = ''; // die Wahl gilt für ein Stück
     renderSwitches();
     S.tempoText = '';
     $('#wsFile').textContent = stem(file.name); $('#wsFile').title = file.name;
@@ -645,7 +666,7 @@ async function openPdf(file, { whole = false, libPath, fromBand = false } = {}) 
     const meta = $('#pdfMeta');
     meta.innerHTML = '<div class="progress"><i></i></div>';
     // Von Hand gerichtete Kästen zählen die Takte so, wie sie damals gefunden wurden
-    const boxesByHand = !!(saved?.review?.boxEdits?.ignore?.length || saved?.review?.boxEdits?.merge?.length);
+    const boxesByHand = !!(saved?.review?.boxEdits?.ignore?.length || saved?.review?.boxEdits?.merge?.length) && !saved.review.boxEdits.print;
     for (let p = 1; p <= doc.numPages; p++) {
       await ASIDE?.free();
       const page = await doc.getPage(p);
@@ -660,13 +681,16 @@ async function openPdf(file, { whole = false, libPath, fromBand = false } = {}) 
       const lum = toGray(id.data, canvas.width, canvas.height), color = pageColor(id.data, canvas.width, canvas.height, lum);
       // Farbige Eintragungen sehen für Leser und Pixelprüfung wie Noten aus: Gelesen wird ohne sie, gezeigt mit ihnen
       const gray = { data: color ? withoutColor(id.data, lum) : lum, width: canvas.width, height: canvas.height };
-      const analysis = analyzePage(gray);
+      let glyphs = [];
+      try { glyphs = await readPageGlyphs(page, vp, (await loadPdfjs()).OPS); } catch (e) { console.warn('Notenzeichen aus der PDF:', e); }
+      // Notenzeilen und Taktstriche stehen in exportierten PDFs als Linien; das Seitenbild sieht nur nach, wo sie fehlen
+      const drawn = boxesByHand ? null : pageFromPrint(glyphs, canvas.width, canvas.height);
+      if (drawn) barsFromPrint(drawn, glyphs);
+      const lined = !!drawn?.systems.length && drawn.systems.every((sys) => sys.exact), analysis = lined ? drawn : analyzePage(gray);
       const texts = await pageTexts(page, vp);
       if (!S.tempoText && analysis.systems.length) S.tempoText = texts.map((t) => t.text + (t.eol ? '\n' : '')).join('') || ' ';
       // Nur Graubild (1 Byte/Pixel) und Farbanteile (halbes Byte, null ohne Farbe) behalten; gezeichnet wird bei Bedarf daraus.
-      let glyphs = [];
-      try { glyphs = await readPageGlyphs(page, vp, (await loadPdfjs()).OPS); } catch (e) { console.warn('Notenzeichen aus der PDF:', e); }
-      if (!boxesByHand) barsFromPrint(analysis, glyphs);
+      if (!boxesByHand && !lined) barsFromPrint(analysis, glyphs);
       S.pages.push({ num: p, width: canvas.width, height: canvas.height, gray, color, analysis, glyphs, texts });
       canvas.width = canvas.height = 0;
       page.cleanup();
@@ -681,14 +705,15 @@ async function openPdf(file, { whole = false, libPath, fromBand = false } = {}) 
     meta.innerHTML = tr`<b>${S.pages.length}</b> Seiten, <b>${sys}</b> Systeme, <b>${meas}</b> Taktkästen gefunden.` + (sys === 0 ? `<br><span class="bad">${tr('Keine Notenlinien gefunden – ist das ein Notenblatt? Sehr schiefe Scans erst begradigen.')}</span>` : '');
     goStep(2);
     showPage(1);
-    // Erkennungs-Schalter: gespeicherten Stand nehmen, sonst beim Scan (falls gewünscht) Claude vorab schauen lassen. homr braucht keine
-    if (!loadPrescan() && $('#chkAutoPrescan').checked && sys > 0 && !hasPrintedNotes() && reader() !== 'homr') runPrescan({ auto: true });
+    // Erkennungs-Schalter: gespeicherten Stand nehmen, sonst beim Scan Claude vorab schauen lassen. homr braucht keine
+    if (!loadPrescan() && scansByItself() && reader() !== 'homr') runPrescan({ auto: true });
     renderSwitches();
     // Gibt es schon einen geprüften Stand zu genau dieser PDF?
     if (saved?.xml) {
       S.reviewed = new Set(saved.review?.reviewed || []);
       S.edited = new Set(saved.review?.edited || []);
       S.boxEdits = { ignore: new Set(saved.review?.boxEdits?.ignore || []), merge: new Set(saved.review?.boxEdits?.merge || []) };
+      S.boxesByHand = boxesByHand;
       S.claudeIssues = saved.review?.claudeIssues || [];
       S.skeletonConfirmed = saved.review?.skeleton || null;
       S.kiReviewed = new Set(saved.review?.kiReviewed || []);
@@ -846,6 +871,7 @@ $('#btnOmr').onclick = recognize;
  */
 async function orderReading(by, aside = '') {
   const style = $('#selStyle').value;
+  if (by === 'audiveris' && scansByItself()) runPrescan({ auto: true }); // Audiveris erst nach dem Öffnen gewählt
   if (by === 'audiveris' && S.prescan.state === 'running') {
     runPart(tr('Vorher schaut Claude kurz auf die Seiten.'), 0, 1);
     while (S.prescan.state === 'running') await sleep(300);
@@ -853,24 +879,112 @@ async function orderReading(by, aside = '') {
   const switches = S.status?.switches ? currentSwitches() : null;
   const q = `name=${encodeURIComponent(S.pdf.name)}` + (aside && `&auftrag=${encodeURIComponent(aside)}`);
   const blank = S.pages.filter((p) => !p.analysis.systems.length).map((p) => p.num);
+  // Zeilen, in denen homr weniger Takte liest, als hier zu sehen sind, liest der Server einzeln nach (tools/reread.mjs)
+  const lines = new Blob([JSON.stringify(S.pages.map((p) => p.analysis.systems.map(({ top, bottom, spacing, measures }) => ({ top, bottom, spacing, measures: measures.length }))))]);
   const { job } = by === 'homr'
-    ? await api(`/api/homr?${q}&seiten=${S.pages.map((p) => p.num)}&ohne=${blank}`, { method: 'POST', body: await pageImages() })
+    ? await api(`/api/homr?${q}&seiten=${S.pages.map((p) => p.num)}&ohne=${blank}&zeilen=${lines.size}`, { method: 'POST', body: new Blob([await pageImages(), lines]) })
     : await api(`/api/omr?${q}&style=${encodeURIComponent(style)}` + (switches ? `&switches=${encodeURIComponent(JSON.stringify(switches))}` : ''), { method: 'POST', body: S.pdf.bytes });
   return job;
 }
 
 async function recognize() {
   if (!S.pdf || S.busy || !mayReplace()) return;
-  const by = reader();
+  let by = reader();
   if (!by) return;
   S.busy = S.recognizing = true; updateButtons();
-  const log = $('#omrLog');
-  $('#btnLog').hidden = false; log.textContent = by === 'homr' ? tr('Starte homr …') : tr('Starte Audiveris …');
+  $('#btnLog').hidden = by === 'pdf'; $('#omrLog').textContent = '';
   $('#srcMeta').innerHTML = sourceLine();
-  startRun(2, by === 'homr' ? tr('homr liest die Noten') : tr('Audiveris liest die Noten'));
+  try {
+    if (by === 'pdf') {
+      startRun(2, tr('Leggio liest die Noten aus der PDF'));
+      await sleep(30); // erst zeigen, dann rechnen
+      if (takeAlone()) { await fillOpen(); return; }
+      by = reader({ alone: false });
+      if (!by) throw new Error(tr('Aus dieser PDF lassen sich die Noten nicht direkt lesen, und es ist kein Leseprogramm eingerichtet (siehe Einstellungen).'));
+      $('#btnLog').hidden = false;
+    }
+    let first = null;
+    try { first = await readWith(by); } catch (e) {
+      // Scheitert Audiveris an der PDF, liest homr; wer selbst abgebrochen hat, will das nicht
+      if (e.cancelled || e.offline || e.status || !secondReader(by)) throw e;
+      console.warn('Audiveris:', e);
+    }
+    if (first) { takeReading(first); await fixReading(); }
+    if (secondReader(by) && (!first || isWeak(rating()))) await readAgain(first);
+  } catch (e) {
+    showSourceError(e);
+    toast(said(e), { error: true, ms: 7000 });
+  } finally {
+    S.recognizing = false; endRun(); idle();
+  }
+}
+
+/** Nur aus der PDF lesen. false: So sicher stehen die Takte dort nicht. */
+function takeAlone() {
+  let r = null;
+  try { r = readAlone(S.pages.map((p) => p.analysis), glyphs(), { texts: S.pages.map((p) => p.texts) }); } catch (e) { console.warn('Noten aus der PDF:', e); }
+  if (!r) return false;
+  takeReading({ text: r.xml, by: 'pdf', name: '' });
+  return S.source === 'pdf';
+}
+/** Takte, die sich aus der PDF nicht lesen ließen. */
+const openBars = () => S.extracted.measures.map((_, mi) => mi).filter((mi) => !S.readDiff[mi] && S.placed[mi]?.box);
+/**
+ * Welches Leseprogramm liest mit, wenn die PDF Takte offen lässt? Keines für einen einzigen von vielen Hundert: Das dauerte Minuten. homr nach Audiveris nur, wenn es danach immer noch schlecht
+ * aussieht; und niemand, wenn der Leser von Hand gewählt ist.
+ * @param {string} [after]  hat schon mitgelesen
+ */
+function helper(after = '') {
+  if ($('#selReader').value) return null;
+  if (after) return after === 'audiveris' && hasReader('homr') && isWeak(rating()) ? 'homr' : null;
+  return S.source === 'pdf' && (openBars().length > 0.005 * S.extracted.measures.length || !S.print) ? reader({ alone: false }) : null;
+}
+
+/** Lässt die PDF Takte offen, liest auch ein Leseprogramm, und diese Takte kommen von dort. Sie bleiben in der Prüfliste. */
+async function fillOpen() {
+  for (let by = helper(); by; by = helper(by)) {
+    const name = by === 'homr' ? 'homr' : 'Audiveris', n = openBars().length;
+    goStep(2); $('#btnLog').hidden = false;
+    try {
+      const second = await readWith(by, n === 1 ? tr`1 Takt steht nicht eindeutig in der PDF, ${name} liest mit` : tr`${n} Takte stehen nicht eindeutig in der PDF, ${name} liest mit`);
+      const { filled, whole } = joinReading(second);
+      if (whole) toast(tr`${name} hat besser gelesen: Es gilt diese Lesung, berichtigt nach der PDF.`, { ms: 7000 });
+      else if (filled) toast(filled === 1 ? tr`1 Takt ist von ${name}, die übrigen stehen so in der PDF.` : tr`${filled} Takte sind von ${name}, die übrigen stehen so in der PDF.`, { ms: 7000 });
+    } catch (e) {
+      console.warn('Offene Takte nachlesen:', e); // was die PDF hergibt, steht schon da
+      if (e.cancelled) break;
+    }
+  }
+  goStep(3);
+}
+
+/**
+ * Aus einer weiteren Lesung holen, was noch leer ist. Passt sie insgesamt besser zum Druck, gilt sie ganz.
+ * @returns {{filled:number, whole:boolean}}
+ */
+function joinReading(second) {
+  const own = { xml: S.xmlText, extracted: S.extracted, boxes: S.assignment.boxes, by: S.source, name: S.sourceName }, before = rating();
+  const empty = openBars().filter((mi) => !S.extracted.measures[mi].notes.some((n) => !n.rest));
+  let filled = [], whole = false, text = own.xml;
+  S.trial = true;
+  try {
+    takeReading(second);
+    whole = S.source === second.by && isBetter(rating(), before);
+    if (!whole && S.source === second.by) ({ xml: text, filled } = borrowMeasures(own, { xml: S.xmlText, extracted: S.extracted, boxes: S.assignment.boxes }, empty));
+  } catch (e) { console.warn('Lesungen zusammenführen:', e); } finally { S.trial = false; }
+  if (!whole) takeReading({ text, by: own.by, name: own.name });
+  saveSoon({ beside: false });
+  return { filled: filled.length, whole };
+}
+
+/** Ein Leseprogramm laufen lassen und dabei zeigen, wie weit es ist. @returns {Promise<{text, by, name}>} */
+async function readWith(by, what = by === 'homr' ? tr('homr liest die Noten') : tr('Audiveris liest die Noten')) {
+  const log = $('#omrLog'), cancel = $('#btnOmrCancel'), before = log.textContent;
+  const say = (text) => { log.textContent = before ? `${before}\n\n${text}` : text; };
+  say(by === 'homr' ? tr('Starte homr …') : tr('Starte Audiveris …'));
+  startRun(2, what);
   try {
     const job = await orderReading(by);
-    const cancel = $('#btnOmrCancel');
     cancel.hidden = false;
     runPart(tr('Startet …'), 0, 1);
     cancel.onclick = () => { cancel.disabled = true; api(`/api/omr/${job}`, { method: 'DELETE' }).catch(() => {}); };
@@ -880,23 +994,52 @@ async function recognize() {
       try { st = await api(`/api/omr/${job}`); } catch (e) {
         // Verbindung weg: Audiveris läuft vielleicht weiter, also dranbleiben, bis der Server antwortet oder jemand abbricht
         if (e.offline && !cancel.disabled) { $('#runPart').textContent = tr('Keine Verbindung zum Leggio-Server. Die Erkennung läuft vielleicht noch, diese Seite fragt weiter nach.'); continue; }
-        if (e.status === 404) throw new Error(S.extracted ? tr('Leggio wurde neu gestartet, die Erkennung ist dabei abgebrochen. Bitte noch einmal erkennen. Dein bisheriger Stand ist noch da.') : tr('Leggio wurde neu gestartet, die Erkennung ist dabei abgebrochen. Bitte noch einmal erkennen.'));
+        if (e.status === 404) throw Object.assign(new Error(S.extracted ? tr('Leggio wurde neu gestartet, die Erkennung ist dabei abgebrochen. Bitte noch einmal erkennen. Dein bisheriger Stand ist noch da.') : tr('Leggio wurde neu gestartet, die Erkennung ist dabei abgebrochen. Bitte noch einmal erkennen.')), { cancelled: true });
         throw e.offline ? new Error(tr('Abgebrochen')) : e;
       }
-      log.textContent = st.log.map(said).join('\n');
+      say(st.log.map(said).join('\n'));
       log.scrollTop = log.scrollHeight;
       const n = Math.max(S.pages.length, st.sheet || 1);
       if (st.sheet) runPart(tr`Seite ${st.sheet} von ${n}`, (st.sheet - 1) / n, 1 / n);
-      if (st.state === 'done') { setXml(joinMovements(st.results.map((r) => r.musicxml)), by, by === 'homr' || st.results.length > 1 ? '' : st.results[0].name); $('#btnOmrCancel').hidden = true; await fixScan((done) => runPart(tr('Leggio prüft den Rhythmus am Bild'), 0.5 * done, 0.5)); break; }
+      if (st.state === 'done') return readingOf(st, by);
       if (st.state === 'error') throw new Error(st.error);
     }
   } catch (e) {
-    showSourceError(e);
-    toast(said(e), { error: true, ms: 7000 });
-  } finally {
-    $('#btnOmrCancel').hidden = true; $('#btnOmrCancel').disabled = false;
-    S.recognizing = false; endRun(); idle();
+    if (cancel.disabled) e.cancelled = true;
+    throw e;
+  } finally { cancel.hidden = true; cancel.disabled = false; }
+}
+const readingOf = (st, by) => ({ text: joinMovements(st.results.map((r) => r.musicxml)), by, name: by === 'homr' || st.results.length > 1 ? '' : st.results[0].name });
+/** Was homr in Scans verschluckt, am Bild ergänzen. */
+const fixReading = () => fixScan((done) => runPart(tr('Leggio prüft den Rhythmus am Bild'), 0.5 * done, 0.5));
+const takeReading = ({ text, by, name }) => setXml(text, by, name);
+
+/** Wie gut die Lesung zur PDF passt (secondreader.js). */
+const rating = () => rateReading(S.readDiff, S.extracted?.measures.length || 0, S.adjPages.reduce((n, p) => n + p.systems.reduce((k, sys) => k + sys.measures.length, 0), 0));
+/** Darf nach Audiveris auch homr lesen? Nur wo die PDF entscheiden kann, wer recht hat, und niemand den Leser selbst gewählt hat. */
+const secondReader = (by) => by === 'audiveris' && !$('#selReader').value && $('#selStyle').value !== 'jazz' && !!S.status?.homr?.found && hasPrintedNotes();
+
+/** Audiveris kam mit der PDF nicht zurecht: homr lesen lassen und behalten, was besser zu ihr passt. */
+async function readAgain(first) {
+  if (!first) { takeReading(await readWith('homr', tr('Audiveris ist gescheitert, jetzt liest homr'))); await fixReading(); return; }
+  const before = rating();
+  goStep(2);
+  let second = null;
+  try { second = await readWith('homr', tr('Audiveris hat hier schlecht gelesen, homr versucht es auch')); } catch (e) {
+    console.warn('homr als zweiter Leser:', e); // die erste Lesung steht schon da
   }
+  if (!second) { goStep(3); return; }
+  if (tryReading(second, before)) toast(tr`homr hat besser gelesen als Audiveris: ${rating().proven} statt ${before.proven} von ${before.printed} Takten stehen genau so in der PDF.`, { ms: 8000 });
+  else takeReading(first);
+}
+
+/** Eine zweite Lesung ansetzen und nur speichern, wenn sie besser ist als `before`. */
+function tryReading(second, before) {
+  S.trial = true;
+  try { takeReading(second); } finally { S.trial = false; }
+  if (S.source !== second.by || !isBetter(rating(), before)) return false;
+  saveSoon({ beside: false });
+  return true;
 }
 
 $('#btnTranscribe').onclick = transcribe;
@@ -942,23 +1085,26 @@ function costWarning() {
   const all = S.extracted.measures.length, bad = S.extracted.measures.filter((_, mi) => lengthBad(S.rhythm?.measures[mi]) || S.suspicion[mi]?.level === 'high').length;
   return all >= 8 && bad >= 0.6 * all ? `${tr`Achtung: ${bad} von ${all} Takten sehen falsch aus. Wahrscheinlich ist die Erkennung misslungen, zum Beispiel an Taktart oder Schlüssel. Das wird teuer und hilft wenig; besser zuerst neu erkennen.`}\n\n` : '';
 }
+/** Hat jemand an dem Stück schon selbst gearbeitet? */
+function worked() {
+  const own = [...S.edited].some((id) => lastChange(+id.split(':')[0])?.how !== 'von selbst'); // was Leggio selbst berichtigt hat, kommt beim Erkennen wieder
+  return own || S.corrections.some((c) => c.how !== 'von selbst') || S.reviewed.size || S.issueState.size || S.boxEdits.ignore.size || S.boxEdits.merge.size || S.skeletonConfirmed;
+}
 /** Neue Noten ersetzen den ganzen Stand. Steckt schon Arbeit darin, vorher fragen. */
 function mayReplace() {
-  const own = [...S.edited].some((id) => lastChange(+id.split(':')[0])?.how !== 'von selbst'); // was Leggio selbst berichtigt hat, kommt beim Erkennen wieder
-  const work = own || S.corrections.some((c) => c.how !== 'von selbst') || S.reviewed.size || S.issueState.size || S.boxEdits.ignore.size || S.boxEdits.merge.size || S.skeletonConfirmed;
-  return !(S.extracted && work) || window.confirm(tr('Dieses Stück hast du schon geprüft oder korrigiert. Neue Noten ersetzen den alten Stand samt deinen Korrekturen, sobald sie fertig sind. Fortfahren?'));
+  return !(S.extracted && worked()) || window.confirm(tr('Dieses Stück hast du schon geprüft oder korrigiert. Neue Noten ersetzen den alten Stand samt deinen Korrekturen, sobald sie fertig sind. Fortfahren?'));
 }
 
 // ---------------------------------------------------------------------------------------------
 // MusicXML übernehmen → abgleichen
 
 /** Quellen, die Leggio selbst gelesen hat; nur solche Noten ergänzt und berichtigt es ungefragt. */
-const READ = ['audiveris', 'homr', 'ki'];
+const READ = ['pdf', 'audiveris', 'homr', 'ki'];
 
 /** „Quelle: Audiveris (stück.mxl)“, leer ohne Noten. */
 function sourceLine() {
   if (!S.xmlText) return '';
-  const label = { audiveris: 'Audiveris', homr: 'homr', midi: tr('MIDI-Import'), datei: tr('MusicXML-Datei'), ki: tr('KI-Abschrift'), gespeichert: tr('gespeicherter Stand') }[S.source] || S.source;
+  const label = { pdf: tr('direkt aus der PDF gelesen'), audiveris: 'Audiveris', homr: 'homr', midi: tr('MIDI-Import'), datei: tr('MusicXML-Datei'), ki: tr('KI-Abschrift'), gespeichert: tr('gespeicherter Stand') }[S.source] || S.source;
   return tr`Quelle: <b>${esc(label)}</b>` + (S.sourceName ? ` (${esc(S.sourceName)})` : '');
 }
 
@@ -1069,7 +1215,7 @@ function readSkeleton() {
 /** Abgleich mit den Notenzeichen der PDF; null bei Scans, unbekannter Notenschrift oder unpassender Partitur. */
 function printOf(extracted, placed) {
   try {
-    const r = comparePrint(extracted, S.adjPages, placed, S.pages.map((p) => p.glyphs));
+    const r = comparePrint(extracted, S.adjPages, placed, glyphs(), { own: S.source === 'pdf' && S.assignment.printed });
     return r?.ok ? r : null;
   } catch (e) { console.warn('Abgleich mit der PDF:', e); return null; }
 }
@@ -1085,9 +1231,12 @@ function readFromPrint() {
   S.reads = []; S.readDiff = []; S.cover = [];
   if (!S.print) return;
   try {
-    S.reads = readPrint(S.extracted, S.adjPages, S.placed, S.pages.map((p) => p.glyphs));
+    // Hat die PDF selbst die Takte vorgegeben, steht ihre Länge erst mit den Noten fest
+    const partial = S.source === 'pdf' && S.assignment.printed ? partialBars(S.adjPages, glyphs()) : null;
+    S.reads = readPrint(S.extracted, S.adjPages, S.placed, S.pages.map((p) => p.glyphs), { partial });
     S.readDiff = comparePrintReadings(S.xmlText, S.extracted, S.reads, S.rhythm, readCache);
     S.cover = uncovered(S.extracted, S.adjPages, S.placed, S.pages.map((p) => p.glyphs), S.reads);
+    S.print = dropProven(S.print, (mi) => S.readDiff[mi]?.same && covered(mi));
   } catch (e) { S.reads = []; S.readDiff = []; S.cover = []; console.warn('Takte aus der PDF lesen:', e); }
 }
 
@@ -1112,7 +1261,7 @@ function printLine() {
 }
 
 /** Ein Takt gilt erst dann als gelesen, wenn jedes gedruckte Zeichen darin gebraucht wurde und die Noten so in der Partitur stehen. */
-const covered = (mi) => !!S.readDiff[mi] && !S.cover[mi]?.length;
+const covered = (mi) => !!S.readDiff[mi] && !S.cover[mi]?.length && !S.reads[mi]?.doubt;
 /** Von Hand oder mit einem angenommenen Vorschlag gesetzt: Darüber hat ein Mensch entschieden. */
 const decided = (mi) => S.reviewed.has(mi) || byHand(mi) || (!!lastChange(mi) && !['pdf', 'bild'].includes(lastChange(mi).source));
 
@@ -1405,13 +1554,11 @@ function takeChords() {
   } catch (e) { console.warn('Akkorde aus der PDF:', e); }
 }
 
-/** Tempowörter, spätere Metronomangaben, Fermaten, Arpeggios und Lautstärke aus der PDF ergänzen. MusicXML, die Leggio nicht selbst gelesen hat, ändert Leggio nicht ungefragt. */
+/** Tempowörter, spätere Metronomangaben, Fermaten, Arpeggios, Lautstärke und Pedal aus der PDF ergänzen. MusicXML, die Leggio nicht selbst gelesen hat, ändert Leggio nicht ungefragt. */
 function takeTempoSigns({ busy = S.busy } = {}) {
   if (!S.xmlText || busy || !ownReading()) return;
   try {
-    // Alle Kennungen zählen Noten, und davon kommt keine dazu: Die drei Läufe stören einander nicht
-    let xml = S.xmlText;
-    for (const [read, write] of [[readTempoSigns, writeTempoSigns], [readArpeggios, writeArpeggios], [readLoudness, writeLoudness]]) xml = write(xml, read(S.extracted, S.pages, S.placed)).xml;
+    const xml = addSigns(S.xmlText, S.extracted, S.pages, S.placed);
     if (xml !== S.xmlText) { S.xmlText = xml; saveSoon({ beside: false }); }
   } catch (e) { console.warn('Zeichen aus der PDF:', e); }
 }
@@ -1560,6 +1707,9 @@ function rebuildIssues() {
   updateButtons();
 }
 
+/** Steht in dem Takt noch gar keine Note, obwohl der Druck nicht verstanden ist? */
+const isBlank = (mi) => !!S.placed[mi]?.box && !covered(mi) && !S.extracted.measures[mi].notes.some((n) => !n.rest);
+
 /** Abweichungen von den Notenzeichen der PDF als Befunde. */
 function addPrintIssues(list) {
   const P = S.print;
@@ -1582,11 +1732,12 @@ function addPrintIssues(list) {
     add(`8va:${d.noteId}`, d, { kind: tr('Oktave'), noteId: d.noteId, suggest: d.to, title: title(d, `: ${noteLabel(n)}`), description: tr('Steht unter einer 8va, ist aber so eingetragen, wie sie gedruckt ist. Klingen würde sie eine Oktave versetzt.'), fix: tr`Vorschlag: ${noteLabel({ ...n, ...d.to })}` });
   }
   for (const d of P.noHead) add(`extra:${d.noteId}`, d, { kind: tr('Kein Kopf'), noteId: d.noteId, title: title(d, `: ${noteLabel(noteOf(d.noteId))}`), description: tr('Für diese Note gibt es in der PDF keinen Kopf auf dieser Höhe (erfunden, falsche Oktave oder falsche Stelle).') });
-  for (const d of P.noNote) add(`head:${d.staff}:${Math.round(d.x)}:${Math.round(d.y)}`, d, { kind: tr('Note fehlt'), title: title(d), description: d.small ? tr('In der PDF steht hier ein kleiner Kopf (Vorschlag), der in der Partitur fehlt.') : tr('In der PDF steht hier ein Kopf, der in der Partitur fehlt.') });
+  // Ein leer gebliebener Takt ist ein einziger Befund, nicht einer je Kopf (addCoverIssues)
+  for (const d of P.noNote) if (!isBlank(d.measureIndex)) add(`head:${d.staff}:${Math.round(d.x)}:${Math.round(d.y)}`, d, { kind: tr('Note fehlt'), title: title(d), description: d.small ? tr('In der PDF steht hier ein kleiner Kopf (Vorschlag), der in der Partitur fehlt.') : tr('In der PDF steht hier ein Kopf, der in der Partitur fehlt.') });
 }
 
 const MARKS = marked({ head: 'Notenkopf', rest: 'Pause', flag: 'Fähnchen', beam: 'Balken', dot: 'Punkt', accidental: 'Vorzeichen', digit: 'Ziffer', ottava: '8va', time: 'Taktart', barrepeat: 'Wiederholungszeichen', cross: 'Kreuz', slash: 'Rhythmusstrich', stem: 'Hals ohne Kopf', ledger: 'Hilfslinie ohne Kopf', unknown: 'unbekanntes Zeichen' });
-const REASONS = marked({ stemless: 'Köpfe ohne Hals: Ihr Rhythmus steht nicht im Druck.', onsets: 'Die gedruckten Notenwerte füllen den Takt nicht genau.', tuplet: 'Eine Zahl über den Noten passt zu keiner Gruppe.', repeat: 'Das Wiederholungszeichen verweist auf einen Takt, der selbst nicht sicher gelesen ist.' });
+const REASONS = marked({ stemless: 'Köpfe ohne Hals: Ihr Rhythmus steht nicht im Druck.', onsets: 'Die gedruckten Notenwerte füllen den Takt nicht genau.', tuplet: 'Eine Zahl über den Noten passt zu keiner Gruppe.', long: 'Die gedruckten Noten sind zusammen länger, als die Taktart erlaubt.', crossing: 'Zwei Stimmen überschneiden sich. Vermutlich fehlt im Druck eine Angabe zum Rhythmus.', repeat: 'Das Wiederholungszeichen verweist auf einen Takt, der selbst nicht sicher gelesen ist.' });
 
 /**
  * Takte, die der Druck nicht vollständig hergibt oder in denen ein Zeichen übrig bleibt. Ohne diesen Eintrag sähen sie
@@ -1598,18 +1749,21 @@ function addCoverIssues(list) {
   S.placed.forEach((pm, mi) => {
     if (!pm.box || covered(mi) || decided(mi)) return;
     const left = S.cover[mi] || [], number = S.extracted.measures[mi].number;
-    if (!left.length && named.has(mi)) return;
+    const heads = isBlank(mi) ? S.print.noNote.filter((d) => d.measureIndex === mi).length : 0;
+    if (!left.length && !heads && named.has(mi)) return;
     const count = new Map();
     for (const g of left) count.set(g.type, (count.get(g.type) || 0) + 1);
+    if (heads) count.set('head', Math.max(heads, count.get('head') || 0));
     const what = [...count].map(([type, n]) => (n > 1 ? `${n} × ${tr(MARKS[type])}` : tr(MARKS[type]))).join(', ');
-    const why = [...new Set(S.reads[mi]?.problems || [])].map((p) => REASONS[p]).filter(Boolean).map((t) => tr(t));
+    const why = [...new Set([...(S.reads[mi]?.problems || []), S.reads[mi]?.doubt])].map((p) => REASONS[p]).filter(Boolean).map((t) => tr(t));
     add(`open:${mi}`, mi, {
-      severity: left.some((g) => g.type === 'unknown' || g.type === 'head') ? 'high' : 'medium', x: left[0]?.x, y: left[0]?.y,
+      severity: heads || left.some((g) => g.type === 'unknown' || g.type === 'head') ? 'high' : 'medium', x: left[0]?.x, y: left[0]?.y,
       title: tr`Takt ${number}: nicht vollständig aus der PDF gelesen`,
       description: [what && tr`Gedruckt, aber nicht verstanden: ${what}.`, ...why, tr('Bitte mit dem Druck vergleichen.')].filter(Boolean).join(' '),
     });
   });
   for (const g of countGaps(S.pages.map((p, i) => ({ analysis: S.adjPages[i], texts: p.texts })), S.placed, S.rhythm, S.extracted.measures.flatMap((m, i) => (m.movement ? [i] : [])))) {
+    if (S.source === 'pdf' && g.off > 0) continue; // jeder Takt steht so in der PDF; nur Mehrtaktpausen zählen weiter, als Striche da sind
     add(`count:${g.measureIndex}`, g.measureIndex, { severity: 'high', kind: tr('Taktzählung'), title: tr`Takt ${S.extracted.measures[g.measureIndex].number}: Im Druck steht hier Takt ${g.printed}`,
       description: g.off > 0 ? tr('Seit der letzten Zeile zählt die Partitur Takte zu viel.') : tr('Seit der letzten Zeile fehlen in der Partitur Takte.') });
   }
@@ -1649,7 +1803,7 @@ function correctByItself() {
   if (S.print) takeTempoSigns({ busy: false });
   if (!count) return 0;
   saveSoon({ beside: false }); // die Datei im Noten-Ordner ändert erst, was man selbst tut
-  toast(count === 1 ? tr('Leggio hat 1 Takt nach der PDF berichtigt. Strg+Z nimmt es zurück.') : tr`Leggio hat ${count} Takte nach der PDF berichtigt. Strg+Z nimmt alles zurück.`, { ms: 7000 });
+  if (!S.trial && S.source !== 'pdf') toast(count === 1 ? tr('Leggio hat 1 Takt nach der PDF berichtigt. Strg+Z nimmt es zurück.') : tr`Leggio hat ${count} Takte nach der PDF berichtigt. Strg+Z nimmt alles zurück.`, { ms: 7000 });
   return count;
 }
 
@@ -1715,6 +1869,7 @@ function applyHeads(how, auto) {
  * Takte verschieben sonst alles dahinter. Was schon geprüft oder bezahlt ist, zieht mit um. Liefert die Zahl der Eingriffe.
  */
 function alignToPrint(auto) {
+  if (S.source === 'pdf') return 0; // da ist jeder Takt der gedruckte; leer gebliebene sähen sonst wie erfundene aus
   try {
     const match = matchMeasures(S.extracted, S.adjPages, S.pages.map((p) => p.glyphs));
     if (!match) return 0;
@@ -3080,6 +3235,7 @@ $('#btnFixAll').onclick = () => runProposals(fixableMeasures());
 let saving = Promise.resolve();
 /** Nach einer bestätigten Korrektur von selbst speichern (Browser und, falls vorhanden, Datei neben der PDF). */
 function saveSoon({ beside = true } = {}) {
+  if (S.trial) return; // erst zeigen, dass die zweite Lesung besser ist
   saving = saving.then(async () => {
     try {
       const path = await save({ quiet: true, beside });
@@ -3104,7 +3260,7 @@ async function save({ quiet = false, beside = true } = {}) {
     layout: buildMeasureLayout(S.adjPages, S.assignment, S.extracted, { source: 'einlesen', scoreKey: await layoutKey(S.xmlText) }),
     review: {
       reviewed: [...S.reviewed], edited: [...S.edited], issueState: [...S.issueState],
-      boxEdits: { ignore: [...S.boxEdits.ignore], merge: [...S.boxEdits.merge] }, claudeIssues: S.claudeIssues,
+      boxEdits: { ignore: [...S.boxEdits.ignore], merge: [...S.boxEdits.merge], print: !S.boxesByHand }, claudeIssues: S.claudeIssues,
       open: S.issues.filter((i) => i.state === 'open').length,
       skeleton: S.skeletonConfirmed,
       kiReviewed: [...S.kiReviewed], autoOff: S.autoOff, orderTaken: S.orderTaken, scanDone: S.scanDone,
@@ -3188,21 +3344,53 @@ async function readAside({ item, free }) {
   if (item.stored && !kept?.pdf) return { state: 'error', say: marked('nicht mehr im Browser gespeichert') };
   await openPdf(kept ? new File([kept.pdf], kept.name) : await fetchLibraryFile(item.path), { whole: true, libPath: kept ? kept.libPath : item.path });
   if (!S.pdf) return { state: 'error', say: marked('Die PDF ließ sich nicht öffnen.') };
-  if (S.xmlText) return { state: 'done' }; // inzwischen von Hand gelesen: nie überschreiben
+  /** Ein weiteres Leseprogramm anstellen. Der alte Auftrag muss weg, sonst gibt der Server ihn für dieses Stück noch einmal zurück. */
+  const askNext = async (by, first) => {
+    if (item.job) await api(`/api/omr/${item.job}`, { method: 'DELETE' });
+    return { state: 'wait', job: await orderReading(by, item.key), by, first };
+  };
+  /** Die Lesung bis hierher ist gespeichert und steht, auch wenn sich kein weiteres Programm anstellen lässt. */
+  const improve = async (by) => {
+    if (!by) return { state: 'done' };
+    try { return await askNext(by, { ...rating(), key: await layoutKey(S.xmlText) }); } catch (e) { console.warn('Weiterer Leser:', e); return { state: 'done' }; }
+  };
+  if (S.xmlText) {
+    // Von Hand gelesen oder schon angefasst: nie überschreiben. Nur die eigene erste Lesung darf einer besseren weichen
+    if (!item.first || item.first.key !== await layoutKey(S.xmlText) || worked()) return { state: 'done' };
+    if (!item.job) return improve(helper()); // Leggio wurde neu gestartet, der Auftrag ist weg
+    const again = await api(`/api/omr/${item.job}`);
+    if (again.state !== 'done') return { state: 'done' };
+    await free(true);
+    const alone = S.source === 'pdf';
+    if (alone) joinReading(readingOf(again, item.by)); else tryReading(readingOf(again, item.by), item.first);
+    await saving;
+    return improve(alone && helper(item.by));
+  }
   if (!item.job) {
     if (!S.pages.some((p) => p.analysis.systems.length)) return { state: 'look', say: marked('Keine Notenlinien gefunden.') };
     if (S.starts.length > 1) return { state: 'look', say: marked('Vermutlich stehen mehrere Stücke darin.') };
-    const by = reader();
+    let by = reader();
+    if (by === 'pdf') {
+      await free(true);
+      if (takeAlone()) {
+        await saving;
+        if (S.savedXml !== S.xmlText) return { state: 'error', say: marked('Die gelesenen Noten ließen sich nicht speichern.') };
+        return improve(helper());
+      }
+      by = reader({ alone: false });
+    }
     if (!by) return { state: 'error', say: marked('Es ist kein Leseprogramm eingerichtet.') };
     return { state: 'wait', job: await orderReading(by, item.key), by };
   }
   const st = await api(`/api/omr/${item.job}`);
-  if (st.state !== 'done') return { state: 'error', say: st.error };
+  const more = secondReader(item.by);
+  if (st.state !== 'done') return more ? askNext('homr') : { state: 'error', say: st.error };
   await free(true);
-  setXml(joinMovements(st.results.map((r) => r.musicxml)), item.by, item.by === 'homr' || st.results.length > 1 ? '' : st.results[0].name);
+  takeReading(readingOf(st, item.by));
   await fixScan(() => {}, free);
   await saving;
-  return S.xmlText && S.savedXml === S.xmlText ? { state: 'done' } : { state: 'error', say: marked('Die gelesenen Noten ließen sich nicht speichern.') };
+  const saved = S.xmlText && S.savedXml === S.xmlText;
+  return saved ? improve(more && isWeak(rating()) && 'homr') : { state: 'error', say: marked('Die gelesenen Noten ließen sich nicht speichern.') };
 }
 if (ASIDE) readAside(ASIDE).catch((e) => (e.offline ? null : { state: 'error', say: e.message })).then(ASIDE.done);
 else runQueue({

@@ -26,6 +26,7 @@
     <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6.5" y="6.5" width="11" height="11" rx="1" fill="currentColor"/></symbol>
     <symbol id="i-here" viewBox="0 0 24 24"><path d="M12 21s-6-5.7-6-10.5a6 6 0 0 1 12 0C18 15.3 12 21 12 21z"/><circle cx="12" cy="10.5" r="1.9"/></symbol>
     <symbol id="i-ear" viewBox="0 0 24 24"><path d="M5 10v4M9 7v10M13 4.5v15M17 8v8M21 10.5v3"/></symbol>
+    <symbol id="i-face" viewBox="0 0 24 24"><path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16M9 9.5v1M15 9.5v1M8.8 14.5a4.6 4.6 0 0 0 6.4 0"/></symbol>
     <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
     <symbol id="i-close" viewBox="0 0 24 24"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></symbol>
     <symbol id="i-trash" viewBox="0 0 24 24"><path d="M5 7h14M10 7V4.5h4V7M7 7l.8 12.5h8.4L17 7M10.2 10.5v5.5M13.8 10.5v5.5"/></symbol>
@@ -43,6 +44,7 @@
     <symbol id="i-blank" viewBox="0 0 24 24"><path d="M6 3.5h12v17H6z"/></symbol>
     <symbol id="i-score" viewBox="0 0 24 24"><path d="M6 3.5h12v17H6z"/><circle cx="10.2" cy="15.2" r="1.7" fill="currentColor"/><path d="M11.9 15V8l2.6 1.4"/></symbol>
     <symbol id="i-done" viewBox="0 0 24 24"><path d="M6 3.5h12v17H6z"/><path d="M9 12.3l2.3 2.3L15.3 10"/></symbol>
+    <symbol id="i-learn" viewBox="0 0 24 24"><path d="M4 5.5h16v13H4zM9.3 5.5v13M14.7 5.5v13"/><path stroke-width="3" d="M9.3 6v6M14.7 6v6"/></symbol>
     <symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 4.2L21 19.5H3z"/><path d="M12 10v4.3M12 16.9v.1"/></symbol>
   </svg>
 
@@ -76,6 +78,7 @@
         <b id="loudName"></b><svg id="loudWay" viewBox="0 0 26 10" aria-hidden="true"><path d="M25 1 1 5l24 4"/></svg><b id="loudHit"></b><span id="loudText"></span>
       </div>
       <div class="p-drill score-only" id="drillNow" role="status" hidden><b></b><span></span></div>
+      <button class="key quiet icon chip" id="camChip" hidden aria-label="Blättern mit der Kamera"><svg class="i" aria-hidden="true"><use href="#i-face"/></svg><span class="chip-dot"></span></button>
       <button class="key quiet icon chip" id="awakeChip" hidden aria-label="Bildschirm"><svg class="i" aria-hidden="true"><use href="#i-screen"/></svg><span class="chip-dot"></span></button>
     </div>
 
@@ -90,6 +93,8 @@
     <div id="jumpAsk" class="ask-jump" hidden role="status"></div>
     <!-- Eine schwere Stelle sitzt: weiter mit der nächsten? (src/ui/hardplaces.js) -->
     <div id="drillAsk" class="ask-jump" hidden role="status"></div>
+    <!-- Ein Schritt im Klavierkurs ist durchgespielt (src/ui/lessons.js) -->
+    <div id="lessonAsk" class="ask-jump" hidden role="status"></div>
 
     <!-- Startseite -->
     <div class="deck" data-for="home">
@@ -102,9 +107,11 @@
     <div class="deck" data-for="listen">
       <div class="g2 song-only host-side" role="group" aria-label="Darstellung"><button class="key mid" aria-pressed="true">Klaviernoten</button><button class="key mid" id="btnSongText" title="Der Text mit den Akkorden, jeder Griff einmal oben">Liedblatt</button></div>
       <div class="g2 song-only host-side"><button class="key mid" id="btnHearSong" aria-pressed="false"><span id="hearText">Vorspielen</span></button><button class="key two" id="btnSong" title="Tonart und Begleitung" aria-pressed="false"><span>Tonart</span><small id="songText"></small></button></div>
+      <button class="key two host-side" id="btnLesson" hidden title="Was in diesem Schritt neu ist"><span id="lessonStep"></span><small>Erklärung</small></button>
       <p class="say tablet-only" id="remoteSay" role="status" hidden></p>
       <div class="g2 tablet-only score-only"><button class="key mid" id="btnPlay" title="Leggio spielt die Noten vor" aria-pressed="false"><span id="playText">Vorspielen</span></button><button class="key mid" id="btnFromStart" title="An den Anfang springen"><span>Von vorn</span></button></div>
       <p class="say no-score">Nur das Bild der Noten. Eingelesen kann Leggio mithören und umblättern.</p>
+      <button class="key two no-score" id="btnCamera" title="Mit einer Kopfbewegung oder einem Zwinkern blättern"><span>Mit der Kamera</span><small id="cameraText"></small></button>
       <button class="key two score-only play-only" id="btnAutoTurn" title="Automatisch umblättern"><span>Umblättern</span><small id="autoText">von selbst</small></button>
       <div class="practice-only score-only stack">
         <div class="split"><button class="key two" id="btnRange" title="Einen Übebereich festlegen (B)" aria-pressed="false"><span>Nur hier üben</span><small class="follow-text">ganzes Stück</small></button><button class="key mid" id="btnRangeOff" hidden title="Übebereich aufheben" aria-label="Übebereich aufheben"><svg class="i" aria-hidden="true"><use href="#i-close"/></svg></button></div>
@@ -348,9 +355,9 @@
 
   <!-- Schublade neben dem Pult: Zuhören einstellen. Schiebt die Noten zur Seite, statt sie zu verdecken. -->
   <aside id="listenPanel" class="drawer" hidden aria-label="Zuhören einstellen">
-    <header><h2>Zuhören</h2><button class="key quiet icon" data-close aria-label="Schließen"><svg class="i" aria-hidden="true"><use href="#i-close"/></svg></button></header>
-    <div id="followBody"></div>
-    <section>
+    <header><h2 class="score-only">Zuhören</h2><h2 class="no-score">Umblättern</h2><button class="key quiet icon" data-close aria-label="Schließen"><svg class="i" aria-hidden="true"><use href="#i-close"/></svg></button></header>
+    <div id="followBody" class="score-only"></div>
+    <section class="score-only">
       <h3>Umblättern</h3>
       <div class="g2">
         <label class="key switch"><span>Von selbst</span><input type="checkbox" id="chkAutoTurn"></label>
@@ -358,7 +365,24 @@
       </div>
       <label class="slide"><span>Vorlauf</span><input type="range" id="rngLead" min="0" max="8" step="0.5"><output id="valLead"></output></label>
     </section>
-    <section class="tablet-only">
+    <section id="camSection">
+      <h3>Mit der Kamera umblättern</h3>
+      <label class="key switch"><span>Kamera</span><input type="checkbox" id="chkCamera"></label>
+      <div id="camOn" class="cam" hidden>
+        <div class="cam-row">
+          <div class="cam-seen" id="camSeen"><div class="cam-bar" aria-hidden="true"><i id="camSwing"></i></div></div>
+          <p class="say" id="camState" role="status"></p>
+        </div>
+        <div class="g2" id="camKind">
+          <button class="key mid" data-gesture="head">Kopf drehen</button>
+          <button class="key mid" data-gesture="wink">Zwinkern</button>
+        </div>
+        <p class="say" id="camHow"></p>
+        <label class="slide"><span>Empfindlichkeit</span><input type="range" id="rngCam" min="0" max="1" step="0.05"><output id="valCam"></output></label>
+      </div>
+      <p class="say">Für Konzerte und Stücke, bei denen Leggio nicht zuhört. Die Bilder bleiben auf diesem Gerät und werden nicht gespeichert.</p>
+    </section>
+    <section class="tablet-only score-only" id="earSection">
       <h3>Wer hört zu?</h3>
       <div class="g2" id="earRow">
         <button class="key mid" data-ear="laptop">Laptop</button>
@@ -370,22 +394,22 @@
         <p class="say" id="earFilter"></p>
       </div>
       <div id="earSetup" hidden>
-        <p class="say">Chrome gibt das Mikrofon für Adressen im Heimnetz erst nach einer Einstellung frei. Nur im eigenen WLAN machen: Die Verbindung ist nicht verschlüsselt.</p>
+        <p class="say">Chrome gibt Mikrofon und Kamera für Adressen im Heimnetz erst nach einer Einstellung frei. Nur im eigenen WLAN machen: Die Verbindung ist nicht verschlüsselt.</p>
         <ol>
           <li>Kopiere die Adresse des Laptops:<div class="copy"><input id="inpEarAddr" readonly aria-label="Adresse des Laptops"><button class="key lift mid" data-copy="#inpEarAddr">Kopieren</button></div></li>
           <li>Öffne in Chrome einen neuen Tab mit dieser Seite:<div class="copy"><input id="inpEarFlag" readonly value="chrome://flags/#unsafely-treat-insecure-origin-as-secure" aria-label="Einstellungsseite"><button class="key lift mid" data-copy="#inpEarFlag">Kopieren</button></div></li>
           <li>Füge die Adresse des Laptops in das Textfeld bei „Insecure origins treated as secure“ ein und stelle daneben auf „Enabled“.</li>
-          <li>Tippe unten auf „Relaunch“, öffne Leggio wieder und tippe auf „Zuhören“. Erlaube dann das Mikrofon.</li>
+          <li>Tippe unten auf „Relaunch“, öffne Leggio wieder und schalte Zuhören oder Kamera ein. Erlaube dann, wonach Chrome fragt.</li>
         </ol>
         <p class="say">Bekommt der Laptop eine andere Adresse, ist das noch einmal nötig.</p>
       </div>
     </section>
-    <section class="with-tablet">
+    <section class="with-tablet score-only">
       <h3>Ton beim Vorspielen</h3>
       <label class="key switch"><span>Ton aus dem Tablet</span><input type="checkbox" id="chkTabletSound"></label>
       <p class="say">Spielt Leggio die Noten vor, klingt das Tablet statt des Laptops. Klang und Lautstärke stellst du am Laptop ein, am Tablet gelten zusätzlich dessen Lautstärketasten.</p>
     </section>
-    <section class="laptop-only">
+    <section class="laptop-only score-only">
       <h3>Eingabe</h3>
       <div class="g3" id="inputKindRow">
         <button class="key mid" data-input="audio">Mikrofon</button>

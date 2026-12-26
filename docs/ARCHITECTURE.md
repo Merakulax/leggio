@@ -30,7 +30,8 @@ Follower kennt nur `NoteEvent`s und weiß über `source`/`confidence`, wie sehr 
 | `src/score/swing.js` | Swing: Angaben lesen, Zeitachse für den Simulator | Following |
 | `src/score/tempomap.js` | Tempowechsel und Fermaten → Zeitachse für den Simulator | Following |
 | `src/score/passes.js` | Durchgänge eines Takts, Ablauf ohne Wiederholungen | Following |
-| `src/score/musicxml.js` | MusicXML-Text → Score-Modell (inkl. Wiederholungen auffalten) | Following |
+| `src/score/musicxml.js` | MusicXML-Text → Score-Modell | Following |
+| `src/score/playorder.js` | Spielreihenfolge: Klammern und gedruckte Sprünge deuten, Wiederholungen auffalten | Following |
 | `src/score/midifile.js`, `src/score/writer.js` | MIDI-Datei → neutrale Noten → MusicXML | Import |
 | `src/omr/*` | Werkstatt: Notenlinien-/Taktstrich-Erkennung, Takt↔Seite, Overlay, Pixel-Abgleich, Edits, IndexedDB | Import |
 | `einlesen.html`, `werkstatt.css` | Werkstatt-Oberfläche (Details: `docs/WERKSTATT.md`) | Import |
@@ -42,8 +43,10 @@ Follower kennt nur `NoteEvent`s und weiß über `source`/`confidence`, wie sehr 
 | `src/ui/fingers.js`, `src/view/fingerghosts.js` | Fingersätze vorschlagen: was schon dasteht, blasse Ziffern auf dem Blatt, übernehmen | UI |
 | `src/chords/*`, `akkorde.html`, `akkorde.css` | kopierter Liedtext mit Akkorden: Zeilen sortieren (`sheet.js`), Längen und Tonart (`song.js`), Klaviernoten daraus (`piano.js`), Begleitmuster (`grooves.js`), Ablage im Browser (`store.js`), Liedblatt (`page.js`) | UI |
 | `src/follow/follower.js` | `ScoreFollower` | Following |
+| `src/follow/hands.js` | `HandFollower`: ein `ScoreFollower` je Hand und Stimme, gemeldet wird, wer am besten passt (docs/MITHOEREN.md, „Eine Hand, eine Stimme“) | Following |
 | `src/follow/practice.js` | `PracticeLog`, `hardPlaces`, `Drill`: mitzählen, wo es beim Üben hakt (docs/MITHOEREN.md, „Schwere Stellen“) | Following |
 | `src/turn/pageturner.js` | Blätterlogik (Seiten-Mapping, Vorlauf, Halten bei Unsicherheit) | Following |
+| `src/turn/face*.js`, `src/ui/facecam.js` | Blättern mit der Kamera: Kopf schnellen, zwinkern | UI |
 | `src/view/*` | PDF-Ansicht (pdf.js), MusicXML-Ansicht (OSMD), Layout | UI |
 | `src/remote/*`, `tools/tablet.mjs` | Tablet im Heimnetz: Abgleich, Verbindung, eigener Server (Details: `docs/TABLET.md`) | Tablet |
 | `src/annot/*` | Fingersätze, Notizen, Stift-Striche, Rückgängig, Speicherung, Sicherung im Noten-Ordner | UI |
@@ -54,10 +57,13 @@ Follower kennt nur `NoteEvent`s und weiß über `source`/`confidence`, wie sehr 
 | `src/score/incoming.js` | MusicXML aus eingefügtem Text lösen, Takte finden, die nicht aufgehen | UI |
 | `src/library.js` | Regal, Daten: Dateien aus dem Noten-Ordner und Stücke im Browser zu einer Liste, Ablegen, Papierkorb | UI |
 | `src/ui/regal.js` | Regal, Oberfläche (Startseite): Suche, Mappen, Liste, Menü am Stück, Rückfragen | UI |
+| `src/learn/*`, `src/ui/lessons.js` | Klavier lernen: Schritte (`course.js`), Kurzschrift → MusicXML (`notation.js`), Erklärung und Ende eines Schritts; Verzeichnis der freien Stücke (`free.js`) | UI |
+| `samples/frei/` | freie Stücke: je `<id>.pdf` und `<id>.mxl`, Herkunft in `HERKUNFT.md` | UI |
 | `tools/library.mjs` | Noten-Ordner auf der Platte: auflisten, neue Dateien, verschieben, `.leggio/papierkorb/` | Server |
 | `src/i18n.js`, `src/i18n.en.js`, `tools/texte.mjs` | Sprache: Deutsch im Code, englisches Wörterbuch, Prüfung auf Lücken | alle |
 | `src/app.js`, `index.html`, `styles.css` | Verdrahtung, Oberfläche | UI |
 | `test/*.test.mjs` | `node --test` | alle |
+| `tools/kernprobe.mjs`, `test/kernprobe.json` | Kern-Probe, siehe unten | Test |
 | `test/browser/`, `playwright.config.mjs`, `.github/workflows/test.yml` | Browser-Tests, siehe unten | alle |
 
 Rechenmodule (`detector`, `musicxml`, `follower`, `pageturner`, `simulator`) dürfen **keine** DOM-APIs
@@ -82,6 +88,19 @@ was Leggio selbst ablegt, läuft über `shelf.store` und wird nicht gemeldet. St
 auch mit Chat-Text drumherum (`src/score/incoming.js`), und geht dann denselben Weg wie Hineingezogenes. Beim Öffnen einer
 MusicXML ohne PDF rechnet `offBars` die Taktlängen nach. Ob schon gemeldet oder ausgeschaltet, steht je Notendatei in
 `leggio.taktlaengen`.
+
+### Klavier lernen und Freie Stücke
+
+Beide sind eigene Seiten im Regal (`extra` in `src/ui/regal.js`), keine Mappen: Der Noten-Ordner bleibt unberührt.
+
+**Kurs.** Ein Schritt ist ein kurzes Stück in Kurzschrift. Welche Töne neu sind, rechnet `freshNotes` aus allen Schritten davor;
+sie stehen auf der Klaviatur der Erklärung und tragen im Blatt beim ersten Mal ihren Namen. Gespielt wird mit der normalen
+Verfolgung. `Through` bekommt dieselben Takte wie „Schwere Stellen“ und meldet das Ende, wenn jeder Takt einmal klang.
+Erledigtes steht in `leggio.kurs`; vom Simulator Gespieltes zählt nicht. Gesperrt ist nichts, jeder Schritt lässt sich öffnen.
+
+**Freies Stück dazunehmen.** Nur Ausgaben, die selbst Public Domain sind: Dass der Komponist lange tot ist, reicht nicht. PDF einlesen,
+gegen die MIDI-Datei der Ausgabe vergleichen, Abweichungen am Druck klären, `<id>.pdf` und `<id>.mxl` ablegen, Zeile in
+`src/learn/free.js` und in `HERKUNFT.md`. `test/kurs.test.mjs` prüft, dass alles zusammenpasst.
 
 ### Eintragungen sichern (`src/annot/backup.js`)
 
@@ -116,6 +135,26 @@ steuert es über WebDriver BiDi, `channel: 'moz-firefox'`), bei 1440×780 und 20
 
 Am eigenen Rechner: `npm ci`, dann `npm run test:browser -- --project=firefox`. Liegt Firefox woanders, zeigt
 `LEGGIO_FIREFOX` auf das Programm (für Chromium statt Edge `LEGGIO_CHROMIUM`).
+
+## Kern-Probe
+
+`npm run kernprobe` beantwortet nach jeder Änderung am Kern zwei Fragen: Liest Leggio noch dieselben Noten, und folgt es noch
+genauso gut?
+
+- **Lesen:** je Stück ein Abdruck jedes Takts (Töne, Zeiten, Dauern, Notenzeile) und der Ablauf mit Wiederholungen. Jede
+  Abweichung wird mit Stück und Takt genannt.
+- **Folgen:** simuliertes Üben (`tools/uebung.mjs`) in mehreren Spielweisen: alles, nur rechts, nur links, nur die erste
+  Stimme, nur die Begleitung, wechselnd. Je Spielweise steht da, wie viel Prozent der Zeit Leggio mehr als einen Takt daneben
+  steht. 1,5 Punkte schlechter im Mittel gelten als Rückschritt, einzelne Stücke ab 15 Punkten werden genannt.
+
+Die Stücke aus `samples/` liest auch `npm test`, verfolgt werden dort nur die drei Demo-Stücke. Ihr Stand liegt in
+`test/kernprobe.json`; neue nimmt `-- --merken` auf. Eigene Noten kommen mit `-- --ordner <ordner>[,<ordner>…]` dazu; der
+Ordner wird gemerkt, der Stand bleibt in `.leggio/` auf dem Rechner. Gelesen werden alle Dateien, verfolgt jedes dritte freie
+Stück und 16 gleichmäßig verteilte eigene (`--stuecke`). Rund 900 Dateien dauern so eine halbe Minute.
+
+Ist eine Änderung gewollt, macht `-- --merken` das heutige Ergebnis zum neuen Stand. In `test/kernprobe.json` steht je Stück
+eine Zeile, git zeigt also, was sich geändert hat. Der Vergleich sagt nur „anders als vorher“, nicht „richtig“: Fälle mit
+bekannter Lösung stehen in `test/musicxml.test.mjs`.
 
 ## Verträge
 
@@ -291,6 +330,9 @@ f.suggestion, f.refuseSuggestion()    // zurückgehaltener weiter Sprung (perfIn
 f.distribution()                      // Wahrscheinlichkeit je notiertem Takt
 ```
 
+Die App benutzt `HandFollower` (`src/follow/hands.js`) mit denselben Methoden. Sein `state` hat dazu `lines`: die Notenzeilen,
+die gerade gespielt werden (`['0/2']`), oder null für alle. Alle Stellen darin sind Stellen im ganzen Stück.
+
 Anforderungen: robust gegen falsche/fehlende/zusätzliche Töne, Tempoänderungen, Pausen, Neuanfang an
 anderer Stelle (Üben!), Wiederholungen. Bei Unsicherheit lieber stehen bleiben als springen.
 Audio-Events (niedrigere confidence, Oktavfehler, Obertöne) müssen ebenfalls funktionieren.
@@ -307,6 +349,23 @@ Regel: Liegt die nächste gespielte Stelle auf einer anderen Seite (auch rückw�
 und fehlen bis dahin ≤ `leadBeats` Schläge (bei geschätztem Tempo), wird geblättert – nur bei
 `confidence ≥ minConfidence` und nicht `lost`. Nie zu früh. Manuelles Blättern hat Vorrang (Sperre
 einige Sekunden). Bei Zwei-Seiten-Ansicht zählt das Seitenpaar.
+
+### Blättern mit der Kamera (`src/turn/facegestures.js`)
+
+`facecamera.js` öffnet die Kamera und schickt höchstens 20 Bilder je Sekunde an `face.worker.js`. Der Worker findet das Gesicht
+(MediaPipe Face Landmarker 1.5.0) und gibt nur vier Zahlen zurück: Drehung, Nicken, Lidspalte rechts und links. `FaceGestures.see(face, now)`
+macht daraus −1, 0 oder 1, und die App ruft `manualTurn`. Danach hält sich das automatische Blättern zurück wie nach dem Pedal.
+
+- **Kopf:** Ausschlag ab 18° (Mitte der Empfindlichkeit) gegen die gelernte Ruhehaltung und zurück in höchstens 1 s. Ausgelöst wird bei der
+  halben Rückkehr: Ein ruhiger Blick zur Seite zählt so nicht. Geht es dabei stark nach unten, war es ein Blick auf die Tasten.
+- **Zwinkern:** eine Lidspalte deutlich kleiner als sonst, die andere offen, 230 ms lang. Die Lidspalten kommen aus den Landmarken: Die
+  fertigen Werte `eyeBlinkLeft/Right` des Modells zeigen ein einzelnes geschlossenes Auge zu schwach (0,2 statt 0,5 bei beiden).
+- Die Kamera geht nie von selbst an, auch nicht nach einem Neustart. Verliert sie das Gesicht, wird das Zeichen im Pult rot, auch in Ruhe.
+- **`vendor/mediapipe/`:** Programm und Modell liegen gepackt (`.gz`) bei, der Worker packt sie aus. Zum Erneuern aus `@mediapipe/tasks-vision`
+  `vision_bundle.mjs`, `wasm/vision_wasm_module_internal.*`, `LICENSE`, `NOTICE` nehmen, das Modell ist `face_landmarker/float16/1`. Gerechnet wird
+  auf dem Prozessor, aber Bilder nimmt die Bibliothek nur über WebGL an. Ohne WebGL sagt Leggio das.
+- **Gemessen** an einem gerenderten Kopf (`test/fixtures/kopf/`), nicht an Menschen: rund 19 ms je Bild am Desktop. Ungemessen: Licht im Konzert,
+  Brille, echtes Spielen, Tablet.
 
 ### AudioNoteDetector (`src/input/detector.js`)
 

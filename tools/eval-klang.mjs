@@ -12,7 +12,7 @@ import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { parseMusicXML } from '../src/score/musicxml.js';
-import { ScoreFollower } from '../src/follow/follower.js';
+import { HandFollower } from '../src/follow/hands.js';
 import { makeRng } from '../src/input/simulator.js';
 import { stuecke } from './eval-uebung.mjs';
 import { uebe, miss, fasse, PROFILE } from './uebung.mjs';
@@ -120,7 +120,7 @@ async function rechne({ detektor, toene, aufgaben }) {
     const score = parseMusicXML(readFileSync(a.datei, 'utf8'));
     const sess = uebe(score, { seed: a.seed, profil: PROFILE[a.profil], quelle: 'midi', minuten: a.minuten });
     const { schritte, wahr, evs } = hoere(P, sess, a.seed * 101 + a.nr, AudioNoteDetector);
-    out.push({ profil: a.profil, t: treffer(wahr, evs), r: miss(score, { ...sess, schritte }, new ScoreFollower(score, {})) });
+    out.push({ profil: a.profil, t: treffer(wahr, evs), r: miss(score, { ...sess, schritte }, new HandFollower(score, {})) });
   }
   return out;
 }

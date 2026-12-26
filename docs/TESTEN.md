@@ -64,6 +64,16 @@ Wenn das nicht geht, liegt es nicht am Klavier.
 - **Üben:** „Üben“ → „Nur hier üben“ (B), dann Takt 5 und Takt 8 antippen: der Simulator wiederholt die Stelle, die
   Markierung bleibt darin. „Spielen“ wählen, am Klavier weit weg weiterspielen: es kommt eine Nachfrage statt eines Sprungs.
 
+- **Mit der Kamera blättern:** „Zuhören einstellen“ → „Mit der Kamera umblättern“ (ohne eingelesene Noten: Taste „Mit der Kamera“).
+  Blättert das Schnellen nach rechts und links zuverlässig? Dann ein Stück spielen, ohne blättern zu wollen: Wie oft blättert es
+  von selbst, und was hast du da gemacht? Beides auch bei wenig Licht, mit Brille und mit „Zwinkern“.
+
+### A0. Klavier lernen und Freie Stücke
+- **Klavier lernen:** im Regal links „Klavier lernen“ → „Anfangen“ → erst vorspielen lassen, dann „Selbst spielen“ am Klavier. Erscheint nach dem
+  letzten Takt „Durchgespielt! Weiter?“, auch wenn du dich verspielst oder neu ansetzt? Am besten jemanden probieren lassen, der noch nie
+  gespielt hat: Welche Erklärung reicht nicht?
+- **Freie Stücke:** ein Stück öffnen und abspielen. Läuft die Markierung richtig, stimmt die Stufe (leicht, mittelschwer, schwer)?
+
 ### A1. Das Pult
 Die Leiste mit allen Tasten, neu seit Dezember 2026. Bitte einmal ohne Anleitung versuchen und notieren, wo du suchst:
 - Ein Stück aus dem Regal öffnen, zuhören lassen, einen Fingersatz schreiben, zurück ins Regal. Ist immer klar, was als
@@ -193,7 +203,7 @@ Bitte **drei Sorten** PDF testen, je eins:
 2. Scan (IMSLP oder Kopie); mit homr steht über der gelben Taste „homr liest die Noten …“,
 3. Real-Book- bzw. Handschrift-Stil („Was für Noten sind das?“ auf „Handschrift, Real Book“ stellen, dann bietet die gelbe Taste „Von Claude abschreiben lassen“ an).
 
-Ablauf: immer der gelben Taste nach. „Noten erkennen“ (10–60 s pro Seite) → „… Takte nach der PDF korrigieren“, wenn
+Ablauf: immer der gelben Taste nach. „Noten erkennen“ (sauberer Druck: Sekunden für das ganze Stück, sonst 10–60 s pro Seite) → „… Takte nach der PDF korrigieren“, wenn
 Leggio das anbietet → Prüfliste mit **N** durchgehen (Blinken mit **B**, Zoom mit −/+ bzw. Tasten W und 0) →
 freiwillig „Claude prüfen lassen“, „Diese Seite“ → „Weiter: Übernehmen“ → Spielreihenfolge mit dem Druck vergleichen (falsch? „Nein, ändern“) → Tempo ansehen →
 „In Leggio öffnen“ → spielen. Danach liegt `<name>.musicxml` neben der PDF im
@@ -217,6 +227,14 @@ Darauf achten:
 
 Zurückmelden: pro PDF Seitenzahl, Audiveris-Laufzeit, Prüfliste (offen, echt, falsch), was
 nicht erkannt wurde, gern den Prüfbericht (Knopf „Prüfbericht ↓“) und das Audiveris-Protokoll bei Fehlern.
+
+### F0. Leseprobe (optional, Kommandozeile)
+Hält fest, wie Leggio deine Noten liest, und zeigt nach einem Update, ob sich etwas geändert hat. Im Leggio-Ordner:
+```
+npm run leseprobe -- --ordner D:\Noten --merken
+npm run leseprobe
+```
+Zurückmelden: alles, was als „SCHLECHTER“ oder „andere Noten“ erscheint. Die Noten selbst bleiben auf deinem Rechner.
 
 ### F. Prüfstand (optional, Kommandozeile)
 Misst Audiveris an 137 geprüften Klavierstücken (Details in `docs/WERKSTATT.md`). In einem Terminal

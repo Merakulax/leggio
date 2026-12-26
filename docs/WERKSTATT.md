@@ -18,7 +18,7 @@ immer nur der Schritt, der dran ist**, das Wichtigste zuerst. Einzelheiten öffn
 | Schritt | Was man dort wissen und tun muss | Einen Klick weiter |
 |---|---|---|
 | 1 PDF | PDF öffnen oder hineinziehen; bei langen PDFs: Welches Stück? | Nur ein Stück daraus einlesen |
-| 2 Erkennen | Was für Noten sind das? Dann erkennen | Erkennung einstellen (Leser, Audiveris-Schalter, Vorabscan), Andere Wege (eigene MusicXML oder MIDI, KI-Abschrift für Handschrift), Protokoll |
+| 2 Erkennen | Was für Noten sind das? Beim Scan ohne Claude: Was kommt darin vor? Dann erkennen | Erkennung einstellen (Leser, Audiveris-Schalter, Vorabscan), Andere Wege (eigene MusicXML oder MIDI, KI-Abschrift für Handschrift), Protokoll |
 | 3 Prüfen | Wie viele Stellen sind offen, und die nächste davon | Claude prüfen lassen, So wurde verglichen (Pixel-Abgleich), Ansicht und Tasten |
 | 4 Übernehmen | Stimmen Spielreihenfolge und Tempo? Dann in Leggio öffnen | Nein, ändern (Wiederholungen und Sprünge), Taktgerüst mit allen Eckdaten, Als Datei sichern (MusicXML, Prüfbericht) |
 
@@ -146,6 +146,18 @@ für Seiten mit Farbe. Aus dem Bild zum Lesen verschwinden farbige Eintragungen 
 selbst als farbig und alles bleibt. Schwarz oder grau Geschriebenes bleibt im Lesebild.
 
 ### 2. Noten beschaffen
+- **Direkt aus der PDF** (`src/omr/printengine.js`): In einer PDF aus einem Notensatzprogramm stehen Notenlinien, Taktstriche und jedes
+  Zeichen mit genauer Lage. Leggio liest sie selbst, ohne Audiveris und homr und in Sekunden:
+  Notenzeilen und Systeme aus den Linien (`printstaves.js`), Taktstriche (`printbars.js`), eine leere Partitur mit genau den gedruckten Takten
+  (`printskeleton.js`), Taktart, Tonart und Schlüssel (`printhead.js`), dann jeder Takt für sich (`printread.js`).
+  - **Leggio rät nicht.** Geht ein Takt nicht auf oder bleibt ein gedrucktes Zeichen unerklärt, steht er in der Prüfliste. Offen bleibt auch, was zwar
+    aufgeht, aber unwahrscheinlich aussieht: ein Takt, der länger ist als die Taktart, und zwei Stimmen gleicher Halsrichtung, die sich überschneiden.
+  - **Leere Takte füllt ein Leseprogramm**, wenn eines installiert ist und mehr als ein halbes Prozent der Takte offen ist (`borrowMeasures`). Diese Takte
+    bleiben zur Prüfung stehen. Passt dessen Lesung insgesamt besser zum Druck, gilt sie ganz.
+  - **Taktnummern** sind die gedruckten: Der Auftakt ist 0, geteilte Takte zählen einmal, und die Zahlen am Zeilenanfang haben das letzte Wort
+    (`numberBars`). Weitere Sätze zählen weiter, sonst gäbe es jede Nummer mehrmals.
+  - Stehen Notenzeilen oder Taktstriche nicht sicher in der PDF (Scan, ungewohnter Satz), liest wie bisher Audiveris oder homr.
+  - Gemessen an 169 Stücken aus vielen Notenprogrammen, die meisten davon nie zuvor gesehen: siehe „Leseprobe“ unten.
 - **Audiveris** (Open Source, Java, aktuell 5.11) wird lokal im Stapelbetrieb aufgerufen:
   `Audiveris -batch -transcribe -export -output <ordner> -- noten.pdf`. Die Werkstatt findet es
   in den üblichen Installationsordnern oder über den Pfad in den Einstellungen.
@@ -155,23 +167,39 @@ selbst als farbig und alles bleibt. Schwarz oder grau Geschriebenes bleibt im Le
   dem gespeicherten Buch (`.omr`) auf: Die fertigen Seiten bleiben, die abgestürzte geht an der Absturzstelle weiter.
   Klappt auch das nicht, nennt die Meldung Seite und Ursache.
 - **homr** (Open Source, Python, neuronales Netz) liest **Scans**, wenn es installiert ist (`tools/homr.mjs`, Einrichtung in
-  [TESTEN.md](TESTEN.md)). Als Scan gilt eine PDF ohne lesbare Notenzeichen. Exportierte PDFs liest weiter Audiveris,
-  und Leggio berichtigt danach nach der PDF. Wer liest, lässt sich je Stück unter „Erkennung einstellen“ umstellen.
+  [TESTEN.md](TESTEN.md)). Als Scan gilt eine PDF ohne lesbare Notenzeichen. Exportierte PDFs liest Leggio selbst (siehe oben);
+  wo das nicht geht, liest Audiveris, und Leggio berichtigt danach nach der PDF. Wer liest, lässt sich je Stück unter „Erkennung einstellen“ umstellen.
   Der Browser schickt die Seitenbilder, die Leggio selbst auswertet (`/api/homr`); homr liest sie nacheinander,
   `mergePages` verbindet die Seiten. Findet homr auf einer Seite keine Noten, auf der Leggio Notenlinien sieht,
-  bricht die Erkennung mit der Seitenzahl ab, statt Takte wegzulassen. Der Vorabscan entfällt, homr hat keine Schalter.
+  bricht die Erkennung mit der Seitenzahl ab, statt Takte wegzulassen.
+  Einzelne Takte lässt homr trotzdem mitunter still weg, meist den ersten einer Zeile; mit ihm fehlen Schlüssel und Vorzeichen,
+  und die ganze Zeile steht falsch da. Zeilen, in denen Leggio im Bild mehr Takte zählt oder die als einzige der Seite in einer
+  anderen Tonart stehen, bekommt homr deshalb noch einmal allein, erst in voller Größe, dann auf 90 % (`tools/reread.mjs`).
+  Übernommen wird das nur, wenn es den Grund beseitigt. Gemessen: Mondscheinsonate, 1. Satz, 69 statt 67 von 69 Takten, gefundene
+  Töne 85,7 → 96,0 %; Arabesque 1 und 2 je ein fehlender Takt zurück; fünf andere Stücke unverändert. Je Zeile kostet es 2 bis 5 Sekunden. Der Vorabscan entfällt, homr hat keine Schalter.
   Gemessen an der ersten Seite von 48 Trainingsstücken: Bei Scans stimmen mit homr 83 % der Takte, mit Audiveris 18 %
   ab Werk und 29 % mit angepassten Einstellungen. Ein Teil dieser Stücke stammt aus den Liedern, mit denen homr
   trainiert wurde, bei neuen Noten kann der Abstand also kleiner sein. homr liest keine Oktavierungslinien (8va) und keine
   Metronomangaben.
+- **Audiveris und homr zusammen** (`src/omr/secondreader.js`): Stehen nach Audiveris weniger als 80 % der gedruckten Takte genau so
+  in der Partitur, wie Leggio sie aus der PDF liest, liest auch homr, und Leggio behält die Lesung mit dem größeren Anteil. Scheitert
+  Audiveris ganz, liest homr allein. Immer beide laufen zu lassen lohnt nicht, denn homr braucht je Seite rund eine halbe Minute
+  auf allen Kernen. Das gilt nur für PDFs mit lesbaren Notenzeichen, denn bei Scans fehlt der Maßstab, und nur, wenn unter
+  „Erkennung einstellen“ kein Leser gewählt ist. Abbrechen behält die erste Lesung. Beim Einlesen nebenbei gilt dasselbe; wer das Stück
+  inzwischen bearbeitet hat, behält seinen Stand. Gemessen: Brahms op. 51/1 1 → 51 von 51 Takten ganz richtig, bei Schubert D 810 bleibt
+  Audiveris (homr erfand dort rund 100 Takte). Alle anderen Teststücke, auch 8 für Klavier, liegen über der Schwelle und werden so schnell gelesen wie
+  bisher. homr kennt keine Sätze: Gewinnt es bei einer PDF mit mehreren, gelten sie als ein Stück.
 - **Erkennungs-Schalter (Vorabscan):** Audiveris sucht manche Zeichen nur, wenn ein „Processing
   switch“ an ist; ab Werk aus sind u. a. *Small heads* und *Small beams* (Vorschlags- und
   Stichnoten), *Fingerings*, *Tremolos*, *Cross heads*, *Chord names*. Darum fehlten z. B.
-  Vorschlags-Sechzehntel durchgehend. Nach dem Laden einer PDF schaut Claude (Standard: Haiku 5.5,
-  einstellbar) auf bis zu 4 Seiten, in Streifen von höchstens 1100 px Höhe bei voller
-  Analysebreite, damit kleine Köpfe nicht weggerechnet werden, und meldet je Merkmal
-  vorhanden/Konfidenz/Fundstelle (`/api/prescan`, `tools/prescan.mjs`). Eingeschaltet wird bei
-  Konfidenz „mittel“ oder „hoch“; „unsicher“ steht nur als Hinweis da. Die Schalter stehen in
+  Vorschlags-Sechzehntel durchgehend. Ist ein Claude-Schlüssel hinterlegt, schaut Claude (Standard:
+  Haiku 5.5, einstellbar) bei Scans von selbst nach, bevor Audiveris liest. Wer das bei privaten oder
+  geschützten Noten nicht will, schaltet es unter „Erkennung einstellen“ ab. Hat Claude nicht geschaut
+  (kein Schlüssel, abgeschaltet, Fehler), fragt der Kasten „Hier hilft dein Blick“ in Schritt 2 den
+  Menschen; seine Häkchen sind dieselben Schalter. Claude bekommt bis zu 4 Seiten,
+  in Streifen von höchstens 1100 px Höhe bei voller Analysebreite, damit kleine Köpfe nicht weggerechnet
+  werden, und meldet je Merkmal vorhanden/Konfidenz/Fundstelle (`/api/prescan`, `tools/prescan.mjs`).
+  Eingeschaltet wird bei Konfidenz „mittel“ oder „hoch“; „unsicher“ steht nur als Hinweis da. Die Schalter stehen in
   Schritt 2 unter „Erkennung einstellen“, mit Herkunft (Claude / Standard / von Hand) und Begründung,
   und lassen sich ankreuzen; Handänderungen und Ergebnis werden je PDF im Browser gemerkt. War der
   Vorabscan einmal da, klappt sein Kasten zu: Was er gefunden hat, zeigen dann die Häkchen.
@@ -255,12 +283,14 @@ Gemessen gegen die MIDI-Dateien von Mutopia, jeweils homr allein und danach. „
 
 | Stück | Abstände | Takte ohne Abweichung |
 |---|---|---|
-| Debussy, Arabesque 1, Scan (Durand) mit blauen Eintragungen | 74,6 → 92,3 % | 43 → 62 von 107 |
-| dieselbe, sauberer Druck | 91,0 → 94,8 % | 68 → 78 von 107 |
-| Debussy, Arabesque 2 (nicht zum Einstellen benutzt) | 91,7 → 96,5 % | 79 → 82 von 109 |
-| Clair de lune, Für Elise, Mondschein 1 und 2, op. 49/2, Erlkönig (nicht zum Einstellen benutzt) | unverändert | unverändert |
+| Debussy, Arabesque 1, Scan (Durand) mit blauen Eintragungen | 74,6 → 95,2 % | 43 → 66 von 107 |
+| dieselbe, sauberer Druck | 91,0 → 95,1 % | 68 → 80 von 107 |
+| Debussy, Arabesque 2 (nicht zum Einstellen benutzt) | 91,7 → 98,0 % | 79 → 89 von 110 |
+| Clair de lune, Für Elise, Mondschein 2, op. 49/2, Erlkönig (nicht zum Einstellen benutzt) | unverändert | unverändert |
 
-Im Scan sind 35 Takte besser und 3 schlechter geworden (65, 90, 93). Offen bleiben vor allem Takte, in denen eine Stimme über beide Zeilen läuft.
+Eine Figur darf dabei zwischen den Zeilen wechseln (`crossings`): Sie wird dann als eine Folge gelesen, neben der die übrigen Stimmen
+der Zeile liegen. Offen bleiben im Scan vor allem Takte mit übersehenem Schlüssel oder mehreren wechselnden Stimmen.
+Die Zahlen enthalten das Nachlesen einzelner Zeilen (oben bei homr); die Mondscheinsonate, 1. Satz, gewinnt nur dadurch (49 → 54 von 69).
 
 **Spielreihenfolge** (`playRuns` in `src/score/skeleton.js`): Schritt 4 fragt vor dem Übernehmen, ob die Spielreihenfolge
 mit dem Druck übereinstimmt. Sie steht dort in Worten („Takt 1 bis 20“, „noch einmal Takt 5 bis zum Schluss“), und über den
@@ -275,7 +305,19 @@ man selbst setzt, bleibt. Nach einem D.S. oder D.C. gilt die übliche Lesart: Wi
 Sprünge stehen oft nur als Wort im Druck („D.C. al Fine“, „To Coda“, „(to Outro)“ und „(Outro)“) und fehlen nach dem Erkennen.
 Steht so ein Wort im Text der PDF und würde es die Reihenfolge ändern, nennt Schritt 4 die Stelle und baut den Sprung auf
 Wunsch ein (`printedJumps`). Ein „To Coda“ ohne D.C. und D.S. gilt beim letzten Mal in der Wiederholung, die es umschließt
-(`unfoldSteps` in `src/score/musicxml.js`): „Takt 1 bis 20“, „noch einmal Takt 5 bis 12“, „Coda: Takt 21 bis zum Schluss“.
+(`unfoldSteps` in `src/score/playorder.js`): „Takt 1 bis 20“, „noch einmal Takt 5 bis 12“, „Coda: Takt 21 bis zum Schluss“.
+
+Auch ohne Nachfrage ergänzt `src/score/playorder.js` beim Lesen jeder MusicXML, was sich eindeutig ergibt (Fälle mit Lösung in
+`test/playorder.test.mjs`):
+- **Klammern:** eine „1.“ ohne „2.“, eine Klammer ohne Anfang oder Ende, eine zu kurz gezeichnete „1.“, eine „2.“, in der gleich
+  die nächste Wiederholung beginnt. Kein Takt fällt dabei aus dem Ablauf.
+- **Sprünge, die nur gedruckt dastehen** (ohne `<sound>`): „D.C.“, „D.S.“, „Fine“, „To Coda“, Segno, Coda. Steht das Wort bis zu
+  zwei Takte vor dem Ende des Abschnitts, gilt es erst dort. Nach „Menuetto D.C.“ ohne „Fine“ endet das Stück vor dem Trio.
+- **Im Zweifel nichts:** ein D.S. ohne Segno und ein D.C. nach einem Wechsel der Taktart (vielleicht ein neuer Satz) bleiben ohne
+  Wirkung, bis man sie in Schritt 4 setzt. Was falsch gedeutet ist, lässt sich dort abschalten.
+
+Verglichen mit vorher ändert sich der Ablauf bei 17 von 934 Dateien (music21-Korpus, LilyPond-Testreihe, Trainingsstücke),
+einzeln durchgesehen. In 7 davon fielen bisher Takte ganz aus.
 
 **Tempo** steht in Schritt 4 unter der Spielreihenfolge, mit Notenwert und Zahl. Es kommt aus der MusicXML oder, wenn dort nichts
 steht, aus dem Text der PDF („♩ = 120“, `tempoFromText` in `src/score/tempo.js`). Eine Änderung landet als Metronomangabe in der
@@ -332,6 +374,16 @@ liest sie beim Öffnen (`src/omr/pdfglyphs.js`) und gleicht jede Note damit ab (
 - **LilyPond** (`src/omr/lilypond.js`; die meisten freien Noten, etwa von Mutopia): Die Zeichencodes sind in jeder Datei andere, nur die
   Namen in der eingebetteten Schrift sagen, was ein Zeichen ist. LilyPond zeichnet vieles doppelt, Hälse als Rechtecke, Taktstriche und
   Balken in Stücken; das wird zuerst vereinheitlicht. „8va“ und Triolenziffern sind dort gewöhnlicher Text.
+- **Zeichen an der Form erkennen** (`src/omr/glyphshape.js`, `shapemarks.js`, `fontoutline.js`): Zuerst zählt der Name eines Zeichens in der
+  Schrift, dann sein Code (SMuFL, Unicode, Sonata). Was beide nicht verraten, sagt der Umriss, verglichen mit 18 freien Notenschriften.
+  So sind unbekannte Notenschriften lesbar und PDFs, in denen die Zeichen nur gefüllte Pfade sind (abcm2ps, Verovio im Browser, in Kurven
+  gewandelter Satz). Maßstab sind die fünf Notenlinien der Seite, ohne sie wird nichts gedeutet. Weil ein „o“ im Liedtext wie eine Halbe
+  aussieht, muss sich eine Schrift erst als Notenschrift ausweisen: durch bekannte Codes oder durch Köpfe, Vorzeichen und Schlüssel, die
+  richtig auf den Linien sitzen. Gefüllte Pfade zählen nur auf Seiten ohne Notenschrift.
+  Gemessen mit verdeckten Namen und Codes auf 715 Seiten: In Schriften ohne eigene Vorlage (Opus, Reprise, Helsinki; Maestro nur
+  über das freie Finale Maestro) stimmen 99,9 % der Köpfe, 99,6 % der Vorzeichen, 99,7 % der Schlüssel und Pausen, 99,1 % der
+  Fähnchen und 99,0 % der Punkte. Schwach bleiben dort Akzente (Reprise), Fermaten, Segno, Coda und Ziffern.
+  Die Vorlagen (`glyphshapes.data.js`) erzeugt `tools/zeichenformen.mjs`; hinein dürfen nur Schriften unter der SIL Open Font License.
 - **N-tolen ohne Ziffer** (`src/omr/hiddentuplets.js`): Nur wenn ein Takt mit den gedruckten Werten nicht aufgeht, probiert Leggio, ob gleiche
   Gruppen Triolen (im 6/8, 9/8, 12/8 Duolen) sind. Es muss genau aufgehen, und was untereinander steht, muss zugleich klingen.
   Gemessen an acht Sätzen von Beethoven und Debussy: 803 von 814 Takten ganz aus der PDF, der Rest ist als offen markiert.
@@ -366,7 +418,7 @@ liest sie beim Öffnen (`src/omr/pdfglyphs.js`) und gleicht jede Note damit ab (
   „Swing“, „Shuffle“ und „Straight“ kommen ebenso hinein, dazu `<sound><swing>` für andere Programme.
 - **Claude** wird nur noch nach Takten gefragt, die sich nicht vollständig aus der PDF lesen lassen. Offene Vorschläge
   zu Takten, in denen Partitur und PDF übereinstimmen, fallen weg. Sehen mindestens 60 % der Takte falsch aus, warnt Leggio vor dem Lauf.
-- **Der Vorabscan** läuft hier nicht von selbst. Seine Vorschläge für kleine Köpfe und Balken gelten nicht: Audiveris hält damit
+- **Der Vorabscan** läuft hier nicht. Seine Vorschläge für kleine Köpfe und Balken gelten nicht: Audiveris hält damit
   Taktart-Ziffern für Vorschlagsnoten und verliert Schlüssel und Takte. Von Hand lassen sie sich weiter einschalten.
 
 Ist dieser Abgleich möglich, ersetzt er die Pixelprüfung der Köpfe und Vorzeichen in der Prüfliste. Gelesen
@@ -546,6 +598,36 @@ Akkordsymbole erkennt laut Autoren noch kein OMR-System). Deshalb der KI-Weg. Be
 Standards ist es oft schneller, eine vorhandene digitale Fassung (MusicXML/MIDI) zu nehmen und
 nur das Overlay prüfen zu lassen – genau das kann die Werkstatt auch.
 
+## Leseprobe: Liest Leggio noch wie beim letzten Mal?
+
+```
+npm run leseprobe                                   alle mitgelieferten Stücke, dazu die gemerkten eigenen Ordner
+npm run leseprobe -- --ordner D:\Noten --merken      eigenen Ordner aufnehmen (mehrere mit Komma)
+npm run leseprobe -- --stueck elise                 nur Stücke, deren Name das enthält
+npm run leseprobe -- --gruende                      zählt, warum Takte offen bleiben
+```
+
+`tools/leseprobe.mjs` liest jede PDF direkt und vergleicht mit dem gemerkten Stand: je Takt die Noten und ob Leggio ihn für verstanden hält,
+dazu Spielreihenfolge und Zeichen. Ein Takt, der verstanden war und jetzt offen ist oder anders klingt, wird genannt; das Kommando endet dann mit Fehler.
+Ist die Änderung gewollt, macht `--merken` sie zum neuen Stand. Liegt eine Notendatei gleichen Namens neben der PDF, steht dabei, ob die neue Lesung
+zu ihr passt. 40 Stücke mit 2070 Takten dauern rund 8 Sekunden.
+
+Der Stand der mitgelieferten Stücke (`test/leseprobe.json`) wird bei jedem `npm test` geprüft. Eigene Noten bleiben auf dem Rechner, ihr Stand liegt in
+`.leggio/leseprobe.json` und kommt nicht ins Git. **Vor jeder Änderung am Einlesen** den eigenen Ordner merken, danach noch einmal laufen lassen.
+
+Messstand (26.12.2026), direkt aus der PDF, ohne Leseprogramm. „Ganz richtig“ heißt: jeder Ton, Einsatz und jede Dauer in allen Zeilen wie in der
+Notendatei des Herausgebers; „still falsch“ heißt: falsch, ohne dass Leggio den Takt zur Prüfung vorlegt.
+
+| Stücke | ganz richtig | still falsch |
+|---|---|---|
+| Klassik aus dem Notensatz, zum Nachstellen benutzt | 97,1 % | 0,2 % |
+| Klassik aus dem Notensatz, zur Kontrolle zurückgehalten | 95,4 % | 1,4 % |
+| dieselben Stücke mit Audiveris und Abgleich (vorher) | 44,8 % | 1,7 % |
+| 37 freie Klavierstücke (`samples/frei`) | 1810 von 1818 vergleichbaren Takten, 7 von 2036 offen | |
+
+Schwächer sind Musterseiten der Notenprogramme mit absichtlich seltenen Zeichen (rund 80 % ganz richtig, kein Takt still falsch) und Lieder
+(zurückgehaltene Stücke 84 % ganz richtig, 8 % still falsch).
+
 ## Prüfstand mit geprüften Referenznoten
 
 `tools/pruefstand.mjs` misst die Werkstatt an Noten, deren Richtigkeit feststeht: den 137 von Hand
@@ -603,8 +685,8 @@ mit. Wer sie weitergeben will, fragt AICoevolution vorher nach einer Lizenz (z. 
 
 ## Nächste Schritte (Ideen)
 
-1. **Mehr aus Vektor-PDFs lesen**: N-tolen-Ziffern, Pausen, Fähnchen und Balken stehen ebenfalls in der
-   PDF. Damit ließen sich auch Notenwerte prüfen (Köpfe, Vorzeichen und Schlüssel: siehe „Notenzeichen aus der PDF“).
+1. **Was beim direkten Lesen noch fehlt**: Kadenzen in kleinen Noten, Triolen über beide Zeilen mit Pausen, ausgeblendete leere
+   Zeilen, Brevis. Eine einzige Zeile mit unsicheren Taktstrichen schickt heute das ganze Stück zum Leseprogramm.
 2. **Weitere OMR-Backends** neben Audiveris und homr;
    das Backend-Interface (`/api/omr`) ist dafür schon getrennt.
 3. **Lernende Zuordnung**: dynamische Programmierung statt „Kasten für Kasten“, damit eine
@@ -631,11 +713,14 @@ mit. Wer sie weitergeben will, fragt AICoevolution vorher nach einer Lizenz (z. 
 | `src/omr/overlay.js` | Geisterköpfe zeichnen, Klicktreffer |
 | `src/omr/edit.js` | Korrekturen in die MusicXML schreiben |
 | `src/omr/pdfglyphs.js`, `src/omr/printcheck.js` | Notenzeichen aus der PDF lesen und mit der Partitur abgleichen |
+| `src/omr/glyphshape.js`, `src/omr/shapemarks.js`, `src/omr/fontoutline.js` | Notenzeichen an der Form erkennen; Umrisse und Namen aus der eingebetteten Schrift |
 | `src/omr/lilypond.js`, `src/omr/hiddentuplets.js` | Schrift und Satzweise von LilyPond; Triolen und Duolen ohne Ziffer |
+| `src/omr/printengine.js`, `src/omr/printstaves.js`, `src/omr/printskeleton.js` | exportierte PDF ohne Leseprogramm lesen: Ablauf, Notenzeilen, leere Partitur |
 | `src/omr/printhead.js` | Taktart, Tonart und Schlüssel am Zeilenanfang aus der PDF |
 | `src/omr/temposigns.js` | Tempowörter, Metronomangaben und Fermaten aus der PDF in die MusicXML schreiben |
 | `src/omr/arpsigns.js` | Wellenlinien vor gebrochenen Akkorden aus der PDF in die MusicXML schreiben |
 | `src/omr/loudsigns.js` | Lautstärkezeichen, Gabeln, Akzente und Staccato der MusicXML nach der PDF richten |
+| `src/omr/pedalsigns.js` | Haltepedal aus der PDF: „Ped.“ und Stern, Pedallinien |
 | `src/omr/chordsigns.js` | Akkordsymbole aus der PDF in die MusicXML schreiben, Akkorde eines Takts ändern |
 | `src/omr/printmeasures.js` | Takte der Partitur den gedruckten Takten zuordnen, Korrekturen mit umziehen |
 | `src/omr/movements.js` | mehrere Sätze zu einer Partitur zusammenfügen |
@@ -648,13 +733,16 @@ mit. Wer sie weitergeben will, fragt AICoevolution vorher nach einer Lizenz (z. 
 | `src/omr/store.js` | Ablage im Browser (IndexedDB) |
 | `src/score/midifile.js`, `src/score/writer.js` | MIDI lesen, MusicXML schreiben (inkl. Akkordsymbole) |
 | `tools/api.mjs`, `tools/prompts.mjs`, `tools/audiveris.mjs`, `tools/homr.mjs` | lokale API, Prompts/Schemata, Aufruf von Audiveris und homr |
+| `tools/reread.mjs`, `tools/graypng.mjs` | Zeilen, in denen homr etwas übersehen hat, einzeln nachlesen; Ausschnitte aus Seitenbildern |
 | `tools/omr-batch.mjs` | viele PDFs auf einmal erkennen |
 | `tools/prescan.mjs`, `src/omr/prescan.js`, `tools/eval-prescan.mjs` | Vorabscan: Merkmale → Audiveris-Schalter, Seitenstreifen, Messstand |
 | `src/score/rhythmcheck.js` | Taktlängen-Prüfung |
 | `src/score/skeleton.js` | Taktgerüst (Eckdaten, Spielreihenfolge in Worten, Takte je System) |
 | `src/omr/signs.js` | Wiederholungen, Klammern, Sprünge und Tempo in der MusicXML ändern |
+| `tools/leseprobe.mjs`, `test/leseprobe.json` | feste Vergleichsprobe über alle Stücke |
 | `src/score/compare.js`, `tools/pruefstand.mjs` | Vergleich mit Referenznoten, Prüfstand |
 | `test/pruefung.test.mjs` | Tests für Taktlängen, Taktgerüst und Vergleich |
+| `test/printengine.test.mjs`, `test/helfer/stichel.mjs` | Tests für das direkte Lesen; ein kleiner Notenstecher setzt die Seiten dafür |
 | `test/signs.test.mjs` | Tests für Wiederholungen, Klammern, Sprünge und Tempo |
 | `test/correct.test.mjs`, `test/takt.test.mjs` | Tests für Korrekturvorschläge und Takt-Lesung |
 | `test/midi-import.test.mjs`, `test/omr.test.mjs` | Tests (synthetische Notenseite, MIDI, Schreiber, Korrekturen) |

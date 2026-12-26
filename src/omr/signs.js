@@ -8,13 +8,12 @@
  */
 
 import { parseMusicXML, parseXML } from '../score/musicxml.js';
+import { JUMP_WORDS } from '../score/playorder.js';
 import { quarterBpm } from '../score/tempo.js';
 import { serializeXML } from './edit.js';
 
 export const JUMPS = ['segno', 'coda', 'tocoda', 'fine', 'dacapo', 'dalsegno'];
 const WORDS = { tocoda: 'To Coda', fine: 'Fine', dacapo: 'D.C.', dalsegno: 'D.S.' };
-/** Woran ein gedrucktes Wort zu erkennen ist („D.C. al Fine“ gehört zum Da capo). */
-const IS_WORD = { tocoda: /\bto\s+coda\b|zur\s+coda/i, fine: /^\s*fine\s*$/i, dacapo: /\bd\.?\s*c\b|da\s+capo/i, dalsegno: /\bd\.?\s*s\b|dal\s+segno/i };
 
 const el = (name, attrs = {}, children = [], text = '') => ({ name, attrs, children, text: String(text) });
 const kids = (n, name) => (n ? n.children.filter((c) => c.name === name) : []);
@@ -67,7 +66,10 @@ export function writeSigns(xmlText, signs) {
       if (bracketsChanged) setEnding(m, want.ending, spans[i]);
       for (const k of JUMPS) {
         if (want[k] === have[k]) continue;
-        if (!want[k]) dropJump(m, k);
+        if (!want[k]) {
+          dropJump(m, k);
+          if (k === 'tocoda' && !want.coda) dropJump(m, 'coda'); // das Coda-Zeichen steht auch dort, wo es zur Coda geht
+        }
         else if (pi === 0) addJump(m, k);
       }
     });
@@ -127,9 +129,10 @@ function setEnding(m, numbers, span) {
 // Sprünge: Segno, Coda, Fine, D.C., D.S.
 
 const typesOf = (d) => kids(d, 'direction-type');
-const isSign = (k, t) => (WORDS[k] ? kids(t, 'words').some((w) => IS_WORD[k].test(w.text)) : kids(t, k).length > 0);
+const isSign = (k, t) => !!JUMP_WORDS[k] && kids(t, 'words').some((w) => JUMP_WORDS[k].test(w.text)) || (!WORDS[k] && kids(t, k).length > 0);
 
 function dropJump(m, k) {
+  if (!WORDS[k]) for (const b of kids(m, 'barline')) b.children = b.children.filter((c) => c.name !== k);
   const bare = (s) => { delete s.attrs[k]; return !Object.keys(s.attrs).length && !s.children.length; };
   m.children = m.children.filter((c) => {
     if (c.name === 'sound') return !(k in c.attrs && bare(c));
@@ -250,17 +253,19 @@ export function printedJumps(pages, placed) {
 
 /**
  * Klammern (Volten) aus der PDF: eine Zahl unter einer waagrechten Linie über dem System. Läuft die Linie am Zeilenende
- * weiter, beginnt die nächste Zeile mit einer Linie ohne Zahl. Es zählen nur Klammern, die lückenlos aufeinander folgen.
+ * weiter, beginnt die nächste Zeile mit einer Linie ohne Zahl. Manche Ausgaben lassen lange Klammern in der Mitte weg und
+ * zeichnen erst ihr Ende wieder: eine Linie ohne Zahl, mit Haken am Schluss. Es zählen nur Klammern, die lückenlos aufeinander folgen.
  * @returns {Array<{numbers:number[], from:number, to:number}>}  Takte von…bis
  */
 export function printedEndings(pages, placed) {
-  const found = [];
+  const found = [], tails = [];
   for (const p of pages) {
     const mine = placed.filter((m) => m.page === p.num && m.box && m.staves?.length);
     for (const system of [...new Set(mine.map((m) => m.system))].sort((a, b) => a - b)) {
       const row = mine.filter((m) => m.system === system).sort((a, b) => a.box.x0 - b.box.x0), { top, spacing: s } = row[0].staves[0];
       const above = Math.max(top - 10 * s, ...mine.map((m) => m.staves.at(-1).bottom + s).filter((y) => y < top)); // nicht bis in die Zeile darüber
       const lines = (p.glyphs || []).filter((g) => g.type === 'line' && !g.dashed && Math.abs(g.y1 - g.y) < 0.1 * s && g.x1 - g.x > 3 * s && g.y < top - s && g.y > above).sort((a, b) => a.x - b.x);
+      const closed = (l) => (p.glyphs || []).some((g) => g.type === 'line' && Math.abs(g.x1 - g.x) < 0.25 * s && Math.abs(g.x - l.x1) < 0.3 * s && Math.abs(Math.min(g.y, g.y1) - l.y) < 0.3 * s && Math.abs(g.y1 - g.y) > 0.8 * s);
       let first = true;
       for (const l of lines) {
         const label = (p.texts || []).find((t) => /^\s*\d\s*(?:[.,–-]\s*\d?\s*)*$/.test(t.text) && t.x0 > l.x - 0.5 * s && t.x0 < l.x + 2.5 * s && t.y > l.y - 0.5 * s && t.y < l.y + 2.5 * s);
@@ -269,10 +274,14 @@ export function printedEndings(pages, placed) {
         const from = over[0].measureIndex, to = over.at(-1).measureIndex, before = found.at(-1);
         if (label) found.push({ numbers: label.text.match(/\d/g).map(Number), from, to, open: l.x1 > row.at(-1).box.x1 - 1.5 * s });
         else if (first && before?.open && from === before.to + 1 && over[0] === row[0]) Object.assign(before, { to, open: l.x1 > row.at(-1).box.x1 - 1.5 * s });
-        else continue;
+        else { if (closed(l)) tails.push({ from, to }); continue; }
         first = false;
       }
     }
+  }
+  for (const t of tails) {
+    const i = found.findIndex((e) => e.from === t.to + 1), before = found[i - 1];
+    if (before && before.to < t.from && Math.min(...found[i].numbers) === Math.max(...before.numbers) + 1) before.to = t.to;
   }
   const follows = (a, b) => a && b && b.from === a.to + 1 && Math.min(...b.numbers) === Math.max(...a.numbers) + 1;
   return found.filter((e, i) => follows(found[i - 1], e) || (e.numbers.includes(1) && follows(e, found[i + 1]))).map(({ numbers, from, to }) => ({ numbers, from, to }));

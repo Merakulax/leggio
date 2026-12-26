@@ -31,6 +31,33 @@ deutlich wahrscheinlicher ist als der Rest; für weite Ziele zusätzlich zwei T�
 `setView(von, bis, vonHand)` sagt dem Follower, was zu sehen ist: Man spielt, was man sieht. Selbst umblättern ist deshalb
 ein starker Hinweis. Ist ein Tablet verbunden, zählt dessen Seite.
 
+## Eine Hand, eine Stimme (`src/follow/hands.js`)
+
+Wer nur die linke Hand übt, spielt aus Sicht des ganzen Stücks lauter Akkorde mit fehlenden Tönen. Deshalb hören mehrere
+`ScoreFollower` zugleich mit: einer kennt alle Noten, je einer nur eine Hand, nur eine Stimme oder alles ohne die erste Stimme
+(`choices`, zusammen höchstens 8). Gemeldet wird, wer die letzten rund 14 Töne am besten erklärt. Ein anderer übernimmt
+erst mit deutlichem Vorsprung, das dauert meist einige Anschläge. Einstellen muss man nichts. „Spielen“ fragt auch dann vor
+weiten Sprüngen, wenn dabei eine andere Hand übernimmt, und das Mitzählen der schweren Stellen erwartet nur die Hand, die spielt.
+Welche Hand Leggio gerade hört, zeigt die Fehlersuche (Taste D) unter „Verfolgung“.
+
+Mehr als einen Takt daneben, % der Zeit (einmal geprüft an 10 zurückgehaltenen Stücken, je 4 min mit MIDI und mit Mikrofon,
+mittleres Können, eingestellt an anderen Stücken; bei wenigen Stücken schwankt die einzelne Zahl stark):
+
+| gespielt wird | nur das ganze Stück | mit Handerkennung |
+|---|---|---|
+| beide Hände | 6,7 | 6,3 |
+| nur rechts | 13,9 | **9,8** |
+| nur links | 72,7 | **15,3** |
+| nur die erste Stimme | 44,5 | **10,8** |
+| alles ohne die erste Stimme | 17,3 | **4,9** |
+| abwechselnd | 19,1 | **8,3** |
+
+Mit beiden Händen bleibt es, wie es war. Die schweren Stellen werden gleich gut gefunden wie vorher (Trainingsstücke, je ±1 Takt
+67 und 68 %, fehlerlos gespielt 0 gemeldete Stellen). Gerechnet wird rund dreimal so viel, für vier Minuten Spiel etwa eine
+halbe Sekunde.
+
+    npm run kernprobe        # misst rechts, links, einzelne Stimmen und Wechsel bei jedem Lauf mit
+
 ## Messung
 
     node tools/eval-uebung.mjs [--korpus <ordner> --split train|holdout] [--opts '{"ask":true}'] [--profile fremdling]
@@ -154,6 +181,8 @@ nacheinander (`--aufnahmen`, ASAP-Datensatz, CC BY-NC-SA, nicht im Repo), meldet
 - Anfänger per MIDI: auf den Trainingsstücken wurden nahe Neuansätze öfter gar nicht gefunden (13,6 statt 6,4 %, 44 Fälle);
   auf den zurückgehaltenen war es umgekehrt (1,1 statt 7,8 %).
 - Weite Sprünge fanden sich bei fremdem Fehlerbild seltener (41,5 statt 35,0 % verpasst, rund 40 Fälle).
+- Eine Hand allein: Beim Wechsel der Hände stimmt die Stelle ein paar Anschläge lang nicht. Eine linke Hand, die sich oft
+  gleicht (Walzer, Alberti-Bass), verrät ihre Stelle schlecht. Hände, die sich im Druck eine Zeile teilen, trennt Leggio nicht.
 - Gleich klingende Stellen bleiben ununterscheidbar, bis die Musik abweicht.
 - Schwere Stellen sind nie an echtem Üben geprüft. Stark freies Spiel kann Takte melden, die gar nicht haken.
 - In der Zeilen-Ansicht kennt der Follower die sichtbaren Takte nicht; dann springen „Spielen“ und „Üben“ gleich.

@@ -26,6 +26,8 @@ import { createPult } from './ui/pult.js';
 import { createRuhe } from './ui/ruhe.js';
 import { createWhere } from './ui/wo.js';
 import { createHardPlaces } from './ui/hardplaces.js';
+import { createLessons } from './ui/lessons.js';
+import { FREE, freePiece } from './learn/free.js';
 import { createChords } from './ui/chords.js';
 import { createFingers } from './ui/fingers.js';
 import { countsIn, patternOf } from './chords/grooves.js';
@@ -41,6 +43,7 @@ import { createTabletShelf } from './ui/tabletregal.js';
 import { applyPatch } from './remote/docsync.js';
 import { SoundFeed } from './remote/sound.js';
 import { keepAwake } from './remote/awake.js';
+import { createFaceCam } from './ui/facecam.js';
 import { createScreenUi } from './ui/wach.js';
 import { offBars, pastedScore } from './score/incoming.js';
 import { clipTexts, findSong, handPaste, loadSongs, saveSong } from './chords/store.js';
@@ -58,7 +61,7 @@ async function tryImport(path) {
 const [busMod, xmlMod, followMod, turnMod, simMod, audioMod, midiMod, writerMod, omrStore, synthMod, libMod] = await Promise.all([
   tryImport('./core/bus.js'),
   tryImport('./score/musicxml.js'),
-  tryImport('./follow/follower.js'),
+  tryImport('./follow/hands.js'),
   tryImport('./turn/pageturner.js'),
   tryImport('./input/simulator.js'),
   tryImport('./input/audio.js'),
@@ -279,7 +282,7 @@ function parseScore(text, name) {
  * @param {{pdf?, xml?, xmlKeep?, pageMapDefault?, demo?, remote?}} p  Dateien als {name, bytes, kind};
  *   demo: welches Demostück (src/library.js), remote: Annotationsdokument vom Laptop (nur auf dem Tablet), Dateien bringen dann ihren Hash mit
  */
-async function loadScore({ pdf, xml, xmlKeep = false, pageMapDefault = null, demo, remote = null, song = null }) {
+async function loadScore({ pdf, xml, xmlKeep = false, pageMapDefault = null, demo, remote = null, song = null, lesson = null }) {
   const token = (S.pending = {});
   body.classList.add('loading');
   stopListening();
@@ -294,11 +297,12 @@ async function loadScore({ pdf, xml, xmlKeep = false, pageMapDefault = null, dem
     }
     const pdfFile = pdf ? { name: pdf.name, hash: pdf.hash || await hashBytes(pdf.bytes) } : null;
     const libPath = (pdf || xml)?.libPath || null;
-    if (!remote && !song && (pdfFile || xml)) libMod?.rememberRecent({ name: (pdf || xml).name, hash: pdfFile?.hash, libPath: libPath || undefined, demo, kind: pdf ? 'pdf' : 'xml' });
+    if (!remote && !song && !lesson && (pdfFile || xml)) libMod?.rememberRecent({ name: (pdf || xml).name, hash: pdfFile?.hash, libPath: libPath || undefined, demo, kind: pdf ? 'pdf' : 'xml' });
     if (token !== S.pending) return;
 
     destroyView();
     S.score = score; S.xmlText = xmlText; S.song = song;
+    lessons?.opened(lesson, score);
     S.files = { pdf: pdfFile, xml: xmlFile };
     S.offBars = [];
     S.libPath = pdf ? libPath : null;
@@ -346,7 +350,8 @@ async function loadScore({ pdf, xml, xmlKeep = false, pageMapDefault = null, dem
     } else {
       const view = new XmlView(stage, { onRendered: onViewRendered, onPageChange: onPageChanged, onUserTurn, onLayout: onXmlLayout });
       view.labelFor = (mi) => measureLabel(mi);
-      view.setTaktZoom({ zoom: settings.xmlZoom, measuresPerSystem: settings.xmlMeasuresPerSystem });
+      view.setTaktZoom({ zoom: settings.xmlZoom, measuresPerSystem: lesson ? 4 : settings.xmlMeasuresPerSystem }); // im Kurs groß genug, um vom Notenpult zu lesen
+      view.barNumbers = !lesson;
       S.view = view; S.kind = 'xml';
       body.dataset.view = 'xml';
       pult.sync();
@@ -355,7 +360,7 @@ async function loadScore({ pdf, xml, xmlKeep = false, pageMapDefault = null, dem
       S.doc = remote ? normalizeDoc(remote, xmlFile) : loadAnnotationDoc(xmlFile.hash, xmlFile.name);
       await view.load(xmlText, xml?.name?.replace(/\.[^.]+$/, ''));
       if (token !== S.pending) return;
-      if (score && !remote && !song && !demo && !/\.midi?$/i.test(xml?.name)) checkBars();
+      if (score && !remote && !song && !demo && !lesson && !/\.midi?$/i.test(xml?.name)) checkBars();
     }
     annots.setDoc(S.doc);
     setupFollower();
@@ -473,7 +478,7 @@ function showEmpty() {
   stopListening();
   destroyView();
   hidePassMenu();
-  S.kind = 'empty'; S.offBars = []; S.song = null; S.score = null; S.doc = null; S.follower = null; S.turner = null;
+  S.kind = 'empty'; lessons?.opened(null); S.offBars = []; S.song = null; S.score = null; S.doc = null; S.follower = null; S.turner = null;
   S.layout = null; S.layoutStatus = 'none'; S.layoutError = ''; S.layoutJob = null; S.tempo = null; S.lastClick = null;
   S.libPath = null; S.state = null; S.range = null; S.ask = -1; tabletView = null;
   hard.clear();
@@ -547,6 +552,9 @@ async function openPiece(p, act, fresh = false) {
       const files = [await libMod.fetchLibraryFile(p.path)];
       if (p.score) files.push(await libMod.fetchLibraryFile(p.score));
       ok = await openFiles(files, { libPath: p.path, fresh });
+    } else if (p.notesFile) {
+      const [pdf, xml] = await Promise.all([p.file, p.notesFile].map(fetchItem));
+      ok = await loadScore({ pdf, xml, demo: p.demo });
     } else if (p.demo) ok = await loadDemo(p.demo === 'pdf');
     else {
       const e = await omrStore?.getEntry(p.stored);
@@ -567,10 +575,25 @@ async function forgetPiece(hash) {
   localStorage.removeItem(`leggio.ws.switches.${hash}`);
   libMod.forgetRecent(hash);
 }
+// ---- Klavierkurs (src/ui/lessons.js) ----
+
+const lessons = TABLET ? null : createLessons({ now: $('#btnLesson'), step: $('#lessonStep'), ask: $('#lessonAsk') }, {
+  open: async (lesson, text) => {
+    const ok = await loadScore({ xml: { kind: 'xml', name: `${tr(lesson.title)}.musicxml`, bytes: new TextEncoder().encode(text) }, lesson });
+    if (ok) { setTool('none'); setActivity('practice'); }
+    return ok;
+  },
+  // „Selbst spielen“ heißt Mikrofon oder MIDI; ab Werk steht hier der Simulator
+  listen: () => { stopListening(); if (settings.input === 'sim') { settings.input = 'audio'; persistSettings(); renderInputPanel(); updateListenLabel(); } startListening(); },
+  play: () => { stopListening(); jumpToPerf(0); startListening('sim', true); },
+  again: () => jumpToPerf(0),
+  close: () => { showEmpty(); shelf?.showCourse(); },
+});
+
 const shelf = TABLET || !libMod ? null : createShelf({
   host: $('#library'), aside: $('#asideBar'), box: $('#shelfHead'), scroll: $('#empty'), nav: $('#shelfNav'), navHome: $('#shelfNavHome'), search: $('#shelfSearch'),
   maps: $('#shelfMaps'), info: $('#shelfInfo'), bin: $('#btnBin'), binCount: $('#binCount'),
-}, { open: openPiece, read: (p) => { location.href = studioUrl(p); }, store: omrStore, written: async (hash) => { await backup.sync(hash); return annotCount(hash); }, forget: forgetPiece, toast });
+}, { open: openPiece, read: (p) => { location.href = studioUrl(p); }, store: omrStore, lessons, written: async (hash) => { await backup.sync(hash); return annotCount(hash); }, forget: forgetPiece, toast });
 function refreshLibrary() {
   if (S.kind !== 'empty') return;
   const songs = TABLET ? [] : loadSongs().slice(0, 3);
@@ -871,7 +894,7 @@ async function findBeatSpots(lay) {
     if (S.doc.layout === lay) scheduleSave();
     fingers.refresh();
     updateStatus();
-  } catch (e) { console.warn('Schläge im Druck suchen:', e); } // dann läuft die Markierung gleichmäßig durch den Takt
+  } catch (e) { if (!stale()) console.warn('Schläge im Druck suchen:', e); } // dann läuft die Markierung gleichmäßig durch den Takt
 }
 
 function applyLayout(lay) {
@@ -954,7 +977,7 @@ function updateDebug() {
   if (st) {
     const b = beatInMeasure(st);
     add(tr('Position'), tr`Takt ${esc(measureLabel(st.measureIndex))} (Index ${st.measureIndex}) · Schlag ${b != null ? b.toFixed(2) : '–'} · perf ${st.perfIndex}`);
-    add(tr('Verfolgung'), `${Math.round((st.confidence ?? 0) * 100)} % · ${st.tempoBpm ? `♩ = ${Math.round(st.tempoBpm)}` : ''}${st.lost ? tr(' · verloren') : ''}`);
+    add(tr('Verfolgung'), `${Math.round((st.confidence ?? 0) * 100)} % · ${st.tempoBpm ? `♩ = ${Math.round(st.tempoBpm)}` : ''}${st.lines ? tr` · nur Notenzeile ${st.lines.map((l) => l.replace(/^\d+/, (p) => +p + 1)).join(', ')} (Stimme/Zeile)` : ''}${st.lost ? tr(' · verloren') : ''}`);
   }
   if (S.tempo) add(tr('Stücktempo'), `${unitGlyph(S.tempo.beatUnit, S.tempo.dots)} = ${S.tempo.bpm} (♩ = ${Math.round(quarterBpm(S.tempo))})`);
   const c = S.lastClick;
@@ -1094,8 +1117,8 @@ function setupFollower() {
   if (S.score) applyPlayOrder(S.score, { skipRepeats: S.doc?.skipRepeats });
   updateRepeatsUi();
   if (!S.score) { updateTitle(); updateStatus(); return; }
-  const FollowerClass = followMod?.ScoreFollower || followMod?.default;
-  if (!FollowerClass) { toast(tr('Mitverfolgen nicht verfügbar (follower.js fehlt).'), { error: true }); updateTitle(); return; }
+  const FollowerClass = followMod?.HandFollower;
+  if (!FollowerClass) { toast(tr('Mitverfolgen nicht verfügbar (hands.js fehlt).'), { error: true }); updateTitle(); return; }
   try {
     // Verfolgt der Laptop, geht „Hier bin ich“ vom Tablet dorthin
     S.follower = remote() ? { state: null, jumpTo: (pi) => tablet.jump(pi, S.score.skipRepeats) } : new FollowerClass(S.score);
@@ -1254,6 +1277,7 @@ const hard = createHardPlaces({ list: $('#hardList'), say: $('#hardSay'), text: 
   },
   onEnd: () => setPracticeRange(null),
   onReset: () => { if (!TABLET || tellFollow({ recount: true })) recountHard(); },
+  onBar: (mi, what, trial) => lessons?.bar(mi, what, trial),
   onCount: () => { countTimer ||= setTimeout(flushSave, 15000); },
   onDrill: () => host?.stateChanged(),
 });
@@ -2564,6 +2588,7 @@ const where = createWhere({ list: $('#whereList'), search: $('#whereSearch') }, 
       listen: toggleListening, play: () => askLaptop(true, true), pieces: () => tabShelf.toggle(), here: () => setTool('position'), range: () => setTool('range'), hard: () => pult.show('hard'), tool: () => setTool(a),
       jump: () => pult.show('jump'), tempo: () => pult.show('tempo'), view: () => pult.show('view'), listenSetup: () => pult.openDrawer(true),
       open: () => openDialog(), close: showEmpty, read: openStudio, chords: () => { location.href = 'akkorde.html'; }, harmony: () => pult.show('chords'), song: () => pult.show('song'), search: () => { if (S.kind !== 'empty') showEmpty(); shelf?.focusSearch(); },
+      course: () => { if (S.kind !== 'empty') showEmpty(); shelf?.showCourse(); }, free: () => { if (S.kind !== 'empty') showEmpty(); shelf?.showFree(); },
     })[what]();
   },
 });
@@ -2611,6 +2636,7 @@ onLang(() => {
   where.render();
   annots.render();
   hard.refresh();
+  lessons?.refresh();
   updateFollowUi(true);
   refreshLibrary();
 });
@@ -2707,7 +2733,9 @@ bindRange('#rngSens', '#valSens', 'sensitivity', (v) => `${Math.round(v * 100)} 
 function canHear() { return window.isSecureContext && !!navigator.mediaDevices?.getUserMedia; }
 function showEarSetup() {
   for (const b of $$('#earRow [data-ear]')) press(b, (b.dataset.ear === 'tablet') === settings.tabletMic);
-  $('#earSetup').hidden = !settings.tabletMic || canHear();
+  const camera = !!faceCam?.blocked; // auch die Kamera braucht die Chrome-Einstellung; die Schritte stehen dort, wo man sie gerade will
+  $(camera ? '#camSection' : '#earSection').append($('#earSetup'));
+  $('#earSetup').hidden = canHear() || !(settings.tabletMic || camera);
   $('#earReady').hidden = !settings.tabletMic || !canHear();
   $('#inpEarAddr').value = location.origin;
   const got = S.ear && S.input?.obj?.stream?.getAudioTracks()[0]?.getSettings?.();
@@ -2725,6 +2753,15 @@ for (const b of $$('#earSetup [data-copy]')) b.onclick = () => {
   inp.blur();
   toast(ok ? tr('Kopiert.') : tr('Kopieren ging nicht. Halte den Finger auf das Feld und wähle „Kopieren“.'), { ms: 2500 });
 };
+let faceCam = null;
+faceCam = createFaceCam({
+  settings, persist: persistSettings, tablet: TABLET, toast,
+  turn: (dir) => { if (!pult.more) manualTurn(dir); },
+  awake: (on) => keepAwake(on, 'camera'),
+  open: () => pult.openDrawer(true),
+  changed: () => { if (TABLET) showEarSetup(); },
+});
+bindRange('#rngCam', '#valCam', 'cameraSensitivity', (v) => `${Math.round(v * 100)} %`, () => faceCam.apply());
 bindRange('#rngEarSens', '#valEarSens', 'sensitivity', (v) => `${Math.round(v * 100)} %`, () => S.input?.obj?.setSensitivity?.(settings.sensitivity));
 bindRange('#rngSimVol', '#valSimVol', 'simVolume', (v) => `${Math.round(v * 100)} %`, () => synthMod?.setVolume(settings.simVolume));
 $('#chkSimSound').checked = settings.simSound;
@@ -3002,9 +3039,10 @@ function listenForTablet(on, play) {
 
 /** Was das Tablet von einem Stück erfährt, siehe host.js. */
 async function piecesForTablet() {
-  const recent = (await shelf?.list() || []);
+  const pieces = (await shelf?.list() || []).filter((p) => !p.notesFile);
+  const recent = [...pieces, ...FREE.map((f) => ({ ...freePiece(f), folder: tr('Freie Stücke'), at: 0 }))];
   return [
-    ...recent.map((p) => ({ key: p.key, piece: p, name: p.name, folder: p.folder, kind: p.demo ? `demo-${p.demo}` : p.notes ? 'score' : 'image', at: p.at })),
+    ...recent.map((p) => ({ key: p.key, piece: p, name: p.name, folder: p.folder, kind: p.demo && !p.notesFile ? `demo-${p.demo}` : p.notes ? 'score' : 'image', at: p.at })),
     ...loadSongs().map((s) => ({ key: `lied:${s.id}`, piece: { song: s.id }, name: s.title, folder: '', kind: 'song', at: s.at })),
   ];
 }

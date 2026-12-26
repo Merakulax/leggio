@@ -12,6 +12,7 @@ import {
 import { lang, locale, onLang, said, tr } from '../i18n.js';
 import { cancelQueued, enqueue, isOpen, loadQueue } from '../omr/queue.js';
 import { drawBar, pickList, queueLabel } from './nebenbei.js';
+import { FREE, freePiece, LEVELS } from '../learn/free.js';
 
 const RECENT = 5, SORT_KEY = 'leggio.regal.sort', DAY = 864e5;
 
@@ -43,7 +44,7 @@ const when = (t) => {
   if (days === 1) return tr('gestern');
   return d.toLocaleDateString(locale(), { day: 'numeric', month: 'long' });
 };
-const label = (p) => (p.demo ? (p.demo === 'pdf' ? tr('Demo mit PDF') : tr('Demo als Notensatz')) : p.kind === 'midi' ? 'MIDI' : p.kind !== 'pdf' ? tr('Notensatz')
+const label = (p) => (p.notesFile ? p.by : p.demo ? (p.demo === 'pdf' ? tr('Demo mit PDF') : tr('Demo als Notensatz')) : p.kind === 'midi' ? 'MIDI' : p.kind !== 'pdf' ? tr('Notensatz')
   : !p.notes ? tr('nur Bild') : p.open ? (p.open === 1 ? tr('eine Stelle offen') : tr`${p.open} Stellen offen`) : tr('mit Noten'));
 const folderName = (f) => f.split('/').join(' / ');
 
@@ -93,13 +94,14 @@ export const askStore = (dir) => ask({
  * @param {(piece:object, activity?:string) => void} h.open
  * @param {(piece:object) => void} h.read          zu „Noten einlesen“
  * @param {object} h.store                         src/omr/store.js
+ * @param {object} h.lessons                       Klavierkurs (src/ui/lessons.js)
  * @param {(hash:string) => Promise<number>} h.written      Zahl der Eintragungen
  * @param {(hash:string) => Promise<void>} h.forget  alles vergessen, was der Browser zu einem Stück weiß
  * @param {(text:string, opts?:object) => void} h.toast
  */
 export function createShelf(els, h) {
   const { host, search } = els;
-  let pieces = [], bin = [], queue = [], dir = '', state = '', folder = null, inBin = false;
+  let pieces = [], bin = [], queue = [], dir = '', state = '', folder = null, inBin = false, extra = null; // extra: 'learn' = Klavier lernen, 'free' = Freie Stücke
   let sort = 'name';
   try { if (localStorage.getItem(SORT_KEY) === 'last') sort = 'last'; } catch { /* gesperrt */ }
 
@@ -191,6 +193,12 @@ export function createShelf(els, h) {
     else if (state && !menu.matches(':popover-open')) draw();
   }
 
+  function go({ folder: f = null, bin: b = false, extra: x = null }) {
+    folder = f; inBin = b; extra = x; search.value = '';
+    draw();
+    els.scroll.scrollTop = 0;
+  }
+
   function draw() {
     drawBar(els.aside);
     const folders = [...new Set(pieces.map((p) => p.folder).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'de', { numeric: true }));
@@ -200,14 +208,21 @@ export function createShelf(els, h) {
     els.info.textContent = n === 1 ? tr('Ein Stück') : n ? tr`${n} Stücke` : tr('Noch leer. Zieh deine erste PDF hier herein.');
     els.info.title = dir;
     els.box.classList.toggle('first', !n);
+    els.box.hidden = !!extra && !q.length; // Kurs und freie Stücke haben ihre eigene Überschrift
     const map = (f, text, count) => {
-      const b = key(text, '', () => { folder = f; inBin = false; search.value = ''; draw(); els.scroll.scrollTop = 0; });
+      const b = key(text, '', () => go({ folder: f }));
       b.append(el('small', '', String(count)));
       b.title = text;
-      b.setAttribute('aria-pressed', String(!inBin && !q.length && folder === f));
+      b.setAttribute('aria-pressed', String(!inBin && !extra && !q.length && folder === f));
       return b;
     };
-    els.maps.replaceChildren(...(folders.length ? [map(null, tr('Alle Stücke'), n), ...folders.map((f) => map(f, folderName(f), pieces.filter((p) => p.folder === f).length))] : []));
+    const side = (name, text, sign, count) => {
+      const b = key(text, 'side', () => go({ extra: name }), sign);
+      b.append(el('small', '', count));
+      b.setAttribute('aria-pressed', String(extra === name && !q.length));
+      return b;
+    };
+    els.maps.replaceChildren(side('learn', tr('Klavier lernen'), 'learn', h.lessons.count()), side('free', tr('Freie Stücke'), 'score', String(FREE.length)), ...(folders.length || extra ? [map(null, tr('Alle Stücke'), n), ...folders.map((f) => map(f, folderName(f), pieces.filter((p) => p.folder === f).length))] : []));
     els.bin.hidden = !bin.length;
     els.bin.setAttribute('aria-pressed', String(inBin));
     els.binCount.textContent = String(bin.length);
@@ -215,9 +230,15 @@ export function createShelf(els, h) {
     watch?.disconnect();
     const out = [];
     if (q.length) {
-      const hits = order(pieces.filter((p) => { const t = `${p.name} ${p.folder}`.toLowerCase(); return q.every((w) => t.includes(w)); }));
+      const hits = order(pieces.filter((p) => { const t = `${p.name} ${p.folder} ${p.by || ''}`.toLowerCase(); return q.every((w) => t.includes(w)); }));
       out.push(bar(hits.length === 1 ? tr('Ein Stück gefunden') : tr`${hits.length} Stücke gefunden`), ...hits.map(row));
-      if (!hits.length) out.push(el('p', 'none-found', tr('Kein Titel und keine Mappe passt dazu.')));
+      const free = FREE.map(freePiece).filter((p) => !hits.some((x) => x.key === p.key) && q.every((w) => `${p.name} ${p.by}`.toLowerCase().includes(w)));
+      if (free.length) out.push(bar(tr('Freie Stücke'), []), ...free.map(freeRow));
+      else if (!hits.length) out.push(el('p', 'none-found', tr('Kein Titel und keine Mappe passt dazu.')));
+    } else if (extra === 'learn') {
+      out.push(...h.lessons.draw());
+    } else if (extra === 'free') {
+      out.push(...freeShelf());
     } else if (inBin) {
       const empty = key(tr('Papierkorb leeren …'), 'lift', emptyBin);
       out.push(bar(tr('Papierkorb'), [empty]), ...bin.map(binRow));
@@ -294,6 +315,18 @@ export function createShelf(els, h) {
     const r = el('article', 'row');
     r.append(cover(p, 'small'), title('h3', p), el('span', 'where-in', folder ? '' : folderName(p.folder)), status(p), next(p), dots(p));
     return r;
+  }
+  function freeRow(p) {
+    const r = el('article', 'row free');
+    r.append(cover(p, 'small'), title('h3', p), el('span', 'by-whom', p.by), el('span', 'state', p.pages === 1 ? tr`${p.pages} Seite` : tr`${p.pages} Seiten`), key(tr('Öffnen'), 'lift mid', () => h.open(p)));
+    return r;
+  }
+  function freeShelf() {
+    const out = [el('h1', '', tr('Freie Stücke')), el('p', 'intro', tr('Klavierstücke, deren Urheberrecht abgelaufen ist. Leggio kennt ihre Noten schon: öffnen, zuhören lassen, spielen.'))];
+    for (const [level, name] of Object.entries(LEVELS)) out.push(bar(tr(name), []), ...FREE.filter((f) => f.level === +level).map((f) => freeRow(freePiece(f))));
+    const from = el('p', 'intro small', `${tr('Notensatz: Mutopia Project, freigegeben als Public Domain.')} `);
+    from.append(Object.assign(el('a', '', 'mutopiaproject.org'), { href: 'https://www.mutopiaproject.org/', target: '_blank', rel: 'noopener' }));
+    return [...out, from];
   }
   function binRow(t) {
     const r = el('article', 'row in-bin'), days = Math.max(1, Math.ceil(TRASH_DAYS - (Date.now() - t.at) / DAY));
@@ -451,7 +484,7 @@ export function createShelf(els, h) {
     if (e.key === 'Escape') { e.preventDefault(); if (search.value) { search.value = ''; draw(); } else search.blur(); }
     else if (e.key === 'Enter' && words().length) host.querySelector('.row .cover')?.click();
   });
-  els.bin.onclick = () => { inBin = !inBin; search.value = ''; draw(); els.scroll.scrollTop = 0; };
+  els.bin.onclick = () => go({ bin: !inBin });
   // Hochkant ist im Pult kein Platz für Suche und Mappen
   const tall = matchMedia('(max-aspect-ratio: 1/1)');
   const place = () => (tall.matches ? els.box.after(els.nav) : els.navHome.before(els.nav));
@@ -459,7 +492,7 @@ export function createShelf(els, h) {
   place();
   onLang(() => { state = ''; });
 
-  return { refresh, poll, store, queueChanged, /** @param {string[]} hashes  eben ins Regal gelegt */ offerReading(hashes) { return readMany(unread().filter((p) => hashes.includes(p.hash))); }, async list() { await refresh(); return pieces; }, focusSearch() { search.focus(); }, showAll() { folder = null; inBin = false; search.value = ''; if (state) draw(); els.scroll.scrollTop = 0; } };
+  return { refresh, poll, store, queueChanged, /** @param {string[]} hashes  eben ins Regal gelegt */ offerReading(hashes) { return readMany(unread().filter((p) => hashes.includes(p.hash))); }, async list() { await refresh(); return pieces; }, focusSearch() { search.focus(); }, showAll() { folder = null; inBin = false; extra = null; search.value = ''; if (state) draw(); els.scroll.scrollTop = 0; }, showCourse() { go({ extra: 'learn' }); }, showFree() { go({ extra: 'free' }); } };
 }
 
 // ---- Vorschau der ersten Seite: erst wenn sie zu sehen ist, eine nach der anderen ----
