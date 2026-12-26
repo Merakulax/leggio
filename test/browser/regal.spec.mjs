@@ -1,0 +1,67 @@
+// Regal: Stücke hineinlegen, umbenennen, in Mappen legen, löschen, zurückholen. Geprüft wird auch, was auf der Platte liegt.
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { expect, sample, test } from './buehne.mjs';
+
+const row = (page, name) => page.locator('#library .row', { hasText: name });
+const more = async (page, name, what) => { await row(page, name).getByRole('button', { name: /^Mehr zu/ }).click(); await page.getByRole('button', { name: what }).click(); };
+/** Dateien so fallen lassen, wie der Browser es beim Ziehen aus dem Explorer meldet. */
+const drop = (page, files) => page.evaluate((list) => {
+  const data = new DataTransfer();
+  for (const { name, type, bytes } of list) data.items.add(new File([Uint8Array.from(atob(bytes), (c) => c.charCodeAt(0))], name, { type }));
+  for (const type of ['dragenter', 'dragover', 'drop']) document.body.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: data }));
+}, files.map(({ from, name, type }) => ({ name, type, bytes: readFileSync(sample(from)).toString('base64') })));
+
+test('PDF hineinziehen: erst die Erklärung, dann liegt sie im Ordner und ist offen', async ({ page, leggio }) => {
+  await expect(page.getByText('Noch leer.')).toBeVisible();
+  await drop(page, [{ from: 'demo-rondo.pdf', name: 'Für Übermut.pdf', type: 'application/pdf' }]);
+  await page.locator('dialog button.lit').click();
+  await expect(page.locator('#pieceTitle')).toHaveText('Für Übermut');
+  expect(readFileSync(join(leggio.dir, 'Für Übermut.pdf')).equals(readFileSync(sample('demo-rondo.pdf')))).toBe(true);
+  await page.locator('#btnClose').click();
+  await expect(row(page, 'Für Übermut')).toContainText('nur Bild');
+});
+
+test('Umbenennen, in eine Mappe legen, löschen und zurückholen', async ({ page, leggio }) => {
+  await leggio.put('demo-minuet.pdf', 'Menuett.pdf');
+  await leggio.put('demo-minuet.musicxml', 'Menuett.musicxml');
+  await page.reload();
+  await expect(row(page, /^Menuett/)).toContainText('mit Noten');
+  // Vorschaubild ist wirklich gezeichnet
+  await expect.poll(() => page.evaluate(() => {
+    const c = document.querySelector('#library .row .cover canvas');
+    return c ? new Set(c.getContext('2d').getImageData(0, 0, c.width, c.height).data).size : 0;
+  })).toBeGreaterThan(10);
+
+  await more(page, /^Menuett/, 'Umbenennen …');
+  await page.getByRole('textbox', { name: 'Neuer Name' }).fill('Menuett für Söhne');
+  await page.keyboard.press('Enter');
+  await expect(row(page, 'Menuett für Söhne')).toBeVisible();
+  expect(readdirSync(leggio.dir).filter((f) => f[0] !== '.').sort()).toEqual(['Menuett für Söhne.musicxml', 'Menuett für Söhne.pdf']);
+
+  await more(page, 'Menuett für Söhne', 'In Mappe legen …');
+  await page.getByRole('textbox', { name: 'Neue Mappe' }).fill('Übungen');
+  await page.getByRole('button', { name: 'Hineinlegen' }).click();
+  await expect(page.locator('#shelfMaps')).toContainText('Übungen');
+  const pdf = join(leggio.dir, 'Übungen', 'Menuett für Söhne.pdf');
+  expect(existsSync(pdf)).toBe(true);
+
+  await more(page, 'Menuett für Söhne', 'Löschen …');
+  await page.getByRole('button', { name: 'Löschen', exact: true }).click();
+  await expect(row(page, 'Menuett für Söhne')).toHaveCount(0);
+  expect(existsSync(pdf)).toBe(false);
+  await page.locator('#btnBin').click();
+  await page.getByRole('button', { name: 'Zurück ins Regal' }).click();
+  await expect(row(page, 'Menuett für Söhne')).toBeVisible();
+  expect(existsSync(pdf)).toBe(true);
+});
+
+test('Suche findet Titel und Mappe', async ({ page, leggio }) => {
+  await leggio.put('demo-minuet.pdf', 'Übungen/Menuett.pdf');
+  await leggio.put('demo-rondo.pdf', 'Rondo.pdf');
+  await page.reload();
+  await page.locator('#shelfSearch').fill('übung');
+  await expect(page.locator('#library .row')).toHaveCount(1);
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#pieceTitle')).toHaveText('Menuett');
+});
