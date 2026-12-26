@@ -1,0 +1,38 @@
+/**
+ * Leggio – eine exportierte PDF allein lesen, ohne Leseprogramm.
+ *
+ * Alles, was Tonhöhe, Dauer und Takt bestimmt, steht in einer solchen PDF als Zeichen oder Linie mit genauer Lage. Die
+ * Schritte: leere Partitur mit den gedruckten Takten (printskeleton.js), Taktart, Tonart und Schlüssel (printhead.js), dann
+ * jeder Takt für sich (printread.js). Ein Takt, der nicht aufgeht, bleibt leer; geraten wird nicht. Welche Takte belegt sind,
+ * sagt `covered`. Läuft ohne DOM, damit Leggio, Tests und die Leseprobe (tools/leseprobe.mjs) dasselbe rechnen.
+ */
+
+import { checkRhythm } from '../score/rhythmcheck.js';
+import { assignMeasures, layoutNotes } from './geometry.js';
+import { extractNotes } from './notes.js';
+import { applyPrintReadings, comparePrintReadings } from './printapply.js';
+import { uncovered } from './printcover.js';
+import { readHeads, writeHeads } from './printhead.js';
+import { readPrint } from './printread.js';
+import { skeletonFromPrint } from './printskeleton.js';
+
+/**
+ * @param {Array} pages   Seitenanalysen mit sicheren Taktstrichen (pageFromPrint, barsFromPrint)
+ * @param {Array<Array>} glyphs  readPageGlyphs je Seite
+ * @returns {null|{xml:string, extracted:object, placed:Array, reads:Array, covered:boolean[]}}
+ *   covered: Takte, in denen jedes gedruckte Zeichen verstanden ist; null: Taktstriche stehen nicht fest
+ */
+export function readAlone(pages, glyphs) {
+  let xml = skeletonFromPrint(pages, glyphs);
+  if (!xml) return null;
+  const place = () => { const extracted = extractNotes(xml); return { extracted, placed: layoutNotes(extracted, pages, null, assignMeasures(pages, extracted), glyphs) }; };
+  let { extracted, placed } = place();
+  const heads = readHeads(extracted, pages, placed, glyphs);
+  if (heads) { xml = writeHeads(xml, extracted, heads); ({ extracted, placed } = place()); }
+  let reads = readPrint(extracted, pages, placed, glyphs);
+  xml = applyPrintReadings(xml, reads, extracted.measures.map((m) => m.index), placed).xml;
+  ({ extracted, placed } = place());
+  reads = readPrint(extracted, pages, placed, glyphs);
+  const diff = comparePrintReadings(xml, extracted, reads, checkRhythm(xml)), open = uncovered(extracted, pages, placed, glyphs, reads);
+  return { xml, extracted, placed, reads, covered: diff.map((d, mi) => !!d?.same && !open[mi].length) };
+}

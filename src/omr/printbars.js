@@ -70,7 +70,7 @@ function stemStroke(analysis, near) {
  * @returns {number} geänderte Systeme; `sys.exact` = Taktstriche dieser Zeile stehen sicher fest
  */
 export function barsFromPrint(analysis, glyphs) {
-  if (!glyphs.some((g) => g.type === 'head')) return 0;
+  if (!glyphs.some((g) => g.type === 'head' || g.type === 'rest')) return 0;
   stavesFromPrint(analysis, glyphs);
   const near = bySystem(analysis, glyphs), thin = stemStroke(analysis, near);
   const drawn = analysis.systems.map((sys, i) => uprights(sys, sys.staffIdx.map((k) => analysis.staves[k]), near[i]));
