@@ -13,7 +13,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
-import { ScoreFollower } from '../src/follow/follower.js';
+import { HandFollower } from '../src/follow/hands.js';
 import { loadScoreFile } from '../src/score/musicxml.js';
 import { fasse, miss, profil, uebe } from './uebung.mjs';
 
@@ -85,7 +85,7 @@ export function spielweisen(score) {
 }
 
 /** Anteil der Zeit in Prozent, in der die Verfolgung mehr als einen Takt daneben steht: „Spielweise Eingang“ → Zahl. */
-export function gefolgt(score, { minuten = 5, seeds = 1, Follower = ScoreFollower } = {}) {
+export function gefolgt(score, { minuten = 5, seeds = 1, Follower = HandFollower } = {}) {
   const out = {};
   for (const [name, weise] of Object.entries(spielweisen(score))) for (const quelle of QUELLEN) {
     const rs = Array.from({ length: seeds }, (_, k) => miss(score, uebe(score, { seed: k + 1, profil: profil('sicher'), quelle, minuten, ...weise }), new Follower(score)));

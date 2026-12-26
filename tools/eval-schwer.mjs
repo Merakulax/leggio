@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { parseMusicXML } from '../src/score/musicxml.js';
 import { parseMidi } from '../src/score/midifile.js';
-import { ScoreFollower } from '../src/follow/follower.js';
+import { HandFollower } from '../src/follow/hands.js';
 import { PracticeLog, hardPlaces, remember } from '../src/follow/practice.js';
 import { AudioNoteDetector } from '../src/input/detector.js';
 import { hoere, proben } from './eval-klang.mjs';
@@ -53,12 +53,12 @@ function rechne({ aufgaben, log, opts, toene }) {
   let datei = null, score = null;
   for (const a of aufgaben) {
     if (a.datei !== datei) { datei = a.datei; score = parseMusicXML(readFileSync(datei, 'utf8')); }
-    const f = new ScoreFollower(score);
+    const f = new HandFollower(score);
     const p = protokoll(score, f, log);
     if (a.midis) {
       let start = 0;
       for (const m of a.midis) {
-        const f = new ScoreFollower(score), noten = midiNotes(readFileSync(m));
+        const f = new HandFollower(score), noten = midiNotes(readFileSync(m));
         let clock = start;
         p.von(f);
         for (const n of noten) {

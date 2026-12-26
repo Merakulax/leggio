@@ -43,6 +43,7 @@ Follower kennt nur `NoteEvent`s und weiß über `source`/`confidence`, wie sehr 
 | `src/ui/fingers.js`, `src/view/fingerghosts.js` | Fingersätze vorschlagen: was schon dasteht, blasse Ziffern auf dem Blatt, übernehmen | UI |
 | `src/chords/*`, `akkorde.html`, `akkorde.css` | kopierter Liedtext mit Akkorden: Zeilen sortieren (`sheet.js`), Längen und Tonart (`song.js`), Klaviernoten daraus (`piano.js`), Begleitmuster (`grooves.js`), Ablage im Browser (`store.js`), Liedblatt (`page.js`) | UI |
 | `src/follow/follower.js` | `ScoreFollower` | Following |
+| `src/follow/hands.js` | `HandFollower`: ein `ScoreFollower` je Hand und Stimme, gemeldet wird, wer am besten passt (docs/MITHOEREN.md, „Eine Hand, eine Stimme“) | Following |
 | `src/follow/practice.js` | `PracticeLog`, `hardPlaces`, `Drill`: mitzählen, wo es beim Üben hakt (docs/MITHOEREN.md, „Schwere Stellen“) | Following |
 | `src/turn/pageturner.js` | Blätterlogik (Seiten-Mapping, Vorlauf, Halten bei Unsicherheit) | Following |
 | `src/view/*` | PDF-Ansicht (pdf.js), MusicXML-Ansicht (OSMD), Layout | UI |
@@ -311,6 +312,9 @@ f.setView(von, bis, vonHand)          // sichtbare notierte Takte (Hinweis)
 f.suggestion, f.refuseSuggestion()    // zurückgehaltener weiter Sprung (perfIndex oder -1)
 f.distribution()                      // Wahrscheinlichkeit je notiertem Takt
 ```
+
+Die App benutzt `HandFollower` (`src/follow/hands.js`) mit denselben Methoden. Sein `state` hat dazu `lines`: die Notenzeilen,
+die gerade gespielt werden (`['0/2']`), oder null für alle. Alle Stellen darin sind Stellen im ganzen Stück.
 
 Anforderungen: robust gegen falsche/fehlende/zusätzliche Töne, Tempoänderungen, Pausen, Neuanfang an
 anderer Stelle (Üben!), Wiederholungen. Bei Unsicherheit lieber stehen bleiben als springen.
