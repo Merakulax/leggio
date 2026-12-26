@@ -126,11 +126,25 @@ body.tablet :is(.laptop-only, .host-side) { display: none !important; }  /* Date
 }
 .g2, .g3, .g4, .g5 { display: grid; gap: 2px; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); }
 .g2 { --n: 2; } .g3 { --n: 3; } .g4 { --n: 4; } .g5 { --n: 5; }
-.voice { display: grid; gap: 2px; grid-template-columns: minmax(84px, 1fr) repeat(var(--switches, 2), minmax(0, 88px)); }
-.voice > span { display: flex; align-items: center; min-height: var(--h); padding: 4px 12px; background: var(--key); overflow: hidden; text-overflow: ellipsis; }
-.voice > .key { width: auto; justify-content: center; padding: 0; }
-.voice.head > span { justify-content: center; min-height: 0; padding: 0; background: none; font-size: 13px; line-height: 20px; color: var(--muted); overflow: visible; }
-@media (max-width: 480px) { .voice > span { padding-inline: 8px; } .voice.head > span { font-size: 11px; } }
+.voices { display: grid; gap: 2px; grid-template-columns: minmax(112px, 1fr) repeat(var(--switches, 2), minmax(0, 72px)); }
+.voices .voice { display: contents; }
+.voices .key { width: auto; min-height: var(--h); justify-content: center; padding: 0; }
+.voices .head > span { text-align: center; font-size: 11px; line-height: 20px; color: var(--muted); white-space: nowrap; }
+.voices .head > span:first-child { padding-left: 12px; text-align: left; }
+/* Lautstärke: die ganze Zelle ist der Regler, gefüllt bis zum Wert; der kleine Strich unten steht bei 100 % */
+.fader {
+  position: relative; display: flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; min-height: var(--h); padding: 4px 10px 4px 12px; border-radius: 3px; overflow: hidden;
+  background:
+    linear-gradient(var(--muted), var(--muted)) var(--plain) 100% / 1px 7px no-repeat,
+    linear-gradient(var(--text), var(--text)) 0 100% / var(--at) 3px no-repeat,
+    linear-gradient(#3b362d, #3b362d) 0 0 / var(--at) 100% no-repeat, var(--key);
+}
+.fader > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fader output { flex: none; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.fader.off > span { color: var(--muted); }
+.fader input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: ew-resize; touch-action: pan-y; }
+.fader:focus-within:has(:focus-visible) { outline: 2px solid var(--light); outline-offset: -2px; }
+@media (max-width: 480px) { .voices .head > span { font-size: 10px; } .fader { flex-direction: column; align-items: flex-start; justify-content: center; gap: 0; } }
 .stack { display: flex; flex-direction: column; gap: 2px; }
 .split { display: flex; gap: 2px; }
 .split > .mid { flex: none; width: 40px; }

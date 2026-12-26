@@ -33,7 +33,7 @@ import { createFingers } from './ui/fingers.js';
 import { createTerms } from './ui/terms.js';
 import { countsIn, patternOf } from './chords/grooves.js';
 import { backingOf } from './score/backing.js';
-import { hiddenLines, MOST_VOICES, normalizeVoices, voicesOf } from './score/voices.js';
+import { fitVoices, hiddenLines, MOST_VOICES, voicesOf } from './score/voices.js';
 import { createVoicePanel } from './ui/voicepanel.js';
 import { printedChords } from './score/harmony.js';
 import { extractNotes } from './omr/notes.js';
@@ -1400,7 +1400,7 @@ function updateRepeatsUi() {
   $('#chkSkipRepeats').checked = $('#chkSkipHere').checked = !!S.score?.skipRepeats;
 }
 
-// ---- Einzelne Stimmen stumm, hervorgehoben oder ausgeblendet (score/voices.js); steht im Dokument des Stücks ----
+// ---- Einzelne Stimmen lauter, leiser, stumm, hervorgehoben oder ausgeblendet (score/voices.js); steht im Dokument des Stücks ----
 
 const voicePanel = createVoicePanel({ list: $('#voiceList'), mine: $('#voiceMine'), reset: $('#btnVoicesReset'), hiding: $('#voiceHiding'), say: $('#voiceSay') }, (choice) => {
   if (!S.score || !S.doc) return;
@@ -1410,7 +1410,7 @@ const voicePanel = createVoicePanel({ list: $('#voiceList'), mine: $('#voiceMine
 });
 /** Hände oder Instrumente des Stücks und was für sie gilt; `some`: Es gibt etwas zu wählen */
 function voiceChoice() {
-  const all = voicesOf(S.score), some = all.length > 1 && all.length <= MOST_VOICES, choice = some ? normalizeVoices(S.doc?.voices) : null;
+  const all = voicesOf(S.score), some = all.length > 1 && all.length <= MOST_VOICES, choice = some ? fitVoices(all, S.doc?.voices) : null;
   return { all, some, choice, hidden: S.kind === 'xml' ? hiddenLines(all, choice) : [] }; // eine PDF ist ein festes Bild
 }
 /** Reiter, Notenblatt und laufendes Vorspielen auf die Wahl des Stücks bringen. */
@@ -1418,10 +1418,11 @@ function updateVoices() {
   const { all, some, choice, hidden } = voiceChoice();
   body.classList.toggle('has-voices', some);
   if (!some && pult.drawer === 'voices') pult.openDrawer(null);
-  const seen = all.filter((v) => !hidden.includes(v.line)), on = seen.flatMap((v, i) => (choice?.front.includes(v.line) ? [i] : []));
+  const staves = [...new Set(all.map((v) => v.staff))], seen = staves.filter((l) => !hidden.includes(l));
+  const on = seen.flatMap((l, i) => (all.some((v) => v.staff === l && choice?.front.includes(v.line)) ? [i] : []));
   S.view?.setHidden?.(hidden);
   S.view?.setFront(on.length && on.length < seen.length ? { on, of: seen.length } : null);
-  const systems = S.kind === 'pdf' && on.length ? S.layout?.systems || [] : [], odd = systems.filter((s) => s.staves?.length !== all.length).length;
+  const systems = S.kind === 'pdf' && on.length ? S.layout?.systems || [] : [], odd = systems.filter((s) => s.staves?.length !== staves.length).length;
   voicePanel(some ? all : [], choice, S.kind === 'xml', odd ? tr`In ${odd} von ${systems.length} Notensystemen findet Leggio nicht alle Stimmen im Druck. Dort bleibt alles gleich kräftig.` : '');
   updateSoundUi();
   S.input?.sim?.setVoices(choice);
@@ -1923,7 +1924,7 @@ async function createInput(kind, aloud = false) {
       steady: !!S.doc?.steadyTempo,
       swing: S.doc?.swing,
       flat: !settings.simDynamics,
-      voices: body.classList.contains('has-voices') ? S.doc?.voices : null,
+      voices: voiceChoice().choice,
       lively: settings.simVoicing,
       onBacking,
       onPlan: () => { if (soundAway()) feed.begin(); },
@@ -2910,7 +2911,7 @@ function updateSoundUi() {
   for (const b of $$('[data-sound]')) press(b, b.dataset.sound === settings.sound);
   for (const b of $$('[data-backing]')) press(b, b.dataset.backing === settings.simChords);
   $('#soundText').textContent = (TABLET ? $('#chkTabletSound').checked : soundAway()) ? tr('am Tablet') : TABLET ? tr('am Laptop') : tr(SOUND_NAME[settings.sound] || '');
-  const quiet = body.classList.contains('has-voices') && normalizeVoices(S.doc?.voices)?.mute.length; // sonst wundert man sich später, was fehlt
+  const quiet = voiceChoice().choice?.mute.length; // sonst wundert man sich später, was fehlt
   if (quiet) $('#soundText').textContent = tr`${quiet} stumm`;
 }
 updateSoundUi();

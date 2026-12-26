@@ -4,7 +4,7 @@ import { normalizeDoc } from '../src/annot/storage.js';
 import { ScoreSimulator } from '../src/input/simulator.js';
 import { SoundFeed } from '../src/remote/sound.js';
 import { parseMusicXML } from '../src/score/musicxml.js';
-import { hiddenLines, normalizeVoices, voicing, voicesOf } from '../src/score/voices.js';
+import { fitVoices, hiddenLines, levelOf, normalizeVoices, voicing, voicesOf } from '../src/score/voices.js';
 import { pale } from '../src/view/voiceveil.js';
 
 const note = (step, octave, duration, more = '') => `<note><pitch><step>${step}</step><octave>${octave}</octave></pitch><duration>${duration}</duration>${more}</note>`;
@@ -88,9 +88,9 @@ test('Stumme Töne gehen auch nicht ans Tablet', () => {
 test('Die Wahl übersteht Speichern und wird geprüft', () => {
   assert.equal(normalizeVoices({ mute: [], front: [] }), null);
   assert.equal(normalizeVoices('x'), null);
-  assert.deepEqual(normalizeVoices({ mute: ['0/2', '0/2', 5, '<b>'] }), { mute: ['0/2'], front: [], hide: [] });
+  assert.deepEqual(normalizeVoices({ mute: ['0/2', '0/2', 5, '<b>'] }), { mute: ['0/2'], front: [], hide: [], level: {} });
   const file = { hash: 'h', name: 'n' };
-  assert.deepEqual(normalizeDoc({ file, items: [], voices: { mute: ['0/2'], front: [] } }, file).voices, { mute: ['0/2'], front: [], hide: [] });
+  assert.deepEqual(normalizeDoc({ file, items: [], voices: { mute: ['0/2'], front: [] } }, file).voices, { mute: ['0/2'], front: [], hide: [], level: {} });
   assert.equal('voices' in normalizeDoc({ file, items: [], voices: 7 }, file), false);
 });
 
@@ -102,7 +102,7 @@ test('Blasse Streifen: alles außer der gewählten Zeile, unklare Systeme bleibe
 });
 
 test('Ausgeblendetes fehlt nur im Blatt, und eine Zeile bleibt immer stehen', () => {
-  const two = [{ line: '0/1' }, { line: '0/2' }], hide = (...lines) => normalizeVoices({ hide: lines });
+  const two = [{ line: '0/1', staff: '0/1' }, { line: '0/2', staff: '0/2' }], hide = (...lines) => normalizeVoices({ hide: lines });
   assert.deepEqual(hiddenLines(two, hide('0/2')), ['0/2']);
   assert.deepEqual(hiddenLines(two, hide('0/1', '0/2')), []);
   assert.deepEqual(hiddenLines(two, hide('5/1')), []);
@@ -115,4 +115,41 @@ test('Triller in einer stummen Stimme sind auch mit ihren Nebentönen still', ()
   assert.ok(heard(play(null, {}, sc)).length > 4);
   assert.deepEqual(heard(play({ mute: ['0/1'] }, {}, sc)), [48]);
   assert.ok(play({ mute: ['0/1'] }, {}, sc).filter((e) => e.type === 'off' && e.pitch !== 48).every((e) => e.mute));
+});
+
+const back = (n) => `<backup><duration>${n}</duration></backup>`;
+const sung = (step, octave, len, voice, staff) => note(step, octave, len, `<voice>${voice}</voice><staff>${staff}</staff>`);
+const choral = (last = '') => xml([{ name: 'Klavier', staves: 2, bars: [0, 1].map(() => sung('C', 5, 4, 1, 1) + back(4) + sung('E', 4, 2, 2, 1) + sung('F', 4, 2, 2, 1) + back(4) + sung('G', 3, 4, 5, 2) + back(4) + sung('C', 3, 4, 6, 2)).concat(last || []) }]);
+
+test('Chorsatz auf zwei Zeilen: Sopran, Alt, Tenor, Bass einzeln', () => {
+  const sc = parseMusicXML(choral());
+  assert.deepEqual(voicesOf(sc).map((v) => `${v.line} ${v.staff} ${v.name}`), ['0/1.1 0/1 Sopran', '0/1.2 0/1 Alt', '0/2.1 0/2 Tenor', '0/2.2 0/2 Bass']);
+  assert.deepEqual(sc.events[0].lines, ['0/2', '0/2', '0/1', '0/1']); // die Zeilen bleiben, wie der Follower sie kennt
+  assert.deepEqual(heard(play({ mute: ['0/1.2', '0/2.1'] }, {}, sc)), [48, 72, 48, 72]);
+  assert.deepEqual(heard(play({ mute: ['0/1'] }, {}, sc)), [48, 55, 48, 55]); // eine Wahl für die ganze Zeile gilt weiter
+  assert.deepEqual(fitVoices(voicesOf(sc), { mute: ['0/1', '7/1'] }).mute, ['0/1.1', '0/1.2']);
+});
+
+test('Chorsatz: Takt mit nur einem Hals je Zeile, oben Sopran, unten Alt, ein einzelner Ton gehört beiden', () => {
+  const sc = parseMusicXML(choral(sung('E', 4, 2, 1, 1) + `<note><chord/><pitch><step>G</step><octave>4</octave></pitch><duration>2</duration><voice>1</voice><staff>1</staff></note>` + sung('A', 4, 2, 1, 1)));
+  const last = (mute) => heard(play({ mute }, {}, sc)).slice(-3);
+  assert.deepEqual(last(['0/2', '0/1.1']).slice(-2), [64, 69]);
+  assert.deepEqual(last(['0/2', '0/1.2']).slice(-2), [67, 69]);
+});
+
+test('Eine zweite Stimme in wenigen Takten trennt die Zeile nicht', () => {
+  const one = sung('C', 4, 4, 1, 1), two = one + back(4) + sung('E', 3, 4, 2, 1);
+  assert.deepEqual(names([{ name: 'Flöte', bars: [one, one, one, two] }, { name: 'Oboe', bars: [one] }]), ['0/1 Flöte', '1/1 Oboe']);
+  assert.deepEqual(names([{ name: 'Flöte', bars: [one, two] }, { name: 'Oboe', bars: [one] }]), ['0/1.1 Flöte 1', '0/1.2 Flöte 2', '1/1 Oboe']);
+});
+
+test('Lautstärke: 50 % sind am Flügel 6 dB, Hervorheben stellt nur die Regler, die niemand bewegt hat', () => {
+  const vel = (voices) => play(voices).find((e) => e.type === 'on' && e.pitch === 48).velocity;
+  const drop = 48 * Math.log10(vel({ level: { '1/1': 100, '0/1': 50 } }) / vel({ level: { '1/1': 50 } }));
+  assert.ok(Math.abs(drop - 6) < 0.3, String(drop));
+  assert.ok(vel({ level: { '1/1': 150 } }) > vel(null));
+  const own = normalizeVoices({ front: ['0/1'], level: { '1/1': 100, '2/1': 7000, x: 5, '3/1': 'laut' } });
+  assert.deepEqual(own.level, { '1/1': 100, '2/1': 150 });
+  assert.deepEqual(['0/1', '1/1', '5/1'].map((l) => levelOf(own, l)), [125, 100, 60]);
+  assert.equal(normalizeVoices({ level: { '0/1': 100 } }), null);
 });

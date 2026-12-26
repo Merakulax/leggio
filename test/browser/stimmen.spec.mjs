@@ -16,7 +16,7 @@ test('Linke Hand stumm: Nur die rechte klingt, und die Stelle läuft weiter', as
   test.setTimeout(60_000);
   await open(page, leggio);
   await voices(page);
-  await expect(page.locator('#voiceList .voice > span')).toHaveText(['', 'Stumm', 'Hervorheben', 'Rechte Hand', 'Linke Hand']); // in der PDF kein „Ausblenden“
+  await expect(page.locator('#voiceList .voice > span')).toHaveText(['Lautstärke', 'Stumm', 'Hervorheben']); // in der PDF kein „Ausblenden“
   await page.locator('[data-mute="0/2"]').click();
   await expect(page.locator('#soundText')).toHaveText('1 stumm');
   await page.evaluate(() => { window.played = []; leggio.bus.subscribe((e) => { if (e.type === 'on') window.played.push(!!e.mute); }); });
@@ -76,4 +76,43 @@ test('Ausblenden: Die Zeile fehlt im Notensatz, Takte und Stelle stimmen weiter'
   await voices(page);
   await page.locator('[data-mine="0/1"]').click(); // wer sie spielt, will sie sehen
   await expect.poll(sheet).toEqual({ staves, bars });
+});
+
+test('Lautstärke je Stimme: ziehen, ganz links ist stumm, Hervorheben stellt die Regler, gemerkt', async ({ page, leggio }) => {
+  test.setTimeout(60_000);
+  await open(page, leggio);
+  await voices(page);
+  const fader = (line) => page.locator(`.fader[data-level="${line}"]`), at = async (line, share) => { const b = await fader(line).boundingBox(); await page.mouse.click(b.x + b.width * share, b.y + b.height / 2); };
+  await expect(fader('0/2').locator('output')).toHaveText('100 %');
+  await at('0/2', 1 / 3);
+  await expect(fader('0/2').locator('output')).toHaveText(/^(45|50|55) %$/);
+  await page.locator('[data-front="0/2"]').click();
+  await expect(fader('0/1').locator('output')).toHaveText('60 %'); // die andere tritt zurück, der eigene Wert bleibt
+  await expect(fader('0/2').locator('output')).toHaveText(/^(45|50|55) %$/);
+  await at('0/2', 0.005);
+  await expect(page.locator('[data-mute="0/2"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(fader('0/2').locator('output')).toHaveText('stumm');
+  await page.locator('[data-mute="0/2"]').click();
+  await expect(fader('0/2').locator('output')).toHaveText(/^(45|50|55) %$/);
+  await fader('0/1').locator('input').focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(fader('0/1').locator('output')).toHaveText('65 %');
+  await open(page, leggio);
+  await voices(page);
+  await expect(fader('0/1').locator('output')).toHaveText('65 %');
+});
+
+test('Satie im eigenen Notensatz: zwei Stimmen rechts einzeln, Ausblenden für die ganze Zeile', async ({ page, leggio, trouble }) => {
+  await leggio.put('frei/satie-gymnopedie-1.mxl', 'Gymnopedie.mxl');
+  await page.reload();
+  await page.locator('#library .row', { hasText: 'Gymnopedie' }).first().getByRole('button', { name: 'Öffnen', exact: true }).click();
+  await expect.poll(() => page.evaluate(() => leggio.kind === 'xml' && !document.body.classList.contains('loading'))).toBe(true);
+  await voices(page);
+  await expect(page.locator('.fader > span')).toHaveText(['Rechte Hand 1', 'Rechte Hand 2', 'Linke Hand']);
+  await expect(page.locator('[data-hide]')).toHaveCount(2);
+  await page.locator('[data-front="0/1.2"]').click();
+  expect(await veils(page)).toBeGreaterThan(0);
+  await page.locator('[data-hide="0/2"]').click();
+  await expect.poll(() => page.evaluate(() => leggio.view.systems.every((s) => s.staves.length === 1))).toBe(true);
+  trouble.splice(0, Infinity, ...trouble.filter((t) => !t.includes('SkyBottomLine'))); // OSMD zu einer Gabel dieses Stücks, auch ohne Ausblenden
 });
