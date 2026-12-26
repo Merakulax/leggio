@@ -1569,7 +1569,7 @@ function addCoverIssues(list) {
       description: [what && tr`Gedruckt, aber nicht verstanden: ${what}.`, ...why, tr('Bitte mit dem Druck vergleichen.')].filter(Boolean).join(' '),
     });
   });
-  for (const g of countGaps(S.pages.map((p, i) => ({ analysis: S.adjPages[i], texts: p.texts })), S.placed)) {
+  for (const g of countGaps(S.pages.map((p, i) => ({ analysis: S.adjPages[i], texts: p.texts })), S.placed, S.rhythm)) {
     add(`count:${g.measureIndex}`, g.measureIndex, { severity: 'high', kind: tr('Taktzählung'), title: tr`Takt ${S.extracted.measures[g.measureIndex].number}: Im Druck steht hier Takt ${g.printed}`,
       description: g.off > 0 ? tr('Seit der letzten Zeile zählt die Partitur Takte zu viel.') : tr('Seit der letzten Zeile fehlen in der Partitur Takte.') });
   }

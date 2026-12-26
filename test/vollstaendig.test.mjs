@@ -48,10 +48,14 @@ test('Taktzählung: gemeldet wird die Zeile, ab der Druck und Partitur auseinand
   const analysis = { staves, systems: staves.map((st, i) => ({ ...st, staffIdx: [i] })) };
   const label = (n, top) => ({ text: String(n), x0: 2, x1: 12, y: top - 15 });
   const at = (list) => list.map((measureIndex, i) => ({ measureIndex, page: 1, system: i, box: { x0: 0 } }));
-  const gaps = (numbers, first) => countGaps([{ analysis, texts: numbers.map((n, i) => label(n, staves[i].top)) }], at(first)).map((g) => [g.printed, g.off]);
+  const gaps = (numbers, first, rhythm) => countGaps([{ analysis, texts: numbers.map((n, i) => label(n, staves[i].top)) }], at(first), rhythm).map((g) => [g.printed, g.off]);
   assert.deepEqual(gaps([1, 5, 9], [0, 4, 8]), []);
   assert.deepEqual(gaps([4, 8, 12], [4, 8, 12]), [], 'Auftakt');
   assert.deepEqual(gaps([1, 5, 9], [0, 3, 7]), [[5, -1]]);
+  // Takt 3 ist am Wiederholungszeichen geteilt (2 + 1 Viertel): im Druck ein Takt, in der Partitur zwei
+  const three = (repeat) => { const xml = score(Array.from({ length: 12 }, (_, i) => ['C', 'D', 'E'].slice(0, { 2: 2, 3: 1 }[i] ?? 3).map((x) => note(x, 5, 2, 'quarter')).join('') + (repeat && i === 2 ? '<barline location="right"><repeat direction="backward"/></barline>' : '')), 3); return checkRhythm(xml); };
+  assert.deepEqual(gaps([1, 5, 9], [0, 5, 9], three(true)), []);
+  assert.deepEqual(gaps([1, 5, 9], [0, 5, 9], three(false)), [[5, 1]], 'ohne Strich ist es ein Lesefehler');
 });
 
 test('Zwei Stimmen im Einklang: Halbe und Viertel nebeneinander teilen sich einen Punkt', () => {

@@ -91,11 +91,19 @@ export function uncovered(extracted, pages, placed, glyphs, reads) {
 /**
  * Stimmt die Taktzählung? An jedem Zeilenanfang steht die Nummer des Takts im Druck, ganz unabhängig von allem, was gelesen wurde.
  * Ein Auftakt zählt nicht mit: Gemeldet wird nur, wo sich der Abstand zwischen Druck und Partitur ändert.
+ * Auch ein Takt, den ein Wiederholungszeichen oder Doppelstrich teilt (2 + 1 Viertel), zählt im Druck nur einmal.
  * @param {Array<{analysis:object, texts:Array}>} pages
+ * @param {{measures:Array}|null} [rhythm]  checkRhythm(xml), für geteilte Takte
  * @returns {Array<{measureIndex:number, printed:number, off:number}>} off = so viele Takte hat die Partitur seit der letzten stimmigen Zeile zu viel
  */
-export function countGaps(pages, placed) {
-  const found = [];
+export function countGaps(pages, placed, rhythm = null) {
+  const found = [], bars = rhythm?.measures || [], part = (m) => m?.capacity > 0 && m.filled > 1e-6 && m.filled < m.capacity - 1e-6;
+  const split = [];
+  bars.forEach((b, i) => {
+    const a = bars[i - 1], line = a && (a.boundary.rightRepeat || a.boundary.rightDouble || b.boundary.leftRepeat || b.boundary.leftDouble);
+    if (line && !split.includes(i - 1) && part(a) && part(b) && a.capacity === b.capacity && Math.abs(a.filled + b.filled - a.capacity) < 1e-6) split.push(i);
+  });
+  const count = (mi) => mi + 1 - split.filter((i) => i <= mi).length;
   pages.forEach(({ analysis, texts = [] }, pi) => analysis.systems.forEach((sys, si) => {
     const s = sys.spacing, st = analysis.staves[sys.staffIdx[0]];
     const first = placed.filter((p) => p.box && p.page === pi + 1 && p.system === si).sort((a, b) => a.box.x0 - b.box.x0)[0];
@@ -104,9 +112,10 @@ export function countGaps(pages, placed) {
   }));
   const rising = found.every((f, i) => !i || f.printed > found[i - 1].printed);
   if (found.length < 2 || !rising) return []; // keine Taktzahlen, etwa Übungsnummern
-  let shift = [0, 1].includes(found[0].measureIndex + 1 - found[0].printed) ? found[0].measureIndex + 1 - found[0].printed : 0;
+  const lead = count(found[0].measureIndex) - found[0].printed;
+  let shift = [0, 1].includes(lead) ? lead : 0;
   return found.flatMap((f) => {
-    const now = f.measureIndex + 1 - f.printed, off = now - shift;
+    const now = count(f.measureIndex) - f.printed, off = now - shift;
     shift = now;
     return off ? [{ ...f, off }] : [];
   });
