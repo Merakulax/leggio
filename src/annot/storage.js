@@ -2,6 +2,7 @@
 
 import { sha256Hex } from '../core/sha256.js';
 import { normalizeSwing } from '../score/swing.js';
+import { normalizeVoices } from '../score/voices.js';
 
 const SETTINGS_KEY = 'leggio.settings.v1';
 const ANNOT_PREFIX = 'leggio.annot.v1.';
@@ -28,6 +29,7 @@ function writeMigrating(key, legacyKey, value) {
 
 export const DEFAULT_SETTINGS = Object.freeze({
   theme: 'light',          // 'light' | 'dark' | 'sepia'
+  paper: false,            // Papierkorn auf dem Blatt, Holz darunter
   fit: 'height',           // 'height' | 'width' | 'rows' (Takte in Zeilen neu umbrochen)
   spread: 'auto',          // 'auto' | 'single' | 'double' | 'triple'
   leadBeats: 2,
@@ -176,8 +178,12 @@ export function normalizeDoc(doc, file) {
     const bars = Object.fromEntries(Object.entries(doc.practice.bars).filter(([m, v]) => +m >= 0 && +m < doc.practice.n && typeof v === 'string' && /^[0-7]{1,12}$/.test(v)));
     if (Object.keys(bars).length) out.practice = { n: doc.practice.n, bars };
   }
+  // Aus einem Scan gelesene Wörter (src/ui/terms.js), je Seite; eine neue Fassung der Suche liest neu
+  if (doc.words?.pages && typeof doc.words.pages === 'object') out.words = doc.words;
   const swing = normalizeSwing(doc.swing);
   if (swing) out.swing = swing;
+  const voices = normalizeVoices(doc.voices);
+  if (voices) out.voices = voices;
   // Takt-Layout (wo die Takte auf den Seiten stehen) – Inhalt prüft src/score/layout.js beim Benutzen
   if (doc.layout && typeof doc.layout === 'object' && Array.isArray(doc.layout.measures)) out.layout = doc.layout;
   return out;

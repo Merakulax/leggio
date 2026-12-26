@@ -26,8 +26,10 @@ for (const [locale, button] of [['de-DE', 'Öffnen'], ['en-US', 'Open']]) {
       const click = (id) => page.locator(id).click();
       for (const activity of ['play', 'practice']) { await click(`.act[data-activity="${activity}"]`); await fits(activity); }
       for (const id of ['#btnView', '#btnTempo', '#btnTurning', '#btnRange', '#btnHard', '#btnHere']) { await click(id); await fits(id); await page.keyboard.press('Escape'); }
+      await click('#btnView'); await click('#btnTerms'); await fits('terms'); await page.keyboard.press('Escape'); await page.keyboard.press('Escape');
       await click('#btnMic');
-      for (const tab of ['mic', 'sound', 'trial']) { await click(`#listenPanel .tabs [data-tab="${tab}"]`); await fits(tab); }
+      for (const tab of ['mic', 'sound', 'voices', 'trial']) { await click(`#listenPanel .tabs [data-tab="${tab}"]`); await fits(tab); }
+      expect.soft(await page.locator('#listenPanel .tabs').evaluate((e) => new Set([...e.children].filter((b) => b.offsetWidth).map((b) => b.offsetTop)).size), 'Reiter in einer Reihe').toBe(1);
       await click('#btnTurning'); await click('#btnCamera'); await fits('camera');
       await page.keyboard.press('Escape');
       await click('.act[data-activity="write"]');

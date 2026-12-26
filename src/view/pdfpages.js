@@ -1,7 +1,9 @@
 // Seiten einer PDF mit pdf.js zeichnen. Läuft im Worker (OffscreenCanvas) oder im Hauptthread.
 
-import { readPageGlyphs } from '../omr/pdfglyphs.js';
+import { pageTexts, readPageGlyphs } from '../omr/pdfglyphs.js';
+import { termsOnPage } from '../score/terms.js';
 import { loadPdfjs, openPdfDocument } from './pdfjs.js';
+import { whiten } from './whiten.js';
 
 const KEEP_PAGES = 4; // so viele Seiten behalten ihre dekodierten Bilder (ein Scan braucht leicht 30 MB)
 
@@ -38,6 +40,17 @@ export class PdfPages {
     return [...glyphs, ...numbers];
   }
 
+  /**
+   * Gedruckte Spielanweisungen einer Seite (score/terms.js), Lage als Anteil der Seite.
+   * @returns {Promise<{terms:Array, scan:boolean}>}  scan: keine Notenköpfe als Schrift, also ist die Seite ein Bild
+   */
+  async terms(num) {
+    const page = await this.doc.getPage(num), view = page.getViewport({ scale: 1 });
+    const marks = await readPageGlyphs(page, view, (await loadPdfjs()).OPS), texts = (await pageTexts(page, view)).filter((t) => !t.music);
+    const terms = termsOnPage({ texts, marks }).map(({ ids, text, whole, x0, x1, y0, y1 }) => ({ ids, text, whole, box: [x0 / view.width, y0 / view.height, x1 / view.width, y1 / view.height] }));
+    return { terms, scan: !marks.some((m) => m.type === 'head') };
+  }
+
   async _render(num, scale, hide) {
     const page = await this.doc.getPage(num);
     const viewport = page.getViewport({ scale });
@@ -48,7 +61,7 @@ export class PdfPages {
     await page.render({ canvas, viewport, background: 'rgb(255,255,255)', operationsFilter: skip && ((i) => !skip.has(i)) }).promise;
     this.recent = [num, ...this.recent.filter((n) => n !== num)];
     for (const old of this.recent.splice(KEEP_PAGES)) (await this.doc.getPage(old)).cleanup();
-    if (offscreen) return canvas.transferToImageBitmap();
+    if (offscreen) { whiten(canvas); return canvas.transferToImageBitmap(); }
     const bmp = await createImageBitmap(canvas);
     canvas.width = canvas.height = 0;
     return bmp;

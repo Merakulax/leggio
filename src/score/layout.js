@@ -228,6 +228,55 @@ export function pageMapFromLayout(layout, pageCount) {
   return out;
 }
 
+const WIDEN = 1.08;    // so viel breiter als hoch darf eine Zeile höchstens gezogen werden, das fällt an den Köpfen nicht auf
+const FILL = 1.3;      // bis hierhin wird eine zu kurze Zeile auf volle Breite gebracht, sonst bleibt sie kurz
+const MAX_BARS = 24;   // Takte je Zeile
+
+/**
+ * Zeilenumbruch wie im Notensatz: Statt jede Zeile vollzustopfen, wird das ganze Stück betrachtet. Gesucht ist die
+ * Aufteilung, bei der die Zeilen möglichst gleich viele Takte haben und fast von selbst die volle Breite füllen.
+ * Dafür darf die Notengröße insgesamt um höchstens 15 % vom gewählten Zoom abweichen, den Rest gleicht jede Zeile für sich aus.
+ * @param {number} n  Zahl der Takte
+ * @param {(from:number, to:number)=>number} widthOf  Breite der Zeile im gewählten Maßstab
+ * @param {number} full  verfügbare Breite
+ * @returns {Array<{from:number, to:number, scale:number, stretch:number|null}>}  stretch null: kurze letzte Zeile, bleibt links stehen
+ */
+export function breakRows(n, widthOf, full) {
+  // Breiten nur so weit, wie sie bei der kleinsten Notengröße noch in Frage kommen
+  const widths = Array.from({ length: n }, (_, i) => {
+    const list = [];
+    for (let j = i + 1; j <= n && j - i <= MAX_BARS; j++) { const w = widthOf(i, j); if (list.length && w > full * 1.4) break; list.push(w); }
+    return list;
+  });
+  const most = Math.max(...widths.map((l) => l.length));
+  let best = null;
+  for (let g = 0.85; g < 1.16; g += 0.05) for (let want = 1; want <= most; want++) {
+    const cost = new Float64Array(n + 1).fill(Infinity), prev = new Int32Array(n + 1);
+    cost[0] = 0;
+    for (let i = 0; i < n; i++) {
+      if (cost[i] === Infinity) continue;
+      for (let c = 1; c <= widths[i].length; c++) {
+        const t = Math.log(full / (widths[i][c - 1] * g)), last = i + c === n;
+        if (c > 1 && t < -0.2) break;
+        const fit = last && t > 0 ? (c === 1 && n > 1 ? 1 : 0) : (t / 0.1) ** 2 + (t > Math.log(FILL) ? 20 : 0);
+        const uneven = last && c < want ? 0 : 0.8 * Math.abs(c - want);
+        const all = cost[i] + fit + uneven;
+        if (all < cost[i + c]) { cost[i + c] = all; prev[i + c] = i; }
+      }
+    }
+    const total = cost[n] + (Math.log(g) / 0.12) ** 2 * (n / want) * 0.3;
+    if (!best || total < best.total) best = { total, g, prev };
+  }
+  const rows = [];
+  for (let to = n; to > 0; to = best.prev[to]) rows.unshift({ from: best.prev[to], to });
+  return rows.map(({ from, to }) => {
+    const t = full / (widths[from][to - from - 1] * best.g);
+    if (t > (to === n ? 1.15 : FILL)) return { from, to, scale: best.g, stretch: null };
+    const stretch = Math.max(1 / WIDEN, Math.min(WIDEN, Math.sqrt(t)));
+    return { from, to, scale: (best.g * t) / stretch, stretch };
+  });
+}
+
 /**
  * Takte zu Zeilen umbrechen (Ansicht „Zeilen“): so viele Takte, wie in `rowWidth` passen.
  * Eine Zeile, die mitten in einem System beginnt, bekommt dessen Kopf (Schlüssel + Tonart) vorangestellt; galt
@@ -240,17 +289,16 @@ export function pageMapFromLayout(layout, pageCount) {
  * @param {import('./rowcut.js').RowCut|null} [cut]
  * @returns {Array<{cells:Array<{kind:'header'|'pad'|'measure', mi?:number, system:number, page:number,
  *   sx0:number, sx1:number, sy0:number, sy1:number, w:number, h:number, x:number, y:number, swap?:Array<[number,number]>, move?:Array, gaps?:Array<{at:number,add:number}>}>,
- *   width:number, height:number, ascent:number, firstMeasureIndex:number, pad:number}>}
+ *   width:number, height:number, ascent:number, firstMeasureIndex:number, pad:number, scale:number, stretch:number}>}
+ *   scale = Notengröße gegenüber pageSize, stretch = zusätzlich in der Breite;
  *   pad = leere Notenlinien vor dem ersten Takt, damit ein hereinkommender Bogen Platz hat
  */
 export function flowRows(layout, pageSize, rowWidth, cut = null) {
-  const rows = [];
-  let row = null;
   const order = [];
   layout.measures.forEach((m, mi) => { if (m) order.push(mi); });
+  if (!order.length) return [];
   const bySys = measuresBySystem(layout);
-  const startRow = () => { row = { cells: [], width: 0, height: 0, ascent: 0, firstMeasureIndex: -1, pad: 0 }; rows.push(row); };
-  const cellFor = (kind, sysIdx, sx0, sx1, mi) => {
+  const cellFor = (k, kind, sysIdx, sx0, sx1, mi) => {
     const s = layout.systems[sysIdx];
     const { w: pw, h: ph } = pageSize(s.page);
     // Kopf nur knapp um die Notenlinien ausschneiden: darüber stünde die Taktnummer des Systemanfangs
@@ -259,62 +307,60 @@ export function flowRows(layout, pageSize, rowWidth, cut = null) {
     const sy0 = kind === 'measure' ? band.top : Math.max(band.top, s.top - over);
     const sy1 = kind === 'measure' ? band.bottom : Math.min(band.bottom, s.bottom + over);
     return { kind, mi, system: sysIdx, page: s.page, sx0, sx1, sy0, sy1,
-      w: Math.max(1, Math.round((sx1 - sx0) * pw)), h: Math.max(1, Math.round((sy1 - sy0) * ph)),
-      asc: (s.top - sy0) * ph, x: 0, y: 0 };
+      w: Math.max(1, (sx1 - sx0) * pw * k), h: Math.max(1, Math.round((sy1 - sy0) * ph * k)),
+      asc: (s.top - sy0) * ph * k, x: 0, y: 0 };
   };
-  const push = (cell) => { cell.x = row.width; row.cells.push(cell); row.width += cell.w; };
-  for (const mi of order) {
-    const m = layout.measures[mi];
-    const s = layout.systems[m.system];
-    const head = cut?.heads[m.system];
-    const firstInSystem = head ? bySys[m.system][0] === mi : Math.abs(m.x0 - s.x0) < 2 * s.spacingX;
-    // Taktkästen können vor oder hinter dem Kopf der Zeile beginnen
-    let cell = cellFor('measure', m.system, head && firstInSystem ? Math.min(m.x0, head.keep ? s.x0 : head.x1) : m.x0, m.x1, mi);
-    if (head && firstInSystem && !head.keep && head.x1 < m.x1) {
-      cell = cellFor('measure', m.system, head.x1, m.x1, mi);
-      if (head.move) cell.move = head.move;
-    }
-    if (!row || (row.cells.length && row.width + cell.w > rowWidth)) {
-      startRow();
-      if (firstInSystem) cell = cellFor('measure', m.system, head ? Math.min(m.x0, s.x0) : m.x0, m.x1, mi);
+  /** Eine Zeile aus den Takten order[from..to-1] im Maßstab k */
+  const build = (from, to, k) => {
+    const row = { cells: [], width: 0, height: 0, ascent: 0, firstMeasureIndex: order[from], pad: 0, scale: k, stretch: 1 };
+    for (let i = from; i < to; i++) {
+      const mi = order[i], m = layout.measures[mi], s = layout.systems[m.system], head = cut?.heads[m.system];
+      const cellOf = (kind, x0, x1, n) => cellFor(k, kind, m.system, x0, x1, n);
+      const firstInSystem = head ? bySys[m.system][0] === mi : Math.abs(m.x0 - s.x0) < 2 * s.spacingX;
+      if (i > from) {
+        // Taktkästen können vor oder hinter dem Kopf der Zeile beginnen
+        const drop = head && firstInSystem && !head.keep && head.x1 < m.x1;
+        const cell = cellOf('measure', drop ? head.x1 : head && firstInSystem ? Math.min(m.x0, head.keep ? s.x0 : head.x1) : m.x0, m.x1, mi);
+        if (drop && head.move) cell.move = head.move;
+        row.cells.push(cell);
+      } else if (firstInSystem) row.cells.push(cellOf('measure', head ? Math.min(m.x0, s.x0) : m.x0, m.x1, mi));
       else {
-        const h = cellFor('header', m.system, s.x0, head ? head.x1 : s.headerX1);
+        const h = cellOf('header', s.x0, head ? head.x1 : s.headerX1), x0 = cut?.starts[mi] ?? m.x0;
         if (cut?.from[mi]) h.swap = cut.from[mi];
-        push(h);
-        const x0 = cut?.starts[mi] ?? m.x0;
-        cell = cellFor('measure', m.system, x0, m.x1, mi);
+        row.cells.push(h);
         const lack = cut && cut.lead[mi] != null ? 2.2 * s.spacingX - cut.lead[mi] : 0;
         if (lack > 0) {
-          const pad = cellFor('pad', m.system, x0, x0 + 0.06 * s.spacingX);
-          row.pad = pad.w = Math.round(lack * pageSize(s.page).w);
-          push(pad);
+          const pad = cellOf('pad', x0, x0 + 0.06 * s.spacingX);
+          row.pad = pad.w = lack * pageSize(s.page).w * k;
+          row.cells.push(pad);
         }
+        const cell = cellOf('measure', x0, m.x1, mi), whole = (cut?.words[mi] || []).filter((w) => w[0] < x0 && w[0] + w[2] >= 2 * m.x0);
+        if (whole.length) cell.move = whole.map(([a, top, b, bottom]) => ({ x0: a, x1: b, y0: top, y1: bottom }));
+        row.cells.push(cell);
       }
     }
-    push(cell);
-    if (row.firstMeasureIndex < 0) row.firstMeasureIndex = mi;
-  }
-  // Letzter Takt einer Zeile: rechten Taktstrich mitnehmen (der Kasten endet genau auf ihm)
-  for (const r of rows) {
-    const c = r.cells[r.cells.length - 1];
-    if (!c || c.kind !== 'measure') continue;
-    const s = layout.systems[c.system];
-    const extra = Math.min(s.x1 + 0.5 * s.spacingX, c.sx1 + 0.4 * s.spacingX) - c.sx1;
-    if (extra > 0) {
-      const add = Math.round(extra * pageSize(c.page).w);
-      c.sx1 += extra; c.w += add; r.width += add;
-    }
-  }
-  // Stoßen zwei alte Systeme aneinander, fehlt dem Taktstrich dazwischen sonst die rechte Hälfte
-  if (cut) for (const r of rows) {
-    r.cells.forEach((c, i) => {
-      const next = r.cells[i + 1], extra = 0.1 * layout.systems[c.system].spacingX;
-      if (c.kind !== 'measure' || !next || next.system === c.system || cut.heads[next.system]?.keep) return;
-      const add = Math.max(1, Math.round(extra * pageSize(c.page).w));
-      c.sx1 += add / pageSize(c.page).w; c.w += add; r.width += add;
-      for (const o of r.cells.slice(i + 1)) o.x += add;
+    row.cells.forEach((c, i) => {
+      if (c.kind !== 'measure') return;
+      const next = row.cells[i + 1], s = layout.systems[c.system], w = pageSize(c.page).w * k;
+      let extra = 0;
+      // Letzter Takt einer Zeile: rechten Taktstrich mitnehmen (der Kasten endet genau auf ihm)
+      if (!next) extra = Math.min(s.x1 + 0.5 * s.spacingX, c.sx1 + 0.4 * s.spacingX) - c.sx1;
+      // Stoßen zwei alte Systeme aneinander, fehlt dem Taktstrich dazwischen sonst die rechte Hälfte
+      else if (cut && next.system !== c.system && !cut.heads[next.system]?.keep) extra = Math.max(1 / w, 0.1 * s.spacingX);
+      if (extra > 0) { c.sx1 += extra; c.w += extra * w; }
     });
-  }
+    row.width = row.cells.reduce((a, c) => a + c.w, 0);
+    return row;
+  };
+  const rows = breakRows(order.length, (i, j) => build(i, j, 1).width, rowWidth).map(({ from, to, scale, stretch }) => {
+    const r = build(from, to, scale);
+    // Ganze Pixel, und volle Zeilen enden alle an derselben Stelle
+    const f = stretch === null ? 1 : rowWidth / r.width;
+    let x = 0;
+    for (const c of r.cells) { c.x = Math.round(x); x += c.w * f; c.w = Math.max(1, Math.round(x) - c.x); }
+    r.stretch = f; r.pad = Math.round(r.pad * f); r.width = Math.round(x);
+    return r;
+  });
   // Vertikal: alle Zellen einer Zeile an der obersten Notenlinie ausrichten. Stehen die Notenzeilen der alten
   // Systeme verschieden weit auseinander, werden die engeren gestreckt, damit die Linien durchlaufen
   for (const r of rows) {
@@ -323,7 +369,7 @@ export function flowRows(layout, pageSize, rowWidth, cut = null) {
     // Der Kopf hat zwischen den Notenzeilen nichts, da passt immer die Mitte
     const splits = (c) => (c.kind === 'measure' ? cut.splits[c.mi] : layout.systems[c.system].staves.slice(1).map((st, i) => (layout.systems[c.system].staves[i].bottom + st.top) / 2));
     if (cut && systems.length > 1 && systems.every((k) => layout.systems[k].staves.length === staves)) {
-      const gap = (k, i) => (layout.systems[k].staves[i + 1].top - layout.systems[k].staves[i].top) * pageSize(layout.systems[k].page).h;
+      const gap = (k, i) => (layout.systems[k].staves[i + 1].top - layout.systems[k].staves[i].top) * pageSize(layout.systems[k].page).h * r.scale;
       const plan = r.cells.map((c) => {
         const more = layout.systems[c.system].staves.slice(1).map((_, i) => Math.max(...systems.map((k) => gap(k, i))) - gap(c.system, i)), at = splits(c);
         return more.every((v) => v <= 0.3) ? [] : at.length === more.length ? more.map((add, i) => ({ at: at[i], add })).filter((v) => v.add > 0.3) : null;

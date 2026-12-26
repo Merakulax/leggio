@@ -1,0 +1,40 @@
+/* Leggio – Seite „Noten bearbeiten“ für importierte MusicXML. Grundlage (Farben, Tasten, Leiste links, Takt-Editor) ist werkstatt.css. */
+
+.ws-pult { grid-area: 1 / 1; }
+.ws-pult > .say { padding: 0 10px; font-size: 13.5px; }
+.p-body .say { padding: 0 10px; }
+.p-body section { margin-top: 18px; }
+.p-body h2 { padding: 0 10px 4px; font-size: 16px; font-weight: 600; }
+.off-list { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
+.off-list .key { width: auto; min-height: 34px; padding: 4px 10px; font-size: 14px; }
+#btnDone { justify-content: center; }
+
+/* Blatt: dieselbe Ansicht wie im Notenpult (src/view/xmlview.js), hier immer hell */
+.notes { grid-area: 1 / 2; position: relative; min-width: 0; margin: 8px 8px 8px 0; background: #fff; cursor: pointer; color-scheme: light; }
+.xml-viewport { position: absolute; inset: 8px; overflow: hidden; background: #fff; }
+.pager { position: absolute; inset: 0; overflow: auto hidden; scroll-snap-type: x mandatory; scrollbar-width: none; }
+.pager::-webkit-scrollbar { display: none; }
+.pager-track { display: flex; height: 100%; }
+.pane { flex: none; width: 100%; height: 100%; display: flex; justify-content: center; overflow: hidden; scroll-snap-align: start; scroll-snap-stop: always; }
+.xml-content { position: relative; flex: none; align-self: flex-start; transform-origin: 0 0; }
+.xml-osmd { position: absolute; left: 0; top: 0; visibility: hidden; pointer-events: none; }
+.xml-sheet { position: absolute; left: 0; display: block; overflow: visible; pointer-events: none; }
+.hl-layer, .annot-layer, .off-layer { position: absolute; inset: 0; pointer-events: none; }
+.hl-layer { opacity: 0; }
+.hl-layer.on { opacity: 1; }
+.hl-measure { position: absolute; left: 0; top: 0; background: rgb(242 181 75 / 0.22); box-shadow: inset 0 -2px 0 #c9851c; }
+.hl-beat { display: none; }
+.off-bar { position: absolute; background: rgb(179 38 30 / 0.1); box-shadow: inset 0 -2px 0 #b3261e; }
+.off-bar span { position: absolute; right: 2px; top: calc(100% + 3px); padding: 0 5px; border-radius: 3px; background: #fff; color: #b3261e; font: 600 13px/1.4 var(--font); white-space: nowrap; }
+.one-bar { position: fixed; left: 0; top: 0; width: 4000px; visibility: hidden; pointer-events: none; }
+
+/* Takt-Editor ohne Druck: Die Noten stehen schon schwarz da, farbig ist nur, was neu oder ausgewählt ist */
+#dlgEdit.engraved .ed-card { grid-template-columns: minmax(0, 1fr); }
+#dlgEdit.engraved .ed-side { display: none; }
+.engraved .ed-page :is(.edge, .beyond, .halo) { display: none; }
+.engraved .ed-page .hd:not(.new, .sounding, .gone) { fill-opacity: 0; }
+.engraved .ed-page .rest:not(.new, .sounding) { fill-opacity: 0; stroke-opacity: 0; }
+.engraved .ed-page .rest.unseen { stroke-opacity: 0.45; }
+.engraved .ed-page :is(.tie, .slur):not(.new) { stroke: #000; }
+.engraved .ed-page :is(.tie, .slur) { stroke-width: 1.4; }
+.engraved .ed-page .sel { stroke-width: 1.4; }

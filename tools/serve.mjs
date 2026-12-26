@@ -11,7 +11,7 @@ const types = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript',
   '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png',
   '.xml': 'application/xml', '.musicxml': 'application/xml', '.mxl': 'application/octet-stream',
-  '.pdf': 'application/pdf', '.mid': 'audio/midi', '.midi': 'audio/midi', '.pfb': 'application/octet-stream', '.ttf': 'font/ttf', '.woff2': 'font/woff2', '.wasm': 'application/wasm', '.ogg': 'audio/ogg',
+  '.pdf': 'application/pdf', '.mid': 'audio/midi', '.midi': 'audio/midi', '.pfb': 'application/octet-stream', '.ttf': 'font/ttf', '.woff2': 'font/woff2', '.wasm': 'application/wasm', '.gz': 'application/gzip', '.ogg': 'audio/ogg',
 };
 
 /** Nur Anfragen an localhost zulassen (Schutz gegen DNS-Rebinding). */

@@ -11,18 +11,20 @@
  *
  * @typedef {{x1:number, keep?:true, move?:Array<{x0:number,x1:number,y0:number,y1:number}>}} HeadCut
  *   x1 = Ende von Schlüssel und Vorzeichen; keep = Kopf muss stehen bleiben; move = Text, der mit an den Taktanfang rückt
- * @typedef {{version:number, heads:Array<HeadCut|null>, bands:Array<{top:number, bottom:number}|null>, splits:Array<number[]>, starts:Array<number|null>, lead:Array<number|null>, nums:Array<number[]|null>,
+ * @typedef {{version:number, heads:Array<HeadCut|null>, bands:Array<{top:number, bottom:number, wipe:Array<number[]>}|null>, splits:Array<number[]>, starts:Array<number|null>, lead:Array<number|null>, nums:Array<number[]|null>, words:Array<Array<number[]>|null>,
  *   from:Object<string, Array<[number, number]>>}} RowCut
- *   bands = Höhe des Ausschnitts, splits = wo sich die Notenzeilen eines Takts auseinanderziehen lassen;
+ *   bands = Höhe des Ausschnitts und was darin zu anderen Zeilen gehört (rowink.js), splits = wo sich die Notenzeilen eines Takts auseinanderziehen lassen;
  *   starts = Taktanfang hinter dem Taktstrich; lead = Platz bis zum Ende eines Bogens aus dem Takt davor;
  *   nums = gedruckte Taktnummer [x0, y0, x1, y1], die beim Schneiden sonst zur Hälfte stehen bliebe;
+ *   words = Schrift [x0, y0, x1, y1], die über den Taktstrich vor dem Takt hinausreicht; beim Umbruch bleibt sie ganz
  *   from = Takt → je Zeile [System, Zeile], deren Kopf statt des eigenen davor gehört
  */
 
 import { headerSpaces, measuresBySystem } from './layout.js';
 import { pageBows, sheetOf } from './rowbows.js';
+import { ownInk } from './rowink.js';
 
-export const CUT_VERSION = 1;
+export const CUT_VERSION = 2;
 const DARK = 150;
 const r5 = (v) => Math.round(v * 1e5) / 1e5;
 const clefName = (c) => `${c.sign}${c.line}${c.octaveChange || ''}`;
@@ -138,6 +140,16 @@ function texts(sheet, x0, x1, y0, y1, touchLow) {
   return out;
 }
 
+/** Ein Wort mit denen, die es beim Rücken um `shift` nach rechts sonst überdecken würde („et animé“). */
+export function withNext(word, words, shift) {
+  let [x0, y0, x1, y1] = word;
+  for (const w of [...words].sort((a, b) => a[0] - b[0])) {
+    if (w[0] < x1 || w[0] > x1 + shift || w[1] >= y1 || w[3] <= y0) continue;
+    y0 = Math.min(y0, w[1]); x1 = w[2]; y1 = Math.max(y1, w[3]);
+  }
+  return [x0, y0, x1, y1];
+}
+
 /** Text über und unter dem wegfallenden Kopf: null, wenn er sich nicht verschieben lässt. */
 function movedTexts(sheet, s, box, hx) {
   const { sp } = sheet, move = [];
@@ -199,21 +211,10 @@ function splitsOf(sheet, x0, x1) {
   return out;
 }
 
-/** Oberer oder unterer Rand des Ausschnitts: nächste leere Bildzeile, damit kein Text zerschnitten wird. */
-function edge(sheet, box, y, dir, stop) {
-  const empty = (v) => { for (let x = Math.round(box.x0 - sheet.sp); x <= box.x1 + sheet.sp; x++) if (sheet.dark(x, v)) return false; return true; };
-  for (const [d, far] of [[dir, 3.5], [-dir, 2.5]]) for (let i = 0; i <= far * sheet.sp; i++) {
-    const v = Math.round(y + d * i);
-    if (d === dir && (dir < 0 ? v <= stop : v >= stop)) break;
-    if (empty(v)) return v;
-  }
-  return y;
-}
-
 /** Schneidet Seite für Seite; `finish` setzt zusammen, was nur über Zeilen hinweg zu entscheiden ist. */
 export function createCutter(layout, extracted) {
   const S = layout.systems, M = layout.measures, bySys = measuresBySystem(layout);
-  const cut = { version: CUT_VERSION, heads: S.map(() => null), bands: S.map(() => null), splits: M.map(() => []), starts: M.map(() => null), lead: M.map(() => null), nums: M.map(() => null), from: {} };
+  const cut = { version: CUT_VERSION, heads: S.map(() => null), bands: S.map(() => null), splits: M.map(() => []), starts: M.map(() => null), lead: M.map(() => null), nums: M.map(() => null), words: M.map(() => null), from: {} };
   const printed = S.map(() => null); // je Zeile die gedruckten Schlüssel [{x, name}]
   const keys = S.map(() => null);    // gedruckte Tonart am Anfang des Systems
   const inScore = (mi) => extracted?.measures?.[mi]?.keyFifths || 0;
@@ -227,15 +228,23 @@ export function createCutter(layout, extracted) {
   return {
     /** @param {{data:Uint8Array,width:number,height:number}} gray  Seite ohne Bögen  @param {Array} marks  Zeichen in denselben Pixeln */
     page(num, gray, marks) {
-      const at = sheetOf(layout, num, gray.width, gray.height);
+      const at = sheetOf(layout, num, gray.width, gray.height), list = [...at].sort((a, b) => a[1].top - b[1].top);
+      const bows = pageBows(layout, num, marks, gray.width, gray.height);
+      // Bögen fehlen im Bild und werden später gezogen: Platz bis zum Scheitel
+      for (const b of bows) {
+        const box = at.get(b.sys), ys = b.paths.flatMap(({ path }) => path.flatMap((p) => p.slice(1).filter((_, i) => i % 2))), pad = 0.4 * box.sp;
+        if (b.up) box.high = Math.min(box.high ?? Infinity, Math.min(...ys) - pad); else box.deep = Math.max(box.deep ?? 0, Math.max(...ys) + pad);
+      }
+      const owned = new Map(ownInk((x, y) => gray.data[y * gray.width + x] < DARK, gray.width, gray.height, list.map((e) => e[1])).map((o, i) => [list[i][0], o]));
       for (const [k, box] of at) {
         const mis = bySys[k], sp = box.sp;
         if (!mis.length) continue;
-        const sheet = new Sheet(gray, box.staves, sp), mine = marks.filter((g) => g.y > box.top - 8 * sp && g.y < box.bottom + 8 * sp);
-        const prev = at.get(k - 1), next1 = at.get(k + 1);
+        const o = owned.get(k), data = gray.data.slice();
+        for (const [x0, y0, x1, y1] of o.wipe) for (let y = Math.floor(y0); y < Math.min(gray.height, y1); y++) data.fill(255, y * gray.width + Math.floor(x0), y * gray.width + Math.min(gray.width, Math.ceil(x1)));
+        const sheet = new Sheet({ ...gray, data }, box.staves, sp), mine = marks.filter((g) => g.y > box.top - 8 * sp && g.y < box.bottom + 8 * sp);
         cut.bands[k] = {
-          top: r5(edge(sheet, box, box.bandTop, -1, prev ? prev.bottom + 2 * sp : 0) / gray.height),
-          bottom: r5(edge(sheet, box, box.bandBottom, 1, next1 ? next1.top - 2 * sp : gray.height) / gray.height),
+          top: r5(Math.max(0, o.top) / gray.height), bottom: r5(Math.min(gray.height, o.bottom) / gray.height),
+          wipe: o.wipe.map(([x0, y0, x1, y1]) => [x0 / gray.width, y0 / gray.height, x1 / gray.width, y1 / gray.height].map(r5)),
         };
         // möglichst im ganzen System dieselbe Stelle, sonst jeder Takt für sich
         const whole = splitsOf(sheet, box.x0, box.x1);
@@ -261,9 +270,13 @@ export function createCutter(layout, extracted) {
             && (first ? g.x > x - 2 * sp && g.x + g.w < x + 3 * sp : g.x < x + 0.8 * sp && g.x + g.w > x - 0.8 * sp));
           if (n) cut.nums[mi] = [(n.x - q) / gray.width, (n.y - q) / gray.height, (n.x + n.w + q) / gray.width, (n.y + n.h + q) / gray.height].map(r5);
         }
+        for (const mi of mis.slice(1)) {
+          const x = M[mi].x0 * gray.width, over = o.words.filter((w) => w[0] < x + 0.5 * sp && w[2] > x + 0.1 * sp).map((w) => withNext(w, o.words, x - w[0] + sp));
+          if (over.length) cut.words[mi] = over.map(([x0, y0, x1, y1]) => [(x0 - 0.1 * sp) / gray.width, (y0 - 0.15 * sp) / gray.height, (x1 + 0.1 * sp) / gray.width, (y1 + 0.25 * sp) / gray.height].map(r5));
+        }
         for (const mi of mis.slice(1)) cut.starts[mi] = r5(startOf(sheet, M[mi].x0 * gray.width) / gray.width);
       }
-      for (const b of pageBows(layout, num, marks, gray.width, gray.height)) {
+      for (const b of bows) {
         for (const mi of b.into) {
           const room = b.x1 / gray.width - (cut.starts[mi] ?? M[mi].x0);
           cut.lead[mi] = r5(Math.min(cut.lead[mi] ?? 1, Math.max(0, room)));
@@ -308,8 +321,9 @@ export function createCutter(layout, extracted) {
 export function validCut(layout) {
   const c = layout?.cut, num = (v) => v === null || Number.isFinite(v);
   return !!c && c.version === CUT_VERSION && Array.isArray(c.heads) && c.heads.length === layout.systems.length && c.heads.every((h) => h === null || Number.isFinite(h?.x1))
-    && Array.isArray(c.bands) && c.bands.length === c.heads.length && c.bands.every((b) => b === null || (Number.isFinite(b?.top) && Number.isFinite(b.bottom)))
+    && Array.isArray(c.bands) && c.bands.length === c.heads.length && c.bands.every((b) => b === null || (Number.isFinite(b?.top) && Number.isFinite(b.bottom) && Array.isArray(b.wipe) && b.wipe.every((r) => Array.isArray(r) && r.length === 4 && r.every(Number.isFinite))))
     && Array.isArray(c.splits) && c.splits.length === c.starts?.length && c.splits.every((a) => Array.isArray(a) && a.every(Number.isFinite))
     && Array.isArray(c.nums) && c.nums.length === c.starts.length && c.nums.every((n) => n === null || (Array.isArray(n) && n.length === 4 && n.every(Number.isFinite)))
+    && Array.isArray(c.words) && c.words.length === c.starts.length && c.words.every((l) => l === null || (Array.isArray(l) && l.every((n) => Array.isArray(n) && n.length === 4 && n.every(Number.isFinite))))
     && [c.starts, c.lead].every((l) => Array.isArray(l) && l.length === layout.measures.length && l.every(num)) && !!c.from && typeof c.from === 'object';
 }

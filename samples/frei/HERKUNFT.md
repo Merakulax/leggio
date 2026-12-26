@@ -8,7 +8,9 @@ Die Noten zum Mitlaufen (`.mxl`) hat Leggio selbst aus der PDF gelesen. Verglich
 Ausgabe: mindestens 97 % der Töne stimmen, bei den meisten alle. Was fehlt, sind vor allem Verzierungen, die nur die MIDI-Datei als Töne
 zählt; beim Rondo alla turca sind es 12 %, dort alles Vorschläge. Wo kein Tempo gedruckt ist, steht ein geschätztes darin.
 Von Hand am Druck berichtigt sind beim Menuett G-Dur der erste Takt, beim Entertainer das Ende einer Klammer und in der Arabesque
-eine Triole. Beim Rondo alla turca stehen die Wiederholungen seit dem 26.12.2026 richtig: Jeder Abschnitt wird für sich wiederholt.
+eine Triole. Beim Rondo alla turca,
+bei drei Stücken von Burgmüller (Aufrichtigkeit, Rieselnder Bach, Fortschritt), beiden Menuetten BWV Anh. 113 und 116 und der Musette
+stehen Wiederholungen und Fine seit dem 26.12.2026 wie im Druck.
 
 | Datei | Stück | Mutopia-Nummer | Vorlage des Drucks | Lizenz der Ausgabe |
 |---|---|---|---|---|

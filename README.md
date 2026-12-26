@@ -64,6 +64,7 @@ und Verfolgung bleiben am Laptop. Braucht Node.js und dasselbe WLAN. Details: [d
 | **Vorspielen, laut und leise**: p, f, Gabeln, cresc./dim., Akzente, Staccato und Pedal, wie sie in den Noten stehen; das Pult zeigt, welches Zeichen gerade gilt. Ohne Zeichen klingt alles gleich laut. Abschaltbar unter „Klang“ | ✅ |
 | **Lebendig spielen** (ab Werk aus): Oberstimme tritt etwas hervor, Anschläge nicht maschinengenau, auch wo keine Zeichen stehen | ✅ |
 | **Akkorde mitspielen**: Stehen über der Melodie nur Akkordnamen (Leadsheet), spielt Leggio Bass und Griff dazu, leiser und abschaltbar | ✅ |
+| **Einzelne Stimmen** (Klang → Stimmen): je Hand oder Instrument stumm beim Vorspielen oder hervorgehoben, dann lauter und im Blatt kräftig, während die anderen blasser werden; „Ich spiele selbst“ macht beides. Ohne PDF, im eigenen Notensatz, lassen sich Zeilen auch ausblenden. Für Klavier und bis zu sechs Stimmen, noch nicht für Orchester | ✅ |
 | **Gebrochene Akkorde** (Wellenlinie) beim Vorspielen von unten nach oben; fehlende Wellenlinien kommen aus der PDF | ✅ |
 | **Swing beim Vorspielen**: Achtel oder Sechzehntel, leicht, triolisch oder hart; aus den Noten oder je Stück gewählt (aufs Tempo tippen) | ✅ |
 | Blättern ~2 Schläge vor Seitenende (einstellbar), hält bei Unsicherheit, auch Rückwärts-Blättern bei Wiederholungen | ✅ |
@@ -72,9 +73,10 @@ und Verfolgung bleiben am Laptop. Braucht Node.js und dasselbe WLAN. Details: [d
 | Fingersätze 1–5 und Textnotizen setzen, ziehen, bearbeiten, löschen; Autosave + JSON-Export | ✅ |
 | **Fingersätze vorschlagen** (Eintragen → Fingersatz → Vorschlagen): blasse Ziffern, wo die Hand umgreift oder schon an den nächsten Griff denken muss, antippen übernimmt; Eigenes und Gedrucktes bleibt stehen, der Rest richtet sich danach; offline, mit eingelesenen Noten | ✅ gleicher Finger wie im Druck: 67 % an zurückgehaltenen Stücken, kräftige Ziffern 77 % |
 | PDF: Seite ↔ Takt-Zuordnung von Hand oder per **Lernmodus** (einmal spielen und selbst blättern) | ✅ |
-| Blatt hell / sepia / dunkel, das Pult tritt beim Spielen zurück | ✅ |
+| Blatt hell / sepia / dunkel, wahlweise mit Papierkorn; graue Scans werden aufgehellt, das Pult tritt beim Spielen zurück | ✅ |
 | **MIDI-Dateien** (.mid) laden: werden in MusicXML umgewandelt (Tonart geschätzt, 16tel-Raster) | ✅ |
 | **Noten einlesen** (`einlesen.html`, früher „Werkstatt“): PDF → MusicXML, bei sauberem Druck direkt aus der PDF in Sekunden, sonst per Audiveris, Scans per homr, durchsichtiges Overlay über der PDF-Seite, Pixel-Abgleich, optional Prüfung durch Claude (eigener API-Key), Korrektur per Tastatur | ✅ gebaut, Audiveris und Claude-API live ungetestet, siehe [docs/WERKSTATT.md](docs/WERKSTATT.md) |
+| **Importierte Noten bearbeiten** (Prüfen bei MusicXML ohne PDF): jeden Takt groß ansehen, anhören und ändern; die Datei bleibt unverändert, die geänderte Fassung lässt sich sichern | ✅ |
 | **Akkorde zu den Noten** (ab Werk aus, Taste C): Namen über, zwischen oder unter den Zeilen, antippen zeigt den Griff mit Umkehrungen; sofort gerechnet, auf Wunsch genauer per Claude mit Kosten vorab (eigener API-Key) | ✅ erste Fassung, Claude-Weg nur mit nachgestellter Antwort getestet |
 | **Liedtext mit Akkorden** (`akkorde.html`): kopierte Songseite einfügen, daraus Klaviernoten (Bass, Griff, Text) im Notenpult mit allem, was dort geht, oder ein schlichtes Liedblatt mit jedem Griff einmal; transponieren, mitlaufen; unklare Zeilen auf Wunsch per Claude (eigener API-Key) | ✅ erste Fassung, Claude-Weg nur mit nachgestellter Antwort getestet |
 | **Tablet im Heimnetz**: gleiche Noten, eigene Ansicht, Zuhören / „Hier bin ich“ / Annotationen / Tempo auch vom Tablet | ✅ gebaut, auf echtem Tablet ungetestet |
@@ -182,7 +184,7 @@ node tools/make-samples.mjs   # Demo-Stücke neu erzeugen
 node tools/texte.mjs          # Texte ohne englische Übersetzung finden
 ```
 
-Laufzeit-Abhängigkeiten: `vendor/` (pdf.js, Apache-2.0, mit Bilddecodern aus PDFium, OpenJPEG und qcms, Lizenzen in `vendor/pdfjs/wasm/`; OpenSheetMusicDisplay, BSD-3-Clause; qrcode-generator, MIT; MediaPipe Face Landmarker, Apache-2.0, siehe `vendor/mediapipe/`; Flügelaufnahmen Salamander Grand Piano V3 von Alexander Holm, CC BY 3.0, gekürzt, siehe `vendor/salamander/LICENSE.txt`; Schriften Instrument Sans, Old Standard TT und Noto Music, SIL OFL 1.1, Lizenzen in `vendor/fonts/`).
+Laufzeit-Abhängigkeiten: `vendor/` (pdf.js, Apache-2.0, mit Bilddecodern aus PDFium, OpenJPEG und qcms, Lizenzen in `vendor/pdfjs/wasm/`; OpenSheetMusicDisplay, BSD-3-Clause; qrcode-generator, MIT; Texterkennung Tesseract mit tesseract.js, Apache-2.0, siehe `vendor/tesseract/HERKUNFT.md`; MediaPipe Face Landmarker, Apache-2.0, siehe `vendor/mediapipe/`; Flügelaufnahmen Salamander Grand Piano V3 von Alexander Holm, CC BY 3.0, gekürzt, siehe `vendor/salamander/LICENSE.txt`; Schriften Instrument Sans, Old Standard TT und Noto Music, SIL OFL 1.1, Lizenzen in `vendor/fonts/`).
 Die Zeichenformen `src/omr/glyphshapes.data.js` sind aus freien Notenschriften abgeleitet und stehen wie diese unter der SIL OFL 1.1 (Schriften und Urheber im Kopf der Datei).
 Die Fingersatz-Gewichte `src/score/fingering.weights.js` stehen unter CC BY-SA 4.0, weil sie aus Mutopia-Ausgaben gelernt sind (Quellen: `docs/FINGERSATZ-QUELLEN.md`).
 Dazu serverseitig `@anthropic-ai/sdk` (nur für die optionale KI-Prüfung; `start.bat` installiert es). Demo-Stücke in `samples/` sind eigene Kompositionen, die freien Stücke in `samples/frei/` Public-Domain-Ausgaben vom Mutopia Project, sechs Stücke aus dem Weihnachtsoratorium eigener Notensatz, CC0 (Nummern und Quellen: `samples/frei/HERKUNFT.md`). Die Sätze des Klavierkurses (`src/learn/course.js`) sind eigens geschrieben und CC0.
@@ -192,7 +194,7 @@ Dazu serverseitig `@anthropic-ai/sdk` (nur für die optionale KI-Prüfung; `star
 - Ohne MusicXML/MIDI keine Verfolgung. Aus PDFs kommt MusicXML über „Noten einlesen“ (sauberer Druck ohne weiteres Programm, sonst Audiveris lokal, für Scans besser homr).
 - Im PDF-Modus keine Takt-Markierung auf der Seite, nur ein Balken; Takt-Positionen im PDF sind unbekannt.
 - Notengleiche Passagen sind nicht unterscheidbar, bis die Musik abweicht.
-- Verzierungen, Triller, Vorschläge werden nicht ausgeschrieben (gelten als Zusatztöne).
+- Verzierungen, Triller, Vorschläge werden beim Mitlesen nicht ausgeschrieben (gelten als Zusatztöne); die Simulation spielt Triller, Doppelschläge und Praller.
 - Swing gibt es nur beim Vorspielen, nicht beim Anhören einzelner Takte im Takt-Editor. Andere Rhythmusmuster (Bossa, Reggae …) gibt es nicht.
 - Wellenlinien liest Leggio nur aus PDFs mit Sibelius- oder SMuFL-Schrift sicher, sonst zählt, was Audiveris erkennt. Beim Anhören einzelner Takte im Takt-Editor klingen die Akkorde weiter zugleich.
 - Tempowechsel gibt es nur beim Vorspielen. Wie stark ein „rit.“ bremst, ist ein Richtwert (`src/score/tempomap.js`). Wie laut ein f ist, ist ebenso ein Richtwert (`src/score/dynamics.js`). „Lebendig spielen“ hält die oberste Zeile für die Melodie; liegt sie links und oben bewegt sich trotzdem etwas, stimmt die Betonung nicht. Lautstärkezeichen kommen aus der MusicXML und werden bei PDFs aus Notensatzprogrammen mit dem Druck abgeglichen; auf Scans fehlt, was die Notenerkennung überliest. Bögen spielt er nicht, Tempowörter ohne Zahl („Andante“) ändern nichts.

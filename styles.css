@@ -54,6 +54,13 @@ body[data-theme="dark"] {
   --veil: rgba(27, 26, 24, 0.66);
   --score-filter: invert(0.88) hue-rotate(180deg); /* Noten umkehren, Farbton erhalten */
 }
+/* Schalter „Papier und Holz“: --grain liegt als Papierkorn über dem Notenbild, --desk ist das Holz darunter
+   (Kacheln aus tools/papier.mjs) */
+body.papered:not([data-theme="dark"]) {
+  --grain: url("icons/papier.png");
+  --desk: radial-gradient(120% 90% at 50% 0%, rgba(255, 214, 160, 0.1), transparent 60%), url("icons/holz.png");
+  --sheet-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.5), 0 1px 2px rgba(0, 0, 0, 0.5), 0 5px 14px rgba(0, 0, 0, 0.5);
+}
 @media (pointer: coarse) { :root { --h: 48px; } }
 @media (max-height: 840px) { :root { --h: 36px; } }
 @media (max-height: 840px) and (pointer: coarse) { :root { --h: 44px; } }
@@ -82,7 +89,7 @@ kbd { margin-left: auto; font: inherit; font-size: 13px; color: var(--muted); }
 /* Was es gerade nicht gibt */
 body[data-view="empty"] .piece-only, body:not([data-view="empty"]) .home-only,
 body:not([data-view="pdf"]) .pdf-only, body:not([data-view="xml"]) .xml-only,
-body:not(.has-score) .score-only, body.has-score .no-score, body:not(.has-song) .song-only,
+body:not(.has-score) .score-only, body.has-score .no-score, body:not(.has-song) .song-only, body:not(.has-voices) .voices-only,
 body:not([data-activity="play"]) .play-only, body:not([data-activity="practice"]) .practice-only,
 body:not(.tablet, .tablet-there) .with-tablet, body:not(.tablet) .tablet-only, body:not(.may-open) .shelf-allowed,
 body:not(.has-tablet) .host-only,                 /* nur mit Node-Server */
@@ -119,6 +126,11 @@ body.tablet :is(.laptop-only, .host-side) { display: none !important; }  /* Date
 }
 .g2, .g3, .g4, .g5 { display: grid; gap: 2px; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); }
 .g2 { --n: 2; } .g3 { --n: 3; } .g4 { --n: 4; } .g5 { --n: 5; }
+.voice { display: grid; gap: 2px; grid-template-columns: minmax(84px, 1fr) repeat(var(--switches, 2), minmax(0, 88px)); }
+.voice > span { display: flex; align-items: center; min-height: var(--h); padding: 4px 12px; background: var(--key); overflow: hidden; text-overflow: ellipsis; }
+.voice > .key { width: auto; justify-content: center; padding: 0; }
+.voice.head > span { justify-content: center; min-height: 0; padding: 0; background: none; font-size: 13px; line-height: 20px; color: var(--muted); overflow: visible; }
+@media (max-width: 480px) { .voice > span { padding-inline: 8px; } .voice.head > span { font-size: 11px; } }
 .stack { display: flex; flex-direction: column; gap: 2px; }
 .split { display: flex; gap: 2px; }
 .split > .mid { flex: none; width: 40px; }
@@ -135,6 +147,7 @@ body.tablet :is(.laptop-only, .host-side) { display: none !important; }  /* Date
 /* Reiter der Schublade und der Einstellungen */
 .tabs { display: flex; flex-wrap: wrap; gap: 2px; min-width: 0; }
 .tabs .key.mid { width: auto; min-height: 40px; padding: 4px 16px; font-weight: 600; }
+body.has-voices #listenPanel .tabs .key.mid { padding-inline: 10px; } /* vier Reiter in einer Reihe */
 details > summary { padding: 8px 12px; border-radius: 3px; cursor: pointer; }
 details > summary:hover { background: var(--key); }
 
@@ -232,7 +245,7 @@ body:is([data-follow="lost"], [data-follow="offline"]) :is(#stateText, #nowState
 .deck { display: none; flex: none; flex-direction: column; gap: 2px; }
 body[data-deck="home"] .deck[data-for="home"], body:is([data-deck="listen"], [data-deck="setup"]) .deck[data-for="listen"], body[data-deck="write"] .deck[data-for="write"],
 body[data-deck="jump"] .deck[data-for="jump"], body[data-deck="tempo"] .deck[data-for="tempo"], body[data-deck="view"] .deck[data-for="view"],
-body[data-deck="chords"] .deck[data-for="chords"], body[data-deck="song"] .deck[data-for="song"], body[data-deck="turning"] .deck[data-for="turning"], body[data-deck="range"] .deck[data-for="range"], body[data-deck="hard"] .deck[data-for="hard"] { display: flex; }
+body[data-deck="chords"] .deck[data-for="chords"], body[data-deck="terms"] .deck[data-for="terms"], body[data-deck="song"] .deck[data-for="song"], body[data-deck="turning"] .deck[data-for="turning"], body[data-deck="range"] .deck[data-for="range"], body[data-deck="hard"] .deck[data-for="hard"] { display: flex; }
 .back { padding: 4px 4px; font-weight: 600; gap: 6px; }
 .big { display: block; width: 100%; padding: 2px 0 8px; border: 0; background: transparent; text-align: center; font: 400 44px/1.1 var(--serif); font-variant-numeric: lining-nums; }
 .pad .key { font-size: 19px; }
@@ -247,6 +260,21 @@ body[data-deck="chords"] .deck[data-for="chords"], body[data-deck="song"] .deck[
 .set .key { padding-inline: 11px 4px; font-stretch: 94%; }
 .deck[data-for="song"] { gap: 4px; }
 .deck[data-for="chords"] { gap: 6px; }
+.deck[data-for="terms"] { flex: 0 1 auto; min-height: 0; gap: 6px; }
+.deck .search { margin: 0; flex: none; }
+.deck .search input { width: 100%; }
+#termList { min-height: 0; overflow-y: auto; scrollbar-width: thin; }
+#termList .key { flex: none; }
+#termList .key > span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--serif); font-size: 17px; }
+#termSay:empty { display: none; }
+@media (min-aspect-ratio: 1/1) { /* die Liste braucht die Höhe, und das Suchfeld bleibt beim Tippen stehen */
+  body[data-deck="terms"] :is(.p-acts, .p-gap) { display: none; }
+  body[data-deck="terms"] .deck[data-for="terms"] { flex: 1 1 0; }
+}
+/* Akkorde und Begriffe teilen sich eine Zeile, sonst passt „Ansicht“ am Laptop nicht aufs Bild */
+.halves { display: flex; gap: 2px; }
+.halves .key { flex: 1 1 0; gap: 4px; width: auto; padding-inline: 10px 8px; }
+#btnHarmony { flex-grow: 1.35; }
 #btnHarmony small { margin-left: auto; color: var(--muted); }
 
 /* Eintragen */
@@ -432,8 +460,13 @@ body:is(.tablet, :not([data-view="pdf"]), :not(.has-score)) .act[data-activity="
   .deck .back { flex: none; padding: 4px 12px 4px 4px; white-space: nowrap; }
   .step { flex: none; grid-template-columns: 46px 66px 46px; }
   .big { flex: none; width: 96px; padding: 0; align-self: center; font-size: 34px; }
-  .deck[data-for="hard"] { overflow-x: auto; scrollbar-width: none; }
-  .deck[data-for="hard"] > * { flex: none; }
+  .deck:is([data-for="hard"], [data-for="terms"]) { overflow-x: auto; scrollbar-width: none; }
+  .deck:is([data-for="hard"], [data-for="terms"]) > * { flex: none; }
+  .deck .search { width: 170px; align-self: center; }
+  #termSay { width: 190px; font-size: 13px; line-height: 1.25; }
+  .halves { flex: none; } .halves .key { flex: none; }
+  #termList { overflow: visible; }
+  #termList .key { width: auto; max-width: 180px; }
   .deck[data-for="hard"] > .say { flex: 1 0 200px; }
   .deck[data-for="jump"] > .say { flex: 1 1 0; height: auto; } .deck[data-for="jump"] > .big { line-height: 62px; }
   .deck > #jumpPad.pad { flex: 1 0 100%; }
@@ -579,7 +612,7 @@ body.chrome-hidden { cursor: none; }
 /* ---------- Notenfläche ---------- */
 #stage {
   position: fixed; left: calc(var(--pult-w) + var(--drawer)); top: 0; right: 0; bottom: var(--pult-h);
-  overflow: hidden; outline: none;
+  overflow: hidden; outline: none; background: var(--desk, none); background-size: auto, 512px;
   touch-action: pan-x pan-y; /* wischen und scrollen macht der Browser, Zoom machen wir (gestures.js) */
 }
 body[data-view="empty"] #stage { display: none; }
@@ -616,7 +649,9 @@ body[data-activity="write"]:not([data-view="empty"]) .writing-frame { display: b
   align-items: flex-start; justify-content: safe center;
   min-width: 100%; width: max-content;
 }
-.pdf-page { position: relative; flex: none; background: var(--paper); contain: layout paint; }
+:is(.pdf-page, .pdf-row) { position: relative; flex: none; background: var(--paper); box-shadow: var(--sheet-shadow, none); contain: layout paint; }
+/* Papierkorn: halb durchsichtig über dem Bild statt mix-blend-mode, das beim Wischen auf dem Tablet mehr kostet */
+.papered :is(.pdf-page, .pdf-rows, .xml-viewport)::before { content: ""; position: absolute; inset: 0; z-index: 1; background: var(--grain, none) 0 0 / 384px; pointer-events: none; }
 .pdf-canvas {
   position: absolute; inset: 0; width: 100%; height: 100%;
   filter: var(--score-filter);
@@ -627,7 +662,7 @@ body[data-activity="write"]:not([data-view="empty"]) .writing-frame { display: b
 .pdf-page.is-current::after { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--hl-border); opacity: 0.8; }
 
 /* Notensatz */
-.xml-viewport { position: absolute; inset: 8px; overflow: hidden; background: var(--paper); }
+.xml-viewport { position: absolute; inset: 8px; overflow: hidden; background: var(--paper); box-shadow: var(--sheet-shadow, none); }
 .xml-viewport .pane { display: flex; justify-content: center; }
 .xml-content { position: relative; flex: none; align-self: flex-start; transform-origin: 0 0; }
 .xml-osmd { position: absolute; left: 0; top: 0; visibility: hidden; pointer-events: none; }
@@ -660,6 +695,11 @@ body.no-highlight .hl-layer { display: none; }
 /* Akkordnamen (src/view/chordband.js); die Griffkarte dazu steht in griffkarte.css */
 .grip-card .say { margin: 0; padding: 0; }
 .osmd-chord-symbol.replaced { display: none; }
+/* Begriffe (src/ui/terms.js): im Blatt markiert, solange das Deck offen ist; Gezeichnetes erst, wenn es gewählt ist */
+.term-mark { position: absolute; border-radius: 3px; pointer-events: none; background: color-mix(in srgb, var(--light) 26%, transparent); box-shadow: 0 1.5px 0 var(--light-2); }
+.term-mark.sign { background: none; box-shadow: none; }
+.term-mark.on { background: color-mix(in srgb, var(--light) 48%, transparent); box-shadow: 0 0 0 2px var(--light-2); }
+
 .chord-layer { position: absolute; inset: 0; pointer-events: none; font-family: var(--font); }
 .chord { position: absolute; padding: 0; border: 0; background: none; color: var(--annot); font: 600 1em/1.2 var(--font); white-space: nowrap; border-radius: 3px; cursor: pointer; pointer-events: auto; text-shadow: 0 0 2px var(--paper), 0 0 3px var(--paper), 0 0 4px var(--paper); }
 .chord::after { content: ""; position: absolute; inset: -9px -5px; }
@@ -690,7 +730,7 @@ body:not([data-annot-mode="none"]) .chord { pointer-events: none; }
 /* Schwere Stelle: Wellenlinie unter dem Takt, wie mit dem Bleistift, nur beim Üben (src/view/hardmark.js) */
 .hard-mark { display: none; position: absolute; pointer-events: none; background: var(--hl-border); opacity: 0.75; --wave: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 8'%3E%3Cpath d='M-1 4.6C1 1 3 1 5 4s4 3 5 0 3-3 5 0 4 3 6-.6' fill='none' stroke='%23000' stroke-width='1.6'/%3E%3C/svg%3E"); -webkit-mask: var(--wave) 0 0 / auto 100% repeat-x; mask: var(--wave) 0 0 / auto 100% repeat-x; }
 body[data-activity="practice"] .hard-mark { display: block; }
-.range-layer { position: absolute; inset: 0; pointer-events: none; }
+:is(.range-layer, .voice-layer) { position: absolute; inset: 0; pointer-events: none; }
 .range-veil { position: absolute; background: var(--veil); }
 .range-mark { position: absolute; z-index: 1; width: 3px; background: var(--hl-border); }
 .range-mark span { position: absolute; bottom: 0; padding: 1px 7px 2px; background: var(--hl-border); color: var(--deep); font: 600 13px/18px var(--font); white-space: nowrap; }
@@ -804,7 +844,7 @@ body.drawer-open { --drawer: 424px; }
 .drawer h2 { font: 400 25px/1.1 var(--serif); }
 .drawer h3, .more h3 { margin-bottom: 8px; font: 600 15px/20px var(--font); }
 .tab { display: none; flex-direction: column; gap: 18px; }
-.drawer[data-tab="mic"] .tab[data-tab="mic"], .drawer[data-tab="sound"] .tab[data-tab="sound"], .drawer[data-tab="trial"] .tab[data-tab="trial"], .drawer[data-tab="camera"] .tab[data-tab="camera"] { display: flex; }
+.drawer[data-tab="mic"] .tab[data-tab="mic"], .drawer[data-tab="sound"] .tab[data-tab="sound"], .drawer[data-tab="voices"] .tab[data-tab="voices"], .drawer[data-tab="trial"] .tab[data-tab="trial"], .drawer[data-tab="camera"] .tab[data-tab="camera"] { display: flex; }
 .drawer[data-tab="camera"] .tabs, .drawer:not([data-tab="camera"]) .cam-head { display: none; } /* gehört zu „Umblättern“, nicht zum Hören */
 .tab > section { display: flex; flex-direction: column; gap: 6px; }
 .tab h3 { margin-bottom: 2px; }
@@ -1066,8 +1106,10 @@ html[lang="en"] .loading::after { content: "Loading …"; }
 
 /* ---------- PDF: Zeilen (Takte neu umbrochen) ---------- */
 .pdf-rows-box { position: absolute; inset: 0; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
-.pdf-rows { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 8px 8px 40vh; /* unten Luft, damit auch die letzte Zeile nach oben scrollen kann */ }
-.pdf-row { position: relative; flex: none; background: var(--paper); contain: layout paint; }
+/* ein durchgehendes Blatt: Zeilen ohne Fugen; mit dem Finger rastet es an einem Zeilenanfang ein */
+@media (pointer: coarse) { .pdf-rows-box { scroll-snap-type: y proximity; } .pdf-row { scroll-snap-align: start; } .pdf-row:first-child { scroll-margin-top: 8px; } }
+.pdf-rows { position: relative; display: flex; flex-direction: column; align-items: flex-start; min-height: 100%; padding: 8px; background: var(--paper); box-shadow: var(--sheet-shadow, none); isolation: isolate; }
+.pdf-row { box-shadow: none; }
 
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 

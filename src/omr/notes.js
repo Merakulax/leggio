@@ -235,13 +235,17 @@ function linkBows(measures, partCount) {
     }
   });
   for (let pi = 0; pi < partCount; pi++) {
-    const open = new Map();
+    // Dieselbe Nummer darf in beiden Händen zugleich offen sein: Ein Ende gehört zuerst zum Anfang in seiner Stimme, dann in seiner Zeile
+    let open = [];
     for (const m of measures) {
       const mine = m.notes.filter((n) => n.slurs && +n.id.split(':')[1] === pi).sort((a, b) => a.onset - b.onset || !!b.grace - !!a.grace || a.id.split(':')[2] - b.id.split(':')[2]);
       for (const n of mine) for (const type of ['stop', 'start']) for (const s of n.slurs.filter((x) => x.type === type)) {
-        const a = open.get(s.number);
-        if (type === 'start') open.set(s.number, { n, s });
-        else if (a) { s.other = a.n.id; a.s.other = n.id; open.delete(s.number); }
+        const near = (o) => (o.n.staff === n.staff ? 1 + (o.n.voice === n.voice) : 0), all = open.filter((o) => o.s.number === s.number);
+        if (type === 'start') open = [...open.filter((o) => o.s.number !== s.number || near(o) < 2), { n, s }];
+        else if (all.length) {
+          const a = all.reduce((x, y) => (near(y) >= near(x) ? y : x));
+          s.other = a.n.id; a.s.other = n.id; open = open.filter((o) => o !== a);
+        }
       }
     }
   }

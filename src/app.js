@@ -30,8 +30,11 @@ import { createLessons } from './ui/lessons.js';
 import { FREE, freePiece } from './learn/free.js';
 import { createChords } from './ui/chords.js';
 import { createFingers } from './ui/fingers.js';
+import { createTerms } from './ui/terms.js';
 import { countsIn, patternOf } from './chords/grooves.js';
 import { backingOf } from './score/backing.js';
+import { hiddenLines, MOST_VOICES, normalizeVoices, voicesOf } from './score/voices.js';
+import { createVoicePanel } from './ui/voicepanel.js';
 import { printedChords } from './score/harmony.js';
 import { extractNotes } from './omr/notes.js';
 import { askStore, createShelf } from './ui/regal.js';
@@ -48,6 +51,7 @@ import { createScreenUi } from './ui/wach.js';
 import { offBars, pastedScore } from './score/incoming.js';
 import { clipTexts, findSong, handPaste, loadSongs, saveSong } from './chords/store.js';
 import { inKey, newEntry, turnKey } from './chords/song.js';
+import { dropHiddenRows } from './score/rows.js';
 import { LANGS, lang, setLang, onLang, num, tr, marked, said, translatePage } from './i18n.js';
 
 translatePage();
@@ -133,7 +137,7 @@ window.leggio = S; // für Fehlersuche in der Konsole
 const inkLayer = new InkLayer(stage);
 const annots = new AnnotationManager({
   getView: () => S.view,
-  onChange: () => { scheduleSave(); fingers.changed(); },
+  onChange: () => { scheduleSave(); fingers.changed(); terms.changed(); },
   onHistory: () => updateUndoUi(),
   onSize: (size) => { settings.annotSize = size; persistSettings(); },
 });
@@ -259,6 +263,8 @@ async function openFiles(fileList, { attachXml = false, libPath = null, fresh = 
   }
 }
 
+/** Text einer Notendatei, ohne die leeren Zeilen, die sie selbst als versteckt kennzeichnet. */
+const scoreTextFrom = async (item) => { const text = await xmlTextFrom(item); try { return dropHiddenRows(text); } catch { return text; } };
 async function xmlTextFrom(item) {
   if (item.kind === 'mxl') {
     if (!xmlMod?.extractMxl) throw new Error(marked('MXL wird nicht unterstützt (musicxml.js fehlt)'));
@@ -296,12 +302,16 @@ async function loadScore({ pdf, xml, xmlKeep = false, pageMapDefault = null, dem
   stopListening();
   S.trouble = '';
   setLearn(false);
+  const editable = !!xml && !pdf && !remote && !song && !lesson;
   try {
     let score = xmlKeep ? S.score : null, xmlText = xmlKeep ? S.xmlText : null, xmlFile = xmlKeep ? S.files.xml : null;
     if (xml) {
-      xmlText = await xmlTextFrom(xml);
-      score = parseScore(xmlText, xml.name);
       xmlFile = { name: xml.name, hash: xml.hash || await hashBytes(xml.bytes) };
+      // Auf der Seite „Noten bearbeiten“ geändert? Dann diese Fassung; die Datei selbst bleibt, wie sie ist
+      const edited = editable && (await omrStore?.getEntry(xmlFile.hash))?.xml;
+      xmlText = edited || await scoreTextFrom(xml);
+      score = parseScore(xmlText, xml.name);
+      if (edited && score && !xml.back) toast(tr('Geöffnet mit deinen Änderungen.'));
     }
     const pdfFile = pdf ? { name: pdf.name, hash: pdf.hash || await hashBytes(pdf.bytes) } : null;
     const libPath = (pdf || xml)?.libPath || null;
@@ -310,6 +320,7 @@ async function loadScore({ pdf, xml, xmlKeep = false, pageMapDefault = null, dem
 
     destroyView();
     S.score = score; S.xmlText = xmlText; S.song = song;
+    S.source = editable ? { xml, demo } : null;
     lessons?.opened(lesson, score);
     S.files = { pdf: pdfFile, xml: xmlFile };
     S.offBars = [];
@@ -366,6 +377,7 @@ async function loadScore({ pdf, xml, xmlKeep = false, pageMapDefault = null, dem
       if (!remote) await fetchBackup(xmlFile.hash);
       if (token !== S.pending) return;
       S.doc = remote ? normalizeDoc(remote, xmlFile) : loadAnnotationDoc(xmlFile.hash, xmlFile.name);
+      view.hidden = voiceChoice().hidden;
       await view.load(xmlText, xml?.name?.replace(/\.[^.]+$/, ''));
       if (token !== S.pending) return;
       if (score && !remote && !song && !demo && !lesson && !/\.midi?$/i.test(xml?.name)) checkBars();
@@ -431,7 +443,7 @@ $('#chkOffBars').onchange = (e) => {
 
 async function attachScoreToPdf(xml) {
   try {
-    const text = await xmlTextFrom(xml);
+    const text = await scoreTextFrom(xml);
     const score = parseScore(text, xml.name);
     if (!score) return;
     S.score = score; S.xmlText = text; S.range = null; tabletView = null;
@@ -447,6 +459,7 @@ async function attachScoreToPdf(xml) {
     renderPageMap();
     resolveLayout(S.pending, null);
     host?.publish();
+    terms.refresh();
     toast(tr`Noten „${score.title || xml.name}“ mit der PDF verbunden.`);
   } catch (e) {
     toast(tr`MusicXML konnte nicht geladen werden: ${said(e)}`, { error: true });
@@ -478,7 +491,7 @@ async function loadDemo(withPdf = false) {
 
 function destroyView() {
   flushSave(); // solange S.doc noch zu dieser Ansicht gehört
-  if (S.view) { S.view.destroy(); S.view = null; chords.refresh(); fingers.refresh(); }
+  if (S.view) { S.view.destroy(); S.view = null; chords.refresh(); fingers.refresh(); terms.reload(); }
   stage.textContent = '';
 }
 
@@ -486,10 +499,11 @@ function showEmpty() {
   stopListening();
   destroyView();
   hidePassMenu();
-  S.kind = 'empty'; lessons?.opened(null); S.offBars = []; S.song = null; S.score = null; S.doc = null; S.follower = null; S.turner = null;
+  S.kind = 'empty'; lessons?.opened(null); S.offBars = []; S.song = null; S.source = null; S.score = null; S.doc = null; S.follower = null; S.turner = null;
   S.layout = null; S.layoutStatus = 'none'; S.layoutError = ''; S.layoutJob = null; S.tempo = null; S.lastClick = null;
   S.libPath = null; S.state = null; S.range = null; S.ask = -1; tabletView = null;
   hard.clear();
+  updateVoices();
   updateFollowUi(true);
   updateTempoUi();
   updateRepeatsUi();
@@ -643,8 +657,20 @@ async function takeIn(fileList) {
   await shelf?.offerReading(pieces.map((p) => p.hash).filter(Boolean));
 }
 
+/** Noten ohne PDF Takt für Takt ändern: auf der Seite „Noten bearbeiten“ (src/edit/page.js). */
+async function openEdit() {
+  const { xml, demo } = S.source, { hash, name } = S.files.xml;
+  flushSave();
+  try {
+    await omrStore.putEntry({ hash, name, original: await xmlTextFrom(xml), libPath: xml.libPath, demo });
+    location.href = `bearbeiten.html?stueck=${hash}`;
+  } catch (e) { toast(tr`„Noten bearbeiten“ konnte nicht geöffnet werden: ${said(e)}`, { error: true }); }
+}
+const canEdit = () => S.kind === 'xml' && !!S.source && !!S.score && !TABLET;
+
 /** Noten zu dieser PDF einlesen oder prüfen: auf der Seite „Noten einlesen“, mit dem, was hier schon da ist. */
 async function openStudio() {
+  if (canEdit()) return openEdit();
   if (S.kind !== 'pdf' || TABLET) return;
   flushSave();
   const { hash, name } = S.files.pdf;
@@ -667,6 +693,8 @@ function updateTitle() {
   $('#pieceTitle').textContent = $('#pieceName').textContent = t;
   document.title = `${t} – Leggio`;
   body.classList.toggle('has-score', !!S.score);
+  $('#btnCheck').hidden = S.kind !== 'pdf' && !canEdit();
+  $('#btnCheck').title = S.kind === 'pdf' ? tr('Erkannte Noten mit der PDF vergleichen und korrigieren') : tr('Noten Takt für Takt ansehen und ändern');
   updateAutoTurnUi();
   updateSongUi();
   renderOffBars();
@@ -907,6 +935,7 @@ function applyLayout(lay) {
   S.layout = lay; S.layoutStatus = 'ready'; S.layoutError = '';
   S.view.labelFor = (mi) => measureLabel(mi);
   S.view.setMeasureLayout(lay);
+  updateVoices();
   if (S.view.continuous) { annots.render(); updatePageIndicator(); }
   const P = S.view.pageCount;
   if (S.doc.pageMapAuto || !validPageMap(S.doc.pageMap, P)) {
@@ -1121,6 +1150,7 @@ function setupFollower() {
   hidePassMenu();
   if (S.score) applyPlayOrder(S.score, { skipRepeats: S.doc?.skipRepeats });
   updateRepeatsUi();
+  updateVoices();
   if (!S.score) { updateTitle(); updateStatus(); return; }
   const FollowerClass = followMod?.HandFollower;
   if (!FollowerClass) { toast(tr('Mitverfolgen nicht verfügbar (hands.js fehlt).'), { error: true }); updateTitle(); return; }
@@ -1356,6 +1386,33 @@ function toggleSkipRepeats() {
 function updateRepeatsUi() {
   $('#repeatsGroup').hidden = $('#skipHere').hidden = !hasRepeats(S.score);
   $('#chkSkipRepeats').checked = $('#chkSkipHere').checked = !!S.score?.skipRepeats;
+}
+
+// ---- Einzelne Stimmen stumm, hervorgehoben oder ausgeblendet (score/voices.js); steht im Dokument des Stücks ----
+
+const voicePanel = createVoicePanel({ list: $('#voiceList'), mine: $('#voiceMine'), reset: $('#btnVoicesReset'), hiding: $('#voiceHiding'), say: $('#voiceSay') }, (choice) => {
+  if (!S.score || !S.doc) return;
+  if (choice) S.doc.voices = choice; else delete S.doc.voices;
+  saveNow();
+  updateVoices();
+});
+/** Hände oder Instrumente des Stücks und was für sie gilt; `some`: Es gibt etwas zu wählen */
+function voiceChoice() {
+  const all = voicesOf(S.score), some = all.length > 1 && all.length <= MOST_VOICES, choice = some ? normalizeVoices(S.doc?.voices) : null;
+  return { all, some, choice, hidden: S.kind === 'xml' ? hiddenLines(all, choice) : [] }; // eine PDF ist ein festes Bild
+}
+/** Reiter, Notenblatt und laufendes Vorspielen auf die Wahl des Stücks bringen. */
+function updateVoices() {
+  const { all, some, choice, hidden } = voiceChoice();
+  body.classList.toggle('has-voices', some);
+  if (!some && pult.drawer === 'voices') pult.openDrawer(null);
+  const seen = all.filter((v) => !hidden.includes(v.line)), on = seen.flatMap((v, i) => (choice?.front.includes(v.line) ? [i] : []));
+  S.view?.setHidden?.(hidden);
+  S.view?.setFront(on.length && on.length < seen.length ? { on, of: seen.length } : null);
+  const systems = S.kind === 'pdf' && on.length ? S.layout?.systems || [] : [], odd = systems.filter((s) => s.staves?.length !== all.length).length;
+  voicePanel(some ? all : [], choice, S.kind === 'xml', odd ? tr`In ${odd} von ${systems.length} Notensystemen findet Leggio nicht alle Stimmen im Druck. Dort bleibt alles gleich kräftig.` : '');
+  updateSoundUi();
+  S.input?.sim?.setVoices(choice);
 }
 
 function rebuildTurner(force = false) {
@@ -1833,6 +1890,7 @@ async function createInput(kind, aloud = false) {
         synthMod.setVolume(settings.simVolume);
         if (settings.audioOutputId) await synthMod.setOutput(settings.audioOutputId).catch(() => {});
         const sound = (ev, share = 1) => {
+          if (ev.mute) return;
           if (ev.type !== 'off' && (soundAway() || !audible())) return;
           if (ev.type === 'on') synthMod.noteOn(ev.pitch, Math.max(1, ev.velocity * share));
           else if (ev.type === 'off') synthMod.noteOff(ev.pitch);
@@ -1849,6 +1907,7 @@ async function createInput(kind, aloud = false) {
       steady: !!S.doc?.steadyTempo,
       swing: S.doc?.swing,
       flat: !settings.simDynamics,
+      voices: body.classList.contains('has-voices') ? S.doc?.voices : null,
       lively: settings.simVoicing,
       onBacking,
       onPlan: () => { if (soundAway()) feed.begin(); },
@@ -1865,7 +1924,7 @@ async function createInput(kind, aloud = false) {
     });
     feed = new SoundFeed(sim, {
       send: (m) => host?.notes(m),
-      velocity: (ev) => (!audible() ? 0 : ev.type === 'click' ? 1 : Math.max(1, ev.velocity * (ev.backing ? settings.simChordVolume : 1))),
+      velocity: (ev) => (!audible() || ev.mute ? 0 : ev.type === 'click' ? 1 : Math.max(1, ev.velocity * (ev.backing ? settings.simChordVolume : 1))),
       voice: () => ({ tone: settings.sound, volume: settings.simVolume }),
     });
     playSim(startPerfIndex, sim);
@@ -2149,6 +2208,7 @@ function onPageChanged() {
   reportView(false);
   annots.select(null);
   chords.moved();
+  terms.refresh();
   updatePageIndicator();
 }
 
@@ -2156,6 +2216,7 @@ function onViewRendered() {
   annots.render();
   if (S.kind === 'xml' || S.layout) chords.refresh();
   fingers.refresh();
+  terms.refresh();
   rebuildTurner();
   updateStatus();
   updateViewUi(); // nach dem Drehen passen mehr oder weniger Seiten nebeneinander
@@ -2444,7 +2505,7 @@ function tapStage(ev) {
   const tool = body.dataset.annotMode;
   if (tool !== 'position' && /jump|tempo|view|turning|setup/.test(pult.deck)) pult.show(null);
   if (passDismissed && tool === 'none') return;
-  if (tool === 'none' && chords.tap(ev)) return;
+  if (tool === 'none' && (terms.tap(ev) || chords.tap(ev))) return;
   if (tool === 'finger' && fingers.tap(ev)) return;
   if (tool === 'finger' || tool === 'text') { annots.handleScoreClick(ev); return; }
   if (tool === 'select') { annots.select(null); return; } // daneben getippt
@@ -2586,6 +2647,7 @@ const pult = createPult({
     if (name === 'jump' && S.score && body.dataset.annotMode !== 'position') setTool('position'); // Zahl eingeben oder Takt antippen
     if (before === 'jump' && body.dataset.annotMode === 'position') endPosition();
     if (before === 'range' && body.dataset.annotMode === 'range') setTool('none');
+    terms.show(name === 'terms');
   },
   onDrawer(tab) {
     showChrome();
@@ -2610,7 +2672,7 @@ const pult = createPult({
 const stopFound = () => $$('#more .found').forEach((e) => e.classList.remove('found'));
 
 const where = createWhere({ list: $('#whereList'), search: $('#whereSearch') }, {
-  is: (x) => ({ piece: !!S.view, pdf: S.kind === 'pdf', score: !!S.score, host: !TABLET, tablet: TABLET, mayopen: body.classList.contains('may-open'), server: body.classList.contains('has-tablet'), song: !!S.song })[x],
+  is: (x) => ({ piece: !!S.view, pdf: S.kind === 'pdf', score: !!S.score, host: !TABLET, tablet: TABLET, mayopen: body.classList.contains('may-open'), server: body.classList.contains('has-tablet'), song: !!S.song, voices: body.classList.contains('has-voices') })[x],
   go(action) {
     const [what, a, b] = action.split(':');
     if (what === 'topic') { pult.topic(a, b); return; }
@@ -2619,7 +2681,7 @@ const where = createWhere({ list: $('#whereList'), search: $('#whereSearch') }, 
     ({
       listen: toggleListening, play: togglePlay, start: fromStart, pieces: () => tabShelf.toggle(), range: () => setTool('range'), hard: () => pult.show('hard'), tool: () => { if (b) showStamps(b); setTool(a); },
       jump: () => pult.show('jump'), tempo: () => pult.show('tempo'), view: () => pult.show('view'), turning: () => pult.show('turning'), drawer: () => pult.openDrawer(a),
-      open: () => openDialog(), close: showEmpty, read: openStudio, chords: () => { location.href = 'akkorde.html'; }, harmony: () => pult.show('chords'), song: () => pult.show('song'), search: () => { if (S.kind !== 'empty') showEmpty(); shelf?.focusSearch(); },
+      open: () => openDialog(), close: showEmpty, read: openStudio, chords: () => { location.href = 'akkorde.html'; }, harmony: () => pult.show('chords'), terms: () => pult.show('terms'), song: () => pult.show('song'), search: () => { if (S.kind !== 'empty') showEmpty(); shelf?.focusSearch(); },
       course: () => { if (S.kind !== 'empty') showEmpty(); shelf?.showCourse(); }, free: () => { if (S.kind !== 'empty') showEmpty(); shelf?.showFree(); },
     })[what]();
   },
@@ -2632,6 +2694,10 @@ const chords = createChords({
 
 const fingers = createFingers({
   state: () => S, annots, active: () => body.dataset.annotMode === 'finger', stage: () => stage.getBoundingClientRect(), toast,
+});
+
+const terms = createTerms({ list: $('#termList'), search: $('#termSearch'), say: $('#termSay') }, {
+  state: () => S, saveDoc: scheduleSave, labelFor: (mi) => measureLabel(mi), listening: () => !!S.listening, toast, showBar: showPosition, showPage: manualShow,
 });
 
 // Sprache: Was im HTML steht, übersetzt i18n.js; hier kommt alles neu, was app.js selbst schreibt.
@@ -2656,9 +2722,10 @@ onLang(() => {
   updateViewUi();
   chords.refresh();
   fingers.updateUi();
+  terms.changed();
   updateInkUi();
   updateAutoTurnUi();
-  updateSoundUi();
+  updateVoices();
   pickStamp();
   $('#clearAsk').hidden = true;
   renderPageMap();
@@ -2745,8 +2812,11 @@ $('#importInput').addEventListener('change', async (e) => {
 // Einstellungen
 function applyTheme() {
   body.dataset.theme = settings.theme;
+  body.classList.toggle('papered', !!settings.paper);
+  $('#chkPaper').checked = !!settings.paper;
   $$('#themeRow [data-theme]').forEach((b) => press(b, b.dataset.theme === settings.theme));
 }
+$('#chkPaper').addEventListener('change', (e) => { settings.paper = e.target.checked; persistSettings(); applyTheme(); });
 $$('#themeRow [data-theme]').forEach((b) => b.addEventListener('click', () => { settings.theme = b.dataset.theme; persistSettings(); applyTheme(); }));
 function bindRange(id, valId, key, fmt, after) {
   const el = $(id), val = $(valId);
@@ -2824,6 +2894,8 @@ function updateSoundUi() {
   for (const b of $$('[data-sound]')) press(b, b.dataset.sound === settings.sound);
   for (const b of $$('[data-backing]')) press(b, b.dataset.backing === settings.simChords);
   $('#soundText').textContent = (TABLET ? $('#chkTabletSound').checked : soundAway()) ? tr('am Tablet') : TABLET ? tr('am Laptop') : tr(SOUND_NAME[settings.sound] || '');
+  const quiet = body.classList.contains('has-voices') && normalizeVoices(S.doc?.voices)?.mute.length; // sonst wundert man sich später, was fehlt
+  if (quiet) $('#soundText').textContent = tr`${quiet} stumm`;
 }
 updateSoundUi();
 async function refreshOutputs() {
@@ -2906,7 +2978,7 @@ window.addEventListener('keydown', (e) => {
   const k = e.key;
   const has = !!S.view;
   if (!$('#passMenu').hidden && /^[1-9]$/.test(k)) { $('#passRow').children[k - 1]?.click(); return; }
-  if (pult.jumpKey(k) || chords.key(k)) { e.preventDefault(); return; }
+  if (pult.jumpKey(k) || terms.key(k) || chords.key(k)) { e.preventDefault(); return; }
   if (pult.more && /^(Arrow|Page|Home|End|Enter| |p$)/i.test(k)) return; // blättert und scrollt auf der Seite „Mehr“
   if (/^(ArrowRight|ArrowDown|PageDown| )$/.test(k)) {
     if (!has) return;
@@ -2931,6 +3003,7 @@ window.addEventListener('keydown', (e) => {
   if (lower === 'e') { if (pult.more === 'app') pult.close(); else pult.openMore('app'); return; }
   if (!has) return;
   if (lower === 't') { pult.show(pult.deck === 'jump' ? null : 'jump'); return; }
+  if (lower === 'w') { pult.show(pult.deck === 'terms' ? null : 'terms'); return; }
   if (lower === 'p' && S.score) { togglePlay(); return; }
   if (lower === 'b' && S.score) { toggleTool('range'); return; }
   if (lower === 'g') toggleTool('finger');
@@ -3028,6 +3101,18 @@ if (!TABLET) navigator.mediaDevices?.addEventListener?.('devicechange', () => re
   }
 }
 
+// Von der Seite „Noten bearbeiten“ zurück
+{
+  const hash = !TABLET && new URLSearchParams(location.search).get('noten');
+  if (hash) {
+    history.replaceState(null, '', location.pathname);
+    omrStore?.getEntry(hash).then((e) => {
+      if (!e?.original) { toast(tr('Diese Noten sind hier nicht mehr gespeichert.'), { error: true }); return; }
+      return loadScore({ xml: { kind: 'xml', name: e.name, bytes: new TextEncoder().encode(e.original), hash, libPath: e.libPath, back: true }, demo: e.demo });
+    }).catch((e) => console.warn(e));
+  }
+}
+
 // Von der Seite „Akkorde“ kommend: ein Lied als Klaviernoten
 {
   const id = !TABLET && new URLSearchParams(location.search).get('lied');
@@ -3059,9 +3144,10 @@ $('#btnLibDir').onclick = async () => {
 
 /** Fremde Änderungen am Dokument (Annotationen, Tempo, Layout, Seitenzuordnung) anzeigen. */
 function onDocChanged({ items, fields }) {
-  if (items) { annots.render(); fingers.changed(); }
+  if (items) { annots.render(); fingers.changed(); terms.changed(); }
   if (['tempo', 'steadyTempo', 'swing'].some((f) => fields.includes(f))) initTempo();
   if (fields.includes('skipRepeats')) playOrderChanged();
+  if (fields.includes('voices')) updateVoices();
   if (fields.includes('chords')) chords.refresh();
   if (fields.includes('practice')) hard.refresh();
   if (TABLET && fields.includes('layout')) resolveLayout(S.pending, null);

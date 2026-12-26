@@ -64,10 +64,21 @@ test('Freie Stücke: Druck, Noten und Herkunft liegen bei', async () => {
   assert.deepEqual(readdirSync(dir).sort(), ['HERKUNFT.md', ...FREE.flatMap((f) => [`${f.id}.mxl`, `${f.id}.pdf`])].sort());
 });
 
-test('Türkischer Marsch: jeder Abschnitt wird für sich wiederholt', async () => {
-  const score = await loadScoreFile(readFileSync(new URL('../samples/frei/mozart-rondo-alla-turca.mxl', import.meta.url)));
-  const bars = [...score.performance].map((e) => e.measureIndex).filter((m, i, all) => m !== all[i - 1]);
-  assert.deepEqual(bars.slice(0, 20), [0, 1, 2, 3, 4, 5, 6, 7, 8, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+test('Freie Stücke: Abschnitte wiederholen sich einzeln, nach dem Da capo ist am Fine Schluss', async () => {
+  const runs = { // gedruckte Abschnitte, Takte ab 1 gezählt
+    'burgmueller-aufrichtigkeit': '1-8 1-16 9-15 17-23', 'burgmueller-bach': '1-8 1-16 1-8', 'burgmueller-fortschritt': '1-8 1-16 1-8',
+    'menuett-f-dur': '1-12 1-32 13-32', 'menuett-g-dur-anh-116': '1-16 1-40 17-40', 'musette-d-dur': '1-8 1-20 9-20',
+    'mozart-rondo-alla-turca': '1-9 1-26 10-35 27-44 36-61 45-70 62-79 71-96 80-105 97-104 106-137',
+  };
+  for (const [id, want] of Object.entries(runs)) {
+    const score = await loadScoreFile(readFileSync(new URL(`../samples/frei/${id}.mxl`, import.meta.url)));
+    const out = [];
+    for (const { measureIndex: m } of score.performance) {
+      const run = out.at(-1);
+      if (run && (m === run[1] || m === run[1] + 1)) run[1] = m; else out.push([m, m]);
+    }
+    assert.equal(out.map(([from, to]) => `${from + 1}-${to + 1}`).join(' '), want, id);
+  }
 });
 
 test('Freie Stücke stehen erst im Regal, wenn man sie offen hatte', () => {

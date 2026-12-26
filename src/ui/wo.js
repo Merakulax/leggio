@@ -2,7 +2,8 @@
  * Leggio – „Aufbau“: jede Funktion mit ihrem Ort und Tastenkürzel, durchsuchbar. Ein Klick führt hin.
  *
  * Neue Funktion? Hier eine Zeile dazu, dann ist sie auffindbar. `is` begrenzt sie: piece (Noten sind offen), pdf,
- * score (mit Noten im Sinn von MusicXML), host (Laptop), tablet, mayopen (Tablet darf Stücke öffnen), server (Leggio läuft über Node), song (eingefügtes Lied).
+ * score (mit Noten im Sinn von MusicXML), host (Laptop), tablet, mayopen (Tablet darf Stücke öffnen), server (Leggio läuft über Node), song (eingefügtes Lied),
+ * voices (zwei bis sechs Stimmen).
  */
 
 import { tr } from '../i18n.js';
@@ -27,9 +28,10 @@ export const ORTE = [
     ['Seiten nebeneinander', 'Ansicht', '', 'view', 'pdf', 'doppelseite zwei drei'],
     ['Ganze Höhe, ganze Breite, Zeilen', 'Ansicht', '', 'view', 'pdf', 'größe einpassen umbrechen'],
     ['Größer und kleiner', 'Ansicht', '+ −', 'view', 'piece', 'zoom strg mausrad zwei finger'],
-    ['Blatt hell, sepia oder dunkel', 'Ansicht', '', 'view', 'piece', 'farbe nacht thema papier'],
+    ['Blatt hell, sepia oder dunkel, Papier', 'Ansicht', '', 'view', 'piece', 'farbe nacht thema papier'],
     ['Takt markieren', 'Ansicht', '', 'view', 'score', 'markierung hervorheben'],
     ['Akkorde anzeigen, Griffe', 'Ansicht: Akkorde', 'C', 'harmony', 'score', 'akkord akkordnamen harmonie umkehrung griff klaviatur chords band'],
+    ['Was Wörter und Zeichen heißen', 'Ansicht: Begriffe', 'W', 'terms', 'piece', 'begriffe wörterbuch glossar bedeutung italienisch übersetzen spielanweisung ritardando dolce legato erklären lexikon suchen handschrift'],
     ['Von selbst umblättern, wie früh', 'Umblättern', '', 'turning', 'score', 'automatisch blättern vorlauf schläge'],
     ['Mit der Kamera blättern', 'Umblättern', '', 'drawer:camera', 'piece', 'gesicht auge kopf drehen nicken zwinkern geste konzert freihändig'],
     ['Mikrofon oder E-Piano', 'Mikrofon', '', 'drawer:mic', 'score host', 'eingabe midi klavier gerät pegel test empfindlichkeit zuhören einstellen'],
@@ -37,6 +39,7 @@ export const ORTE = [
     ['Schneller mitspringen', 'Mikrofon', '', 'drawer:mic', 'score', 'folgen stufe springen mithören'],
     ['Klang und Lautstärke', 'Klang', '', 'drawer:sound', 'score host', 'flügel e-piano ausgabe lautsprecher laut leise dynamik forte crescendo pedal lebendig'],
     ['Begleitung zu Akkordnamen', 'Klang', '', 'drawer:sound', 'score host', 'leadsheet griff gebrochen akkorde mitspielen'],
+    ['Stimmen stumm schalten, hervorheben oder ausblenden', 'Klang: Stimmen', '', 'drawer:voices', 'voices', 'instrument hand linke rechte allein begleiten muten solo quartett streicher mitspielen verstecken entfernen leere notenzeile weglassen'],
     ['Ton aus dem Tablet', 'Klang', '', 'drawer:sound', 'score', 'lautsprecher vorspielen ausgabe'],
     ['Mithören ohne Klavier ausprobieren', 'Mikrofon: Probelauf', '', 'drawer:trial', 'score host', 'simulator simulieren testen spielfehler fehler falsche töne rhythmus pausen'],
   ]],
@@ -62,6 +65,7 @@ export const ORTE = [
     ['Noten einlesen', 'gelbe Taste, wenn nur das Bild da ist', '', 'read', 'pdf host', 'erkennen omr audiveris homr teil auszug band album einzelnes stück'],
     ['Mehrere Stücke einlesen', 'Regal, über der Liste', '', '', 'host server', 'nebenbei hintergrund warteschlange mehrere stapel erkennen parallel'],
     ['Prüfen und verbessern', 'Leiste: Prüfen', '', 'read', 'pdf host', 'korrigieren fehler claude takte nachbessern'],
+    ['Noten ohne PDF ändern', 'Leiste: Prüfen', '', 'read', 'score host', 'musicxml importiert bearbeiten editor korrigieren takt ton falsch takte'],
     ['Takte, die nicht aufgehen', 'Stücktitel, wenn es welche gibt', '', '', 'score host', 'taktlänge fehler prüfen musicxml falsch'],
     ['Seitenanfänge', 'Stücktitel', '', 'topic:piece:pages', 'pdf host', 'seitenzuordnung takte seite beginnt lernen'],
     ['Noten zur PDF dazulegen', 'Stücktitel', '', 'topic:piece:score', 'pdf host', 'musicxml capella capx midi verbinden'],
