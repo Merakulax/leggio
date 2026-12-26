@@ -9,6 +9,7 @@ import { buildSkeleton, changesText, runText } from '../score/skeleton.js';
 import { BEAT_UNITS, defaultTempo, metronomeFromXml, parseUnitKey, quarterBpm, tempoFromText, unitGlyph, unitKey, unitName } from '../score/tempo.js';
 import { isMidi } from '../score/midifile.js';
 import { midiToMusicXML } from '../score/writer.js';
+import { pageColor, paintPage } from './pagecolor.js';
 import { analyzePage, toGray } from './staffdetect.js';
 import { extractNotes, measureToText, noteLabel, noteSign } from './notes.js';
 import { assignMeasures, layoutNotes, refineAssignment } from './geometry.js';
@@ -74,7 +75,7 @@ const S = {
   status: null,
   pdf: null,            // { name, hash, bytes, doc }
   starts: [],           // vermutete Stückanfänge (pieces.js); mehrere heißt: vielleicht nur eins davon einlesen
-  pages: [],            // { num, canvas, gray, analysis }
+  pages: [],            // { num, width, height, gray, color, analysis, glyphs, texts }
   page: 1,
   step: 1,              // jetziger Schritt (steps.js)
   side: '',             // rechts aufgeklappt; '' heißt: beim Prüfen die Prüfliste, sonst nichts
@@ -657,11 +658,11 @@ async function openPdf(file, { whole = false, libPath, fromBand = false } = {}) 
       const analysis = analyzePage(gray);
       const texts = await pageTexts(page, vp);
       if (!S.tempoText && analysis.systems.length) S.tempoText = texts.map((t) => t.text + (t.eol ? '\n' : '')).join('') || ' ';
-      // Nur das Graubild behalten (1 Byte/Pixel); die Anzeige wird bei Bedarf daraus gezeichnet.
+      // Nur Graubild (1 Byte/Pixel) und Farbanteile (halbes Byte, null ohne Farbe) behalten; gezeichnet wird bei Bedarf daraus.
       let glyphs = [];
       try { glyphs = await readPageGlyphs(page, vp, (await loadPdfjs()).OPS); } catch (e) { console.warn('Notenzeichen aus der PDF:', e); }
       if (!boxesByHand) barsFromPrint(analysis, glyphs);
-      S.pages.push({ num: p, width: canvas.width, height: canvas.height, gray, analysis, glyphs, texts });
+      S.pages.push({ num: p, width: canvas.width, height: canvas.height, gray, color: pageColor(id.data, canvas.width, canvas.height, gray.data), analysis, glyphs, texts });
       canvas.width = canvas.height = 0;
       page.cleanup();
       meta.querySelector('i').style.width = `${(100 * p) / doc.numPages}%`;
@@ -1858,19 +1859,19 @@ $$('[data-filter]').forEach((b) => (b.onclick = () => {
 // ---------------------------------------------------------------------------------------------
 // Anzeige
 
-/** Anzeige-Canvas einer Seite aus dem Graubild; die letzten zwei werden zwischengespeichert. */
+/** Seite als Canvas: grau zum Lesen (homr, Claude), mit `color` in den Farben der PDF zum Ansehen. Die letzten zwei werden zwischengespeichert. */
 const canvasCache = [];
-function pageCanvas(pg) {
-  const hit = canvasCache.find((c) => c.pg === pg);
+function pageCanvas(pg, { color = false } = {}) {
+  const tint = color ? pg.color : null;
+  const hit = canvasCache.find((c) => c.pg === pg && c.tint === tint);
   if (hit) return hit.canvas;
   const canvas = document.createElement('canvas');
   canvas.width = pg.width; canvas.height = pg.height;
   const ctx = canvas.getContext('2d');
   const img = ctx.createImageData(pg.width, pg.height);
-  const g = pg.gray.data, d = img.data;
-  for (let i = 0, j = 0; i < g.length; i++, j += 4) { d[j] = d[j + 1] = d[j + 2] = g[i]; d[j + 3] = 255; }
+  paintPage(pg.gray, tint, img.data);
   ctx.putImageData(img, 0, 0);
-  canvasCache.unshift({ pg, canvas });
+  canvasCache.unshift({ pg, tint, canvas });
   if (canvasCache.length > 2) canvasCache.pop();
   return canvas;
 }
@@ -1883,7 +1884,7 @@ function showPage(n) {
   const cv = $('#cvPage'), ov = $('#cvOverlay');
   cv.width = ov.width = pg.width;
   cv.height = ov.height = pg.height;
-  cv.getContext('2d').drawImage(pageCanvas(pg), 0, 0);
+  cv.getContext('2d').drawImage(pageCanvas(pg, { color: true }), 0, 0);
   $('#pageInfo').textContent = tr`Seite ${S.page} / ${S.pages.length}`;
   layoutPage();
   draw();
@@ -2537,9 +2538,9 @@ function placeMeasure(xmlText, mi) {
 
 /**
  * Ausschnitt eines Takts mit blauen Marken an den Taktgrenzen, optional mit Systemanfang (für Claude)
- * und eingezeichneten Noten. Der Rand zeigt etwas vom Nachbartakt: So sieht man, ob der Kasten sitzt.
+ * und eingezeichneten Noten; `color`: in den Farben der PDF, zum Ansehen. Der Rand zeigt etwas vom Nachbartakt: So sieht man, ob der Kasten sitzt.
  */
-function cropMeasure(pm, { header = false, overlay = null, edited = null, selected = null, bows = undefined, width = 1500 } = {}) {
+function cropMeasure(pm, { header = false, overlay = null, edited = null, selected = null, bows = undefined, width = 1500, color = false } = {}) {
   const pg = S.pages[pm.page - 1];
   const sys = S.adjPages[pm.page - 1].systems[pm.system];
   const s = sys.spacing, W = pg.width;
@@ -2558,7 +2559,7 @@ function cropMeasure(pm, { header = false, overlay = null, edited = null, select
   const ctx = c.getContext('2d');
   ctx.scale(k, k);
   ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h);
-  const src = pageCanvas(pg);
+  const src = pageCanvas(pg, { color });
   if (hw) { ctx.drawImage(src, hx0, y0, hw, h, 0, 0, hw, h); ctx.fillStyle = '#2456c8'; ctx.fillRect(hw + bar * 0.3, 0, bar * 0.4, h); }
   ctx.translate(hw + bar - x0, -y0);
   ctx.drawImage(src, x0, y0, x1 - x0, h, x0, y0, x1 - x0, h);
@@ -2656,7 +2657,7 @@ function evaluateProposal(mi, p) {
     lines, spots: spotsOf(changes, extracted.measures[mi], pm, m, placedBefore), ids, before, ...verdict, trust: safe,
     strips: { now: rhythmStrip(before, sigOf(m, before), { bad: lengthBad(S.rhythm?.measures[mi]) }), then: rhythmStrip(p.reading, sigOf(m, p.reading), { bad: verdict.checks.some((c) => c.kind === 'length' && !c.ok) }) }, suspicion: [S.suspicion[mi]?.p, suspicion?.p],
     rect: pm?.box ? cropMeasure(pm, { width: 90 }).rect : null,
-    images: pm?.box ? { orig: cropMeasure(pm, { width: 900 }).dataUrl, now: cropMeasure(pm, { width: 900, overlay: placedBefore, bows: bows ? { absent: bows.absent, extra: bows.extra } : undefined }).dataUrl, then: cropMeasure(pm, { width: 900, overlay: pm, edited: ids, bows: bows ? { fresh: bows.fresh } : undefined }).dataUrl } : null,
+    images: pm?.box ? { orig: cropMeasure(pm, { width: 900, color: true }).dataUrl, now: cropMeasure(pm, { width: 900, color: true, overlay: placedBefore, bows: bows ? { absent: bows.absent, extra: bows.extra } : undefined }).dataUrl, then: cropMeasure(pm, { width: 900, color: true, overlay: pm, edited: ids, bows: bows ? { fresh: bows.fresh } : undefined }).dataUrl } : null,
     bows: !!bows && (bows.absent.length > 0 || bows.extra.size > 0),
   };
   evalCache.set(mi, { p: p.at, v });
@@ -2974,7 +2975,7 @@ const editor = createEditor({
     const y0 = Math.max(0, Math.round(Math.min(sys.top - 3.5 * s, ...ys.map((y) => y - 3.5 * s), ...dash.map((y) => y - 1.5 * s)))), y1 = Math.min(pg.height, Math.round(Math.max(sys.bottom + 3 * s, ...ys.map((y) => y + 2 * s), ...dash.map((y) => y + 1.5 * s))));
     const canvas = document.createElement('canvas');
     canvas.width = (x1 - x0) * 2; canvas.height = (y1 - y0) * 2;
-    canvas.getContext('2d').drawImage(pageCanvas(pg), x0, y0, x1 - x0, y1 - y0, 0, 0, canvas.width, canvas.height);
+    canvas.getContext('2d').drawImage(pageCanvas(pg, { color: true }), x0, y0, x1 - x0, y1 - y0, 0, 0, canvas.width, canvas.height);
     return { reading, next, marks, canvas, view: { x0, y0, x1, y1, box: pm.box, s, top: sys.top, bottom: sys.bottom }, staves: marks.staves };
   },
   /** Lesung legen und mit dem Bild vergleichen. Wirft mit deutscher Meldung, wenn sie sich nicht schreiben lässt. */
