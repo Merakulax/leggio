@@ -6,6 +6,7 @@
  *   POST /api/prescan           Seitenausschnitte → erkannte Merkmale + vorgeschlagene Audiveris-Schalter (Claude, Standard Haiku)
  *   POST /api/omr?switches=…    PDF (Rohbytes) → Audiveris-Auftrag starten → { job }; switches = JSON {smallHeads:true,…}
  *   POST /api/homr?seiten=1,2   Seitenbilder (je 4 Byte Länge, dann PNG) → homr-Auftrag für Scans → { job }; ohne=2: dort fand Leggio keine Notenlinien
+ *   … &zeilen=<n>               bei /api/homr: Die letzten n Byte sind JSON, je Seite die Notenzeilen im Bild. Fehlt dort ein Takt, liest homr die Zeile einzeln nach
  *   … &auftrag=<id>             bei /api/omr und /api/homr: nebenbei einlesen. Der Auftrag wartet, bis er dran ist (AT_ONCE);
  *                               dieselbe id noch einmal startet nichts Neues, solange der alte Auftrag läuft oder fertig daliegt
  *   GET  /api/omr/<job>         Fortschritt/Ergebnis { state: waiting | running | done | error, log, musicxml? }
@@ -42,6 +43,7 @@ import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { findAudiveris as findAud, runAudiveris as runAud, collectOutput, checkAudiverisPath } from './audiveris.mjs';
 import { homrCommand, mergePages, runHomr } from './homr.mjs';
+import { rereadLines } from './reread.mjs';
 import { configDir, loadConfig as readConfig, saveConfig } from './config.mjs';
 import { defaultLibraryDir, listLibrary, readLibraryFile, writeScoreBeside, revealLibrary, validLibraryDir, writeNewFile, libraryHashes, movePiece, trashPiece, listTrash, restorePiece, purgePiece, revealPiece, dropAnnotations, listAnnotations, readAnnotations, writeAnnotations } from './library.mjs';
 import { VALIDATE_SCHEMA, CORRECT_SCHEMA, CORRECT_SYSTEM, TRANSCRIBE_SCHEMA, validatePrompt, correctPrompt, transcribePrompt, inLanguage, STYLE_HINTS, SONG_SYSTEM, SONG_SCHEMA, songPrompt } from './prompts.mjs';
@@ -176,19 +178,27 @@ export function createApi(root, { cfgDir = configDir(), tablet = null, anthropic
   });
 
   /** homr liest Seite für Seite. Ohne Noten darf nur eine Seite bleiben, auf der auch Leggio keine Notenlinien fand (Titelblatt). */
-  const startHomr = (pages, name, aside = null) => startJob({ name, aside }, async (job, dir) => {
+  const startHomr = (pages, name, aside = null, lines = []) => startJob({ name, aside }, async (job, dir) => {
     const cmd = homrCommand(), texts = [];
-    for (const { num, empty, png } of pages) {
+    for (const [i, { num, empty, png }] of pages.entries()) {
       if (job.cancelled || job.timedOut) throw new Error('Abgebrochen');
       job.sheet = num;
       const imagePath = join(dir, `seite-${num}.png`);
       await writeFile(imagePath, png);
-      try {
-        texts.push(await runHomr({ imagePath, outDir: join(dir, String(num)), cmd, log: job.log, timeoutMs: OMR_TIMEOUT_MS, onKill: (k) => { job.kill = k; } }));
-      } catch (e) {
+      const outDir = join(dir, String(num));
+      const read = (image, out) => runHomr({ imagePath: image, outDir: out, cmd, log: job.log, timeoutMs: OMR_TIMEOUT_MS, onKill: (k) => { job.kill = k; } });
+      let text;
+      try { text = await read(imagePath, outDir); } catch (e) {
         if (!empty) throw new Error(tr`Seite ${num}: ${e.message}`);
         job.log.push(tr`Seite ${num}: ${e.message}`);
+        continue;
       }
+      try {
+        const r = await rereadLines({ xml: text, png, systems: lines[i] || [], dir: outDir, read: (image, part) => read(image, join(outDir, part)), stop: () => job.cancelled || job.timedOut });
+        text = r.xml;
+        if (r.asked) job.log.push(tr`Seite ${num}: auffällige Zeilen einzeln nachgelesen (${r.asked}), davon berichtigt: ${r.fixed}.`);
+      } catch (e) { job.log.push(tr`Seite ${num}: ${e.message}`); } // Nachlesen ist eine Zugabe, die Seite steht schon
+      texts.push(text);
     }
     if (!texts.length) throw new Error('homr hat auf keiner Seite Noten gefunden.');
     return [{ name: 'homr', musicxml: mergePages(texts) }];
@@ -376,12 +386,14 @@ export function createApi(root, { cfgDir = configDir(), tablet = null, anthropic
       }
       if (req.method === 'POST' && p === '/api/homr') {
         const nums = (k) => (url.searchParams.get(k) || '').split(',').filter(Boolean).map(Number);
-        const pages = splitPages(await readBody(req, 500e6), nums('seiten'), new Set(nums('ohne')));
+        const body = await readBody(req, 500e6), extra = Number(url.searchParams.get('zeilen')) || 0;
+        const pages = splitPages(extra ? body.subarray(0, -extra) : body, nums('seiten'), new Set(nums('ohne')));
+        const lines = extra ? readLines(body.subarray(-extra), pages.length) : [];
         const aside = url.searchParams.get('auftrag'), same = sameJob(aside);
         if (same) return sendJson(res, 202, { job: same.id });
         if (!aside && running()) throw httpError(409, 'Es läuft bereits eine Erkennung. Bitte warten oder abbrechen.');
         if (!homrCommand()) throw httpError(503, 'homr wurde nicht gefunden. So richtest du es ein: docs/TESTEN.md.');
-        return sendJson(res, 202, { job: startHomr(pages, url.searchParams.get('name') || 'noten.pdf', aside).id });
+        return sendJson(res, 202, { job: startHomr(pages, url.searchParams.get('name') || 'noten.pdf', aside, lines).id });
       }
       const jm = /^\/api\/omr\/([\w-]+)$/.exec(p);
       if (jm) {
@@ -511,6 +523,14 @@ export function splitPages(body, nums, empty = new Set()) {
     at += 4 + len;
   }
   if (!pages.length || at !== body.length || new Set(nums).size !== nums.length) throw bad();
+  return pages;
+}
+/** Notenzeilen im Bild, je Seite eine Liste. */
+export function readLines(bytes, count) {
+  let pages;
+  try { pages = JSON.parse(bytes.toString('utf8')); } catch { pages = null; }
+  const whole = (s) => s && ['top', 'bottom', 'spacing', 'measures'].every((k) => Number.isFinite(s[k])) && s.spacing > 0 && s.bottom > s.top;
+  if (!Array.isArray(pages) || pages.length !== count || !pages.every((l) => Array.isArray(l) && l.every(whole))) throw httpError(400, 'Ungültige Notenzeilen');
   return pages;
 }
 function httpError(status, message) { const e = new Error(message); e.status = status; return e; }
