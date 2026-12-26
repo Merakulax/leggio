@@ -22,7 +22,7 @@ const sameClef = (a, b) => a.sign === b.sign && a.line === b.line && (a.octaveCh
 const agreed = (list) => (list.length && list.every((v) => v !== null && JSON.stringify(v) === JSON.stringify(list[0])) ? list[0] : null);
 
 /** Taktart einer Zeile aus Ziffern oder C-Zeichen zwischen zwei x-Werten: [Zähler, Nenner], bei C mit symbol. */
-function timeIn(marks, st, from, to) {
+export function timeIn(marks, st, from, to) {
   return bigTime(marks, st, from, to, 4.6) || lineTime(marks, st, from, to) || bigTime(marks, st, from, to, 3.8);
 }
 const fraction = (beats, type) => (beats > 0 && beats <= 32 && [1, 2, 4, 8, 16, 32].includes(type) ? { beats, type } : null);

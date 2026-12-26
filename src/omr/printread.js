@@ -27,7 +27,7 @@ const normal = (n) => 2 ** Math.floor(Math.log2(n));
 /** So viele Köpfe ohne Hals in Folge sind ein Lauf und kein Zeichen, dem ein Hals fehlt. */
 const RUN = 3;
 /** Halb so langer Notenwert, für das Tremolo zwischen zwei Noten. */
-const SHORTER = { whole: 'half', half: 'quarter', quarter: 'eighth' };
+const SHORTER = { whole: 'half', half: 'quarter', quarter: 'eighth', eighth: '16th' };
 const ACC = { '-2': 'bb', '-1': 'b', 0: '', 1: '#', 2: '##' };
 const median = (v) => [...v].sort((a, b) => a - b)[v.length >> 1];
 
@@ -302,6 +302,10 @@ function findTuplets(marks, pm, m, s, compound) {
   for (const num of numbers) {
     if (num.n < (compound ? 2 : 3) || num.n > 32) { num.marks.forEach((g) => m.used.add(g)); continue; } // etwa das Tempo „♩ = 130“
     const x = (num.x0 + num.x1) / 2, y = num.y - 0.5 * s;
+    // „3“ an einer punktierten Note mit Tremolostrich kürzt eine Triole ab: Die Note dauert, was die drei zusammen dauern
+    const end = (c) => Math.min(Math.abs((c.up ? c.stem.top : c.stem.bottom) - y), ...c.heads.map((h) => Math.abs(h.y - y)));
+    const short = num.n % 3 ? null : m.main.filter((c) => c.struck && c.dots === 1 && Math.abs(c.x - x) < 1.6 * s && end(c) < 3 * s).sort((a, b) => end(a) - end(b))[0];
+    if (short) { short.dots = 0; num.marks.forEach((g) => m.used.add(g)); continue; }
     const left = lines.filter((l) => l.x1 < num.x0 + 0.3 * s && num.x0 - l.x1 < 1.6 * s && Math.abs(l.y1 - y) < 1.3 * s).sort((a, b) => b.x1 - a.x1)[0];
     const right = lines.filter((l) => l.x > num.x1 - 0.3 * s && l.x - num.x1 < 1.6 * s && Math.abs(l.y - y) < 1.3 * s).sort((a, b) => a.x - b.x)[0];
     let run = null;
@@ -330,9 +334,6 @@ function findTuplets(marks, pm, m, s, compound) {
       }
       if (best > 3.5) run = null;
     }
-    // „3“ über einer punktierten Note mit Tremolostrich kürzt eine Triole ab: Die Note dauert, was die drei zusammen dauern
-    const short = !run && num.n === 3 && m.main.filter((c) => c.struck && c.dots === 1 && !c.tuplet && Math.abs(c.x - x) < 1.5 * s).sort((a, b) => Math.abs(a.stem.top - y) - Math.abs(b.stem.top - y))[0];
-    if (short) { short.dots = 0; num.marks.forEach((g) => m.used.add(g)); continue; }
     if (!run) { if (num.marks.every((g) => g.maybe)) num.marks.forEach((g) => m.used.add(g)); else problems.push('tuplet'); continue; }
     num.marks.forEach((g) => m.used.add(g));
     if (num.n === 2) { for (const e of run) e.dots++; continue; } // Duole: zwei in der Zeit von drei, jede dauert wie punktiert

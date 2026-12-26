@@ -8,6 +8,7 @@
  * Zeichen, die Leggio nicht kennt, und für ihre Spuren: Hälse und Hilfslinien ohne Kopf. Läuft ohne DOM.
  */
 
+import { timeIn } from './printhead.js';
 import { barRepeats, bySystem } from './printlayers.js';
 
 /** Zeichen, von denen Töne, Dauern oder Takte abhängen. Alles andere (Akzente, Bögen, Beiwerk) prüfen andere Stellen. */
@@ -41,7 +42,8 @@ export function uncovered(extracted, pages, placed, glyphs, reads) {
       const said = time.some((g) => g.symbol) ? time.filter((g) => g.symbol).map((g) => (g.symbol === 'cut' ? '2/2' : '4/4')) : staves.map((st) => {
         const mine = time.filter((g) => g.y > st.top - 2.5 * s && g.y < st.bottom + 2.5 * s), half = mine.length && (Math.min(...mine.map((g) => g.y)) + Math.max(...mine.map((g) => g.y))) / 2;
         const row = (up) => mine.filter((g) => (g.y < half) === up).map((g) => g.value).join('');
-        return mine.length ? `${row(true)}/${row(false)}` : null;
+        const read = mine.length ? timeIn(marks, st, bar.box.x0 - 0.5 * s, first) : null; // „6/8 (3/4)“, „3 + 2 / 8“
+        return read ? `${read.beats}/${read.type}` : mine.length ? `${row(true)}/${row(false)}` : null;
       });
       if (time.length && said.some((t) => t && t !== sig.join('/'))) report(time[0]);
     }
