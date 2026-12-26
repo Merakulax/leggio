@@ -100,6 +100,22 @@ export function uncovered(extracted, pages, placed, glyphs, reads) {
 }
 
 /**
+ * Taktzahlen am Zeilenanfang, wie sie gedruckt sind.
+ * @param {Array<{analysis:object, texts:Array}>} pages
+ * @returns {Array<{measureIndex:number, printed:number}>} in Reihenfolge der Takte
+ */
+export function printedNumbers(pages, placed) {
+  const found = [];
+  pages.forEach(({ analysis, texts = [] }, pi) => analysis.systems.forEach((sys, si) => {
+    const s = sys.spacing, st = analysis.staves[sys.staffIdx[0]];
+    const first = placed.filter((p) => p.box && p.page === pi + 1 && p.system === si).sort((a, b) => a.box.x0 - b.box.x0)[0];
+    const label = texts.filter((t) => /^\s*\d{1,4}\s*$/.test(t.text) && t.y < st.top && t.y > st.top - 6 * s && t.x0 < st.x0 + 4 * s && t.x0 > st.x0 - 6 * s);
+    if (first && label.length === 1) found.push({ measureIndex: first.measureIndex, printed: Number(label[0].text) });
+  }));
+  return found;
+}
+
+/**
  * Stimmt die Taktzählung? An jedem Zeilenanfang steht die Nummer des Takts im Druck, ganz unabhängig von allem, was gelesen wurde.
  * Ein Auftakt zählt nicht mit: Gemeldet wird nur, wo sich der Abstand zwischen Druck und Partitur ändert.
  * Auch ein Takt, den ein Wiederholungszeichen oder Doppelstrich teilt (2 + 1 Viertel), zählt im Druck nur einmal.
@@ -109,19 +125,13 @@ export function uncovered(extracted, pages, placed, glyphs, reads) {
  * @returns {Array<{measureIndex:number, printed:number, off:number}>} off = so viele Takte hat die Partitur seit der letzten stimmigen Zeile zu viel
  */
 export function countGaps(pages, placed, rhythm = null, starts = []) {
-  const found = [], bars = rhythm?.measures || [], part = (m) => m?.capacity > 0 && m.filled > 1e-6 && m.filled < m.capacity - 1e-6;
+  const found = printedNumbers(pages, placed), bars = rhythm?.measures || [], part = (m) => m?.capacity > 0 && m.filled > 1e-6 && m.filled < m.capacity - 1e-6;
   const split = [];
   bars.forEach((b, i) => {
     const a = bars[i - 1], line = a && (a.boundary.rightRepeat || a.boundary.rightDouble || b.boundary.leftRepeat || b.boundary.leftDouble);
     if (line && !split.includes(i - 1) && part(a) && part(b) && a.capacity === b.capacity && Math.abs(a.filled + b.filled - a.capacity) < 1e-6) split.push(i);
   });
   const count = (mi) => mi + 1 - split.filter((i) => i <= mi).length;
-  pages.forEach(({ analysis, texts = [] }, pi) => analysis.systems.forEach((sys, si) => {
-    const s = sys.spacing, st = analysis.staves[sys.staffIdx[0]];
-    const first = placed.filter((p) => p.box && p.page === pi + 1 && p.system === si).sort((a, b) => a.box.x0 - b.box.x0)[0];
-    const label = texts.filter((t) => /^\s*\d{1,4}\s*$/.test(t.text) && t.y < st.top && t.y > st.top - 6 * s && t.x0 < st.x0 + 4 * s && t.x0 > st.x0 - 6 * s);
-    if (first && label.length === 1) found.push({ measureIndex: first.measureIndex, printed: Number(label[0].text) });
-  }));
   // Jeder Satz zählt für sich, meist fängt er wieder bei 1 an
   return [0, ...starts].flatMap((from, k, all) => {
     const mine = found.filter((f) => f.measureIndex >= from && !(f.measureIndex >= all[k + 1]));

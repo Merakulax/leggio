@@ -9,10 +9,10 @@ const TOP = { G: 5 * 7 + 3, F: 3 * 7 + 5, C: 4 * 7 + 4 }; // Tonstufe der oberst
 const TAIL = { 8: 1, 16: 2, 32: 3 }, REST = { 1: 'whole', 2: 'half', 4: 'quarter', 8: 'eighth', 16: '16th' };
 
 export class Blatt {
-  /** @param {{zeilen?:string[], breite?:number, abstand?:number, linien?:Array, oben?:number}} o  zeilen: Schlüssel je Zeile; linien: Teilstücke der Notenlinien */
-  constructor({ zeilen = ['G', 'F'], breite = 1700, abstand = 11 * S, oben = 300, linien = null, rand = true } = {}) {
+  /** @param {{zeilen?:string[], breite?:number, abstand?:number, linien?:Array, oben?:number}} o  zeilen: Schlüssel je Zeile; linien: Teilstücke der Notenlinien; links: Anfang der Zeile */
+  constructor({ zeilen = ['G', 'F'], breite = 1700, abstand = 11 * S, oben = 300, linien = null, rand = true, links = 100 } = {}) {
     this.marks = [];
-    this.x0 = 100; this.x1 = breite; this.zeilen = zeilen.map((clef, k) => ({ clef, top: oben + k * abstand }));
+    this.x0 = links; this.x1 = breite; this.zeilen = zeilen.map((clef, k) => ({ clef, top: oben + k * abstand }));
     for (const z of this.zeilen) {
       for (let i = 0; i < 5; i++) for (const [a, b] of linien || [[this.x0, this.x1]]) this.linie(a, z.top + i * S, b, z.top + i * S, 1.5);
       this.schluessel(this.zeilen.indexOf(z), this.x0 + S, z.clef);

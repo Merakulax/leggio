@@ -172,7 +172,9 @@ export function readHeads(extracted, pages, placed, glyphs, { allClefs = false }
       if (!signed) { complete = false; setKeys(mi, []); continue; }
       const headTime = time || agreed(m.staves.map((st) => timeIn(marks, st, sys.x0 - s, music)));
       if (headTime && !time) times.push({ measureIndex: mi, ...headTime });
-      heads.forEach((c, k) => { if (wrongFrom[k] !== undefined && !sameClef(c, extracted.measures[mi].clefs[k])) { wrongFrom[k] ??= mi; wrong.add(mi); } });
+      // Steht vor der ersten Note gleich noch ein Wechsel, gilt er ab dem Taktanfang; ebenso in einem Takt, der leer geblieben ist
+      const until = m.notes.some((n) => !n.rest) ? music : m.box.x1;
+      heads.forEach((c, k) => { if (wrongFrom[k] !== undefined && ![c, clefs[k].findLast((o) => o.x < until)].some((o) => sameClef(o, extracted.measures[mi].clefs[k]))) { wrongFrom[k] ??= mi; wrong.add(mi); } });
       lineKeys = settled(signed); // je Stimme: Klarinetten und Hörner haben eine andere Vorzeichnung als die Streicher
       setKeys(mi, lineKeys);
     }
@@ -182,9 +184,12 @@ export function readHeads(extracted, pages, placed, glyphs, { allClefs = false }
         const mine = c.x >= start && c.x < m.box.x1, head = first && c.x < music && c.x < sys.x0 + 6 * s;
         if (!(mine || head) || (at[k] && sameClef(at[k], c))) continue;
         at[k] = c;
-        const next = notes.find((n) => n.x > c.x), before = notes.some((n) => n.x < c.x);
-        if (head || next || !notes.length) printed[k].push({ measureIndex: mi, noteId: next && before ? next.id : null, ...c });
-        else if (mi + 1 < extracted.measures.length) printed[k].push({ measureIndex: mi + 1, noteId: null, ...c });
+        const put = (o) => { const had = printed[k].at(-1); if (had && !had.noteId && !o.noteId && had.measureIndex === o.measureIndex) printed[k].pop(); printed[k].push(o); };
+        const st = m.staves[k], rests = [...marks.filter((g) => g.type === 'rest' && g.x >= start && g.x < m.box.x1 && g.y > st.top - s && g.y < st.bottom + s), ...(blank ? [] : m.notes.filter((n) => n.staff === k && n.rest))];
+        const next = notes.find((n) => n.x > c.x), before = notes.some((n) => n.x < c.x) || rests.some((g) => g.x < c.x);
+        // Ohne Noten in der Zeile: Hinter der letzten Pause gilt der Schlüssel erst ab dem nächsten Takt
+        if (head || next || (!notes.length && !(rests.length && rests.every((g) => g.x < c.x)))) put({ measureIndex: mi, noteId: next && before ? next.id : null, ...c });
+        else if (mi + 1 < extracted.measures.length) put({ measureIndex: mi + 1, noteId: null, ...c });
       }
     }
   }

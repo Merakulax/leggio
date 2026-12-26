@@ -16,10 +16,10 @@ import { extractNotes } from './notes.js';
 import { readPedals, writePedals } from './pedalsigns.js';
 import { applyPrintReadings, comparePrintReadings } from './printapply.js';
 import { barSigns } from './printbars.js';
-import { uncovered } from './printcover.js';
+import { printedNumbers, uncovered } from './printcover.js';
 import { readHeads, writeHeads } from './printhead.js';
 import { readPrint } from './printread.js';
-import { skeletonFromPrint } from './printskeleton.js';
+import { fitRests, numberBars, skeletonFromPrint } from './printskeleton.js';
 import { readTempoSigns, writeTempoSigns } from './temposigns.js';
 
 /** Ein Teiltakt hat im Druck einen Anlass: Auftakt, Schluss, Wiederholung oder Doppelstrich. Je gedrucktem Takt (readPrint, `partial`). */
@@ -31,16 +31,19 @@ export function partialBars(pages, glyphs) {
 /**
  * @param {Array} pages   Seitenanalysen mit sicheren Taktstrichen (pageFromPrint, barsFromPrint)
  * @param {Array<Array>} glyphs  readPageGlyphs je Seite
+ * @param {{texts?:Array<Array>}} [options]  pageTexts je Seite, für die gedruckten Taktzahlen
  * @returns {null|{xml:string, extracted:object, placed:Array, reads:Array, left:Array<Array>, covered:boolean[]}}
  *   left: je Takt die unerklärten Zeichen; covered: Takte, in denen jedes gedruckte Zeichen verstanden ist; null: Taktstriche stehen nicht fest
  */
-export function readAlone(pages, glyphs) {
+export function readAlone(pages, glyphs, { texts = [] } = {}) {
   let xml = skeletonFromPrint(pages, glyphs);
   if (!xml) return null;
   const place = () => { const extracted = extractNotes(xml); return { extracted, placed: layoutNotes(extracted, pages, null, assignMeasures(pages, extracted), glyphs) }; };
   let { extracted, placed } = place();
   const takeHeads = (o) => { const heads = readHeads(extracted, pages, placed, glyphs, o); if (heads) { xml = writeHeads(xml, extracted, heads); ({ extracted, placed } = place()); } };
   takeHeads();
+  xml = fitRests(xml);
+  ({ extracted, placed } = place());
   const partial = partialBars(pages, glyphs);
   let reads = readPrint(extracted, pages, placed, glyphs, { partial });
   // Erst alles auf einmal; danach gleicht applyPrintReadings nur noch ab, was sich erst neben den Nachbarn zeigt
@@ -48,6 +51,8 @@ export function readAlone(pages, glyphs) {
   xml = applyPrintReadings(xml, reads, extracted.measures.map((m) => m.index), placed).xml;
   ({ extracted, placed } = place());
   takeHeads({ allClefs: true }); // Schlüsselwechsel hinter der letzten Note oder mitten im Takt finden ihre Stelle erst zwischen den Noten
+  xml = numberBars(xml, extracted, printedNumbers(pages.map((analysis, i) => ({ analysis, texts: texts[i] })), placed));
+  ({ extracted, placed } = place());
   reads = readPrint(extracted, pages, placed, glyphs, { partial });
   const diff = comparePrintReadings(xml, extracted, reads, checkRhythm(xml)), open = uncovered(extracted, pages, placed, glyphs, reads);
   return { xml, extracted, placed, reads, left: open, covered: diff.map((d, mi) => !!d?.same && !open[mi].length && !reads[mi]?.doubt) };

@@ -4,7 +4,9 @@ import assert from 'node:assert/strict';
 import { currentReading } from '../src/omr/correct.js';
 import { extractNotes } from '../src/omr/notes.js';
 import { dropProven } from '../src/omr/printcheck.js';
+import { readHeads } from '../src/omr/printhead.js';
 import { addSigns, partialBars, readAlone } from '../src/omr/printengine.js';
+import { numberBars } from '../src/omr/printskeleton.js';
 import { borrowMeasures } from '../src/omr/secondreader.js';
 import { applyManyReadings, readingToText } from '../src/score/takt.js';
 import { Blatt, S } from './helfer/stichel.mjs';
@@ -66,8 +68,9 @@ test('Wiederholung aus zwei dicken Strichen, Auftakt davor und danach; Pausen, d
   assert.equal(m.length, 4);
   assert.deepEqual(r.covered, [true, true, true, true]);
   assert.deepEqual(m.map((t) => t.lenBeats), [1, 3, 2, 1]);
-  assert.match(r.xml, /<measure number="3">(?:(?!<\/measure>)[^])*direction="backward"/);
-  assert.match(r.xml, /<measure number="4">(?:(?!<\/measure>)[^])*direction="forward"/);
+  const xml = r.xml.split('<measure ').slice(1);
+  assert.match(xml[2], /direction="backward"/);
+  assert.match(xml[3], /direction="forward"/);
 });
 
 test('Triole ohne Klammer: Die 3 steht am Balken oder an den Köpfen, und ohne Ziffer geht es nur so auf', () => {
@@ -108,6 +111,49 @@ test('Schlüsselwechsel hinter der letzten Note gilt ab dem nächsten Takt, eine
   assert.deepEqual([0, 1, 2].map(r.takt), ['C3/4 E3/4', 'C5/4 C3/4', 'G2/2']);
   assert.deepEqual(r.covered, [true, true, true]);
   assert.deepEqual(r.extracted.measures.map((m) => m.clefs[0].sign), ['F', 'G', 'F']);
+});
+
+test('Schlüsselwechsel neben Pausen: hinter der letzten erst ab dem nächsten Takt, dazwischen ab der Note', () => {
+  const b = new Blatt().zeit(170, 2, 4).strich(700).strich(1200).strich(1700);
+  b.noten(0, 260, 'C5/4 D5/4'); b.noten(1, 260, 'rest/2'); b.schluessel(1, 640, 'G', 0.8 * 4 * S);
+  b.noten(0, 740, 'E5/2'); b.noten(1, 740, 'rest/4'); b.schluessel(1, 800, 'F', 0.8 * 4 * S); b.noten(1, 860, 'C3/4');
+  b.noten(0, 1240, 'C5/2'); b.noten(1, 1240, 'C3/2');
+  const r = lies(b);
+  assert.deepEqual([0, 1, 2].map(r.takt), ['C5/4 D5/4 | rest/2', 'E5/2 | rest/4 C3/4', 'C5/2 | C3/2']);
+  assert.deepEqual(r.extracted.measures.map((m) => m.clefs[1].sign), ['F', 'G', 'F']);
+  assert.equal(readHeads(r.extracted, r.pages.map((p) => p.analysis), r.placed, r.pages.map((p) => p.glyphs)), null); // es gibt nichts mehr zu berichtigen
+});
+
+test('Taktnummern wie im Druck: Auftakt 0, geteilte Takte und zweite Klammern zählen nicht doppelt', () => {
+  /** laengen: Viertel je Takt im 3/4; „:“ dahinter heißt Wiederholung; zahlen: Taktindex → gedruckte Zahl */
+  const nummern = (laengen, zahlen = {}) => {
+    const bars = laengen.split(' ').map((t) => ({ lenBeats: parseFloat(t), timeSig: [3, 4] }));
+    const xml = `<score-partwise><part id="P1">${laengen.split(' ').map((t) => `<measure number="?">${t.endsWith(':') ? '<barline location="right"><repeat direction="backward"/></barline>' : ''}</measure>`).join('')}</part></score-partwise>`;
+    const out = numberBars(xml, { measures: bars }, Object.entries(zahlen).map(([i, n]) => ({ measureIndex: +i, printed: n })));
+    return [...out.matchAll(/<measure number="(-?\d+)"( implicit="yes")?/g)].map((m) => m[1] + (m[2] ? '*' : '')).join(' ');
+  };
+  assert.equal(nummern('3 3 3'), '1 2 3');
+  assert.equal(nummern('1 3 2: 1 3'), '0* 1 2 2 3');
+  assert.equal(nummern('1 3 2: 1 3 3', { 4: 5, 5: 6 }), '1 2 3 4 5 6'); // diese Ausgabe zählt jeden Strich
+  assert.equal(nummern('3 3 3: 3 3', { 1: 2, 4: 4 }), '1 2 3 3 4'); // zweite Klammer
+  assert.equal(nummern('3 3 3 3: 3 3 3', { 1: 2, 6: 5 }), '1 2 3 4 3 4 5'); // zwei Takte je Klammer
+  assert.equal(nummern('3 3 3 3', { 0: 20, 2: 22 }), '20 21 22 23'); // Ausschnitt
+  assert.equal(nummern('3 3 3 3', { 1: 14, 3: 9 }), '1 2 3 4'); // keine Taktzahlen
+});
+
+test('Ein weiterer Satz beginnt nach dem Schlussstrich in einer eingerückten Zeile', () => {
+  const blatt = (o, ...toene) => { const b = melodie([2, 4], o).strich(900); toene.forEach((t, i) => b.noten(0, i ? 940 : 320, t)); return b; };
+  const ende = (b) => b.strich(1690, { dick: 0.45 * S }).strich(1682);
+  const r = lies(blatt({}, 'C5/2', 'D5/2').strich(1700), ende(blatt({}, 'E5/2', 'F5/2')), ende(blatt({ links: 160 }, 'G5/2', 'C5/2')));
+  assert.deepEqual(r.extracted.measures.map((m) => !!m.movement), [false, false, false, false, true, false]);
+  assert.deepEqual(r.extracted.measures.map((m) => m.number), ['1', '2', '3', '4', '5', '6']);
+});
+
+test('Ein Takt, der sich nicht lesen lässt, ist so lang wie die Taktart', () => {
+  const b = melodie([3, 8]).strich(900).strich(1700);
+  b.noten(0, 260, 'C5/8 D5/8 E5/8'); b.noten(0, 940, '~C5/16 ~D5/16 ~E5/16');
+  const r = lies(b);
+  assert.deepEqual([r.covered, r.extracted.measures.map((m) => m.lenBeats)], [[true, false], [1.5, 1.5]]);
 });
 
 test('Haltebogen, Vorschlag und Punktierung über den Taktstrich', () => {

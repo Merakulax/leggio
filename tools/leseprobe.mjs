@@ -50,7 +50,7 @@ export async function seiten(bytes) {
 /** Eine PDF ganz lesen, Zeichen und Reihenfolge eingeschlossen. null: Notenzeilen oder Taktstriche stehen nicht sicher in der PDF. */
 export async function lies(bytes) {
   const pages = await seiten(bytes), glyphs = pages.map((p) => p.glyphs);
-  const read = pages.every((p) => p.analysis.systems.every((s) => s.exact)) ? readAlone(pages.map((p) => p.analysis), glyphs) : null;
+  const read = pages.every((p) => p.analysis.systems.every((s) => s.exact)) ? readAlone(pages.map((p) => p.analysis), glyphs, { texts: pages.map((p) => p.texts) }) : null;
   if (!read) return null;
   let xml = addSigns(read.xml, read.extracted, pages, read.placed);
   const signs = signsOf(parseMusicXML(xml));

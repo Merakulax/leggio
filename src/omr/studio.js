@@ -922,7 +922,7 @@ async function recognize() {
 /** Nur aus der PDF lesen. false: So sicher stehen die Takte dort nicht. */
 function takeAlone() {
   let r = null;
-  try { r = readAlone(S.pages.map((p) => p.analysis), glyphs()); } catch (e) { console.warn('Noten aus der PDF:', e); }
+  try { r = readAlone(S.pages.map((p) => p.analysis), glyphs(), { texts: S.pages.map((p) => p.texts) }); } catch (e) { console.warn('Noten aus der PDF:', e); }
   if (!r) return false;
   takeReading({ text: r.xml, by: 'pdf', name: '' });
   return S.source === 'pdf';
@@ -1707,6 +1707,9 @@ function rebuildIssues() {
   updateButtons();
 }
 
+/** Steht in dem Takt noch gar keine Note, obwohl der Druck nicht verstanden ist? */
+const isBlank = (mi) => !!S.placed[mi]?.box && !covered(mi) && !S.extracted.measures[mi].notes.some((n) => !n.rest);
+
 /** Abweichungen von den Notenzeichen der PDF als Befunde. */
 function addPrintIssues(list) {
   const P = S.print;
@@ -1729,7 +1732,8 @@ function addPrintIssues(list) {
     add(`8va:${d.noteId}`, d, { kind: tr('Oktave'), noteId: d.noteId, suggest: d.to, title: title(d, `: ${noteLabel(n)}`), description: tr('Steht unter einer 8va, ist aber so eingetragen, wie sie gedruckt ist. Klingen würde sie eine Oktave versetzt.'), fix: tr`Vorschlag: ${noteLabel({ ...n, ...d.to })}` });
   }
   for (const d of P.noHead) add(`extra:${d.noteId}`, d, { kind: tr('Kein Kopf'), noteId: d.noteId, title: title(d, `: ${noteLabel(noteOf(d.noteId))}`), description: tr('Für diese Note gibt es in der PDF keinen Kopf auf dieser Höhe (erfunden, falsche Oktave oder falsche Stelle).') });
-  for (const d of P.noNote) add(`head:${d.staff}:${Math.round(d.x)}:${Math.round(d.y)}`, d, { kind: tr('Note fehlt'), title: title(d), description: d.small ? tr('In der PDF steht hier ein kleiner Kopf (Vorschlag), der in der Partitur fehlt.') : tr('In der PDF steht hier ein Kopf, der in der Partitur fehlt.') });
+  // Ein leer gebliebener Takt ist ein einziger Befund, nicht einer je Kopf (addCoverIssues)
+  for (const d of P.noNote) if (!isBlank(d.measureIndex)) add(`head:${d.staff}:${Math.round(d.x)}:${Math.round(d.y)}`, d, { kind: tr('Note fehlt'), title: title(d), description: d.small ? tr('In der PDF steht hier ein kleiner Kopf (Vorschlag), der in der Partitur fehlt.') : tr('In der PDF steht hier ein Kopf, der in der Partitur fehlt.') });
 }
 
 const MARKS = marked({ head: 'Notenkopf', rest: 'Pause', flag: 'Fähnchen', beam: 'Balken', dot: 'Punkt', accidental: 'Vorzeichen', digit: 'Ziffer', ottava: '8va', time: 'Taktart', barrepeat: 'Wiederholungszeichen', cross: 'Kreuz', slash: 'Rhythmusstrich', stem: 'Hals ohne Kopf', ledger: 'Hilfslinie ohne Kopf', unknown: 'unbekanntes Zeichen' });
@@ -1745,18 +1749,21 @@ function addCoverIssues(list) {
   S.placed.forEach((pm, mi) => {
     if (!pm.box || covered(mi) || decided(mi)) return;
     const left = S.cover[mi] || [], number = S.extracted.measures[mi].number;
-    if (!left.length && named.has(mi)) return;
+    const heads = isBlank(mi) ? S.print.noNote.filter((d) => d.measureIndex === mi).length : 0;
+    if (!left.length && !heads && named.has(mi)) return;
     const count = new Map();
     for (const g of left) count.set(g.type, (count.get(g.type) || 0) + 1);
+    if (heads) count.set('head', Math.max(heads, count.get('head') || 0));
     const what = [...count].map(([type, n]) => (n > 1 ? `${n} × ${tr(MARKS[type])}` : tr(MARKS[type]))).join(', ');
     const why = [...new Set([...(S.reads[mi]?.problems || []), S.reads[mi]?.doubt])].map((p) => REASONS[p]).filter(Boolean).map((t) => tr(t));
     add(`open:${mi}`, mi, {
-      severity: left.some((g) => g.type === 'unknown' || g.type === 'head') ? 'high' : 'medium', x: left[0]?.x, y: left[0]?.y,
+      severity: heads || left.some((g) => g.type === 'unknown' || g.type === 'head') ? 'high' : 'medium', x: left[0]?.x, y: left[0]?.y,
       title: tr`Takt ${number}: nicht vollständig aus der PDF gelesen`,
       description: [what && tr`Gedruckt, aber nicht verstanden: ${what}.`, ...why, tr('Bitte mit dem Druck vergleichen.')].filter(Boolean).join(' '),
     });
   });
   for (const g of countGaps(S.pages.map((p, i) => ({ analysis: S.adjPages[i], texts: p.texts })), S.placed, S.rhythm, S.extracted.measures.flatMap((m, i) => (m.movement ? [i] : [])))) {
+    if (S.source === 'pdf' && g.off > 0) continue; // jeder Takt steht so in der PDF; nur Mehrtaktpausen zählen weiter, als Striche da sind
     add(`count:${g.measureIndex}`, g.measureIndex, { severity: 'high', kind: tr('Taktzählung'), title: tr`Takt ${S.extracted.measures[g.measureIndex].number}: Im Druck steht hier Takt ${g.printed}`,
       description: g.off > 0 ? tr('Seit der letzten Zeile zählt die Partitur Takte zu viel.') : tr('Seit der letzten Zeile fehlen in der Partitur Takte.') });
   }
@@ -1796,7 +1803,7 @@ function correctByItself() {
   if (S.print) takeTempoSigns({ busy: false });
   if (!count) return 0;
   saveSoon({ beside: false }); // die Datei im Noten-Ordner ändert erst, was man selbst tut
-  if (!S.trial) toast(count === 1 ? tr('Leggio hat 1 Takt nach der PDF berichtigt. Strg+Z nimmt es zurück.') : tr`Leggio hat ${count} Takte nach der PDF berichtigt. Strg+Z nimmt alles zurück.`, { ms: 7000 });
+  if (!S.trial && S.source !== 'pdf') toast(count === 1 ? tr('Leggio hat 1 Takt nach der PDF berichtigt. Strg+Z nimmt es zurück.') : tr`Leggio hat ${count} Takte nach der PDF berichtigt. Strg+Z nimmt alles zurück.`, { ms: 7000 });
   return count;
 }
 
@@ -1862,6 +1869,7 @@ function applyHeads(how, auto) {
  * Takte verschieben sonst alles dahinter. Was schon geprüft oder bezahlt ist, zieht mit um. Liefert die Zahl der Eingriffe.
  */
 function alignToPrint(auto) {
+  if (S.source === 'pdf') return 0; // da ist jeder Takt der gedruckte; leer gebliebene sähen sonst wie erfundene aus
   try {
     const match = matchMeasures(S.extracted, S.adjPages, S.pages.map((p) => p.glyphs));
     if (!match) return 0;
