@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { analyzePage, staffAt, pitchToY, bottomLineDiatonic, yToPitch } from '../src/omr/staffdetect.js';
+import { analyzePage, staffAt, pitchToY, bottomLineDiatonic, stepAt, stepOffset, yToPitch } from '../src/omr/staffdetect.js';
 import { extractNotes, measureToText, noteLabel } from '../src/omr/notes.js';
-import { assignMeasures, layoutNotes, refineAssignment } from '../src/omr/geometry.js';
+import { assignMeasures, layoutNotes, refineAssignment, toPageFractions } from '../src/omr/geometry.js';
 import { createSpotter } from '../src/omr/beatspots.js';
 import { buildMeasureLayout, validSpots } from '../src/score/layout.js';
-import { expectedAccidentals, inkCheck } from '../src/omr/inkcheck.js';
+import { expectedAccidentals, inkCheck, ledgerFactor, readPrinted } from '../src/omr/inkcheck.js';
 import { assessMeasures } from '../src/omr/suspicion.js';
 import { checkRhythm } from '../src/score/rhythmcheck.js';
 import { applyEdits } from '../src/omr/edit.js';
@@ -332,6 +332,43 @@ test('Weiter gesetzte Hilfslinien: Höhe und Tonhöhe passen in beide Richtungen
     const p = yToPitch(st, pitchToY(st, step, octave, clef), clef);
     assert.deepEqual([p.step, p.octave], [step, octave]);
   }
+});
+
+test('Druckstellen: halbe Linienabstände und Pixel passen in beide Richtungen', () => {
+  const st = { top: 160, bottom: 200, spacing: 10, ledger: 1.2 };
+  for (let k = -9; k <= 17; k++) assert.ok(Math.abs(stepAt(st, st.top + stepOffset(k, st)) - k) < 1e-9);
+  assert.equal(stepOffset(8, st), 40);
+  assert.equal(stepOffset(-4, st), -24);
+});
+
+/** Zeile mit großen, schrägen Köpfen wie in Handschrift-Notensatz; `ks` = Druckstellen, `f` = Hilfslinien-Abstand. */
+function slantedPage(ks, f) {
+  const img = blank(), st = { top: 400, bottom: 400 + 4 * SP, spacing: SP, lineThickness: 2, x0: X0, x1: X1, ledger: f };
+  for (let l = 0; l < 5; l++) rect(img, X0, st.top + l * SP, X1, st.top + l * SP + 1);
+  ks.forEach((k, i) => {
+    const cx = X0 + 100 + i * 80, cy = st.top + stepOffset(k, st), a = 0.8 * SP, b = 0.5 * SP, c = Math.cos(0.45), s = Math.sin(0.45);
+    for (let y = -SP; y <= SP; y++) for (let x = -SP; x <= SP; x++) if (((x * c - y * s) / a) ** 2 + ((x * s + y * c) / b) ** 2 <= 1) img.data[Math.round(cy + y) * W + cx + x] = 0;
+    for (let l = k < 0 ? -2 : 10; k < 0 ? l >= k : l <= k; l += k < 0 ? -2 : 2) { const y = st.top + stepOffset(l, st); rect(img, cx - 1.05 * SP, y, cx + 1.05 * SP, y + 1); }
+  });
+  return { img, page: { staves: [{ ...st, ledger: undefined }] } };
+}
+
+test('Hilfslinien-Abstand kommt von den gedruckten Hilfslinien, auch bei großen, schrägen Köpfen', () => {
+  const ks = [13, 13, 13, 12, 11, 13, -3, -4, -5, -6, -7, -3];
+  for (const f of [1, 1.1, 1.2]) {
+    const { img, page } = slantedPage(ks, f), { ledger, pages: [[heads]] } = readPrinted([img], [page]);
+    assert.ok(Math.abs(ledger - f) < 0.03, `${f}: ${ledger}`);
+    assert.deepEqual(ks.map((k, i) => heads.find((h) => Math.abs(h.x - (X0 + 100 + i * 80)) < 0.5 * SP)?.k), ks);
+  }
+  const { img, page } = slantedPage([2, 4, 6], 1); // nichts außerhalb der Zeile
+  assert.equal(readPrinted([img], [page]).ledger, 1);
+  assert.equal(ledgerFactor([1.3, 1.1]), 1); // zu wenige Striche
+});
+
+test('Seitenanteile behalten den Hilfslinien-Abstand für die Anzeige', () => {
+  const st = { top: 100, bottom: 140, spacing: 10, lines: [], ledger: 1.1 };
+  const [pm] = toPageFractions([{ page: 1, box: { x0: 0, x1: 1, top: 0, bottom: 1 }, staves: [st], notes: [] }], [{ width: 100, height: 200 }]);
+  assert.equal(pm.staves[0].ledger, 1.1);
 });
 
 test('Vorzeichen: gilt bis Taktende, übergebundene Noten brauchen keins', () => {

@@ -11,7 +11,7 @@
  */
 
 import { readAccidental } from './accnet.js';
-import { bottomLineDiatonic, diatonic, staffAt } from './staffdetect.js';
+import { bottomLineDiatonic, diatonic, staffAt, stepOffset } from './staffdetect.js';
 
 const DARK = 128;
 const SHARPS = 'FCGDAEB';
@@ -86,9 +86,6 @@ export function accidentalPatch(img, st, x, y, others) {
   return out;
 }
 
-/** Halbe Linienabstände unter der obersten Linie → Pixel unter der obersten Linie. */
-const stepOffset = (k, st) => { const u = k / 2, f = st.ledger || 1; return (u > 4 ? 4 + (u - 4) * f : u < 0 ? u * f : u) * st.spacing; };
-
 /** Lage einer Note in halben Linienabständen unter der obersten Linie. */
 export const stepBelowTop = (n, clef) => 8 - (diatonic(n.step, n.octave) - bottomLineDiatonic(clef));
 
@@ -151,8 +148,64 @@ export function printedHeads(img, st, x0, x1, [k0, k1] = [-7, 15]) {
   return out;
 }
 
-/** Abstand der Hilfslinien im Verhältnis zu dem der Notenzeile; gedruckt wird meist etwas weiter. */
-const LEDGER_FACTORS = [1, 1.06, 1.12, 1.18, 1.24];
+/**
+ * Gedruckte Hilfslinien einer Notenzeile: kurze, dünne Striche in Kopfbreite über und unter ihr, die an beiden
+ * Enden über den Kopf hinausstehen, von der Zeile aus einer nach dem anderen.
+ * @returns {number[]} je Strich sein Abstand von der äußeren Notenlinie, geteilt durch den gerechneten
+ */
+export function ledgerGaps(img, st) {
+  const s = st.spacing, limit = 1.6 * (st.lineThickness || 1) + 1.5, end = Math.max(2, Math.round(0.2 * s)), out = [];
+  /** Mitte der dünnen Linie um (x, y); null = keine oder etwas Dickeres */
+  const thin = (x, y) => {
+    if (!dark(img, x, y)) return null;
+    let a = y, b = y;
+    while (b - a < limit && dark(img, x, a - 1)) a--;
+    while (b - a < limit && dark(img, x, b + 1)) b++;
+    return b - a + 1 <= limit ? (a + b) / 2 : null;
+  };
+  const middle = (xs, y) => {
+    const c = xs.map((x) => thin(x, y)).filter((v) => v !== null);
+    return c.length >= 0.7 * xs.length ? c.reduce((p, q) => p + q, 0) / c.length : null;
+  };
+  for (const dir of [-1, 1]) {
+    const edge = (x) => { const h = staffAt(st, x); return dir < 0 ? h.top : h.bottom; }, seen = [];
+    for (let d = Math.floor(0.85 * s); d <= 1.4 * s; d++) for (let x = Math.ceil(st.x0); x <= st.x1; x++) {
+      const y = Math.round(edge(x) + dir * d);
+      if (!dark(img, x, y)) continue;
+      const from = x;
+      while (x - from < 3 * s && dark(img, x + 1, y)) x++;
+      if (x - from + 1 < 1.3 * s || x - from + 1 > 2.7 * s) continue;
+      const c = (from + x) / 2, left = Array.from({ length: end }, (_, i) => from + 1 + i), right = Array.from({ length: end }, (_, i) => x - 1 - i);
+      const l = middle(left, y), r = middle(right, y);
+      if (l === null || r === null || Math.abs(l - r) > 0.12 * s + 0.5 || seen.some((q) => Math.abs(q - c) < s)) continue;
+      const ends = [...left, ...right], zero = middle(ends, Math.round(edge(c)));
+      if (zero === null) continue;
+      seen.push(c);
+      let far = Math.abs((l + r) / 2 - zero);
+      out.push(far / s);
+      for (let n = 2; n <= 5; n++) {
+        const want = Math.round(zero + (dir * far * n) / (n - 1));
+        let hit = null;
+        for (let q = 0; q <= 0.25 * s && hit === null; q++) for (const yy of [want + q, want - q]) if (ends.every((v) => dark(img, v, yy))) hit ??= middle(ends, yy);
+        if (hit === null) break;
+        far = Math.abs(hit - zero);
+        out.push(far / s / n);
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * Abstand der Hilfslinien im Verhältnis zu dem der Notenzeile: Mittel der größten Häufung. Buchstaben und
+ * Striche anderer Zeichen streuen, die Hilfslinien einer Ausgabe nicht. Unter drei Strichen gilt 1.
+ */
+export function ledgerFactor(gaps) {
+  let best = [];
+  for (const a of gaps) { const near = gaps.filter((b) => Math.abs(b - a) <= 0.06); if (near.length > best.length) best = near; }
+  return best.length < 3 ? 1 : best.reduce((p, q) => p + q, 0) / best.length;
+}
+
 const cache = new WeakMap();
 
 /** Zwischenergebnisse je Bild merken (die App ruft nach jeder Korrektur neu auf). */
@@ -163,24 +216,16 @@ function remember(img, page, key, make) {
   return c.values.get(key);
 }
 
-const scan = (img, page, ledger, range) => page.staves.map((st) => printedHeads(img, { ...st, ledger }, st.x0, st.x1, range));
-
 /**
  * Alle gedruckten Köpfe der Seiten, je Notenzeile, und der Hilfslinien-Abstand der Ausgabe. Der Faktor
- * kommt aus dem Bild und gilt für das ganze Stück: der, bei dem außerhalb der Zeilen die meisten Köpfe
- * genau auf eine Stufe fallen.
+ * wird an den gedruckten Hilfslinien gemessen und gilt für das ganze Stück. An den Köpfen lässt er sich
+ * nicht ablesen: Bei großen, schrägen Köpfen passt eine falsche Stufe mit falschem Abstand genauso gut.
  * @returns {{ledger:number, pages:Array<null|Array<Array<{x:number,y:number,k:number,score:number,clear:boolean}>>>}}
  */
 export function readPrinted(images, pages) {
-  let ledger = 1, best = -1;
-  for (const f of LEDGER_FACTORS) {
-    let n = 0;
-    pages.forEach((pg, i) => {
-      if (images[i]) n += remember(images[i], pg, `n${f}`, () => [[-5, -2], [10, 13]].flatMap((r) => scan(images[i], pg, f, r)).flat().filter((h) => h.clear && h.score >= 0.97).length);
-    });
-    if (n > best) { best = n; ledger = f; }
-  }
-  return { ledger, pages: pages.map((pg, i) => (images[i] ? remember(images[i], pg, `h${ledger}`, () => scan(images[i], pg, ledger)) : null)) };
+  const ledger = ledgerFactor(pages.flatMap((pg, i) => (images[i] ? remember(images[i], pg, 'gaps', () => pg.staves.flatMap((st) => ledgerGaps(images[i], st))) : [])));
+  const heads = (img, pg) => pg.staves.map((st) => printedHeads(img, { ...st, ledger }, st.x0, st.x1));
+  return { ledger, pages: pages.map((pg, i) => (images[i] ? remember(images[i], pg, `h${ledger}`, () => heads(images[i], pg)) : null)) };
 }
 
 /**
