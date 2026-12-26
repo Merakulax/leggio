@@ -8,6 +8,7 @@
  * Zeichen, die Leggio nicht kennt, und für ihre Spuren: Hälse und Hilfslinien ohne Kopf. Läuft ohne DOM.
  */
 
+import { timeIn } from './printhead.js';
 import { barRepeats, bySystem } from './printlayers.js';
 
 /** Zeichen, von denen Töne, Dauern oder Takte abhängen. Alles andere (Akzente, Bögen, Beiwerk) prüfen andere Stellen. */
@@ -41,7 +42,8 @@ export function uncovered(extracted, pages, placed, glyphs, reads) {
       const said = time.some((g) => g.symbol) ? time.filter((g) => g.symbol).map((g) => (g.symbol === 'cut' ? '2/2' : '4/4')) : staves.map((st) => {
         const mine = time.filter((g) => g.y > st.top - 2.5 * s && g.y < st.bottom + 2.5 * s), half = mine.length && (Math.min(...mine.map((g) => g.y)) + Math.max(...mine.map((g) => g.y))) / 2;
         const row = (up) => mine.filter((g) => (g.y < half) === up).map((g) => g.value).join('');
-        return mine.length ? `${row(true)}/${row(false)}` : null;
+        const read = mine.length ? timeIn(marks, st, bar.box.x0 - 0.5 * s, first) : null; // „6/8 (3/4)“, „3 + 2 / 8“
+        return read ? `${read.beats}/${read.type}` : mine.length ? `${row(true)}/${row(false)}` : null;
       });
       if (time.length && said.some((t) => t && t !== sig.join('/'))) report(time[0]);
     }
@@ -57,7 +59,7 @@ export function uncovered(extracted, pages, placed, glyphs, reads) {
       if (g.type === 'accidental') {
         // Vorzeichnung am Anfang eines Takts oder als Ankündigung hinter der letzten Note der Zeile
         const own = music.filter((o) => mid(o) > bar.box.x0 && mid(o) < bar.box.x1).map((o) => o.x);
-        return inStaff(g.y, 1) && (g.x < Math.min(...own) || (bar === bars.at(-1) && g.x > Math.max(...own)) || !own.length);
+        return inStaff(g.y, 1) && ((g.x < Math.min(...own) && asKey(bar, g)) || (bar === bars.at(-1) && g.x > Math.max(...own)) || !own.length);
       }
       // Wiederholungszeichen über der Zeile gelten der Begleitung; in der Zeile müssen sie gelesen sein
       if (g.type === 'barrepeat') return !inStaff(g.y, 0.5) || (repeats.has(bar.measureIndex) && !reads[bar.measureIndex]?.problems.includes('repeat'));
@@ -65,8 +67,15 @@ export function uncovered(extracted, pages, placed, glyphs, reads) {
       if (g.type === 'ottava') return repeats.has(bar.measureIndex) && !reads[bar.measureIndex]?.problems.includes('repeat');
       if (g.type === 'beam') return !(g.h < 1.2 * s) || beyond(g);
       if (g.type === 'dot') return beyond(g);
-      if (g.type === 'digit') return beyond(g) || g.value < 3; // Nummern der Klammern und Fingersätze weit weg von den Noten
+      if (g.type === 'digit') return g.maybe || beyond(g) || g.value < 3; // Nummern der Klammern und Fingersätze weit weg von den Noten
       return false;
+    }
+    /** Zeigt die Vorzeichnung, zu der g gehört, dieselbe Tonart wie die Partitur? */
+    function asKey(bar, g) {
+      const k = staves.findIndex((st) => g.y > st.top - s && g.y < st.bottom + s), st = staves[k], first = Math.min(...music.map((o) => o.x).filter((x) => x > bar.box.x0), bar.box.x1);
+      const mine = marks.filter((o) => o.type === 'accidental' && !used.has(o) && barOf(mid(o)) === bar && o.x < first && o.y > st.top - s && o.y < st.bottom + s && o.alter !== 0);
+      const m = extracted.measures[bar.measureIndex], fifths = m.staffFifths?.[k] ?? m.keyFifths ?? 0;
+      return mine.every((o) => o.alter === Math.sign(fifths)) && mine.length === Math.abs(fifths);
     }
     /** So weit weg von Zeile und Noten, dass es zu keiner gehören kann (etwa das Tempo „♩ = 120“). */
     function beyond(g) { return !inStaff(g.y, 3) && !music.some((o) => Math.abs(mid(o) - mid(g)) < 4 * s && Math.abs(o.y - g.y) < 4 * s); }
@@ -91,6 +100,22 @@ export function uncovered(extracted, pages, placed, glyphs, reads) {
 }
 
 /**
+ * Taktzahlen am Zeilenanfang, wie sie gedruckt sind.
+ * @param {Array<{analysis:object, texts:Array}>} pages
+ * @returns {Array<{measureIndex:number, printed:number}>} in Reihenfolge der Takte
+ */
+export function printedNumbers(pages, placed) {
+  const found = [];
+  pages.forEach(({ analysis, texts = [] }, pi) => analysis.systems.forEach((sys, si) => {
+    const s = sys.spacing, st = analysis.staves[sys.staffIdx[0]];
+    const first = placed.filter((p) => p.box && p.page === pi + 1 && p.system === si).sort((a, b) => a.box.x0 - b.box.x0)[0];
+    const label = texts.filter((t) => /^\s*\d{1,4}\s*$/.test(t.text) && t.y < st.top && t.y > st.top - 6 * s && t.x0 < st.x0 + 4 * s && t.x0 > st.x0 - 6 * s);
+    if (first && label.length === 1) found.push({ measureIndex: first.measureIndex, printed: Number(label[0].text) });
+  }));
+  return found;
+}
+
+/**
  * Stimmt die Taktzählung? An jedem Zeilenanfang steht die Nummer des Takts im Druck, ganz unabhängig von allem, was gelesen wurde.
  * Ein Auftakt zählt nicht mit: Gemeldet wird nur, wo sich der Abstand zwischen Druck und Partitur ändert.
  * Auch ein Takt, den ein Wiederholungszeichen oder Doppelstrich teilt (2 + 1 Viertel), zählt im Druck nur einmal.
@@ -100,19 +125,13 @@ export function uncovered(extracted, pages, placed, glyphs, reads) {
  * @returns {Array<{measureIndex:number, printed:number, off:number}>} off = so viele Takte hat die Partitur seit der letzten stimmigen Zeile zu viel
  */
 export function countGaps(pages, placed, rhythm = null, starts = []) {
-  const found = [], bars = rhythm?.measures || [], part = (m) => m?.capacity > 0 && m.filled > 1e-6 && m.filled < m.capacity - 1e-6;
+  const found = printedNumbers(pages, placed), bars = rhythm?.measures || [], part = (m) => m?.capacity > 0 && m.filled > 1e-6 && m.filled < m.capacity - 1e-6;
   const split = [];
   bars.forEach((b, i) => {
     const a = bars[i - 1], line = a && (a.boundary.rightRepeat || a.boundary.rightDouble || b.boundary.leftRepeat || b.boundary.leftDouble);
     if (line && !split.includes(i - 1) && part(a) && part(b) && a.capacity === b.capacity && Math.abs(a.filled + b.filled - a.capacity) < 1e-6) split.push(i);
   });
   const count = (mi) => mi + 1 - split.filter((i) => i <= mi).length;
-  pages.forEach(({ analysis, texts = [] }, pi) => analysis.systems.forEach((sys, si) => {
-    const s = sys.spacing, st = analysis.staves[sys.staffIdx[0]];
-    const first = placed.filter((p) => p.box && p.page === pi + 1 && p.system === si).sort((a, b) => a.box.x0 - b.box.x0)[0];
-    const label = texts.filter((t) => /^\s*\d{1,4}\s*$/.test(t.text) && t.y < st.top && t.y > st.top - 6 * s && t.x0 < st.x0 + 4 * s && t.x0 > st.x0 - 6 * s);
-    if (first && label.length === 1) found.push({ measureIndex: first.measureIndex, printed: Number(label[0].text) });
-  }));
   // Jeder Satz zählt für sich, meist fängt er wieder bei 1 an
   return [0, ...starts].flatMap((from, k, all) => {
     const mine = found.filter((f) => f.measureIndex >= from && !(f.measureIndex >= all[k + 1]));
