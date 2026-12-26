@@ -31,6 +31,8 @@ import { backingOf } from './score/backing.js';
 import { printedChords } from './score/harmony.js';
 import { extractNotes } from './omr/notes.js';
 import { askStore, createShelf } from './ui/regal.js';
+import { doneText } from './ui/nebenbei.js';
+import { runQueue } from './omr/queue.js';
 import { createHost } from './remote/host.js';
 import { createTablet, isTablet } from './remote/tablet.js';
 import { createTabletShelf } from './ui/tabletregal.js';
@@ -518,7 +520,7 @@ async function forgetPiece(hash) {
   libMod.forgetRecent(hash);
 }
 const shelf = TABLET || !libMod ? null : createShelf({
-  host: $('#library'), box: $('#shelfHead'), scroll: $('#empty'), nav: $('#shelfNav'), navHome: $('#shelfNavHome'), search: $('#shelfSearch'),
+  host: $('#library'), aside: $('#asideBar'), box: $('#shelfHead'), scroll: $('#empty'), nav: $('#shelfNav'), navHome: $('#shelfNavHome'), search: $('#shelfSearch'),
   maps: $('#shelfMaps'), info: $('#shelfInfo'), bin: $('#btnBin'), binCount: $('#binCount'),
 }, { open: openPiece, read: (p) => { location.href = studioUrl(p); }, store: omrStore, written: async (hash) => { await backup.sync(hash); return annotCount(hash); }, forget: forgetPiece, toast });
 function refreshLibrary() {
@@ -558,9 +560,11 @@ async function takeIn(fileList) {
     return;
   }
   for (const p of [...pieces].reverse()) libMod.rememberRecent({ name: p.path.split('/').pop(), libPath: p.path, hash: p.hash, kind: /\.pdf$/i.test(p.path) ? 'pdf' : 'xml' });
-  if (S.kind !== 'empty') showEmpty(); else refreshLibrary();
+  if (S.kind !== 'empty') showEmpty();
+  await shelf?.list();
   shelf?.showAll();
   toast(tr`${pieces.length} Stücke liegen im Regal.`);
+  await shelf?.offerReading(pieces.map((p) => p.hash).filter(Boolean));
 }
 
 /** Noten zu dieser PDF einlesen oder prüfen: auf der Seite „Noten einlesen“, mit dem, was hier schon da ist. */
@@ -2827,6 +2831,10 @@ if (!TABLET) navigator.mediaDevices?.addEventListener?.('devicechange', () => re
   const id = !TABLET && new URLSearchParams(location.search).get('lied');
   if (id) { history.replaceState(null, '', location.pathname); openSong(id); }
 }
+
+// Stücke nebenbei einlesen: nie, während Leggio zuhört oder vorspielt. Was das Fenster länger anhält, wartet, bis kein
+// Stück mehr zu sehen ist: Auch wer ohne Mithören spielt, will umblättern können
+if (shelf) runQueue({ idle: (long) => !S.listening && (!long || S.kind === 'empty' || document.hidden), onChange: shelf.queueChanged, onDone: (item) => toast(doneText(item), { error: item.state !== 'done', ms: 6000 }) });
 
 refreshLibrary();
 backup?.syncAll();

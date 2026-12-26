@@ -56,6 +56,23 @@ letzte Zeile an, nimmt einen Vorschlag aus der Liste rechts oder gibt Seitenzahl
   einer künstlich verrauschten Scan-Fassung davon, 9 von 9 in 35 Seiten echter Joplin-Scans, jeweils ohne Fehltreffer.
   Scans haben keinen Text, dort fehlt der Titel. Nicht gefunden werden Anfänge im Scan ohne Einrückung.
 
+### Mehrere Stücke nebenbei einlesen
+
+Zieht man mehrere PDFs ins Regal, fragt Leggio, welche davon es einlesen soll. Für Stücke, die schon ohne Noten im Regal stehen,
+gibt es über der Liste „… Stücke einlesen“. Danach kann man spielen oder andere Stücke prüfen; das Regal zeigt den Stand.
+
+- **Zwei Stücke gleichzeitig**, unter 12 GB Arbeitsspeicher eins (`AT_ONCE` in `tools/api.mjs`). „Noten erkennen“ von Hand
+  wartet nicht auf die Liste. Gemessen auf 4 Kernen: „Clair de lune“ (4 Seiten) und „Für Elise“ zusammen 55 s.
+- **Das Lesen läuft im Server** und geht weiter, wenn Leggio im Browser zu ist. Ergebnisse warten dort bis zu sieben Tage. Startet
+  der Server neu, gibt Leggio den Auftrag noch einmal.
+- **Der Rest läuft im Browser**, mit demselben Code wie von Hand: „Noten einlesen“ in einem unsichtbaren Rahmen (`src/omr/queue.js`,
+  `readAside` in `studio.js`). Beim Zuhören und Vorspielen ruht das. Der Abgleich mit der PDF hält das Fenster einige
+  Sekunden an und wartet deshalb, bis kein Stück mehr offen ist; im Regal steht so lange „gleich fertig“.
+- **Übersprungen** und mit „braucht dich“ markiert werden PDFs ohne Notenlinien und solche, in denen vermutlich mehrere Stücke stehen.
+  Noten, die es schon gibt, überschreibt Leggio dabei nie.
+- **Nicht genommen:** der Audiveris-Schalter `Book.processAllStubsInParallel`. Er halbiert die Zeit, aber Seiten kommen sich in
+  5.11 beim Zwischenspeichern in die Quere: In fünf Läufen fielen jedes Mal Zeichen weg, einer brach ab.
+
 **Noch einmal erkennen.** Ist ein Stück schon eingelesen, öffnet sich der gespeicherte Stand. „Neu erkennen“ in Schritt 2
 liest die PDF von vorn, zum Beispiel mit anderen Schaltern. Stecken schon Korrekturen im Stück, fragt Leggio vorher. Der alte Stand
 bleibt, bis die neuen Noten da sind; bricht die Erkennung ab, ist nichts verloren. Frisch Erkanntes liegt sofort im
@@ -291,6 +308,10 @@ liest sie beim Öffnen (`src/omr/pdfglyphs.js`) und gleicht jede Note damit ab (
   gedruckten Taktzahlen am Zeilenanfang. Anlass war eine zweite Stimme in kleinen Köpfen aus einer anderen Schrift, die niemand vermisste.
 - **Leadsheets** (`src/omr/printlayers.js`): Rhythmusstriche über der Zeile samt Hälsen, Balken und Pausen gehören zur Begleitung, Striche in der
   Zeile sind Zeit ohne Töne, Wiederholungszeichen in der Zeile holen die Noten der Takte davor.
+- **Läufe ohne Notenwerte** (`bareRun` in `src/omr/printread.js`): In freien Teilen („tempo rubato“) stehen manchmal nur Köpfe, ohne Hals und Balken.
+  Ab drei in Folge gelten sie als Sechzehntel, wenn im Takt alles nacheinander klingt. Das ist eine Annahme, die Zusammenfassung nennt sie. Geht der Takt damit nicht auf, ist er so lang
+  wie sein Inhalt: In der MusicXML steht dort ein unsichtbares `<senza-misura/>`, im nächsten gewöhnlichen Takt wieder die Taktart. Wiederholungszeichen
+  übernehmen auch die Länge. Anlass: „All Was Well“, vorher 29 von 131 Takten offen, danach keiner.
 - **Einzeln gemeldet** werden gedruckte Köpfe ohne Note, Noten ohne Kopf, Noten unter einer 8va, die noch in
   Druckhöhe eingetragen sind, und Töne, bei denen ein Haltebogen über den Taktstrich entscheidet.
 - **Wellenlinien** vor gebrochenen Akkorden (`src/omr/arpsigns.js`) kommen beim Schritt „Übernehmen“ dazu. Von 140 in
@@ -318,8 +339,7 @@ Ist dieser Abgleich möglich, ersetzt er die Pixelprüfung der Köpfe und Vorzei
 werden Schriften mit SMuFL-Belegung (Bravura, Leland …) und mit der alten Sonata-Belegung (Opus, Reprise, Maestro,
 Petrucci). Bei Scans, in Pfade umgewandelten Noten oder anderen Schriften bleibt es bei der Pixelprüfung.
 Dort lässt sich nicht nachzählen, ob etwas fehlt; die Zusammenfassung sagt das ausdrücklich.
-Gemessen an zwölf Leadsheets eines Bandes (Sibelius, Reprise): 1.376 Takte, davon 1.346 vollständig gelesen. Offen bleiben 29 Takte freies Spiel
-ohne gedruckten Rhythmus und einer, in dem fünf Schläge in einem 4/4-Takt stehen. Macht man die kleinen Köpfe zur Probe unbekannt, fallen 134 von 136 Takten auf.
+Gemessen an zwölf Leadsheets eines Bandes (Sibelius, Reprise): 1.376 Takte, davon 1.346 vollständig gelesen; die 29 Takte freies Spiel in „All Was Well“ liest Leggio seither auch. Offen bleibt einer, in dem fünf Schläge in einem 4/4-Takt stehen. Macht man die kleinen Köpfe zur Probe unbekannt, fallen 134 von 136 Takten auf.
 Gemessen bisher an vier Sibelius-PDFs (Opus): alle 43, 25, 53 und 34 Takte vollständig gelesen, je rund 0,1 s.
 Dazu eine Finale-PDF (Maestro, über PDFCreator gedruckt): alle 57 Takte. Enthält eine PDF gar keine lesbaren Bögen,
 bleiben die Halte- und Bindebögen der Erkennung stehen.
@@ -564,6 +584,7 @@ mit. Wer sie weitergeben will, fragt AICoevolution vorher nach einer Lizenz (z. 
 | Pfad | Inhalt |
 |---|---|
 | `einlesen.html`, `werkstatt.css`, `src/omr/studio.js` | Oberfläche und Ablauf |
+| `src/omr/queue.js`, `src/ui/nebenbei.js` | Stücke nebenbei einlesen: Liste, Ablauf, Anzeige im Regal |
 | `src/omr/steps.js` | die vier Schritte: was offen steht, was fertig ist, was die Haupttaste tut |
 | `src/omr/staffdetect.js` | Notenlinien, Systeme, Taktstriche, Tonhöhe↔Höhe, Kopf-Nachweis |
 | `src/omr/pagecolor.js` | Farbe der Seite neben dem Graubild, nur für die Anzeige |
