@@ -83,7 +83,8 @@ export function barsFromPrint(analysis, glyphs) {
     const stems = marks.filter((g) => g.type === 'line' && Math.abs(g.x1 - g.x) < 0.1 * s && Math.abs(g.y1 - g.y) > 1.5 * s);
     // Ein Hals kann zufällig genau so lang sein wie die Notenzeile hoch ist; dann sitzt an einem Ende ein Kopf.
     // Steht ein Kopf dicht am Taktstrich, hat er daneben seinen eigenen Hals, näher als der Strich
-    const isStem = (l) => l.stroke <= 1.1 * thin && (telling || heads.some((h) => {
+    // Dicke Striche sind nie ein Hals: Ältere LilyPond-Ausgaben setzen „:||:“ aus zwei dicken ohne dünnen
+    const isStem = (l) => l.width < 0.3 * s && l.stroke <= 1.1 * thin && (telling || heads.some((h) => {
       const side = (x) => Math.min(Math.abs(h.x - x), Math.abs(h.x + h.w - x));
       return side(l.x) < 0.2 * s && l.ends.some((y) => Math.abs(y - h.y) < 0.6 * s)
         && !stems.some((g) => Math.abs(g.x - l.x) > 0.02 * s && side(g.x) < side(l.x) && Math.min(Math.abs(g.y - h.y), Math.abs(g.y1 - h.y)) < 0.5 * s);

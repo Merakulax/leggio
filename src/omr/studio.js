@@ -1265,7 +1265,7 @@ function printLine() {
 }
 
 /** Ein Takt gilt erst dann als gelesen, wenn jedes gedruckte Zeichen darin gebraucht wurde und die Noten so in der Partitur stehen. */
-const covered = (mi) => !!S.readDiff[mi] && !S.cover[mi]?.length && !S.reads[mi]?.long;
+const covered = (mi) => !!S.readDiff[mi] && !S.cover[mi]?.length && !S.reads[mi]?.doubt;
 /** Von Hand oder mit einem angenommenen Vorschlag gesetzt: Darüber hat ein Mensch entschieden. */
 const decided = (mi) => S.reviewed.has(mi) || byHand(mi) || (!!lastChange(mi) && !['pdf', 'bild'].includes(lastChange(mi).source));
 
@@ -1740,7 +1740,7 @@ function addPrintIssues(list) {
 }
 
 const MARKS = marked({ head: 'Notenkopf', rest: 'Pause', flag: 'Fähnchen', beam: 'Balken', dot: 'Punkt', accidental: 'Vorzeichen', digit: 'Ziffer', ottava: '8va', time: 'Taktart', barrepeat: 'Wiederholungszeichen', cross: 'Kreuz', slash: 'Rhythmusstrich', stem: 'Hals ohne Kopf', ledger: 'Hilfslinie ohne Kopf', unknown: 'unbekanntes Zeichen' });
-const REASONS = marked({ stemless: 'Köpfe ohne Hals: Ihr Rhythmus steht nicht im Druck.', onsets: 'Die gedruckten Notenwerte füllen den Takt nicht genau.', tuplet: 'Eine Zahl über den Noten passt zu keiner Gruppe.', long: 'Die gedruckten Noten sind zusammen länger, als die Taktart erlaubt.', repeat: 'Das Wiederholungszeichen verweist auf einen Takt, der selbst nicht sicher gelesen ist.' });
+const REASONS = marked({ stemless: 'Köpfe ohne Hals: Ihr Rhythmus steht nicht im Druck.', onsets: 'Die gedruckten Notenwerte füllen den Takt nicht genau.', tuplet: 'Eine Zahl über den Noten passt zu keiner Gruppe.', long: 'Die gedruckten Noten sind zusammen länger, als die Taktart erlaubt.', crossing: 'Zwei Stimmen überschneiden sich. Vermutlich fehlt im Druck eine Angabe zum Rhythmus.', repeat: 'Das Wiederholungszeichen verweist auf einen Takt, der selbst nicht sicher gelesen ist.' });
 
 /**
  * Takte, die der Druck nicht vollständig hergibt oder in denen ein Zeichen übrig bleibt. Ohne diesen Eintrag sähen sie
@@ -1756,7 +1756,7 @@ function addCoverIssues(list) {
     const count = new Map();
     for (const g of left) count.set(g.type, (count.get(g.type) || 0) + 1);
     const what = [...count].map(([type, n]) => (n > 1 ? `${n} × ${tr(MARKS[type])}` : tr(MARKS[type]))).join(', ');
-    const why = [...new Set([...(S.reads[mi]?.problems || []), ...(S.reads[mi]?.long ? ['long'] : [])])].map((p) => REASONS[p]).filter(Boolean).map((t) => tr(t));
+    const why = [...new Set([...(S.reads[mi]?.problems || []), S.reads[mi]?.doubt])].map((p) => REASONS[p]).filter(Boolean).map((t) => tr(t));
     add(`open:${mi}`, mi, {
       severity: left.some((g) => g.type === 'unknown' || g.type === 'head') ? 'high' : 'medium', x: left[0]?.x, y: left[0]?.y,
       title: tr`Takt ${number}: nicht vollständig aus der PDF gelesen`,

@@ -46,5 +46,5 @@ export function readAlone(pages, glyphs) {
   takeHeads({ allClefs: true }); // Schlüsselwechsel hinter der letzten Note oder mitten im Takt finden ihre Stelle erst zwischen den Noten
   reads = readPrint(extracted, pages, placed, glyphs, { partial });
   const diff = comparePrintReadings(xml, extracted, reads, checkRhythm(xml)), open = uncovered(extracted, pages, placed, glyphs, reads);
-  return { xml, extracted, placed, reads, left: open, covered: diff.map((d, mi) => !!d?.same && !open[mi].length && !reads[mi]?.long) };
+  return { xml, extracted, placed, reads, left: open, covered: diff.map((d, mi) => !!d?.same && !open[mi].length && !reads[mi]?.doubt) };
 }
