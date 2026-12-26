@@ -36,6 +36,7 @@ test('capella-Datei hineinziehen: Sie bleibt, wie sie ist, und öffnet sich als 
   expect(readFileSync(join(leggio.dir, 'Morgenlied.capx')).equals(Buffer.from(file))).toBe(true);
   await page.locator('#btnClose').click();
   await expect(row(page, 'Morgenlied')).toContainText('Notensatz');
+  await expect(row(page, 'Morgenlied').locator('.cover canvas')).toBeVisible(); // Vorschaubild
 });
 
 test('PDF öffnet sich auch, wenn der erste Worker stehen bleibt', async ({ page, leggio }) => {
