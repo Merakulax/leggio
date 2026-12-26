@@ -2,7 +2,7 @@
  * Leggio – Abgleich des Annotationsdokuments zwischen Laptop und Tablet (rein rechnend, auch in Node).
  *
  * Verschickt werden kleine Änderungen („Patches“) statt ganzer Dokumente:
- *   { from, n, set: [Eintrag …], del: [id …], fields: { tempo?, steadyTempo?, swing?, skipRepeats?, layout?, pageMap?, pageMapAuto?, practice? } }
+ *   { from, n, set: [Eintrag …], del: [id …], fields: { tempo?, steadyTempo?, swing?, skipRepeats?, layout?, pageMap?, pageMapAuto?, practice?, words? } }
  * Der Server legt die Reihenfolge fest und schickt jeden Patch an alle, auch an den Absender. Damit
  * enden alle Geräte beim selben Stand: Es gilt der Patch, der beim Server zuletzt ankam. Solange ein
  * eigener Patch zu einem Eintrag unterwegs ist, werden fremde Änderungen daran übergangen – der eigene
@@ -10,7 +10,7 @@
  */
 
 /** Felder neben den Einträgen; das Tablet ändert davon nur Tempo, Spielweise, „ohne Wiederholungen“ und, wenn es selbst zuhört, das beim Üben Gezählte. */
-export const HOST_FIELDS = ['tempo', 'steadyTempo', 'swing', 'skipRepeats', 'layout', 'pageMap', 'pageMapAuto', 'chords', 'practice'];
+export const HOST_FIELDS = ['tempo', 'steadyTempo', 'swing', 'skipRepeats', 'layout', 'pageMap', 'pageMapAuto', 'chords', 'practice', 'words'];
 export const TABLET_FIELDS = ['tempo', 'steadyTempo', 'swing', 'skipRepeats', 'practice'];
 const MAX_ITEMS = 20000;
 

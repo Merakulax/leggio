@@ -73,6 +73,29 @@ async function play(midis) {
 }
 
 /**
+ * Eine Karte neben das setzen, was sie erklärt: unter seine Zeile, sonst darüber; `name` und `notes` bleiben frei.
+ * Schmal: unten über dem Pult.
+ * @param {HTMLElement} root @param {{name:DOMRect, notes:DOMRect}|null} [a]
+ */
+export function placeCard(root, a) {
+  const narrow = innerWidth < 700;
+  root.classList.toggle('docked', narrow || !a);
+  root.style.left = root.style.top = '';
+  if (narrow || !a) return;
+  const css = getComputedStyle(document.body), left = parseFloat(css.getPropertyValue('--pult-w')) + 8 || 8, floor = innerHeight - (parseFloat(css.getPropertyValue('--pult-h')) || 0);
+  const w = root.offsetWidth, h = root.offsetHeight, low = Math.max(a.name.bottom, a.notes.bottom) + 10, high = Math.min(a.name.top, a.notes.top) - 10;
+  let x = Math.min(Math.max(left, a.name.left - 14), innerWidth - w - 14), y;
+  if (low + h <= floor - 6) y = low;
+  else if (high - h >= 6) y = high - h;
+  else { // passt weder darunter noch darüber: daneben
+    y = Math.max(6, Math.min(floor - h - 8, low));
+    const right = Math.max(a.name.right, Math.min(a.notes.right, a.name.right + 120)) + 16;
+    x = right + w <= innerWidth - 8 ? right : Math.max(left, a.name.left - w - 16);
+  }
+  root.style.left = `${x}px`; root.style.top = `${y}px`;
+}
+
+/**
  * @param {object} on
  * @param {(dir:-1|1) => void} on.onStep   zum vorigen oder nächsten Akkord
  * @param {(index:number) => void} on.onGo  zu einer anderen Stelle mit demselben Akkord
@@ -138,25 +161,7 @@ export function createChordCard({ onStep, onGo, onClose, onError = () => {} }) {
     }
   }
 
-  /** Unter die Zeile des Akkords, sonst darüber; der Akkord und sein Takt bleiben frei. Schmal: unten über dem Pult. */
-  function place() {
-    if (root.hidden) return;
-    const a = anchor?.(), narrow = innerWidth < 700;
-    root.classList.toggle('docked', narrow || !a);
-    root.style.left = root.style.top = '';
-    if (narrow || !a) return;
-    const css = getComputedStyle(document.body), left = parseFloat(css.getPropertyValue('--pult-w')) + 8 || 8, floor = innerHeight - (parseFloat(css.getPropertyValue('--pult-h')) || 0);
-    const w = root.offsetWidth, h = root.offsetHeight, low = Math.max(a.name.bottom, a.notes.bottom) + 10, high = Math.min(a.name.top, a.notes.top) - 10;
-    let x = Math.min(Math.max(left, a.name.left - 14), innerWidth - w - 14), y;
-    if (low + h <= floor - 6) y = low;
-    else if (high - h >= 6) y = high - h;
-    else { // passt weder darunter noch darüber: daneben
-      y = Math.max(6, Math.min(floor - h - 8, low));
-      const right = Math.max(a.name.right, Math.min(a.notes.right, a.name.right + 120)) + 16;
-      x = right + w <= innerWidth - 8 ? right : Math.max(left, a.name.left - w - 16);
-    }
-    root.style.left = `${x}px`; root.style.top = `${y}px`;
-  }
+  const place = () => { if (!root.hidden) placeCard(root, anchor?.()); };
   addEventListener('resize', place);
 
   return {

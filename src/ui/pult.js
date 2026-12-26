@@ -6,14 +6,14 @@
  * aus. Was die Tasten bewirken, steht in app.js.
  *
  *   data-activity  play | practice | write   was du gerade tust (kommt von app.js)
- *   data-deck      home | listen | setup | write | jump | tempo | view | turning | chords | song | range | hard | more   Mitte des Pults
+ *   data-deck      home | listen | setup | write | jump | tempo | view | turning | chords | terms | song | range | hard | more   Mitte des Pults
  *   data-main      listen | done | back | read | ''                                    die Haupttaste
  */
 
 import { tr } from '../i18n.js';
 
 // Deck → Tasten, die es öffnen. „setup“ gibt es nur hochkant: Ansicht, Umblättern, Mikrofon und Klang hinter einer Taste
-const DECKS = { jump: ['btnMeasure', 'btnHere'], tempo: ['btnTempo'], view: ['btnView'], turning: ['btnTurning'], chords: ['btnHarmony'], song: ['btnSong'], range: ['btnRange'], hard: ['btnHard'] };
+const DECKS = { jump: ['btnMeasure', 'btnHere'], tempo: ['btnTempo'], view: ['btnView'], turning: ['btnTurning'], chords: ['btnHarmony'], terms: ['btnTerms'], song: ['btnSong'], range: ['btnRange'], hard: ['btnHard'] };
 const DRAWER = { mic: 'btnMic', sound: 'btnSound' }; // Reiter der Schublade → Taste im Pult; „camera“ gehört zu „Umblättern“
 
 /**
@@ -112,6 +112,7 @@ export function createPult(app) {
   $('#btnTempo').onclick = () => toggle('tempo');
   $('#btnView').onclick = () => toggle('view');
   $('#btnHarmony').onclick = () => toggle('chords');
+  $('#btnTerms').onclick = () => toggle('terms');
   $('#btnSong').onclick = () => toggle('song');
   $('#btnHard').onclick = $('#btnHardNarrow').onclick = () => toggle('hard');
   for (const [name, id] of Object.entries(DRAWER)) $(`#${id}`).onclick = () => openDrawer(drawer === name ? null : name);
@@ -120,7 +121,7 @@ export function createPult(app) {
   $('#btnBack').onclick = $('#btnMoreClose').onclick = closeMore;
   for (const b of document.querySelectorAll('#more .tabs [data-part]')) b.onclick = () => openMore(b.dataset.part);
   for (const b of document.querySelectorAll('#listenPanel .tabs [data-tab]')) b.onclick = () => openDrawer(b.dataset.tab);
-  for (const b of document.querySelectorAll('[data-back]')) b.onclick = () => show(deck === 'chords' ? 'view' : null);
+  for (const b of document.querySelectorAll('[data-back]')) b.onclick = () => show(deck === 'chords' || deck === 'terms' ? 'view' : null);
   for (const b of document.querySelectorAll('[data-close]')) b.onclick = () => openDrawer(null);
 
   sync();

@@ -251,10 +251,21 @@
         <div class="g3" id="themeRow"><button class="key mid" data-theme="light">Hell</button><button class="key mid" data-theme="sepia">Sepia</button><button class="key mid" data-theme="dark">Dunkel</button></div>
         <label class="key switch"><span>Papier und Holz</span><input type="checkbox" id="chkPaper"></label>
       </div>
-      <div class="stack score-only">
-        <label class="key switch"><span>Takt markieren</span><input type="checkbox" id="chkHighlight"></label>
-        <button class="key" id="btnHarmony" title="Akkordnamen zu den Noten (C schaltet sie ein und aus)"><span>Akkorde</span><small id="chordsText">aus</small></button>
+      <div class="stack">
+        <label class="key switch score-only"><span>Takt markieren</span><input type="checkbox" id="chkHighlight"></label>
+        <div class="halves">
+          <button class="key score-only" id="btnHarmony" title="Akkordnamen zu den Noten (C schaltet sie ein und aus)"><span>Akkorde</span><small id="chordsText">aus</small></button>
+          <button class="key" id="btnTerms" title="Was die Wörter und Zeichen im Blatt heißen und wie man sie spielt (W)"><span>Begriffe</span></button>
+        </div>
       </div>
+    </div>
+
+    <!-- Begriffe: Spielanweisungen im Stück und Wörterbuch, siehe src/ui/terms.js -->
+    <div class="deck" data-for="terms">
+      <button class="key quiet back" data-back><svg class="i s" aria-hidden="true"><use href="#i-back"/></svg>Begriffe</button>
+      <label class="search"><svg class="i" aria-hidden="true"><use href="#i-search"/></svg><input id="termSearch" type="search" placeholder="Wort suchen" autocomplete="off" spellcheck="false" enterkeyhint="search" aria-label="Wort suchen"></label>
+      <p class="say" id="termSay" role="status"></p>
+      <div class="stack" id="termList" role="group" aria-label="Begriffe"></div>
     </div>
 
     <!-- Umblättern -->

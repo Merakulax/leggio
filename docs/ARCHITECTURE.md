@@ -52,6 +52,7 @@ Follower kennt nur `NoteEvent`s und weiß über `source`/`confidence`, wie sehr 
 | `src/annot/*` | Fingersätze, Notizen, Stift-Striche, Rückgängig, Speicherung, Sicherung im Noten-Ordner | UI |
 | `src/ui/pult.js` | das Pult: was die eine Leiste gerade zeigt, Schublade (Mikrofon, Klang, Probelauf, Kamera), Seiten hinter Stücktitel und Zahnrad | UI |
 | `src/ui/ruhe.js` | wann das Pult beim Spielen zurücktritt (Maus: Zeit, Finger: Tippen) | UI |
+| `src/score/glossary.js`, `src/score/terms.js`, `src/score/termsound.js`, `src/omr/scanwords.js`, `src/view/scantext.js`, `src/ui/terms.js` | Begriffe: Wörterbuch, Anweisungen erkennen und suchen, Wörter im Scan finden, lesen, Deck und Karte | Noten/UI |
 | `src/ui/hardplaces.js` | „Schwere Stellen“: Liste im Pult, eine Stelle wiederholen; markiert mit `src/view/hardmark.js` | UI |
 | `src/ui/wo.js` | „Aufbau“: Verzeichnis aller Funktionen mit Ort und Taste | UI |
 | `src/score/incoming.js` | MusicXML aus eingefügtem Text lösen, Takte finden, die nicht aufgehen | UI |
@@ -191,7 +192,8 @@ bekannter Lösung stehen in `test/musicxml.test.mjs`.
       graces: [[61]],      // Vorschläge davor, je Eintrag ein Akkord; fehlt ohne Vorschlag
       rolls: [{ pitches: [60, 64, 67], down: false }], // gebrochene Akkorde in Spielfolge; fehlt ohne Wellenlinie
       lines: ['0/1', …],   // je Ton Stimme/Notenzeile
-      touch: [null, { accent, share }, …] } // je Ton Akzent und Staccato; fehlt ohne
+      touch: [null, { accent, share }, …], // je Ton Akzent und Staccato; fehlt ohne
+      ornaments: [null, { kind: 'trill', up, down }, …] } // je Ton Triller, Doppelschlag, Mordent mit den Nachbartönen; fehlt ohne
   ],
   performance: [            // gespielte Reihenfolge, Wiederholungen/Volta/D.C. aufgefaltet
     { eventId, perfBeat, measureIndex }
@@ -200,7 +202,7 @@ bekannter Lösung stehen in `test/musicxml.test.mjs`.
     { measureIndex, beat, kind: 'bpm' | 'ramp' | 'step' | 'reset' | 'first' | 'hold' | 'section', … }
   ],
   dynamicMarks: [           // p, f, Gabeln, cresc., Pedal am notierten Ort, siehe dynamics.js
-    { measureIndex, beat, part, staff, level? | accent? | way? | kind: 'pedal', until? }
+    { measureIndex, beat, part, staff, level? | accent? | way? | kind: 'pedal' | 'touch' | 'corda', until? }
   ],
   swingMarks: [             // „Swing“, „Straight“, <swing> am notierten Ort, siehe swing.js
     { measureIndex, beat, style: 'straight' | 'eighth' | '16th', ratio? }
@@ -232,6 +234,14 @@ Gebrochene Akkorde (`events[].rolls`) beginnen vor dem Schlag, der letzte Ton tr
 1404 gebrochenen Akkorden aus 28 Stücken in (n)ASAP: Abstand im Mittel (Median) 68 ms, der letzte Ton liegt 15 ms neben dem Schlag, 88 % der
 Schritte gehen aufwärts. Reicht die Zeit seit dem letzten Anschlag nicht, rückt alles auf höchstens die Hälfte davon zusammen. Gleiche
 `number` in beiden Zeilen heißt eine Linie durch beide Hände; sonst bricht jede Zeile für sich. Der Follower wertet auch das nicht aus.
+
+**Verzierungen** (`events[].ornaments`): Ein Triller wechselt rund alle 75 ms mit dem oberen Nachbarn der Tonart, solange die Note dauert.
+Der Hauptton zählt als Anschlag, die übrigen gehen wie Vorschläge als Zusatztöne an den Follower. Tremolo spielt der Simulator nicht aus.
+
+**Wörter zum Anschlag** (`readTouchWord`): „staccato“, „portato“, „marcato“, „legato“ gelten ab ihrer Stelle für die Zeile, höchstens
+8 Takte, mit „sempre“ bis zum nächsten solchen Wort oder Doppelstrich. „una corda“ und „con sordina“ gelten bis „tre corde“. „con pedale“ ohne
+eingezeichnete Pedale bleibt ohne Wirkung, weil niemand sagt, wo gewechselt wird. Aus einer PDF kommen die Wörter beim Einlesen in die MusicXML
+(`loudsigns.js`), bei schon eingelesenen Stücken erst nach einem neuen „Übernehmen“.
 
 Der Follower benutzt die Tempoerwartung bewusst nicht: Gemessen an 14 Trainingsstücken (rund 4185 simulierte Minuten je Spieler) brachte
 die Erwartung nichts Messbares; in einem härteren Test blätterte er für Spieler, die die Zeichen übergehen, ungenauer.
@@ -408,7 +418,7 @@ Eine Leiste für Laptop und Tablet. `pult.js` entscheidet nur, was zu sehen ist,
 | Attribut | Werte |
 |---|---|
 | `data-activity` | `play` · `practice` · `write`, abgeleitet aus Werkzeug und Mithören-Stufe (`activity()` in `app.js`) |
-| `data-deck` | `home` · `listen` · `write` · `jump` · `tempo` · `turning` · `view` · `chords` · `song` · `range` · `hard` · `more`, dazu `setup` (nur hochkant): Mitte des Pults |
+| `data-deck` | `home` · `listen` · `write` · `jump` · `tempo` · `turning` · `view` · `chords` · `terms` · `song` · `range` · `hard` · `more`, dazu `setup` (nur hochkant): Mitte des Pults |
 | `data-main` | `listen` · `done` · `back` · `read`: die Haupttaste, immer an derselben Stelle |
 
 - **Eine Tätigkeit ist kein eigener Zustand.** Spielen ist die Stufe `hier`, Üben `ueben` oder `frei`, Eintragen ein
@@ -601,6 +611,32 @@ Nicht geholfen haben: Gewicht je Quelle, weiter entfernte Nachbarnoten, die Nach
 Ziffer. In 198 Stimmen (Kreuzprobe) stehen dort 2,7-mal so oft gedruckte Ziffern wie im Schnitt, in 44 zurückgehaltenen 2,1-mal. Wo
 beide eine setzen, ist es zu 77 % derselbe Finger. An von Hand eingetragenen Ziffern einer Debussy-Arabesque (147 Stellen, ein Spieler):
 1,8-mal so oft, derselbe Finger in knapp der Hälfte der Fälle. Für Jazz und Arrangements gibt es keine freien Fingersätze zum Messen.
+
+## Begriffe
+
+Pult „Ansicht → Begriffe“ (Taste W): Welche Spielanweisungen stehen im Stück, was heißen sie, wie spielt man sie? Solange das
+Deck offen ist, sind sie im Blatt markiert und antippbar. Alles läuft auf dem Gerät: kein Netz, keine KI.
+
+- **Wörterbuch** (`src/score/glossary.js`): eigene Texte, deutsch und englisch nebeneinander in einer Zeile. Deshalb gehen sie
+  nicht durch `tr`. Ein neues Wort ist eine neue Zeile; `test/begriffe.test.mjs` prüft beide Sprachen und doppelte Schreibweisen.
+- **`readTerm`** erklärt eine Wendung aus ihren Teilen, der längste Name zuerst. Wörter mit der Kennung „w“ kommen auch in Titeln
+  und Liedtexten vor und zählen nur, wenn der ganze Text eine Anweisung ist. „Piano“ allein ist das Instrument.
+- **Woher die Fundstellen kommen:** Schrift und Notenzeichen der PDF (`PdfPages.terms`), bei Seiten ohne Notenschrift das Bild,
+  dazu die eigenen Notizen und Stiftstriche. Die MusicXML ergänzt nur, was sonst fehlt, etwa Gabeln; ohne PDF ist sie die Quelle.
+- **Scans:** `textSpots` sucht Flecken, die nach einer Zeile Schrift aussehen, `textSheet` legt sie auf ein weißes Blatt, Tesseract
+  (`vendor/tesseract`, italienische Daten) liest es, und `readScanned` berichtigt mit dem Wörterbuch. Was es nicht kennt, fällt weg.
+  Die ganze Seite auf einmal dauerte 6 bis 18 Sekunden und brachte vor allem Unsinn aus den Noten. Farbiges wird getrennt gelesen
+  und gilt als Handschrift. Gedruckte p und f meldet die Texterkennung nicht, dafür verliest sie sich zu oft.
+- **Gespeichert** wird nur aus Bildern Gelesenes (`doc.words`, geht auch ans Tablet). Ändert sich die Suche, `WORDS_VERSION` erhöhen.
+
+Gemessen im Dezember 2026 an 7 PDFs aus Notensatzprogrammen und 8 Stücken von Mutopia: praktisch jede gedruckte Anweisung erkannt.
+Eine gescannte, von Hand beschriftete Arabesque (5 Seiten, etwa 8 Sekunden im Browser): fast alle der rund 29 gedruckten Wörter,
+von rund 14 handschriftlichen etwa die Hälfte. Druckbuchstaben gehen, Schreibschrift nicht. Echte Stiftstriche vom Tablet sind ungetestet.
+
+**Anhören:** `exampleOf(ids)` in `src/score/termsound.js` spielt eine selbst geschriebene Phrase so, wie der Begriff es verlangt, bei
+Vergleichen erst ohne, dann mit. 236 der Einträge haben ein Beispiel; Sprünge („D. C.“), Handangaben und Bandwörter ohne eigenen Klang nicht.
+Tempo und Lautstärke darin sind Richtwerte, Stimmungen wie „dolce“ eine Möglichkeit von vielen. `playNotes` (synth.js) plant alle Töne auf
+einmal auf der Uhr des Klangs. Mit dem Simulator hat das nichts zu tun; solange Leggio zuhört oder spielt, bleibt das Beispiel aus.
 
 ## Liedtext mit Akkorden
 

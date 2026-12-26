@@ -6,7 +6,7 @@
  */
 
 import { parseXML } from '../score/musicxml.js';
-import { readDynamicWord } from '../score/dynamics.js';
+import { readDynamicWord, readTouchWord } from '../score/dynamics.js';
 import { serializeXML } from './edit.js';
 
 const el = (name, attrs = {}, children = [], text = '') => ({ name, attrs, children, text: String(text) });
@@ -79,7 +79,7 @@ export function readLoudness(extracted, pages, placed) {
     // Als gewöhnlicher Text gesetzt: „p“ allein kann vieles heißen, „mf“ nicht
     for (const t of pg.texts || []) {
       const text = t.text.trim();
-      if (t.music || !(SIGN.test(text) ? text.length > 1 : text.length < 30 && readDynamicWord(text))) continue;
+      if (t.music || !(SIGN.test(text) ? text.length > 1 : text.length < 30 && (readDynamicWord(text) || readTouchWord(text)))) continue;
       const p = at(SIGN.test(text) ? t.x : t.x0 + 0.5 * s0, t.y);
       const list = SIGN.test(text) ? dynamics : words;
       if (p && !drawn.some((d) => d.text === text && Math.abs((d.x + d.x1) / 2 - t.x) < 3 * s0 && Math.abs(d.y - t.y) < 3 * s0)) list.push({ ...spot(p), text });
@@ -154,7 +154,8 @@ export function writeLoudness(xmlText, { dynamics, words, wedges, touches, sure 
   for (const d of want.dynamics) insert(d.measure, d.note, el('dynamics', {}, [/^(?:p{1,6}|m[pf]|f{1,6}|fp|sfp{0,2}|sfzp?|sffz|rfz?|fz|pf)$/.test(d.text) ? el(d.text) : el('other-dynamics', {}, [], d.text)]));
   for (const w of want.words) {
     const there = kids(w.measure, 'direction').flatMap((c) => kids(c, 'direction-type')).flatMap((t) => kids(t, 'words'));
-    if (!there.some((t) => readDynamicWord(t.text) === readDynamicWord(w.text))) insert(w.measure, w.note, el('words', { 'font-style': 'italic' }, [], w.text));
+    const same = (t) => (readDynamicWord(w.text) ? readDynamicWord(t.text) === readDynamicWord(w.text) : JSON.stringify(readTouchWord(t.text)) === JSON.stringify(readTouchWord(w.text)));
+    if (!there.some(same)) insert(w.measure, w.note, el('words', { 'font-style': 'italic' }, [], w.text));
   }
   for (const w of want.wedges) {
     const pi = Number(w.noteId.split(':')[1]), end = w.until.noteId ? spot(w.until.noteId) : { measure: parts[pi][w.until.measureIndex], note: null };

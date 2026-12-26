@@ -1,6 +1,7 @@
 // Seiten einer PDF mit pdf.js zeichnen. Läuft im Worker (OffscreenCanvas) oder im Hauptthread.
 
-import { readPageGlyphs } from '../omr/pdfglyphs.js';
+import { pageTexts, readPageGlyphs } from '../omr/pdfglyphs.js';
+import { termsOnPage } from '../score/terms.js';
 import { loadPdfjs, openPdfDocument } from './pdfjs.js';
 import { whiten } from './whiten.js';
 
@@ -37,6 +38,17 @@ export class PdfPages {
       return { type: 'number', value: Number(t.str), x, y: y - 0.75 * h, w: t.width, h: 0.8 * h };
     });
     return [...glyphs, ...numbers];
+  }
+
+  /**
+   * Gedruckte Spielanweisungen einer Seite (score/terms.js), Lage als Anteil der Seite.
+   * @returns {Promise<{terms:Array, scan:boolean}>}  scan: keine Notenköpfe als Schrift, also ist die Seite ein Bild
+   */
+  async terms(num) {
+    const page = await this.doc.getPage(num), view = page.getViewport({ scale: 1 });
+    const marks = await readPageGlyphs(page, view, (await loadPdfjs()).OPS), texts = (await pageTexts(page, view)).filter((t) => !t.music);
+    const terms = termsOnPage({ texts, marks }).map(({ ids, text, whole, x0, x1, y0, y1 }) => ({ ids, text, whole, box: [x0 / view.width, y0 / view.height, x1 / view.width, y1 / view.height] }));
+    return { terms, scan: !marks.some((m) => m.type === 'head') };
   }
 
   async _render(num, scale, hide) {

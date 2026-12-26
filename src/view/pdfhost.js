@@ -24,6 +24,7 @@ class RemotePages {
   }
   render(page, scale, hide) { return this._ask({ page, scale, hide }); }
   marks(page) { return this._ask({ marks: page }); }
+  terms(page) { return this._ask({ terms: page }); }
   getData() { return this._ask({ bytes: true }); }
   _ask(msg) {
     if (!this.worker) return Promise.reject(new Error('PDF geschlossen'));
@@ -61,7 +62,8 @@ function openRemote(bytes) {
 /**
  * @param {Uint8Array} bytes
  * @returns {Promise<{numPages:number, sizes:Array<{w:number,h:number}>,
- *   render(page:number, scale:number, hide?:number[]):Promise<ImageBitmap>, marks(page:number):Promise<Array>, getData():Promise<Uint8Array>, destroy():void}>}
+ *   render(page:number, scale:number, hide?:number[]):Promise<ImageBitmap>, marks(page:number):Promise<Array>,
+ *   terms(page:number):Promise<{terms:Array, scan:boolean}>, getData():Promise<Uint8Array>, destroy():void}>}
  */
 export async function openPdf(bytes) {
   if (typeof Worker !== 'undefined' && typeof OffscreenCanvas !== 'undefined') {

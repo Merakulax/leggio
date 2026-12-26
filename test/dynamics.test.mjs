@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ScoreSimulator } from '../src/input/simulator.js';
-import { dynamicsOf, loudnessOf, readDynamic, readDynamicWord } from '../src/score/dynamics.js';
+import { dynamicsOf, loudnessOf, readDynamic, readDynamicWord, readTouchWord } from '../src/score/dynamics.js';
 import { parseMusicXML } from '../src/score/musicxml.js';
 
 const note = (step = 'C', { dur = 1, octave = 4, staff = 1, chord = false, art = '', extra = '' } = {}) => `<note>${chord ? '<chord/>' : ''}<pitch><step>${step}</step><octave>${octave}</octave></pitch><duration>${dur}</duration><voice>${staff}</voice><staff>${staff}</staff>${art || extra ? `<notations>${art && `<articulations>${art}</articulations>`}${extra}</notations>` : ''}</note>`;
@@ -86,4 +86,29 @@ test('Wörter und seltene Zeichen', () => {
   assert.deepEqual(readDynamic('irgendwas', 100), { level: 90 });
   assert.equal(readDynamic('irgendwas'), null);
   assert.equal(vel(piece(`${note('C', { extra: '<dynamics><pp/></dynamics>' })}`))[0], 40);
+});
+
+test('„staccato“, „legato“ und „una corda“ als Wort gelten weiter, ein Punkt am Ton geht vor', () => {
+  const sc = piece(says('sempre staccato') + four(), four(), says('legato') + note() + note('D', { art: '<staccato/>' }) + note() + note()), d = dynamicsOf(sc);
+  assert.deepEqual(sc.events.map((e) => d.share(e, 0)), [...Array(8).fill(0.5), 1, 0.5, 1, 1]);
+  assert.deepEqual([7, 8, 9].map((i) => d.joined(sc.events[i], 0)), [false, true, false]);
+  const nine = piece(says('stacc.') + four(), ...Array(9).fill(four()));
+  assert.equal(nine.events.filter((e) => dynamicsOf(nine).share(e, 0) < 1).length, 32); // ohne „sempre“ höchstens 8 Takte
+  assert.deepEqual(vel(piece(says('una corda') + note(), says('tre corde') + note())), [70, 80]);
+  assert.deepEqual(vel(piece(says('sotto voce') + note(), dyn('pp') + says('sotto voce') + note())), [46, 40]);
+  for (const t of ['senza staccato', 'Marcello', 'Allegro', 'cresc.', '']) assert.equal(readTouchWord(t), null, t);
+});
+
+test('Triller, Doppelschlag und Mordent klingen mit den Nachbarn der Tonart, auf den Ton genau so lang', () => {
+  const orn = (x) => `<ornaments>${x}</ornaments>`, on = (sc) => play(sc).filter((e) => e.type === 'on');
+  const trill = piece(note('B', { dur: 2, extra: orn('<trill-mark/>') }) + note()), sound = on(trill).filter((e) => e.time < 1999);
+  assert.deepEqual(trill.events[0].ornaments, [{ kind: 'trill', up: 72, down: 69 }]);
+  assert.ok(sound.length > 15 && sound.length % 2 === 1 && sound.every((e, i) => e.pitch === (i % 2 ? 72 : 71)));
+  assert.deepEqual(sound.map((e) => e.perfIndex), [0, ...Array(sound.length - 1).fill(undefined)]);
+  assert.deepEqual(on(piece(note('C', { extra: orn('<turn/>') }))).map((e) => e.pitch), [60, 62, 60, 59, 60]);
+  assert.deepEqual(on(piece(note('E', { extra: orn('<mordent/>') }))).map((e) => e.pitch), [64, 62, 64]);
+  const flat = piece('<attributes><key><fifths>-2</fifths></key></attributes>' + note('A', { extra: orn('<inverted-mordent/>') }) + note('D', { extra: orn('<trill-mark/><accidental-mark>natural</accidental-mark>') }));
+  assert.deepEqual(flat.events.map((e) => e.ornaments[0].up), [70, 64]);
+  const all = play(trill), offs = all.filter((e) => e.type === 'off');
+  assert.equal(all.length - offs.length, offs.length);
 });
