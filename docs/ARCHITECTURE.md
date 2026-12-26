@@ -54,6 +54,8 @@ Follower kennt nur `NoteEvent`s und weiß über `source`/`confidence`, wie sehr 
 | `src/score/incoming.js` | MusicXML aus eingefügtem Text lösen, Takte finden, die nicht aufgehen | UI |
 | `src/library.js` | Regal, Daten: Dateien aus dem Noten-Ordner und Stücke im Browser zu einer Liste, Ablegen, Papierkorb | UI |
 | `src/ui/regal.js` | Regal, Oberfläche (Startseite): Suche, Mappen, Liste, Menü am Stück, Rückfragen | UI |
+| `src/learn/*`, `src/ui/lessons.js` | Klavier lernen: Schritte (`course.js`), Kurzschrift → MusicXML (`notation.js`), Erklärung und Ende eines Schritts; Verzeichnis der freien Stücke (`free.js`) | UI |
+| `samples/frei/` | freie Stücke: je `<id>.pdf` und `<id>.mxl`, Herkunft in `HERKUNFT.md` | UI |
 | `tools/library.mjs` | Noten-Ordner auf der Platte: auflisten, neue Dateien, verschieben, `.leggio/papierkorb/` | Server |
 | `src/i18n.js`, `src/i18n.en.js`, `tools/texte.mjs` | Sprache: Deutsch im Code, englisches Wörterbuch, Prüfung auf Lücken | alle |
 | `src/app.js`, `index.html`, `styles.css` | Verdrahtung, Oberfläche | UI |
@@ -82,6 +84,19 @@ was Leggio selbst ablegt, läuft über `shelf.store` und wird nicht gemeldet. St
 auch mit Chat-Text drumherum (`src/score/incoming.js`), und geht dann denselben Weg wie Hineingezogenes. Beim Öffnen einer
 MusicXML ohne PDF rechnet `offBars` die Taktlängen nach. Ob schon gemeldet oder ausgeschaltet, steht je Notendatei in
 `leggio.taktlaengen`.
+
+### Klavier lernen und Freie Stücke
+
+Beide sind eigene Seiten im Regal (`extra` in `src/ui/regal.js`), keine Mappen: Der Noten-Ordner bleibt unberührt.
+
+**Kurs.** Ein Schritt ist ein kurzes Stück in Kurzschrift. Welche Töne neu sind, rechnet `freshNotes` aus allen Schritten davor;
+sie stehen auf der Klaviatur der Erklärung und tragen im Blatt beim ersten Mal ihren Namen. Gespielt wird mit der normalen
+Verfolgung. `Through` bekommt dieselben Takte wie „Schwere Stellen“ und meldet das Ende, wenn jeder Takt einmal klang.
+Erledigtes steht in `leggio.kurs`; vom Simulator Gespieltes zählt nicht. Gesperrt ist nichts, jeder Schritt lässt sich öffnen.
+
+**Freies Stück dazunehmen.** Nur Ausgaben, die selbst Public Domain sind: Dass der Komponist lange tot ist, reicht nicht. PDF einlesen,
+gegen die MIDI-Datei der Ausgabe vergleichen, Abweichungen am Druck klären, `<id>.pdf` und `<id>.mxl` ablegen, Zeile in
+`src/learn/free.js` und in `HERKUNFT.md`. `test/kurs.test.mjs` prüft, dass alles zusammenpasst.
 
 ### Eintragungen sichern (`src/annot/backup.js`)
 
