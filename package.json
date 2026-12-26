@@ -12,7 +12,8 @@
     "benchmark": "node tools/benchmark.mjs",
     "takterkennung": "node tools/takterkennung.mjs",
     "leseprobe": "node tools/leseprobe.mjs",
-    "verdacht": "node tools/verdacht.mjs"
+    "verdacht": "node tools/verdacht.mjs",
+    "kernprobe": "node tools/kernprobe.mjs"
   },
   "license": "MIT",
   "dependencies": {

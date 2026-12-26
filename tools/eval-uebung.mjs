@@ -37,7 +37,7 @@ async function rechne({ follower, opts, antwort, aufgaben }) {
   for (const a of aufgaben) {
     if (a.datei !== datei) { datei = a.datei; score = parseMusicXML(readFileSync(datei, 'utf8')); }
     const sess = uebe(score, { seed: a.seed, profil: profil(a.profil), quelle: a.quelle, minuten: a.minuten });
-    out.push({ ...a, r: miss(score, sess, new mod.ScoreFollower(score, opts), { antwort }) });
+    out.push({ ...a, r: miss(score, sess, new (mod.HandFollower || mod.ScoreFollower)(score, opts), { antwort }) });
   }
   return out;
 }
@@ -55,7 +55,7 @@ else if (isMainThread && process.argv[1] && resolve(process.argv[1]) === fileURL
   const minuten = +arg('minuten', 5);
   const aufgaben = [];
   for (const datei of files) for (const profil of profile) for (const quelle of quellen) for (let seed = 1; seed <= +arg('seeds', 2); seed++) aufgaben.push({ datei, profil, quelle, seed, minuten });
-  const base = { follower: resolve(arg('follower', join(here, '..', 'src', 'follow', 'follower.js'))), opts: JSON.parse(arg('opts', '{}')), antwort: !process.argv.includes('--keine-antwort') };
+  const base = { follower: resolve(arg('follower', join(here, '..', 'src', 'follow', 'hands.js'))), opts: JSON.parse(arg('opts', '{}')), antwort: !process.argv.includes('--keine-antwort') };
   const jobs = Math.max(1, +arg('jobs', 4));
   const t0 = performance.now();
   // Stücke reihum verteilen, sonst wartet alles auf den Worker mit den langen

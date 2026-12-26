@@ -62,7 +62,7 @@ async function tryImport(path) {
 const [busMod, xmlMod, followMod, turnMod, simMod, audioMod, midiMod, writerMod, omrStore, synthMod, libMod] = await Promise.all([
   tryImport('./core/bus.js'),
   tryImport('./score/musicxml.js'),
-  tryImport('./follow/follower.js'),
+  tryImport('./follow/hands.js'),
   tryImport('./turn/pageturner.js'),
   tryImport('./input/simulator.js'),
   tryImport('./input/audio.js'),
@@ -979,7 +979,7 @@ function updateDebug() {
   if (st) {
     const b = beatInMeasure(st);
     add(tr('Position'), tr`Takt ${esc(measureLabel(st.measureIndex))} (Index ${st.measureIndex}) · Schlag ${b != null ? b.toFixed(2) : '–'} · perf ${st.perfIndex}`);
-    add(tr('Verfolgung'), `${Math.round((st.confidence ?? 0) * 100)} % · ${st.tempoBpm ? `♩ = ${Math.round(st.tempoBpm)}` : ''}${st.lost ? tr(' · verloren') : ''}`);
+    add(tr('Verfolgung'), `${Math.round((st.confidence ?? 0) * 100)} % · ${st.tempoBpm ? `♩ = ${Math.round(st.tempoBpm)}` : ''}${st.lines ? tr` · nur Notenzeile ${st.lines.map((l) => l.replace(/^\d+/, (p) => +p + 1)).join(', ')} (Stimme/Zeile)` : ''}${st.lost ? tr(' · verloren') : ''}`);
   }
   if (S.tempo) add(tr('Stücktempo'), `${unitGlyph(S.tempo.beatUnit, S.tempo.dots)} = ${S.tempo.bpm} (♩ = ${Math.round(quarterBpm(S.tempo))})`);
   const c = S.lastClick;
@@ -1119,8 +1119,8 @@ function setupFollower() {
   if (S.score) applyPlayOrder(S.score, { skipRepeats: S.doc?.skipRepeats });
   updateRepeatsUi();
   if (!S.score) { updateTitle(); updateStatus(); return; }
-  const FollowerClass = followMod?.ScoreFollower || followMod?.default;
-  if (!FollowerClass) { toast(tr('Mitverfolgen nicht verfügbar (follower.js fehlt).'), { error: true }); updateTitle(); return; }
+  const FollowerClass = followMod?.HandFollower;
+  if (!FollowerClass) { toast(tr('Mitverfolgen nicht verfügbar (hands.js fehlt).'), { error: true }); updateTitle(); return; }
   try {
     // Verfolgt der Laptop, geht „Hier bin ich“ vom Tablet dorthin
     S.follower = remote() ? { state: null, jumpTo: (pi) => tablet.jump(pi, S.score.skipRepeats) } : new FollowerClass(S.score);

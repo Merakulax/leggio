@@ -7,10 +7,13 @@
  * Läuft ohne DOM in Node und im Browser (eigener kleiner XML-Parser, eigener ZIP-Leser).
  */
 
+import { assignEndings, parseEndingNumbers, performanceFrom, readPrintedJumps, unfoldSteps } from './playorder.js';
 import { quartersPerMinute } from './tempo.js';
 import { readDynamic, readDynamicWord, readTouchWord, touchOf } from './dynamics.js';
 import { readSwingWord, swingOf } from './swing.js';
 import { readTempoWord } from './tempomap.js';
+
+export { performanceFrom, unfoldMeasureOrder, unfoldSteps } from './playorder.js';
 
 // ---------------------------------------------------------------------------------------------
 // Minimal XML parser
@@ -200,18 +203,6 @@ function ornamentOf(el, midi, fifths) {
 const BEAT_KEY = 5040; // beat quantisation for merging parts (divisible by 2..10, 12, 16, ...)
 const isYes = (v) => v !== undefined && v !== null && v !== '' && v !== 'no';
 
-function parseEndingNumbers(str) {
-  const out = [];
-  for (const tok of String(str || '').split(/[,\s]+/)) {
-    if (!tok) continue;
-    const r = /^(\d+)\s*-\s*(\d+)$/.exec(tok);
-    if (r) { for (let k = +r[1]; k <= +r[2] && k < +r[1] + 32; k++) out.push(k); continue; }
-    const v = parseInt(tok, 10);
-    if (Number.isFinite(v)) out.push(v);
-  }
-  return out;
-}
-
 /** Convert score-timewise (measure > part) into partwise structure (part > measure). */
 function timewiseToPartwise(root) {
   const parts = new Map();
@@ -295,16 +286,15 @@ export function parseMusicXML(text, opts = {}) {
   const open = new Map();      // hairpins and pedals still running: „kind/part/number“ → mark
   const swingMarks = [];       // „Swing“, „Straight“, <swing>, see swing.js
   const dashes = new Map();    // open dashed lines after a tempo word: number → its mark
-  let openEnding = null;       // ending numbers currently open (spans measures)
-  let endingGroup = -1;
-  let prevHadEnding = false;
+  const brackets = [], print = []; // was an den Taktstrichen und als Text dasteht, gedeutet in playorder.js
+  let fifths = null;
 
   for (let mi = 0; mi < measureCount; mi++) {
     const info = {
       repeatForward: false, repeatBackward: false, times: 0,
-      endingStart: null, endingStop: false,
       segno: false, coda: false, fine: false, tocoda: false, dacapo: false, dalsegno: false,
     };
+    const bracket = { start: null, stop: false, stopNumbers: [] }, printed = { words: [], segno: false, coda: false, key: false, sectionEnd: false };
     const onsets = new Map(); // beatKey → { beat, pitches:Set, lens:Map, graces }
     let maxLen = 0;
     let number = String(mi + 1);
@@ -339,6 +329,13 @@ export function parseMusicXML(text, opts = {}) {
         if (isYes(a.tocoda)) info.tocoda = true;
         if (isYes(a.dacapo)) info.dacapo = true;
         if (isYes(a.dalsegno)) info.dalsegno = true;
+        if (isYes(a['forward-repeat'])) info.repeatForward = true;
+      };
+      const readPrint = (el) => {
+        for (const t of childrenOf(el, 'direction-type')) for (const x of t.children) {
+          if (x.name === 'words') printed.words.push(x.text.trim());
+          else if (x.name === 'segno' || x.name === 'coda') printed[x.name] = true;
+        }
       };
 
       const mark = (beat, x) => { const m = { measureIndex: mi, beat: Math.max(0, beat), ...x }; tempoMarks.push(m); return m; };
@@ -404,8 +401,11 @@ export function parseMusicXML(text, opts = {}) {
               const bn = b.split('+').reduce((a, x) => a + Number(x), 0);
               if (bn > 0 && bt > 0) timeSig = [bn, bt];
             }
-            const key = child(el, 'key');
-            if (key) st.fifths = numOf(key, 'fifths', 0);
+            const signs = numOf(child(el, 'key'), 'fifths');
+            if (Number.isFinite(signs)) {
+              st.fifths = signs; // Nachbartöne der Verzierungen, je Stimme
+              if (pi === 0) { if (fifths !== null && signs !== fifths) printed.key = true; fifths = signs; }
+            }
             const tr = child(el, 'transpose');
             if (tr) st.transpose = numOf(tr, 'chromatic', 0) + 12 * numOf(tr, 'octave-change', 0);
             break;
@@ -491,13 +491,16 @@ export function parseMusicXML(text, opts = {}) {
             }
             const end = child(el, 'ending');
             if (end) {
-              if (end.attrs.type === 'start') info.endingStart = parseEndingNumbers(end.attrs.number);
-              else if (end.attrs.type === 'stop' || end.attrs.type === 'discontinue') info.endingStop = true;
+              const numbers = parseEndingNumbers(end.attrs.number);
+              if (end.attrs.type === 'start') bracket.start = bracket.start?.length ? bracket.start : numbers;
+              else if (end.attrs.type === 'stop' || end.attrs.type === 'discontinue') { bracket.stop = true; if (numbers.length) bracket.stopNumbers = numbers; }
             }
+            for (const sign of ['segno', 'coda']) if (child(el, sign)) printed[sign] = true;
             break;
           }
           case 'direction':
             for (const s of childrenOf(el, 'sound')) handleSound(s);
+            readPrint(el);
             readTempo(el);
             readDynamics(el, cursor + numOf(el, 'offset', 0) / st.divisions, numOf(el, 'staff', 0));
             break;
@@ -518,25 +521,19 @@ export function parseMusicXML(text, opts = {}) {
     if (sectionEnd) tempoMarks.push({ measureIndex: mi, beat: beats, kind: 'section' });
     if (endHold) tempoMarks.push({ measureIndex: mi, beat: beats, kind: 'hold', len: 0 });
 
-    // endings (voltas) may span several measures
-    if (info.endingStart && info.endingStart.length) {
-      openEnding = info.endingStart;
-      if (!prevHadEnding) endingGroup++;
-    }
-    const ending = openEnding ? openEnding.slice() : null;
+    printed.sectionEnd = sectionEnd;
+    brackets.push(bracket);
+    print.push(printed);
     const m = {
       index: mi, number, startBeat, beats, timeSig: timeSig.slice(),
       implicit, ...(movement ? { movement } : {}),
       repeat: { forward: info.repeatForward, backward: info.repeatBackward, times: info.times },
-      ending, endingGroup: ending ? endingGroup : -1, endingEnd: !!(ending && info.endingStop),
       jump: {
         segno: info.segno, coda: info.coda, fine: info.fine,
         tocoda: info.tocoda, dacapo: info.dacapo, dalsegno: info.dalsegno,
       },
     };
     measures.push(m);
-    prevHadEnding = !!ending;
-    if (info.endingStop) openEnding = null;
 
     const keys = [...onsets.keys()].sort((a, b) => a - b);
     for (const k of keys) {
@@ -559,14 +556,8 @@ export function parseMusicXML(text, opts = {}) {
 
   for (const [ev, g] of sounding) ev.lens = ev.pitches.map((p) => g.lens.get(p)); // erst jetzt: Haltebögen reichen über Taktstriche
 
-  // mark the last ending of each volta group (used after D.C./D.S.)
-  const groupMax = new Map();
-  for (const m of measures) {
-    if (!m.ending) continue;
-    const mx = Math.max(...m.ending);
-    if (!groupMax.has(m.endingGroup) || groupMax.get(m.endingGroup) < mx) groupMax.set(m.endingGroup, mx);
-  }
-  for (const m of measures) m.endingIsLast = !!m.ending && Math.max(...m.ending) === groupMax.get(m.endingGroup);
+  assignEndings(measures, brackets);
+  readPrintedJumps(measures, print);
 
   return {
     title: title || '',
@@ -579,109 +570,6 @@ export function parseMusicXML(text, opts = {}) {
     dynamicMarks,
     tempoBpm: tempoBpm || opts.defaultTempo || 100,
   };
-}
-
-/**
- * Performed order as onsets and measures.
- * `performanceMeasures[k].perfIndex` is the first onset at or after the start of that performed measure.
- * @param {Array<{measureIndex:number, after?:string}>} steps  from unfoldSteps
- */
-export function performanceFrom(measures, events, steps) {
-  const firstEventOfMeasure = new Array(measures.length + 1).fill(0);
-  {
-    let e = 0;
-    for (let mi = 0; mi < measures.length; mi++) {
-      while (e < events.length && events[e].measureIndex < mi) e++;
-      firstEventOfMeasure[mi] = e;
-    }
-    firstEventOfMeasure[measures.length] = events.length;
-  }
-  const performance = [];
-  const performanceMeasures = [];
-  let perfBeat = 0;
-  for (const step of steps) {
-    const mi = step.measureIndex;
-    performanceMeasures.push({ ...step, perfBeat, perfIndex: performance.length });
-    for (let e = firstEventOfMeasure[mi]; e < firstEventOfMeasure[mi + 1]; e++) {
-      performance.push({ eventId: events[e].id, perfBeat: perfBeat + events[e].beatInMeasure, measureIndex: mi });
-    }
-    perfBeat += measures[mi].beats;
-  }
-
-  return { performance, performanceMeasures, totalPerfBeats: perfBeat };
-}
-
-/**
- * Unfold repeats, voltas and D.C./D.S./Fine/Coda into the performed order of measure indices.
- * Conventions: jump marks act at the end of their measure (segno/coda mark its beginning);
- * after a D.C./D.S. repeats are not taken again and only the last volta is played.
- * @param {Array} measures
- * @param {{maxPerformedMeasures?:number, skipRepeats?:boolean}} [opts]  skipRepeats: ignore repeat signs and
- *   play only the last volta; D.C./D.S. are still followed, they belong to the form of the piece
- * @returns {number[]}
- */
-export function unfoldMeasureOrder(measures, opts = {}) {
-  return unfoldSteps(measures, opts).map((s) => s.measureIndex);
-}
-
-/**
- * Like unfoldMeasureOrder, but marks measures played after a jump: `after: 'dacapo' | 'dalsegno'`.
- * Every movement (`movement` at its first measure) is played on its own: repeats and jumps never leave it.
- */
-export function unfoldSteps(measures, opts = {}) {
-  const starts = measures.flatMap((m, i) => (!i || m.movement ? [i] : []));
-  if (starts.length < 2) return unfoldMovement(measures, opts);
-  return starts.flatMap((from, k) => unfoldMovement(measures.slice(from, starts[k + 1]), opts).map((s) => ({ ...s, measureIndex: s.measureIndex + from })));
-}
-
-function unfoldMovement(measures, opts) {
-  const M = measures.length;
-  const order = [];
-  const maxLen = opts.maxPerformedMeasures || Math.max(2000, M * 20);
-  const segnoIndex = measures.findIndex((m) => m.jump && m.jump.segno);
-  const codaIndex = measures.findIndex((m) => m.jump && m.jump.coda);
-  let i = 0;
-  let repStart = 0;
-  let pass = 1;
-  let afterJump = null; // 'dacapo' | 'dalsegno'
-  const once = !!opts.skipRepeats;
-  let codaTaken = false;
-  const timesAt = (m) => {
-    const times = m.repeat.times > 0 ? m.repeat.times : 2;
-    return m.ending ? Math.max(times, Math.max(...m.ending) + (m.endingIsLast ? 0 : 1)) : times;
-  };
-  // "To Coda" without any D.C./D.S. belongs to the repeat around it: the jump is taken the last time through
-  const returns = measures.some((m) => m.jump && (m.jump.dacapo || m.jump.dalsegno));
-  const isLastPass = (from) => {
-    for (let k = from; k < M && (k === from || !measures[k].repeat?.forward); k++) if (measures[k].repeat?.backward) return pass > 1 && pass >= timesAt(measures[k]);
-    return false;
-  };
-  while (i < M && order.length < maxLen) {
-    const m = measures[i];
-    const rep = m.repeat || {};
-    const jump = m.jump || {};
-    if (rep.forward && repStart !== i) { repStart = i; pass = 1; }
-    if (m.ending) {
-      const play = afterJump || once ? m.endingIsLast : (m.ending.includes(pass) || (m.endingIsLast && pass > Math.max(...m.ending)));
-      if (!play) { i++; continue; }
-    }
-    order.push(afterJump ? { measureIndex: i, after: afterJump } : { measureIndex: i });
-    if (afterJump && jump.fine) break;
-    if (afterJump && jump.tocoda && codaIndex >= 0 && !codaTaken) { codaTaken = true; i = codaIndex; continue; }
-    if (!returns && jump.tocoda && codaIndex > i && !codaTaken && isLastPass(i)) { codaTaken = true; i = repStart = codaIndex; pass = 1; continue; }
-    if (rep.backward && !afterJump && !once) {
-      if (pass < timesAt(m)) { pass++; i = repStart; continue; }
-      pass = 1;
-      repStart = i + 1;
-    } else if (m.ending && m.endingEnd && m.endingIsLast) {
-      pass = 1;
-      repStart = i + 1;
-    }
-    if (!afterJump && jump.dacapo) { afterJump = 'dacapo'; i = 0; repStart = 0; pass = 1; continue; }
-    if (!afterJump && jump.dalsegno) { afterJump = 'dalsegno'; i = segnoIndex >= 0 ? segnoIndex : 0; repStart = i; pass = 1; continue; }
-    i++;
-  }
-  return order;
 }
 
 // ---------------------------------------------------------------------------------------------
