@@ -21,6 +21,7 @@ for (const [locale, button] of [['de-DE', 'Öffnen'], ['en-US', 'Open']]) {
     test.use({ locale });
     test('Kein Menü muss auf dem Laptop gerollt werden', async ({ page, leggio }) => {
       await open(page, leggio, button);
+      await expect(page.locator('#autoText')).toHaveText({ 'de-DE': 'von selbst', 'en-US': 'automatic' }[locale]);
       const fits = async (name) => expect.soft(await over(page), name).toEqual([]);
       const click = (id) => page.locator(id).click();
       for (const activity of ['play', 'practice']) { await click(`.act[data-activity="${activity}"]`); await fits(activity); }

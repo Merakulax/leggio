@@ -659,6 +659,7 @@ function updateTitle() {
   $('#pieceTitle').textContent = $('#pieceName').textContent = t;
   document.title = `${t} – Leggio`;
   body.classList.toggle('has-score', !!S.score);
+  updateAutoTurnUi();
   updateSongUi();
   renderOffBars();
   const n = S.score?.measures.length;
