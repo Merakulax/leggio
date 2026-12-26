@@ -1,5 +1,5 @@
 /**
- * Leggio – ein einzelner Takt einer MusicXML als eigene kleine Partitur, damit er sich allein setzen lässt. Schlüssel,
+ * Leggio – Ausschnitte einer MusicXML: der Anfang, oder ein einzelner Takt einer MusicXML als eigene kleine Partitur, damit er sich allein setzen lässt. Schlüssel,
  * Tonart, Taktart und eine laufende 8va gelten so, wie sie an dieser Stelle im Stück gelten. Läuft ohne DOM.
  */
 
@@ -66,4 +66,17 @@ export function measureAlone(xml, mi) {
     return el('part', p.attrs, [measure]);
   });
   return serializeXML(el('score-partwise', { version: '4.0' }, [child(root, 'part-list') || el('part-list'), ...parts]));
+}
+
+/** Nur die ersten n Takte jeder Stimme. Schneidet im Text, denn große Partituren ganz zu zerlegen dauert. */
+export function firstMeasures(xml, n) {
+  return xml.replace(/(<part\s[^>]*>)([\s\S]*?)(<\/part>)/g, (all, open, body, close) => {
+    let end = 0;
+    for (let i = 0; i < n; i++) {
+      const at = body.indexOf('</measure>', end);
+      if (at < 0) return all;
+      end = at + 10;
+    }
+    return open + body.slice(0, end) + close;
+  });
 }

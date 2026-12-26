@@ -283,7 +283,7 @@ export function createShelf(els, h) {
     c.setAttribute('aria-label', c.title);
     c.onclick = () => h.open(p);
     c.append(icon(p.kind === 'pdf' ? 'blank' : 'score'));
-    if (p.kind === 'pdf') preview(c, p, size, h.store);
+    preview(c, p, size, h.store);
     return c;
   }
   function status(p, more = '') {
@@ -533,19 +533,24 @@ function preview(cover, p, size, store) {
     const w = Math.max(200, cover.clientWidth * Math.min(2, devicePixelRatio || 1)); // sehr klein gezeichnet laufen die Notenlinien zu
     const have = previews.get(id);
     if (have?.w >= w) { if (!cover.contains(have.canvas)) put(have.canvas); return; } // für eine frühere Karte fertig geworden
-    const { openPdf } = await import('../view/pdfhost.js');
     const file = p.path ? await fetchLibraryFile(p.path) : p.demo ? await fetch(p.file) : (await store.getEntry(p.stored)).pdf;
-    const doc = await openPdf(new Uint8Array(await file.arrayBuffer()));
-    try {
-      const bmp = await doc.render(1, Math.min(4, w / doc.sizes[0].w));
-      const c = Object.assign(el('canvas'), { width: bmp.width, height: bmp.height });
-      c.getContext('2d').drawImage(bmp, 0, 0);
-      bmp.close();
-      previews.set(id, { canvas: c, w });
-      put(c);
-    } finally { doc.destroy(); }
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const c = p.kind === 'pdf' ? await drawPdfCover(bytes, w)
+      : await (await import('../view/xmlcover.js')).drawScoreCover(bytes, { midi: p.kind === 'midi', title: p.name, width: w, edited: async (hash) => (await store?.getEntry(hash))?.xml });
+    previews.set(id, { canvas: c, w });
+    put(c);
   };
   watch?.observe(cover);
+}
+async function drawPdfCover(bytes, w) {
+  const { openPdf } = await import('../view/pdfhost.js'), doc = await openPdf(bytes);
+  try {
+    const bmp = await doc.render(1, Math.min(4, w / doc.sizes[0].w));
+    const c = Object.assign(el('canvas'), { width: bmp.width, height: bmp.height });
+    c.getContext('2d').drawImage(bmp, 0, 0);
+    bmp.close();
+    return c;
+  } finally { doc.destroy(); }
 }
 async function next() {
   if (drawing) return;

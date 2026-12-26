@@ -31,6 +31,13 @@ export function loadOsmd() {
   return osmdPromise;
 }
 
+/** OSMD schreibt sonst „Cmaj6“ und „C(9)“ */
+export function nameChords(rules) {
+  rules.addChordName('6', 'majorsixth', [], [], []);
+  rules.addChordName('add9', 'major', ['9'], [], []);
+  rules.addChordName('madd9', 'minor', ['9'], [], []);
+}
+
 export class XmlView {
   /**
    * @param {HTMLElement} host
@@ -99,11 +106,8 @@ export class XmlView {
       stretchLastSystemLine: false,
       autoGenerateMultipleRestMeasuresFromRestMeasures: false,
     });
-    // OSMD schreibt sonst „Cmaj6“ und „C(9)“
     const { EngravingRules: rules } = this.osmd;
-    rules.addChordName('6', 'majorsixth', [], [], []);
-    rules.addChordName('add9', 'major', ['9'], [], []);
-    rules.addChordName('madd9', 'minor', ['9'], [], []);
+    nameChords(rules);
     if (typeof source === 'string' && source.includes('<software>Leggio piano.js<')) {
       // Lied aus Text und Akkorden: unter einem Ton stehen ganze Satzteile, die ragten sonst in den nächsten Takt
       rules.LyricOverlapAllowedIntoNextMeasure = 0;

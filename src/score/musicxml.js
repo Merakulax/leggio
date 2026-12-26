@@ -631,6 +631,9 @@ export async function unzip(buffer) {
   return out;
 }
 
+/** Text of a score file, plain or compressed. */
+export const readScoreText = async (bytes) => (bytes[0] === 0x50 && bytes[1] === 0x4b ? extractMxl(bytes) : decodeText(bytes));
+
 /** Extract the MusicXML text from a compressed .mxl container. */
 export async function extractMxl(buffer) {
   const files = await unzip(buffer);
