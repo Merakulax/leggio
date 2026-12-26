@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { extractNotes } from '../src/omr/notes.js';
+import { layoutNotes } from '../src/omr/geometry.js';
 import { readPrint } from '../src/omr/printread.js';
 import { applyPrintReadings, comparePrintReadings } from '../src/omr/printapply.js';
 import { countGaps, uncovered } from '../src/omr/printcover.js';
@@ -216,4 +217,21 @@ test('Zwischen zwei Systemen gehört 8va samt Linie zur Zeile darunter, eine Zif
   const [above, below] = bySystem(page, [sign, dash, h, stem, beam, three]);
   assert.deepEqual(above, []);
   assert.equal(below.length, 6);
+});
+
+test('Wiederholter Takt unter der 8va-Linie steht so tief wie sein Vorbild, und nichts rutscht aus dem Takt', () => {
+  const xml = score([four('C', 'D', 'E', 'F'), four('C', 'D', 'E', 'F')]), dash = { ...line(80, 60, 980, 60), dashed: true };
+  const glyphs = [...paper(2), { type: 'ottava', value: 1, x: 70, y: 62, w: 10, size: 40 }, dash, ...quarters(80, FOUR), again(740)];
+  const { pages, placed, reads, left } = readAll(xml, glyphs, 2);
+  assert.deepEqual(left, [[], []]);
+  const out = applyPrintReadings(xml, reads, [0, 1], placed).xml, now = extractNotes(out);
+  for (const m of now.measures) assert.deepEqual(m.notes.map((n) => [n.step + n.octave, n.shift]), [['C6', 1], ['D6', 1], ['E6', 1], ['F6', 1]]);
+  assert.equal(out.match(/<octave-shift/g).length, 2, 'eine Klammer über beide Takte');
+  // Ohne Kopf im Druck gibt es auch nichts zu suchen: gleichmäßig verteilt, auch wo das Bild etwas Schwarzes zeigt
+  const image = { data: new Uint8Array(1000 * 300), width: 1000, height: 300 };
+  const boxes = [{ page: 1, system: 0, x0: 0, x1: 500 }, { page: 1, system: 0, x0: 500, x1: 1000 }];
+  const [first, second] = layoutNotes(now, pages, [image], { boxes }, [glyphs]);
+  assert.deepEqual(second.notes.map((n) => n.check), Array(4).fill('repeat'));
+  assert.deepEqual(second.notes.map((n) => Math.round(n.y)), first.notes.map((n) => Math.round(n.y)));
+  assert.ok(second.notes.every((n, i, l) => n.x > (i ? l[i - 1].x : 500) && n.x < 1000));
 });

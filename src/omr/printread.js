@@ -577,6 +577,9 @@ export function readPrint(extracted, pages, placed, glyphs) {
       const from = out[mi - n], source = from?.problems.length === 0 && eq(from.total, r.total) && from.reading?.staves[k];
       if (!source || r.marks.some((h) => h.staff === k)) { r.problems.push('repeat'); continue; }
       r.reading.staves[k] = { staff: k + 1, voices: source.voices.map(withoutOuterTies) };
+      // Unter der 8va-Linie stehen die Töne so tief wie in dem Takt, den sie wiederholen
+      const same = (list, more) => list.filter((h) => h.staff === k).map(({ staff, onset, step, octave, shift }) => ({ staff, onset, step, octave, shift, ...more }));
+      r.echo = [...(r.echo || []), ...same(from.marks), ...same(from.graces, { grace: true }), ...(from.echo || []).filter((h) => h.staff === k)];
       if (from.free) { r.free = true; r.end = from.end; } else if (r.end < r.total) r.end = Math.max(r.end, from.end);
     }
     r.repeats = repeats.get(mi);

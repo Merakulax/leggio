@@ -16,7 +16,7 @@
 
 import { tr } from '../i18n.js';
 import { headPlace } from './glyphmarks.js';
-import { bySystem } from './printlayers.js';
+import { barRepeats, bySystem } from './printlayers.js';
 import { alignColumns, readPrinted, stepBelowTop } from './inkcheck.js';
 import { pitchToY, noteheadEvidence, staffAt, staffDrift, yToPitch } from './staffdetect.js';
 
@@ -292,6 +292,17 @@ function headFinder(pages, images, glyphs) {
 }
 
 /**
+ * Zeilen, in denen statt Noten ein Wiederholungszeichen steht. Was dort klingt, hat keinen Kopf im Druck; das Bild fände
+ * sonst Köpfe im Zeichen selbst, im Schlüssel oder im Nachbartakt.
+ * @returns {Map<number, Map<number, number>>} wie barRepeats
+ */
+function unprinted(pages, assignment, glyphs) {
+  if (!glyphs?.some((g) => g?.some((o) => o.type === 'barrepeat'))) return new Map();
+  const bars = assignment.boxes.flatMap((box, measureIndex) => (box ? [{ measureIndex, page: box.page, system: box.system, box, staves: pages[box.page - 1].systems[box.system].staffIdx.map((k) => pages[box.page - 1].staves[k]) }] : []));
+  return barRepeats(bars, pages.map((p, i) => bySystem(p, glyphs[i] || [])));
+}
+
+/**
  * Noten platzieren und pixelweise prüfen.
  * @param {{measures:Array, staffCount:number}} xml
  * @param {Array} pages   analyzePage-Ergebnisse (Pixel)
@@ -301,7 +312,7 @@ function headFinder(pages, images, glyphs) {
  *   Lage; im Bild gesucht wird nur noch, was dort keinen Kopf hat.
  */
 export function layoutNotes(xml, pages, images, assignment, glyphs = null) {
-  const exactHeads = headFinder(pages, images, glyphs);
+  const exactHeads = headFinder(pages, images, glyphs), repeats = unprinted(pages, assignment, glyphs);
   const placed = []; // je Takt: { measureIndex, page, box, staves:[...], notes:[...] }
   let prevTime = null;
   const print = images?.some(Boolean) ? readPrinted(images, pages) : null;
@@ -356,6 +367,7 @@ export function layoutNotes(xml, pages, images, assignment, glyphs = null) {
     // Spalten an den gedruckten Köpfen ausrichten; was keinen Partner hat, dazwischen einmitteln
     let printed = null, exact = null;
     const anchored = new Set();
+    const echo = (staff) => !!repeats.get(mi)?.has(staff) && !exact?.some((h) => h.staff === staff); // nur ein Wiederholungszeichen, kein Kopf
     if (img && !staffMismatch) {
       const from = firstInSystem ? left - 1.2 * s : box.x0 + 0.5 * s;
       exact = exactHeads(box, m.notes.some((n) => n.grace));
@@ -363,7 +375,7 @@ export function layoutNotes(xml, pages, images, assignment, glyphs = null) {
       const guess = cols.map((c) => colX.get(c) + 0.6 * s);
       const want = cols.map((c) => ({ onset: c, heads: m.notes.filter((n) => !n.grace && !n.rest && Math.round(n.onset * 960) / 960 === c)
         
-        .filter((n) => staves[toStaff(n.staff)]).map((n) => ({ staff: toStaff(n.staff), k: stepBelowTop(n, n.clef || m.clefs[n.staff]), hollow: !exact && isHollow(n) })) }));
+        .filter((n) => staves[toStaff(n.staff)] && !echo(toStaff(n.staff))).map((n) => ({ staff: toStaff(n.staff), k: stepBelowTop(n, n.clef || m.clefs[n.staff]), hollow: !exact && isHollow(n) })) }));
       const { x } = alignColumns(want, exact || printed, guess, s);
       cols.forEach((c, i) => {
         if (x[i] !== null) { colX.set(c, x[i] - 0.6 * s); anchored.add(c); return; }
@@ -397,7 +409,7 @@ export function layoutNotes(xml, pages, images, assignment, glyphs = null) {
       if (n.rest) { out.y = restY(m, n, here, s); out.check = 'rest'; notes.push(out); continue; }
       out.y = pitchToY(here, n.step, n.octave, n.clef || m.clefs[n.staff]);
       out.outside = out.y < here.top - 0.75 * s || out.y > here.bottom + 0.75 * s; // braucht Hilfslinien
-      if (byHand) { out.byHand = true; out.check = 'ok'; }
+      if (byHand) { out.byHand = true; out.check = 'ok'; } else if (echo(stIdx)) out.check = 'repeat';
       notes.push(out);
     }
     // 2. Pixelprüfung, je Notenzeile in Einsatzreihenfolge: das Suchfenster einer Anschlagsgruppe
@@ -405,7 +417,7 @@ export function layoutNotes(xml, pages, images, assignment, glyphs = null) {
     //    so wird ein gedruckter Kopf nicht zweimal „gefunden“.
     if (img) {
       const byStaff = new Map();
-      for (const o of notes) if (!o.rest && !o.byHand) { if (!byStaff.has(o.staff)) byStaff.set(o.staff, []); byStaff.get(o.staff).push(o); }
+      for (const o of notes) if (!o.rest && !o.byHand && o.check !== 'repeat') { if (!byStaff.has(o.staff)) byStaff.set(o.staff, []); byStaff.get(o.staff).push(o); }
       for (const [stIdx, list] of byStaff) {
         const st = staves[stIdx], taken = new Set();
         const groups = [];
@@ -502,6 +514,7 @@ export function layoutNotes(xml, pages, images, assignment, glyphs = null) {
           if (g.rest) return;
           out.y = pitchToY(staffAt(st, x), g.step, g.octave, g.clef || m.clefs[g.staff]);
           if (g.placed && fromSource) out.check = 'ok';
+          else if (echo(stIdx)) out.check = 'repeat';
           else if (img) {
             // Suchfenster endet vor dem Kopf der Hauptnote, sonst „findet“ man deren Kopf
             const lo = x - 0.7 * s, hi = main ? Math.min(x + 0.7 * s, main.x - 1.25 * s) : x + 0.7 * s;

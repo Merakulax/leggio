@@ -21,9 +21,9 @@ const usable = (r, status) => complete(r) && !(!r.free && r.end < r.total - 1e-6
 const overlong = (r, status) => !r.free && status === 'over' && Math.abs(r.end - r.total) < 1e-6;
 const restOnly = (d) => (d.from?.pitch ?? 'rest') === 'rest' && (d.to?.pitch ?? 'rest') === 'rest';
 
-/** Zu jedem Zeichen der Lesung die Note der Partitur; gleiche Zeile, Zählzeit und Tonstufe, Vorschläge der Reihe nach. */
-function pairs(measure, { marks, graces = [], rests = [] }) {
-  const free = [...marks], small = [...graces], pauses = [...rests], out = new Map();
+/** Zu jedem Zeichen der Lesung die Note der Partitur; gleiche Zeile, Zählzeit und Tonstufe, Vorschläge der Reihe nach. `echo` = Noten unter einem Wiederholungszeichen, ohne Lage. */
+function pairs(measure, { marks, graces = [], rests = [], echo = [] }) {
+  const free = [...marks, ...echo.filter((h) => !h.grace)], small = [...graces, ...echo.filter((h) => h.grace)], pauses = [...rests], out = new Map();
   const take = (list, n, same) => { const k = list.findIndex((h) => h.staff === n.staff && same(h)); if (k >= 0) out.set(n, list.splice(k, 1)[0]); };
   const pitch = (n) => (h) => h.step === n.step && h.octave === n.octave, time = (n) => (h) => Math.abs(h.onset - n.onset) < 1e-3;
   for (const n of measure.notes) {
@@ -160,7 +160,7 @@ function setMarks(xmlText, extracted, reads, placed) {
       shift.set(n.id, h?.shift ?? n.shift ?? 0);
       if (!h) continue;
       if (!n.rest && h.shift !== (n.shift || 0)) wrong.add(n.staff);
-      if (n.defaultX === null && box && m.widthTenths) {
+      if (h.x !== undefined && n.defaultX === null && box && m.widthTenths) {
         const [, pi, seq] = n.id.split(':').map(Number);
         const node = parts[pi][mi].children.filter((c) => c.name === 'note')[seq];
         node.attrs['default-x'] = String(Math.round(((h.x - (n.grace ? 0.4 : 0.6) * h.s - box.x0) / (box.x1 - box.x0)) * m.widthTenths * 10) / 10);

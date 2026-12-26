@@ -1007,7 +1007,7 @@ function recompute() {
   let notesOk = 0, notesAll = 0;
   for (const pm of S.placed) {
     counts[pm.status === 'staves' ? 'suspect' : pm.status] = (counts[pm.status === 'staves' ? 'suspect' : pm.status] || 0) + 1;
-    for (const n of pm.notes) if (!n.rest) { notesAll++; if (n.check === 'ok') notesOk++; }
+    for (const n of pm.notes) if (!n.rest) { notesAll++; if (n.check === 'ok' || n.check === 'repeat') notesOk++; }
   }
   const M = S.extracted.measures.length;
   $('#alignSum').textContent = tr`${notesAll ? Math.round((100 * notesOk) / notesAll) : 0} % der Köpfe gefunden`;
