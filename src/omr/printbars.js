@@ -19,10 +19,11 @@ function uprights(sys, staves, glyphs) {
     const c = cols.find((o) => Math.abs(o.x - x) < 0.15 * s);
     if (c) { c.parts.push([y0, y1]); c.stroke = Math.max(c.stroke, g.stroke || 0); } else cols.push({ x, parts: [[y0, y1]], stroke: g.stroke || 0 });
   }
-  const near = (a, b) => Math.abs(a - b) < 0.12 * s;
+  const near = (a, b) => Math.abs(a - b) < 0.12 * s, edge = (y) => staves.some((st) => near(y, st.top) || near(y, st.bottom));
   return cols.filter((c) => staves.every((st) => c.parts.some(([a, b]) => a < st.top + 0.25 * s && b > st.bottom - 0.25 * s))).map((c) => {
-    // In derselben Spalte kann über der Zeile noch ein Hals stehen
-    const own = c.parts.filter(([a, b]) => staves.some((st) => near(a, st.top)) && staves.some((st) => near(b, st.bottom)));
+    // In derselben Spalte kann über der Zeile noch ein Hals stehen. Ein Taktstrich reicht von Rand zu Rand einer Zeile, auch in
+    // mehreren Stücken und bis in die nächste Zeile hinein (MuseScore zieht ihn von der obersten Linie zur obersten Linie darunter)
+    const own = c.parts.filter(([a, b]) => edge(a) && edge(b));
     const exact = staves.every((st) => own.some(([a, b]) => a < st.top + 0.12 * s && b > st.bottom - 0.12 * s));
     return { x: c.x, stroke: c.stroke, ends: (exact ? own : c.parts).flat(), exact };
   });

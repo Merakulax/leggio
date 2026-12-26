@@ -149,7 +149,9 @@ export function comparePrint(extracted, pages, placed, glyphs) {
     if (before && !list.some((c) => c.measureIndex === from && !c.noteId)) list.unshift({ ...before, measureIndex: from, noteId: null });
     res.clefs.push({ staff, from, list });
   });
-  res.ok = res.notes > 0 && res.matched >= 0.6 * res.notes && res.matched >= 0.6 * res.heads;
+  // Eine leere Partitur aus den Taktstrichen der PDF (printskeleton.js) passt immer, ihr fehlen nur alle Noten
+  const blank = pages.every((p) => p.systems.every((sys) => sys.exact)) && !extracted.measures.some((m) => m.notes.some((n) => !n.rest));
+  res.ok = blank || (res.notes > 0 && res.matched >= 0.6 * res.notes && res.matched >= 0.6 * res.heads);
   return res;
 }
 

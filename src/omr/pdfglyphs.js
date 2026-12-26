@@ -17,11 +17,27 @@ const SMUFL = new Map([
   ...Array.from({ length: 10 }, (_, d) => [0xe080 + d, `time:${d}`]), [0xe08a, 'time:common'], [0xe08b, 'time:cut'],
   [0xe510, 'ottava:1'], [0xe511, 'ottava:1'], [0xe512, 'ottava:1'], [0xe4c0, 'fermata:1'], [0xe4c1, 'fermata:-1'], [0xe4c4, 'fermata:1'], [0xe4c5, 'fermata:-1'], [0xe4c6, 'fermata:1'], [0xe4c7, 'fermata:-1'], [0xe51c, 'ottava:-1'], [0xe514, 'ottava:2'], [0xe515, 'ottava:2'],
   [0xeaa9, 'arpeggio:1'], [0xeaaa, 'arpeggio:-1'], [0xeaad, 'arpeggio:1'], [0xeaae, 'arpeggio:-1'],
-  [0xe047, 'segno'], [0xe048, 'coda'], [0x1d10b, 'segno'], [0x1d10c, 'coda'],
+  [0xe047, 'segno'], [0xe048, 'coda'],
   [0xe062, 'F'], [0xe064, 'F-8'], [0xe065, 'F+8'], [0xe07c, 'F'], [0xe05c, 'C'], [0xe07b, 'C'],
 ]);
 for (const [code, text] of [[0xe520, 'p'], [0xe521, 'm'], [0xe522, 'f'], [0xe523, 'r'], [0xe524, 's'], [0xe525, 'z'], ...['pppppp', 'ppppp', 'pppp', 'ppp', 'pp', 'mp', 'mf', 'pf', 'ff', 'fff', 'ffff', 'fffff', 'ffffff', 'fp', 'fz', 'sf', 'sfp', 'sfpp', 'sfz', 'sfzp', 'sffz', 'rf', 'rfz'].map((t, i) => [0xe527 + i, t])]) SMUFL.set(code, `dynamic:${text}`);
 for (const [code, kind] of [[0xe4a0, 'accent'], [0xe4a1, 'accent'], [0xe4a2, 'staccato'], [0xe4a3, 'staccato'], [0xe4ac, 'strong-accent'], [0xe4ad, 'strong-accent']]) SMUFL.set(code, kind);
+/**
+ * Viele Zeichen von SMuFL haben eine zweite Nummer im Unicode-Block der Notenzeichen. Welche der beiden in der PDF steht,
+ * hängt vom Programm und von der Schrift ab (Bravura aus MuseScore: Köpfe unter 1D158 statt E0A4). Paare aus glyphnames.json von SMuFL.
+ */
+const UNICODE_MUSIC = new Map([
+  [0x1d10b, 0xe047], [0x1d10c, 0xe048], [0x1d10d, 0xe101], [0x1d10e, 0xe500], [0x1d10f, 0xe501], [0x1d110, 0xe4c0], [0x1d111, 0xe4c1], [0x1d11e, 0xe050], [0x1d11f, 0xe053], [0x1d120, 0xe052],
+  [0x1d121, 0xe05c], [0x1d122, 0xe062], [0x1d123, 0xe065], [0x1d124, 0xe064], [0x1d125, 0xe069], [0x1d126, 0xe06a], [0x1d129, 0xe4ee], [0x1d12a, 0xe263], [0x1d12b, 0xe264], [0x1d12c, 0xe270],
+  [0x1d12d, 0xe271], [0x1d12e, 0xe272], [0x1d12f, 0xe273], [0x1d130, 0xe274], [0x1d131, 0xe275], [0x1d132, 0xe47e], [0x1d133, 0xe47f], [0x1d134, 0xe08a], [0x1d135, 0xe08b], [0x1d136, 0xe511],
+  [0x1d137, 0xe512], [0x1d13a, 0xe4e2], [0x1d13b, 0xe4e3], [0x1d13c, 0xe4e4], [0x1d13d, 0xe4e5], [0x1d13e, 0xe4e6], [0x1d13f, 0xe4e7], [0x1d140, 0xe4e8], [0x1d141, 0xe4e9], [0x1d142, 0xe4ea],
+  [0x1d143, 0xe0a9], [0x1d144, 0xe0af], [0x1d145, 0xe0b3], [0x1d146, 0xe0b8], [0x1d147, 0xe0b9], [0x1d148, 0xe0bd], [0x1d149, 0xe0be], [0x1d14a, 0xe0bf], [0x1d14b, 0xe0c0], [0x1d14c, 0xe0c1],
+  [0x1d14d, 0xe0c2], [0x1d14e, 0xe0c6], [0x1d14f, 0xe0c7], [0x1d150, 0xe0c8], [0x1d151, 0xe0c9], [0x1d152, 0xe0ca], [0x1d153, 0xe0cb], [0x1d154, 0xe0cc], [0x1d155, 0xe0cd], [0x1d156, 0xe0ce],
+  [0x1d157, 0xe0a3], [0x1d158, 0xe0a4], [0x1d159, 0xe0a5], [0x1d15a, 0xe120], [0x1d15b, 0xe121], [0x1d15c, 0xe1d0], [0x1d15d, 0xe1d2], [0x1d15e, 0xe1d3], [0x1d15f, 0xe1d5], [0x1d160, 0xe1d7],
+  [0x1d161, 0xe1d9], [0x1d162, 0xe1db], [0x1d163, 0xe1dd], [0x1d164, 0xe1df], [0x1d16d, 0xe1e7], [0x1d16e, 0xe240], [0x1d16f, 0xe242], [0x1d170, 0xe244], [0x1d171, 0xe246], [0x1d172, 0xe248],
+  [0x1d17b, 0xe4a0], [0x1d17c, 0xe4a2], [0x1d17f, 0xe4ac], [0x1d18c, 0xe523], [0x1d18d, 0xe524], [0x1d18e, 0xe525], [0x1d18f, 0xe520], [0x1d190, 0xe521], [0x1d191, 0xe522],
+]);
+const isUnicodeMusic = (code) => code >= 0x1d100 && code <= 0x1d1ff;
 /** Belegung von Sonata, die Opus (Sibelius), Maestro (Finale) und Petrucci übernommen haben: als Unicode und als Mac-Zeichencode. */
 const SONATA = new Map([
   [0x153, 'head'], [0xcf, 'head'], [0x2d9, 'half'], [0xfa, 'half'], [0x77, 'whole'],
@@ -71,6 +87,8 @@ const SMUFL_NOTES = [[0xe050, 0xe1ff], [0xe240, 0xe49f], [0xe4e0, 0xe50f]];
 export function nameGlyph(fontName, code) {
   const known = classifyGlyph(fontName, code);
   if (known) return known;
+  code = UNICODE_MUSIC.get(code) ?? code;
+  if (isUnicodeMusic(code)) return { type: 'sign', name: 'unicode' };
   if (code >= 0xe000 && code <= 0xefff) return SMUFL_NOTES.some(([a, b]) => code >= a && code <= b) ? { type: 'unknown', font: bare(fontName), code } : { type: 'sign', name: 'smufl' };
   return isMusicFont(fontName) ? { type: 'unknown', font: bare(fontName), code } : null;
 }
@@ -78,6 +96,7 @@ export function nameGlyph(fontName, code) {
 /** Zeichen einordnen: { type:'head'|'accidental'|'clef'|'rest'|'flag'|'dot'|'digit'|'finger' (Fingersatz)|'ottava'|'fermata'|'arpeggio'|'time'|'segno'|'coda'|'dynamic'|'accent'|'strong-accent'|'staccato'|'slash' (Rhythmusstrich)|'cross' (Kreuz statt Kopf)|'barrepeat' (Taktwiederholung, value = Takte)|'sign' (Beiwerk, name), … } oder null. */
 export function classifyGlyph(fontName, code) {
   const name = bare(fontName);
+  code = UNICODE_MUSIC.get(code) ?? code;
   let k = SMUFL.get(code);
   if (!k && code >= 0xf000 && code <= 0xf0ff && SONATA_FONT.test(name)) code -= 0xf000; // Symbolschrift unter Windows
   if (!k && SONATA_FONT.test(name)) k = SONATA.get(code);
