@@ -105,8 +105,14 @@ export const CORRECT_SYSTEM = [
 export const CORRECT_SCHEMA = {
   type: 'object',
   additionalProperties: false,
-  required: ['measure_match', 'unchanged', 'confidence', 'reading', 'note'],
+  required: ['measure_match', 'key_fifths', 'answers', 'unchanged', 'confidence', 'reading', 'note'],
   properties: {
+    key_fifths: { type: 'integer', description: 'Key signature in force in the framed measure as printed: number of sharps (positive) or flats (negative), 0 for none.' },
+    answers: {
+      type: 'array',
+      description: 'One entry per numbered question, in order; empty if there are none.',
+      items: { type: 'object', additionalProperties: false, required: ['seen', 'answer'], properties: { seen: { type: 'string', description: 'What is printed at that spot, a few words.' }, answer: { type: 'string', enum: ['yes', 'no', 'unsure'] } } },
+    },
     measure_match: { type: 'string', enum: ['same', 'other', 'unsure'], description: 'Does the framed measure in image 1 correspond to the current transcription? "same" = yes, even if it contains errors; "other" = the frame shows a different measure (e.g. the previous or next one), or cuts through a measure or spans several; "unsure" = cannot tell.' },
     unchanged: { type: 'boolean', description: 'true if the current transcription of this measure already matches the image exactly (then "reading" repeats it).' },
     confidence: { type: 'string', enum: ['high', 'medium', 'low'], description: 'How sure you are that "reading" matches the printed measure.' },
@@ -117,7 +123,7 @@ export const CORRECT_SCHEMA = {
 
 const CLEF_EN = (c) => `${{ G: 'treble', F: 'bass', C: 'C' }[c?.sign] || c?.sign || 'unknown'}${c?.line && !(c.sign === 'G' && c.line === 2) && !(c.sign === 'F' && c.line === 4) ? ` on line ${c.line}` : ''}${c?.octaveChange ? ` (octave ${c.octaveChange > 0 ? '+' : ''}${c.octaveChange})` : ''}`;
 
-export function correctPrompt({ style, number, timeSig, keyFifths = 0, clefs = [], current, findings = [], prev, next, header, overlay, printed }) {
+export function correctPrompt({ style, number, timeSig, keyFifths = 0, clefs = [], current, findings = [], prev, next, header, overlay, line, questions = [], signs = [], printed }) {
   const s = STYLE_HINTS[style] || STYLE_HINTS.engraved;
   const key = keyFifths ? `${Math.abs(keyFifths)} ${keyFifths > 0 ? 'sharp(s)' : 'flat(s)'}` : 'no sharps or flats';
   return [
@@ -125,12 +131,14 @@ export function correctPrompt({ style, number, timeSig, keyFifths = 0, clefs = [
     `Image 1 shows measure ${number} of a piano score, enlarged. The measure lies between the two blue markers above and below the staves; what is outside them belongs to neighbouring measures.`,
     header ? 'The strip left of the thick blue bar is the beginning of the system (clefs, key signature), for orientation only.' : '',
     overlay ? 'Image 2 shows the same crop with the CURRENT transcription drawn on top (coloured dots = transcribed noteheads). A dot on a different line/space than the printed head is a pitch error; a printed head without a dot is a missing note. Outlined boxes with a rest symbol = transcribed rests (value as drawn, position approximate); a printed rest without such a box is a missing rest.' : '',
-    `Context: time signature ${timeSig?.join('/') || '?'}, key signature ${key}, clefs at the start of the measure: ${clefs.map((c, i) => `staff ${i + 1} ${CLEF_EN(c)}`).join(', ')}.`,
+    line ? 'The line image shows the whole line of music in its original colours, with pink marks above and below the same measure. Use it for the clefs and key signature in force and for curves that come from or go to neighbouring measures. Coloured handwriting in it (fingerings, hairpins, chord names) was added by the pianist and is not part of the print; images 1 and 2 leave it out, which can also remove print underneath.' : '',
+    `Context from the transcription, which may be wrong: time signature ${timeSig?.join('/') || '?'}, key signature ${key}, clefs at the start of the measure: ${clefs.map((c, i) => `staff ${i + 1} ${CLEF_EN(c)}`).join(', ')}.`,
     '',
     READING_TEXT_LEGEND,
     '',
     `Current machine transcription of measure ${number} (may contain errors):\n${current}`,
     findings.length ? `\nEarlier checks flagged this measure (hints, may be false alarms):\n${findings.map((f) => `- ${f}`).join('\n')}` : '',
+    signs.length ? `\nA separate detector looked at the space directly before single noteheads and clearly sees these printed accidentals (position in quarter notes, usually right, not always; notes without an entry were not clear):\n${signs.map((x) => `- ${x}`).join('\n')}` : '',
     printed ? [
       '\nRead directly from the PDF file, not from the image: every printed chord and rest of this measure, left to right (position in the measure, pitches, printed value, stem direction). Pitches and note values here are reliable, except that a note tied from an earlier one keeps that note\'s accidental; tuplets are not marked. What is still open is how these symbols fit together in time.', printed,
       'Use each listed notehead exactly once and add no others. A head listed twice at the same position with opposite stems belongs to two voices. If the time does not add up, keep all printed heads and lower "confidence".',
@@ -146,6 +154,8 @@ export function correctPrompt({ style, number, timeSig, keyFifths = 0, clefs = [
     '- Tuplets: tuplet = number of notes in the group, also when the number is not printed but the rhythm is obviously a tuplet.',
     '- Beamed groups that cross between the staves: write each note in the staff it is printed in and fill the time of the other notes with rests of the same tuplet, also after the last group, so that every voice still fills the measure.',
     '- Ties: "start" on the first note, "stop" on the continuation, also across the barline.',
+    '- Read "key_fifths" from the print: the signature at the start of the line, or a later change within the line before this measure. If it differs from the transcription, pitches follow the print.',
+    questions.length ? `\nLook at these spots one by one and answer them in "answers". "reading" must agree with your answers; for "unsure", keep what the transcription has:\n${questions.map((q, i) => `${i + 1}. ${q}`).join('\n')}\n` : '',
     '- Staff 1 is the top staff of the system. Return every staff; keep the division into voices of the current transcription where it fits the print, so that only real corrections differ.',
     'If the current transcription is already exactly right, set unchanged=true and repeat it.',
   ].filter(Boolean).join('\n');

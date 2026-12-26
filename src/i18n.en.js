@@ -1273,6 +1273,7 @@ export const EN = {
   '{0} vorgeschlagen, im Druck steht vor der Note aber anscheinend {1}.': '{0} suggested, but the print seems to have {1} before the note.',
   'Vor {0} steht kein Vorzeichen, es zählt also die Tonart. Leggio rechnet hier {1}. Stimmt das?': 'There is no accidental before {0}, so the key signature decides. Leggio assumes {1} here. Is that right?',
   'mit 1 Kreuz': '1 sharp',
+  'Claude liest die Tonart hier {0}, Leggio rechnet {1}. Was steht im Druck?': 'Claude reads {0} as the key signature here, Leggio assumes {1}. What does the print say?',
   'mit {0} Kreuzen': '{0} sharps',
   'mit 1 B': '1 flat',
   'mit {0} B': '{0} flats',
