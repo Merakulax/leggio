@@ -12,7 +12,7 @@ import { INK_COLORS, INK_SIZES } from './annot/ink.js';
 import { Gestures } from './view/gestures.js';
 import { PdfView } from './view/pdfview.js';
 import { XmlView } from './view/xmlview.js';
-import { validLayout, validSpots, hitMeasure, pageMapFromLayout, layoutCoverage, describeLayout, measureRect } from './score/layout.js';
+import { validLayout, validSpots, pickLayout, hitMeasure, pageMapFromLayout, layoutCoverage, describeLayout, measureRect } from './score/layout.js';
 import {
   BEAT_UNITS, quarterBpm, convertTempo, unitKey, unitGlyph, unitName, unitQuarters, defaultTempo, roundBpm,
 } from './score/tempo.js';
@@ -723,9 +723,20 @@ async function resolveLayout(token, saved) {
   const xmlText = S.xmlText;
   const key = await hashBytes(new TextEncoder().encode(xmlText));
   if (stale()) return;
-  let lay = null;
-  if (saved?.layout?.scoreKey === key && validLayout(saved.layout, want)) { lay = saved.layout; if (host && S.doc.layout?.scoreKey !== key) { S.doc.layout = lay; scheduleSave(); } }
-  else if (S.doc?.layout?.scoreKey === key && validLayout(S.doc.layout, want)) lay = S.doc.layout;
+  const usable = (l) => (l?.scoreKey === key && validLayout(l, want) ? l : null), edits = saved?.review?.boxEdits;
+  let { layout: lay, stale: old } = pickLayout(usable(saved?.layout), usable(S.doc?.layout), !!(edits?.ignore?.length || edits?.merge?.length));
+  if (lay && host && S.doc.layout?.scoreKey !== key) { S.doc.layout = lay; scheduleSave(); }
+  if (lay && old) {
+    applyLayout(lay); // damit geht es sofort los, ersetzt wird es nur durch ein sicheres
+    const mod = await import('./view/pageanalysis.js');
+    const next = await mod.analyzePdfLayout(S.view.doc, xmlText, { scoreKey: key, isCancelled: stale, beforePage: () => S.view?.whenIdle?.() }).catch((e) => { console.warn('Takt-Layout erneuern:', e); return null; });
+    if (stale() || !next) return;
+    const better = next.exact && validLayout(next, want);
+    S.doc.layout = better ? next : { ...lay, bars: next.bars }; // sonst gilt das alte als geprüft
+    scheduleSave();
+    if (better) applyLayout(next);
+    return;
+  }
   if (!lay) {
     S.layoutStatus = 'searching'; S.layoutProgress = 0; updateLayoutUi();
     try {
