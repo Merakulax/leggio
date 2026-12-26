@@ -501,7 +501,7 @@ denselben drei Bildern nebeneinander, die dringenden zuerst. Jeder ist eingestuf
 | Passt nicht | Eine Prüfung widerspricht, oder das Netz für Vorzeichen liest im Druck deutlich ein anderes Zeichen |
 
 Claudes Selbsteinschätzung kann nur herabstufen. „Die passenden übernehmen“ schreibt sie in einem Schritt, „Alle
-übernehmen“ auch die übrigen; ein Strg+Z nimmt alle zurück. Gemessen an einem Scan (Arabesque 1, 21 Vorschläge, Sonnet
+übernehmen“ auch die übrigen; ein Strg+Z nimmt alle zurück. „Alle neu fragen“ schickt alle offenen Takte noch einmal an Claude, nach Rückfrage mit Kosten. Gemessen an einem Scan (Arabesque 1, 21 Vorschläge, Sonnet
 5.6, gegen die Mutopia-Ausgabe und den Druck): 17 stimmen, bei zweien ist nur ein Haltebogen falsch, zwei sind schlechter
 als vorher. Von diesen vier landet einer unter „Passt nicht“, die drei anderen unter „Kurz ansehen“ mit der richtigen Frage;
 alle „Passt zum Druck“ stimmen. Die Regeln sind an genau diesen Takten entstanden, das ist also **keine Trefferquote**. Stufe und Entscheidung (übernommen, abgelehnt,
