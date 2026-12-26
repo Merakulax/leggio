@@ -39,6 +39,9 @@ test('Bögen: einfach gezogen, als Sichel und als Sichel mit Schlusslinie (Final
     const g = glyphsFromOperators({ fnArray: [OPS.constructPath], argsArray: [[OPS.fill, [data], null]] }, OPS, [1, 0, 0, 1, 0, 0], () => '');
     assert.deepEqual(g.map((x) => [x.type, x.x, x.y, x.x1, x.y1]), [['curve', 10, 10, 40, 10]], name);
   }
+  // Steil abfallend: Ob er oben oder unten liegt, sagt die Wölbung gegen die Gerade zwischen den Enden
+  const steil = (c) => glyphsFromOperators({ fnArray: [OPS.constructPath], argsArray: [[OPS.fill, [[0, 10, 10, 2, ...c, 40, 60]], null]] }, OPS, [1, 0, 0, 1, 0, 0], () => '')[0].up;
+  assert.deepEqual([steil([20, 15, 35, 35]), steil([15, 30, 30, 55])], [true, false]);
 });
 
 test('Fünf Notenlinien in einem Pfad (macOS) werden einzelne Linien, ein Umriss nicht', () => {

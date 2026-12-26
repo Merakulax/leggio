@@ -81,9 +81,14 @@ test('Zeichen: Gedrucktes ohne Wirkung wird benutzt statt verdoppelt, Fremdes bl
     1: ['<direction placement="above"><direction-type><segno/></direction-type></direction>'],
     5: ['', '<direction placement="above"><direction-type><words>D.S. al Fine</words></direction-type><direction-type><dynamics><f/></dynamics></direction-type><sound dalsegno="segno" dynamics="90"/></direction>'],
   });
-  assert.equal(order(xml), '1–6, 1–6'); // ohne Segno von vorn
-  const out = change(xml, (s) => { s[1].segno = true; });
-  assert.equal(order(out), '1–6, 2–6');
+  assert.equal(order(xml), '1–6, 2–6'); // das Zeichen allein genügt
+  const bare = piece(6, { 5: ['', '<direction placement="above"><direction-type><words>D.S.</words></direction-type></direction>'] });
+  assert.equal(order(bare), '1–6'); // wohin, steht nirgends
+  const set = change(bare, (s) => { s[1].segno = true; s[5].dalsegno = true; });
+  assert.equal(order(set), '1–6, 2–6');
+  assert.equal((set.match(/D\.S\./g) || []).length, 1);
+  const out = change(xml, (s) => { s[1].segno = false; s[2].segno = true; });
+  assert.equal(order(out), '1–6, 3–6');
   assert.equal((out.match(/<segno\/>/g) || []).length, 1);
   const gone = change(out, (s) => { s[5].dalsegno = false; });
   assert.equal(order(gone), '1–6');
@@ -199,4 +204,11 @@ test('Segno, Coda und Klammern aus den Zeichen der PDF: D.S. al Coda wird gespie
   // Fehlt ein Ziel, bleibt die Reihenfolge, wie sie ist, und Schritt 4 fragt
   assert.ok(!takePrinted(signsOf(parseMusicXML(piece(12))), jumps.filter((j) => j.kind !== 'coda'), []));
   assert.ok(!takePrinted(signsOf(parseMusicXML(piece(12))), jumps.filter((j) => j.kind !== 'segno'), []));
+});
+
+test('Lange Klammer, in der Mitte weggelassen: Eine Linie ohne Zahl mit Haken direkt vor der 2 gehört noch zur 1', () => {
+  const placed = Array.from({ length: 8 }, (_, i) => { const st = { top: 200, bottom: 240, spacing: 10 }; return { measureIndex: i, page: 1, system: 0, staves: [st], box: { x0: 100 + 200 * i, x1: 300 + 200 * i, top: 200, bottom: 240 } }; });
+  const line = (x, y, x1, y1) => ({ type: 'line', x, y, x1, y1 }), haken = line(1100, 150, 1100, 170);
+  const seite = (...mehr) => [{ num: 1, texts: [{ text: '1.', x: 330, x0: 305, x1: 325, y: 162 }, { text: '2.', x: 1130, x0: 1105, x1: 1125, y: 162 }], glyphs: [line(300, 150, 500, 150), line(900, 150, 1100, 150), line(1100, 150, 1300, 150), ...mehr] }];
+  assert.deepEqual(printedEndings(seite(haken), placed), [{ numbers: [1], from: 1, to: 4 }, { numbers: [2], from: 5, to: 5 }]);
 });

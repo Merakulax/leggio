@@ -74,7 +74,7 @@ und Verfolgung bleiben am Laptop. Braucht Node.js und dasselbe WLAN. Details: [d
 | PDF: Seite ↔ Takt-Zuordnung von Hand oder per **Lernmodus** (einmal spielen und selbst blättern) | ✅ |
 | Blatt hell / sepia / dunkel, wahlweise mit Papierkorn; graue Scans werden aufgehellt, das Pult tritt beim Spielen zurück | ✅ |
 | **MIDI-Dateien** (.mid) laden: werden in MusicXML umgewandelt (Tonart geschätzt, 16tel-Raster) | ✅ |
-| **Noten einlesen** (`einlesen.html`, früher „Werkstatt“): PDF → MusicXML per Audiveris, Scans per homr, durchsichtiges Overlay über der PDF-Seite, Pixel-Abgleich, optional Prüfung durch Claude (eigener API-Key), Korrektur per Tastatur | ✅ gebaut, Audiveris und Claude-API live ungetestet, siehe [docs/WERKSTATT.md](docs/WERKSTATT.md) |
+| **Noten einlesen** (`einlesen.html`, früher „Werkstatt“): PDF → MusicXML, bei sauberem Druck direkt aus der PDF in Sekunden, sonst per Audiveris, Scans per homr, durchsichtiges Overlay über der PDF-Seite, Pixel-Abgleich, optional Prüfung durch Claude (eigener API-Key), Korrektur per Tastatur | ✅ gebaut, Audiveris und Claude-API live ungetestet, siehe [docs/WERKSTATT.md](docs/WERKSTATT.md) |
 | **Akkorde zu den Noten** (ab Werk aus, Taste C): Namen über, zwischen oder unter den Zeilen, antippen zeigt den Griff mit Umkehrungen; sofort gerechnet, auf Wunsch genauer per Claude mit Kosten vorab (eigener API-Key) | ✅ erste Fassung, Claude-Weg nur mit nachgestellter Antwort getestet |
 | **Liedtext mit Akkorden** (`akkorde.html`): kopierte Songseite einfügen, daraus Klaviernoten (Bass, Griff, Text) im Notenpult mit allem, was dort geht, oder ein schlichtes Liedblatt mit jedem Griff einmal; transponieren, mitlaufen; unklare Zeilen auf Wunsch per Claude (eigener API-Key) | ✅ erste Fassung, Claude-Weg nur mit nachgestellter Antwort getestet |
 | **Tablet im Heimnetz**: gleiche Noten, eigene Ansicht, Zuhören / „Hier bin ich“ / Annotationen / Tempo auch vom Tablet | ✅ gebaut, auf echtem Tablet ungetestet |
@@ -128,6 +128,7 @@ Simulator ─────────────────────┘    
   fortschreibt; toleriert falsche, fehlende und zusätzliche Töne sowie Oktavfehler. Die Stelle springt erst, wenn das Ziel
   klar wahrscheinlicher ist, je weiter weg, desto klarer. Einstellbar („Spielen“, „Üben“, „Spring mit“, Übebereich),
   Messwerte: [docs/MITHOEREN.md](docs/MITHOEREN.md). Tempo wird laufend geschätzt.
+  Übst du nur eine Hand oder eine Stimme, merkt Leggio das von selbst (`src/follow/hands.js`).
 - **Schwere Stellen** (`src/follow/practice.js`): zählt beim Üben je Takt mit, wo du neu ansetzt oder zögerst, markiert die
   Stellen im Blatt und wiederholt sie mit dir, bis sie dreimal ohne Stocken gehen.
 - **Blätterlogik** (`src/turn/pageturner.js`): blättert, wenn die nächste gespielte Stelle auf einer anderen
@@ -169,6 +170,7 @@ Test entscheidet, wo nachgeschärft werden muss. Regler „Empfindlichkeit“ un
 node tools/serve.mjs          # Server auf :8765
 npm test                      # Tests (node --test)
 npm run test:browser -- --project=firefox  # Browser-Tests (oder edge), siehe docs/ARCHITECTURE.md
+npm run kernprobe             # liest und folgt der Kern noch wie beim letzten Stand? Eigene Noten: -- --ordner <ordner>
 node tools/omr-batch.mjs <ordner> [--jazz]  # PDFs stapelweise mit Audiveris erkennen
 node tools/pruefstand.mjs holen|regeln|selbsttest|vergleich  # Noten-Einlesen an geprüften Referenznoten messen
 node tools/eval-follower.mjs  # Follower-Metriken
@@ -180,12 +182,13 @@ node tools/texte.mjs          # Texte ohne englische Übersetzung finden
 ```
 
 Laufzeit-Abhängigkeiten: `vendor/` (pdf.js, Apache-2.0, mit Bilddecodern aus PDFium, OpenJPEG und qcms, Lizenzen in `vendor/pdfjs/wasm/`; OpenSheetMusicDisplay, BSD-3-Clause; qrcode-generator, MIT; MediaPipe Face Landmarker, Apache-2.0, siehe `vendor/mediapipe/`; Flügelaufnahmen Salamander Grand Piano V3 von Alexander Holm, CC BY 3.0, gekürzt, siehe `vendor/salamander/LICENSE.txt`; Schriften Instrument Sans, Old Standard TT und Noto Music, SIL OFL 1.1, Lizenzen in `vendor/fonts/`).
+Die Zeichenformen `src/omr/glyphshapes.data.js` sind aus freien Notenschriften abgeleitet und stehen wie diese unter der SIL OFL 1.1 (Schriften und Urheber im Kopf der Datei).
 Die Fingersatz-Gewichte `src/score/fingering.weights.js` stehen unter CC BY-SA 4.0, weil sie aus Mutopia-Ausgaben gelernt sind (Quellen: `docs/FINGERSATZ-QUELLEN.md`).
 Dazu serverseitig `@anthropic-ai/sdk` (nur für die optionale KI-Prüfung; `start.bat` installiert es). Demo-Stücke in `samples/` sind eigene Kompositionen, die freien Stücke in `samples/frei/` Public-Domain-Ausgaben vom Mutopia Project (Nummern und Quellen: `samples/frei/HERKUNFT.md`). Die Sätze des Klavierkurses (`src/learn/course.js`) sind eigens geschrieben und CC0.
 
 ## Bekannte Grenzen
 
-- Ohne MusicXML/MIDI keine Verfolgung. Aus PDFs kommt MusicXML über „Noten einlesen“ (Audiveris lokal installiert nötig, für Scans besser homr).
+- Ohne MusicXML/MIDI keine Verfolgung. Aus PDFs kommt MusicXML über „Noten einlesen“ (sauberer Druck ohne weiteres Programm, sonst Audiveris lokal, für Scans besser homr).
 - Im PDF-Modus keine Takt-Markierung auf der Seite, nur ein Balken; Takt-Positionen im PDF sind unbekannt.
 - Notengleiche Passagen sind nicht unterscheidbar, bis die Musik abweicht.
 - Verzierungen, Triller, Vorschläge werden nicht ausgeschrieben (gelten als Zusatztöne).
