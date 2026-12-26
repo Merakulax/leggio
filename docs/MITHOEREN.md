@@ -58,6 +58,28 @@ halbe Sekunde.
 
     npm run kernprobe        # misst rechts, links, einzelne Stimmen und Wechsel bei jedem Lauf mit
 
+## Vorschläge und Triller
+
+Kleine Noten stehen nicht im Ablauf. Der Follower merkt sich ihre Töne je Stelle (`smallTones`): Vorschläge an der Stelle davor
+und an ihrer Hauptnote, Triller, Doppelschläge und Pralltriller an allen Stellen, über die ihre Note klingt, samt dem Ton
+darunter für den Nachschlag. Sie kosten fast nichts und rücken nicht weiter. Kommt derselbe Ton auch als Nächstes, geht es erst
+weiter, wenn es dafür Zeit ist (`smallShare`). Ohne das sprang die Stelle in Mozarts „Alla turca“ je Durchlauf 54-mal zurück.
+
+Türkischer Marsch und fünf weitere Klavierstücke mit Verzierungen, dazu zwei Nummern aus dem Weihnachtsoratorium mit Orchester,
+simuliert, je zwei Durchläufe. An diesen Stücken wurde auch entwickelt, echtes Spiel ist nicht gemessen:
+
+| Rücksprünge / Töne im falschen Takt | Klavier vorher | Klavier jetzt | Orchester vorher | Orchester jetzt |
+|---|---|---|---|---|
+| fehlerfrei | 204 / 4,3 % | 0 / 0,0 % | 245 / 5,8 % | 2 / 0,0 % |
+| langsam (65 %) | 291 / 7,4 % | 3 / 0,0 % | 412 / 10,4 % | 7 / 0,0 % |
+| falsche, fehlende, zusätzliche Töne (je 5 %) | 213 / 5,0 % | 23 / 1,0 % | 321 / 6,7 % | 17 / 0,3 % |
+| schwankender Rhythmus | 311 / 6,3 % | 60 / 0,4 % | 476 / 13,3 % | 69 / 0,7 % |
+| wie übers Mikrofon gehört | 199 / 3,4 % | 75 / 1,2 % | 150 / 1,2 % | 42 / 0,2 % |
+| Verzierungen weggelassen | 6 / 0,3 % | 8 / 0,3 % | 3 / 0,1 % | 3 / 0,1 % |
+
+Beim **Vorspielen** rät niemand: Der Simulator sagt, welcher Anschlag klingt (`playAt`). Der Probelauf hört weiter zu wie bei
+einem Menschen.
+
 ## Messung
 
     node tools/eval-uebung.mjs [--korpus <ordner> --split train|holdout] [--opts '{"ask":true}'] [--profile fremdling]

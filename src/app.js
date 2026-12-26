@@ -1741,6 +1741,10 @@ async function startListening(kind = settings.input, aloud = false) {
       if (!S.heardNote) { S.heardNote = true; tellEar(); }
       if (S.input?.kind !== 'audio') pulseMeter(ev.velocity / 127);
     }
+    if (S.input?.aloud) { // beim Vorspielen steht fest, welcher Anschlag klingt
+      if (ev.type === 'on' && ev.perfIndex !== undefined) S.follower.playAt(ev.perfIndex, ev.time);
+      return;
+    }
     try { S.follower.onNote(ev); hard.note(ev, S.follower.state); } catch (e) { console.warn(e); }
   });
   const offs = [];

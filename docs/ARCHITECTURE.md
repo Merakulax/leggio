@@ -236,7 +236,8 @@ im Stücktempo. Alles ist ein Verhältnis zum Stücktempo und hängt am notierte
 | Tempostufen direkt neben dem Wort | gelten statt des Richtwerts (Notenprogramme schreiben sie versteckt mit) |
 
 **Tonlängen und Vorschläge:** Der Simulator hält jeden Ton so lang wie notiert (`events[].lens`, Haltebögen zusammengezählt), auch wenn
-andere Stimmen weiterspielen. Vorschläge (`events[].graces`) klingen je 90 ms kurz vor dem Schlag. Der Follower wertet beides nicht aus.
+andere Stimmen weiterspielen. Vorschläge (`events[].graces`) klingen je 90 ms kurz vor dem Schlag. Der Follower
+wertet die Längen nur für Triller aus; Vorschläge und Verzierungen kennt er als Töne, bei denen es nicht weitergeht (docs/MITHOEREN.md).
 
 Gebrochene Akkorde (`events[].rolls`) beginnen vor dem Schlag, der letzte Ton trifft ihn, die Töne liegen 65 ms auseinander. Gemessen an
 1404 gebrochenen Akkorden aus 28 Stücken in (n)ASAP: Abstand im Mittel (Median) 68 ms, der letzte Ton liegt 15 ms neben dem Schlag, 88 % der
@@ -244,7 +245,7 @@ Schritte gehen aufwärts. Reicht die Zeit seit dem letzten Anschlag nicht, rück
 `number` in beiden Zeilen heißt eine Linie durch beide Hände; sonst bricht jede Zeile für sich. Der Follower wertet auch das nicht aus.
 
 **Verzierungen** (`events[].ornaments`): Ein Triller wechselt rund alle 75 ms mit dem oberen Nachbarn der Tonart, solange die Note dauert.
-Der Hauptton zählt als Anschlag, die übrigen gehen wie Vorschläge als Zusatztöne an den Follower. Tremolo spielt der Simulator nicht aus.
+Der Hauptton zählt als Anschlag, die übrigen gehen wie Vorschläge ohne `perfIndex` an den Follower. Tremolo spielt der Simulator nicht aus.
 
 **Wörter zum Anschlag** (`readTouchWord`): „staccato“, „portato“, „marcato“, „legato“ gelten ab ihrer Stelle für die Zeile, höchstens
 8 Takte, mit „sempre“ bis zum nächsten solchen Wort oder Doppelstrich. „una corda“ und „con sordina“ gelten bis „tre corde“. „con pedale“ ohne
