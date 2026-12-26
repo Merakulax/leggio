@@ -84,12 +84,12 @@ const veilChanged = (before, reading) => reading.staves.some((s) => s.voices.som
  * @returns {{xml:string, mode:'pitch'|'measure'}}
  * @throws {Error} deutsche Meldung, wenn die Lesung nicht zur Partitur passt
  */
-export function applyCorrection(xmlText, extracted, mi, reading) {
+export function applyCorrection(xmlText, extracted, mi, reading, { rewrite = false } = {}) {
   const after = validateReading(reading);
   const extra = after.staves.find((s) => s.staff > extracted.staffCount && s.voices.some((v) => v.length));
   if (extra) throw new Error(`Der Vorschlag hat Noten in Zeile ${extra.staff}, die Partitur hat nur ${extracted.staffCount}.`);
   const before = currentReading(xmlText, extracted, mi);
-  const veiled = veilChanged(before, reading), edits = veiled ? null : pitchEdits(before, after, extracted, mi);
+  const veiled = rewrite || veilChanged(before, reading), edits = veiled ? null : pitchEdits(before, after, extracted, mi);
   if (edits) return { xml: edits.length ? joinTies(applyEdits(xmlText, edits), extracted, mi) : xmlText, mode: 'pitch' };
   let xml = xmlText;
   extracted.parts.forEach((part, pi) => {
