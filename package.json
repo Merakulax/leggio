@@ -8,6 +8,7 @@
     "start": "node tools/serve.mjs",
     "hillclimb": "node tools/hillclimb.mjs",
     "test": "node --test test/*.test.mjs",
+    "test:browser": "playwright test",
     "benchmark": "node tools/benchmark.mjs",
     "takterkennung": "node tools/takterkennung.mjs",
     "verdacht": "node tools/verdacht.mjs"
@@ -18,7 +19,10 @@
   },
   "optionalDependencies": {
     "@napi-rs/canvas": "^1.2.1",
-    "pdfjs-dist": "6.5.438",
-    "pdf-lib": "^1.17.1"
+    "pdf-lib": "^1.17.1",
+    "pdfjs-dist": "6.5.438"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.1"
   }
 }
