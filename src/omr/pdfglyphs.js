@@ -127,6 +127,13 @@ function classifyPath(data, m, dashed) {
   return null;
 }
 
+/** Mehrere einzelne gerade Linien in einem Pfad: PDFs von macOS ziehen so alle fünf Notenlinien auf einmal. Leer, wenn der Pfad etwas anderes ist. */
+function separateLines(data) {
+  if (data.length < 12 || data.length % 6) return [];
+  const lines = Array.from({ length: data.length / 6 }, (_, i) => Array.from(data.slice(6 * i, 6 * i + 6)));
+  return lines.every((l) => l[0] === 0 && l[3] === 1) ? lines : [];
+}
+
 const mul = (a, b) => [
   a[0] * b[0] + a[2] * b[1], a[1] * b[0] + a[3] * b[1], a[0] * b[2] + a[2] * b[3], a[1] * b[2] + a[3] * b[3],
   a[0] * b[4] + a[2] * b[5] + a[4], a[1] * b[4] + a[3] * b[5] + a[5],
@@ -194,10 +201,11 @@ export function glyphsFromOperators(list, OPS, viewport, fontName, namesOf = () 
       case OPS.setLineWidth: g.lineWidth = a[0]; break;
       case OPS.setDash: g.dashed = (a[0]?.length || 0) > 0; break;
       case OPS.constructPath: {
-        const d = a[1]?.[0], mark = d?.length && a[0] !== OPS.endPath ? classifyPath(d, ctm, g.dashed) : null;
+        const d = a[1]?.[0], drawn = a[0] !== OPS.fill && a[0] !== OPS.eoFill, mark = d?.length && a[0] !== OPS.endPath ? classifyPath(d, ctm, g.dashed) : null;
         if (mark?.type === 'curve') Object.assign(mark, { op: i, stroke: a[0] === OPS.fill || a[0] === OPS.eoFill ? 0 : g.lineWidth * Math.hypot(ctm[0], ctm[1]) });
         if (mark?.type === 'line' || (mark?.type === 'beam' && a[0] !== OPS.fill && a[0] !== OPS.eoFill)) mark.stroke = g.lineWidth * Math.hypot(ctm[0], ctm[1]);
         if (mark) out.push(mark);
+        else if (d?.length && drawn && a[0] !== OPS.endPath) for (const l of separateLines(d)) out.push({ ...classifyPath(l, ctm, g.dashed), stroke: g.lineWidth * Math.hypot(ctm[0], ctm[1]) });
         break;
       }
       case OPS.showText: show(a[0]); break;

@@ -48,7 +48,7 @@ import { placesDiffer, readPlaces, writePlaces } from './places.js';
 import { restoreTriplets } from './scanfix.js';
 import { applyPrintReadings, comparePrintReadings } from './printapply.js';
 import { countGaps, uncovered } from './printcover.js';
-import { alignMeasures, matchMeasures, moveReview } from './printmeasures.js';
+import { alignMeasures, evenParts, matchMeasures, moveReview } from './printmeasures.js';
 import { pickPages, planBands, limitBands, effectiveSwitches } from './prescan.js';
 import { finished, mainAction, reachable } from './steps.js';
 import { runQueue } from './queue.js';
@@ -968,6 +968,7 @@ function showSourceError(e) {
 
 function setXml(text, source, name = '', { keepReview = false } = {}) {
   try {
+    if (READ.includes(source)) text = evenParts(text);
     extractNotes(text); // früh scheitern, bevor der alte Stand verloren geht
   } catch (e) {
     toast(tr`MusicXML unbrauchbar: ${said(e)}`, { error: true });
@@ -2282,8 +2283,7 @@ function editSelected(kind) {
     return;
   }
   if (!n) return;
-  const fifths = S.extracted.measures[mi]?.keyFifths || 0;
-  const cur = n.note;
+  const cur = n.note, fifths = S.extracted.measures[mi]?.staffFifths[cur.staff] || 0;
   if (kind === 'up' || kind === 'down') applyPitch(n.id, shiftStep(cur, kind === 'up' ? 1 : -1, fifths));
   else if (kind === 'sharp' || kind === 'flat') {
     const alter = Math.max(-2, Math.min(2, (cur.alter || 0) + (kind === 'sharp' ? 1 : -1)));

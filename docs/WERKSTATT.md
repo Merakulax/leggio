@@ -319,6 +319,12 @@ liest sie beim Öffnen (`src/omr/pdfglyphs.js`) und gleicht jede Note damit ab (
   Korrekturen, Häkchen und Vorschläge ziehen mit um. Fiele dabei ein von Hand bearbeiteter Takt weg, bleibt alles, wie es ist.
   Gezählt wird nur, wenn jede Zeile sicher feststeht. Zeichnungen und Titelbilder zwischen den Notenseiten, deren Schraffuren wie kurze
   Notenzeilen aussehen, fallen deshalb vorher weg (`dropPictures` in `printbars.js`); eine eingelegte gescannte Notenseite bleibt.
+- **Quartett und Orchester**: Audiveris lässt in einer einzelnen Stimme mitunter einen Takt weg; er kommt vor allem anderen als Pause zurück
+  (`evenParts` in `printmeasures.js`), sonst stünde die Stimme verschoben und der Abgleich fiele ganz aus. In einem Scan bleibt die Pause stehen.
+  Die Tonart gilt je Stimme, weil Klarinetten und Hörner eine andere Vorzeichnung haben (`staffFifths`), auch bei Wechseln in der Zeile. Tremolostriche sind keine Balken; die
+  Note behält ihren Wert, das Tremolo selbst steht nicht in der Lesung. Gemessen an sechs Orchestersätzen (Ausschnitte, 11 bis 20 Zeilen): 135 von 135
+  Takten stimmen in allen Zeilen, vorher 105. Zehn Streichquartette: 617 von 717, vorher 464; offen ist vor allem, was Audiveris gar nicht erkennt.
+- **PDFs von macOS** ziehen alle fünf Notenlinien in einem Pfad; `pdfglyphs.js` zerlegt ihn.
 - **LilyPond** (`src/omr/lilypond.js`; die meisten freien Noten, etwa von Mutopia): Die Zeichencodes sind in jeder Datei andere, nur die
   Namen in der eingebetteten Schrift sagen, was ein Zeichen ist. LilyPond zeichnet vieles doppelt, Hälse als Rechtecke, Taktstriche und
   Balken in Stücken; das wird zuerst vereinheitlicht. „8va“ und Triolenziffern sind dort gewöhnlicher Text.
