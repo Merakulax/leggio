@@ -40,7 +40,8 @@ function stacks(lines) {
       if (d > 60) break;
       const run = [l];
       for (let next = below(l, d); next; next = below(next, d)) run.push(next);
-      if (run.length > best.length) best = run;
+      // Der engste Abstand gilt: Weiter auseinander ergeben auch die Ränder gleichmäßig verteilter Zeilen eine Folge
+      if (run.length > 3) { best = run; break; }
     }
     if (best.length < 4) continue;
     best.forEach((o) => used.add(o));

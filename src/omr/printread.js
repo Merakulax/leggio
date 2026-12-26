@@ -26,6 +26,8 @@ const compound = (m) => m.timeSig[0] % 3 === 0 && m.timeSig[0] > 3;
 const normal = (n) => 2 ** Math.floor(Math.log2(n));
 /** So viele Köpfe ohne Hals in Folge sind ein Lauf und kein Zeichen, dem ein Hals fehlt. */
 const RUN = 3;
+/** Halb so langer Notenwert, für das Tremolo zwischen zwei Noten. */
+const SHORTER = { whole: 'half', half: 'quarter', quarter: 'eighth' };
 const ACC = { '-2': 'bb', '-1': 'b', 0: '', 1: '#', 2: '##' };
 const median = (v) => [...v].sort((a, b) => a - b)[v.length >> 1];
 
@@ -64,7 +66,10 @@ function chordsOf(marks, pm, s, headSize, headWidth) {
   const x0 = pm.box.x0 - 0.3 * s, x1 = pm.box.x1 - 0.3 * s;
   const mid = (g) => g.x + g.w / 2, inBox = (x) => x > x0 && x < x1;
   const problems = [];
-  const heads = marks.filter((g) => g.type === 'head' && inBox(mid(g))).map((g) => ({ x: g.x + (headWidth * s * g.size) / headSize / 2, left: g.x, right: g.x + (headWidth * s * g.size) / headSize, y: g.y, shape: g.shape, small: g.size < 0.8 * headSize, g }));
+  const heads = marks.filter((g) => g.type === 'head' && inBox(mid(g))).map((g) => {
+    const w = ((headWidth[g.shape] || headWidth.head) * s * g.size) / headSize;
+    return { x: g.x + w / 2, left: g.x, right: g.x + w, y: g.y, shape: g.shape, small: g.size < 0.8 * headSize, g };
+  });
   const barline = (l) => pm.staves.some((st) => Math.min(l.y, l.y1) < st.top + 0.1 * s && Math.max(l.y, l.y1) > st.bottom - 0.1 * s) && (Math.abs(l.x - pm.box.x0) < 0.4 * s || Math.abs(l.x - pm.box.x1) < 0.4 * s);
   const stems = marks.filter((g) => g.type === 'line' && Math.abs(g.x - g.x1) < 0.05 * s && Math.abs(g.y - g.y1) > 1.2 * s && inBox(g.x) && !barline(g))
     .map((g) => ({ x: g.x, top: Math.min(g.y, g.y1), bottom: Math.max(g.y, g.y1), heads: [], g }));
@@ -160,7 +165,7 @@ function chordsOf(marks, pm, s, headSize, headWidth) {
     c.flag = flag;
     const level = c.beams.length || flag?.value || 0, shape = solid.length ? solid[0].shape : level ? 'head' : 'half';
     c.duration = shape === 'whole' ? 'whole' : shape === 'half' ? 'half' : ['quarter', 'eighth', '16th', '32nd', '64th'][level] || 'quarter';
-    if (shape === 'half' && level) problems.push('beamed-half');
+    c.hollow = shape === 'half' && level > 0;
     const right = Math.max(...c.heads.map((h) => h.right));
     const dots = c.small ? [] : dotted.filter((g) => g.x > right - 0.2 * s && g.x < right + 2.2 * s && c.heads.some((h) => Math.abs(g.y - h.y) < 0.75 * s));
     c.dots = dotCount(dots, s);
@@ -200,7 +205,7 @@ function chordsOf(marks, pm, s, headSize, headWidth) {
   }
 
   // Balkengruppen: Akkorde an einem gemeinsamen Balken
-  const main = chords.filter((c) => !c.small), groups = [];
+  const main = chords.filter((c) => !c.small), groups = [], between = new Set();
   for (const b of beams) {
     const on = main.filter((c) => c.beams.includes(b));
     if (!on.length) continue;
@@ -210,25 +215,44 @@ function chordsOf(marks, pm, s, headSize, headWidth) {
     groups.push(merged);
   }
   for (const g of groups) { g.sort((a, b) => a.x - b.x); for (const c of g) c.group = g; }
+  // Tremolo zwischen zwei Noten: Jede trägt den Wert für beide zusammen, klingt also halb so lang. Die Balken hängen an hohlen
+  // Köpfen oder schweben zwischen den Hälsen
+  const trem = new Set(), pair = (a, b) => { for (const c of [a, b]) c.duration = SHORTER[c.duration]; if (!a.group && !b.group) { a.group = b.group = [a, b]; groups.push(a.group); } };
+  for (const g of groups) if (g.some((c) => c.hollow)) {
+    if (g.length === 2 && g.every((c) => c.hollow)) { for (const c of g) c.duration = 'half'; pair(...g); } else problems.push('beamed-half');
+  }
+  for (const b of beams) if (b.x1 - b.x > s && !chords.some((c) => c.beams.includes(b))) {
+    const edge = (c, side) => (c.stem ? c.stem.x : side > 0 ? Math.max(...c.heads.map((h) => h.right)) : Math.min(...c.heads.map((h) => h.left)));
+    const level = (c, x) => (c.stem ? beamY(b, x) > c.stem.top - 0.7 * s && beamY(b, x) < c.stem.bottom + 0.7 * s : c.heads.some((h) => Math.abs(beamY(b, x) - h.y) < 5 * s));
+    const near = (side) => main.filter((c) => { const d = side > 0 ? b.x - edge(c, 1) : edge(c, -1) - b.x1; return d > -0.15 * s && d < 1.6 * s && level(c, side > 0 ? b.x : b.x1); }).sort((p, q) => (side > 0 ? edge(q, 1) - edge(p, 1) : edge(p, -1) - edge(q, -1)))[0];
+    const from = near(1), to = near(-1);
+    if (!from || !to || from === to || !!from.stem !== !!to.stem) continue;
+    if (!trem.has(from) && !trem.has(to) && from.duration === to.duration && SHORTER[from.duration]) { pair(from, to); trem.add(from).add(to); }
+    if (trem.has(from) && trem.has(to)) between.add(b);
+  }
   // Alles, was hier verstanden wurde; den Rest zeigt printcover.js
-  const used = new Set([...colon, ...marks.filter((g) => g.type === 'dot' && staccato(g))]);
+  const used = new Set([...colon, ...between, ...marks.filter((g) => g.type === 'dot' && staccato(g))]);
   for (const g of strokes) used.add(g);
   for (const c of chords) for (const g of [...c.heads.map((h) => h.g), c.stem?.g, ...c.beams, c.flag, ...c.dotMarks]) if (g) used.add(g);
   for (const r of rests) used.add(r.g), r.dotMarks.forEach((g) => used.add(g));
   return { chords, main, grace: chords.filter((c) => c.small), rests, groups, beams, heads, problems, used };
 }
 
-/** Breite eines schwarzen Kopfs in Notenlinien-Abständen, gemessen an den Hälsen rechts; die Laufweite der Schrift ist größer. */
+/**
+ * Breite der Köpfe in Notenlinien-Abständen, gemessen an den Hälsen rechts; die Laufweite der Schrift ist größer.
+ * Hohle Köpfe sind in manchen Schriften breiter als schwarze: head und half getrennt.
+ */
 function headWidthOf(sorted, pages) {
-  const d = [];
+  const d = { head: [], half: [] };
   sorted.forEach((systems, pi) => systems.forEach((marks, k) => {
     const s = pages[pi].systems[k].spacing, stems = marks.filter((g) => g.type === 'line' && Math.abs(g.x - g.x1) < 0.05 * s && Math.abs(g.y1 - g.y) > 2 * s);
-    for (const h of marks) if (h.type === 'head' && h.shape === 'head') for (const t of stems) {
+    for (const h of marks) if (h.type === 'head' && d[h.shape]) for (const t of stems) {
       const w = (t.x - h.x) / s;
-      if (w > 0.9 && w < 1.9 && Math.abs(Math.max(t.y, t.y1) - h.y) < 0.4 * s) d.push(w);
+      if (w > 0.9 && w < 1.9 && Math.abs(Math.max(t.y, t.y1) - h.y) < 0.4 * s) d[h.shape].push(w);
     }
   }));
-  return d.length ? median(d) : 1.3;
+  const head = d.head.length ? median(d.head) : 1.3;
+  return { head, half: d.half.length > 3 ? median(d.half) : head };
 }
 
 const staffNear = (pm, y) => pm.staves.reduce((b, st, i) => (Math.abs(y - (st.top + st.bottom) / 2) < Math.abs(y - (pm.staves[b].top + pm.staves[b].bottom) / 2) ? i : b), 0);
