@@ -33,6 +33,7 @@ import { extractNotes } from './omr/notes.js';
 import { askStore, createShelf } from './ui/regal.js';
 import { createHost } from './remote/host.js';
 import { createTablet, isTablet } from './remote/tablet.js';
+import { createTabletShelf } from './ui/tabletregal.js';
 import { applyPatch } from './remote/docsync.js';
 import { SoundFeed } from './remote/sound.js';
 import { keepAwake } from './remote/awake.js';
@@ -97,6 +98,8 @@ const S = {
   turner: null,
   turnerKey: '',
   input: null,           // aktive Eingabe { kind, stop() }
+  trouble: '',           // Störung, die am Tablet stehen bleibt, bis es wieder läuft
+  remote: null,          // nur Tablet: was am Laptop läuft { play, starting, input, trouble }
   listening: false,
   learn: false,
   state: null,           // letzter Follower-Zustand
@@ -115,7 +118,7 @@ const WRITING = new Set(['finger', 'text', 'ink', 'erase', 'select']); // Werkze
 // Tablet im Heimnetz (src/remote/): Auf dem Laptop meldet `host` Stück und Position, auf dem Tablet kommt
 // beides von dort. Je Gerät gibt es nur eines von beiden.
 const TABLET = isTablet();
-let host = null, tablet = null;
+let host = null, tablet = null, tabShelf = null;
 window.leggio = S; // für Fehlersuche in der Konsole
 
 const inkLayer = new InkLayer(stage);
@@ -202,7 +205,7 @@ async function readFileItem(file) {
   return { kind, name, bytes: buf };
 }
 
-async function openFiles(fileList, { attachXml = false, libPath = null } = {}) {
+async function openFiles(fileList, { attachXml = false, libPath = null, fresh = false } = {}) {
   const files = [...fileList];
   if (!files.length) return;
   let items;
@@ -229,13 +232,13 @@ async function openFiles(fileList, { attachXml = false, libPath = null } = {}) {
   if (pdf && xml) return loadScore({ pdf, xml });
   if (pdf) {
     // PDF allein: mit geladener Partitur verbinden, wenn sie offenbar zum selben Stück gehört
-    if (S.score && stem(pdf.name) && stem(pdf.name) === stem(S.files.xml?.name)) {
+    if (!fresh && S.score && stem(pdf.name) && stem(pdf.name) === stem(S.files.xml?.name)) {
       return loadScore({ pdf, xmlKeep: true });
     }
     return loadScore({ pdf });
   }
   if (xml) {
-    if (S.kind === 'pdf' && (attachXml || !S.score)) return attachScoreToPdf(xml);
+    if (!fresh && S.kind === 'pdf' && (attachXml || !S.score)) return attachScoreToPdf(xml);
     return loadScore({ xml });
   }
 }
@@ -274,6 +277,7 @@ async function loadScore({ pdf, xml, xmlKeep = false, pageMapDefault = null, dem
   const token = (S.pending = {});
   body.classList.add('loading');
   stopListening();
+  S.trouble = '';
   setLearn(false);
   try {
     let score = xmlKeep ? S.score : null, xmlText = xmlKeep ? S.xmlText : null, xmlFile = xmlKeep ? S.files.xml : null;
@@ -353,6 +357,7 @@ async function loadScore({ pdf, xml, xmlKeep = false, pageMapDefault = null, dem
     renderPageMap();
     if (S.kind === 'pdf') resolveLayout(token, savedEntry);
     host?.publish();
+    return true;
   } catch (e) {
     console.error(e);
     if (remote) throw e; // das Tablet meldet es selbst und versucht es später erneut
@@ -448,8 +453,9 @@ async function openSong(id, change = null) {
     const { songToMusicXML } = await import('./chords/piano.js');
     const text = new TextEncoder();
     saveSong(song);
-    await loadScore({ song, xml: { kind: 'xml', name: `${song.title}.musicxml`, bytes: text.encode(songToMusicXML(song)), hash: await hashBytes(text.encode(`leggio.lied:${id}`)) } });
+    const ok = await loadScore({ song, xml: { kind: 'xml', name: `${song.title}.musicxml`, bytes: text.encode(songToMusicXML(song)), hash: await hashBytes(text.encode(`leggio.lied:${id}`)) } });
     if (bar && S.song?.id === id) S.view.showPage(S.view.pageOfMeasure(bar), { animate: false });
+    return ok;
   } catch (e) { toast(said(e), { error: true }); }
 }
 /** Erster Takt der Seite, die gerade zu sehen ist */
@@ -481,21 +487,25 @@ $('#btnHearSong').onclick = () => { const on = S.input?.aloud; stopListening(); 
  * Ein Stück aus dem Regal öffnen; jeder Weg vom Regal zu den Noten geht hier durch.
  * @param {{path?:string, score?:string, stored?:string, demo?:string, name:string}} p  aus dem Noten-Ordner, dem Browser oder die Demo
  * @param {string} [act]  womit es losgeht: play | practice
+ * @param {boolean} [fresh]  nie mit dem verbinden, was gerade offen ist
+ * @returns {Promise<boolean>}  ist es jetzt offen?
  */
-async function openPiece(p, act) {
+async function openPiece(p, act, fresh = false) {
+  let ok;
   try {
     if (p.path) {
       const files = [await libMod.fetchLibraryFile(p.path)];
       if (p.score) files.push(await libMod.fetchLibraryFile(p.score));
-      await openFiles(files, { libPath: p.path });
-    } else if (p.demo) await loadDemo(p.demo === 'pdf');
+      ok = await openFiles(files, { libPath: p.path, fresh });
+    } else if (p.demo) ok = await loadDemo(p.demo === 'pdf');
     else {
       const e = await omrStore?.getEntry(p.stored);
       if (!e?.pdf) throw new Error(marked('nicht mehr gespeichert'));
-      await loadScore({ pdf: { kind: 'pdf', name: e.name, bytes: new Uint8Array(await e.pdf.arrayBuffer()) } });
+      ok = await loadScore({ pdf: { kind: 'pdf', name: e.name, bytes: new Uint8Array(await e.pdf.arrayBuffer()) } });
     }
     if (act && S.score) setActivity(act);
   } catch (e) { toast(tr`Konnte „${p.name}“ nicht öffnen: ${said(e)}`, { error: true }); }
+  return !!ok;
 }
 const studioUrl = (p) => `einlesen.html?${p.path ? `lib=${encodeURIComponent(p.path)}` : `stueck=${p.stored}`}`;
 const annotCount = (hash) => loadAnnotationDoc(hash).items.length;
@@ -1273,13 +1283,14 @@ function eventById(id) {
 function followState(st) {
   if (TABLET && !tablet?.connected) return 'offline';
   if (!S.listening) return 'idle';
+  if (playsAloud()) return 'play';
   if (!st || !S.heardNote) return 'wait';
   if (st.lost) return 'lost';
   if ((st.confidence ?? 0) < 0.6) return 'unsure';
   return 'follow';
 }
 const NO_SCORE = marked('Dafür müssen die Noten eingelesen sein.');
-const STATE_TEXT = marked({ idle: 'bereit', wait: 'wartet …', follow: 'folgt', unsure: 'unsicher', lost: 'verloren', offline: 'getrennt' });
+const STATE_TEXT = marked({ idle: 'bereit', play: 'spielt vor', wait: 'wartet …', follow: 'folgt', unsure: 'unsicher', lost: 'verloren', offline: 'getrennt' });
 
 /** Text nur schreiben, wenn er sich ändert: beim Spielen läuft das bis zu 60-mal pro Sekunde. */
 function setText(el, t) { if (el._text !== t) { el._text = t; el.textContent = t; } }
@@ -1335,13 +1346,13 @@ function updateStatus() {
     setText($('#passText'), passes.length > 1 ? passes.findLast((p) => p.perfIndex <= st.perfIndex)?.label || '' : '');
   } else if (!st || !S.score) { passShown = -1; setText($('#passText'), ''); }
   updateFollowUi();
-  $('#stateMore').hidden = !(S.listening && S.heardNote);
+  $('#stateMore').hidden = !(S.listening && S.heardNote) || fs === 'play';
   setText($('#statConf'), `${Math.round((st?.confidence ?? 0) * 100)} %`);
   setText($('#statTempo'), tempoStatText(st));
   if (S.debug) updateDebug();
   // Markierung (nur MusicXML-Modus kennt Taktpositionen)
   if (S.view && st && S.heardNote && settings.showHighlight) {
-    const at = placeAt(S.score, st), mi = at?.measureIndex ?? st.measureIndex, uncertain = S.listening && fs !== 'follow';
+    const at = placeAt(S.score, st), mi = at?.measureIndex ?? st.measureIndex, uncertain = S.listening && fs !== 'follow' && fs !== 'play';
     if (S.kind === 'xml') S.view.setHighlight({ measureIndex: mi, beat: at?.beat, uncertain });
     else S.view.setHighlight({ page: pdfPageOfMeasure(mi), measureIndex: S.layout ? mi : null, beat: at?.beat, beats: S.score?.measures?.[mi]?.beats, uncertain });
   } else S.view?.setHighlight(null);
@@ -1361,6 +1372,9 @@ let tickTimer = 0;
 let unsubNotes = null;
 let unsubLevel = null;
 
+/** Spielt Leggio gerade vor, statt zuzuhören? */
+const playsAloud = () => (TABLET ? !!S.remote?.play : !!S.input?.aloud);
+
 /** Anzeige „hört zu“ auf dem Tablet; ein- und ausgeschaltet wird am Laptop. */
 function showRemoteListening(on) {
   if (S.listening === on) return;
@@ -1370,13 +1384,39 @@ function showRemoteListening(on) {
   if (on) armAutoHide(); else showChrome();
 }
 function updateListenLabel() {
-  $('#btnListen .label').textContent = S.listening ? tr('Stopp') : tr('Zuhören');
+  const r = S.remote;
+  $('#btnListen .label').textContent = S.listening ? tr('Stopp') : r?.starting === 'hear' ? tr('Startet …') : tr('Zuhören');
   $('#hearText').textContent = S.input?.aloud ? tr('Stopp') : tr('Vorspielen');
   press($('#btnHearSong'), !!S.input?.aloud);
+  if (!TABLET) return;
+  $('#playText').textContent = r?.play ? tr('Stopp') : r?.starting === 'play' ? tr('Startet …') : tr('Vorspielen');
+  press($('#btnPlay'), !!r?.play);
+  const say = $('#remoteSay');
+  say.textContent = r?.trouble || (r?.starting === 'ask' ? tr('Am Laptop fragt der Browser nach dem Mikrofon. Erlaube es dort.') : '');
+  say.hidden = !say.textContent;
+  say.classList.toggle('bad', !!r?.trouble);
+}
+
+/** Vorspielen oder Zuhören am Laptop starten (nur Tablet), oder stoppen, was dort läuft. */
+let askTimer = 0;
+function askLaptop(on, play = false) {
+  if (!tablet.listen(on, play)) { toast(tr('Keine Verbindung zum Laptop.'), { error: true }); return; }
+  clearTimeout(askTimer);
+  if (!on) return;
+  S.remote = { ...S.remote, starting: play ? 'play' : 'hear', trouble: '' };
+  updateListenLabel();
+  askTimer = setTimeout(() => {
+    S.remote = { ...S.remote, starting: '' };
+    updateListenLabel();
+    toast(tr('Der Laptop antwortet nicht.'), { error: true });
+  }, 6000);
 }
 
 /** Zustand vom Laptop (nur Tablet): läuft durch dieselbe Blätter- und Markierungslogik wie dort. */
 function onRemoteState(m, jumped, late) {
+  const now = { play: !!m.play, starting: m.starting || '', input: m.input, trouble: m.trouble || '' };
+  if (now.starting || now.trouble || m.listening) clearTimeout(askTimer); // der Laptop hat sich gemeldet
+  if (JSON.stringify(now) !== JSON.stringify(S.remote)) { S.remote = now; updateListenLabel(); renderInputPanel(); }
   showRemoteListening(m.listening);
   $('#chkTabletSound').checked = !!m.sound;
   if (!!m.skip !== !!S.score?.skipRepeats) return; // anderer Ablauf: Stellen nicht vergleichbar, gleich kommt der passende
@@ -1392,22 +1432,33 @@ function onRemoteState(m, jumped, late) {
   if (jumped || behind) { S.state = st; showPosition(st.measureIndex); updateStatus(); } else onFollowerState(st);
 }
 
-let starting = false; // verhindert zwei Eingaben bei schnellem Doppelklick
+let starting = null; // { aloud, slow }: Eingabe geht gerade an; verhindert zwei bei schnellem Doppelklick
 async function startListening(kind = settings.input, aloud = false) {
   if (S.listening || starting || !S.follower) return;
   S.heardNote = false;
   S.expectedFor = -1;
-  starting = true;
+  S.trouble = '';
+  const mine = (starting = { aloud, slow: false });
+  // Dauert das Mikrofon länger, wartet meist die Frage des Browsers auf jemanden am Laptop
+  const slow = kind === 'audio' ? setTimeout(() => { mine.slow = true; host?.stateChanged(); }, 2500) : 0;
+  host?.stateChanged();
+  let input;
   try {
-    S.input = await createInput(kind, aloud);
+    input = await createInput(kind, aloud);
   } catch (e) {
+    if (starting !== mine) return;
+    starting = null;
     console.warn('Eingabe konnte nicht gestartet werden:', e?.message || e);
     toast(inputErrorText(kind, e), { error: true, ms: 6000 });
-    host?.note(tr`Laptop: ${inputErrorText(kind, e)}`, true);
+    S.trouble = kind === 'audio' ? tr(MIC_TROUBLE[e?.name] || MIC_TROUBLE.other) : tr`Laptop: ${inputErrorText(kind, e)}`;
+    host?.stateChanged();
     return;
   } finally {
-    starting = false;
+    clearTimeout(slow);
   }
+  if (starting !== mine) { input?.stop(); return; } // inzwischen gestoppt oder ein anderes Stück
+  starting = null;
+  S.input = input;
   S.listening = true;
   keepAwake(true, 'listen'); // sonst schläft der Laptop ein, während niemand ihn berührt
   body.classList.add('listening');
@@ -1422,7 +1473,7 @@ async function startListening(kind = settings.input, aloud = false) {
   const offs = [];
   if (S.bus.on) {
     offs.push(S.bus.on('level', (v) => setMeter(typeof v === 'number' ? v : (v?.meter ?? v?.level ?? 0))));
-    offs.push(S.bus.on('audio-ended', () => { toast(tr('Das Mikrofon wurde getrennt.'), { error: true }); stopListening(); }));
+    offs.push(S.bus.on('audio-ended', () => { toast(tr('Das Mikrofon wurde getrennt.'), { error: true }); S.trouble = tr('Das Mikrofon am Laptop wurde getrennt. Steck es wieder an und tippe auf „Zuhören“.'); stopListening(); }));
     offs.push(S.bus.on('midi-devices', (list) => refreshDevices(list)));
   }
   unsubLevel = () => offs.forEach((f) => typeof f === 'function' && f());
@@ -1435,6 +1486,13 @@ async function startListening(kind = settings.input, aloud = false) {
   host?.stateChanged();
 }
 
+/** Kurz fürs Pult am Tablet; was am Laptop zu tun ist, sagt micErrorText. */
+const MIC_TROUBLE = marked({
+  NotAllowedError: 'Der Browser am Laptop lässt das Mikrofon nicht zu.',
+  NotFoundError: 'Am Laptop ist kein Mikrofon angeschlossen.',
+  NotReadableError: 'Das Mikrofon am Laptop ist belegt.',
+  other: 'Das Mikrofon am Laptop geht gerade nicht.',
+});
 function inputErrorText(kind, e) {
   if (kind === 'audio') return micErrorText(e);
   if (kind === 'midi') return tr`MIDI nicht verfügbar: ${said(e)}`;
@@ -1442,6 +1500,7 @@ function inputErrorText(kind, e) {
 }
 
 function stopListening() {
+  if (starting) { starting = null; host?.stateChanged(); }
   if (!S.listening) return;
   if (TABLET) { showRemoteListening(false); updateStatus(); return; }
   S.listening = false;
@@ -1460,7 +1519,7 @@ function stopListening() {
 }
 
 function toggleListening() {
-  if (TABLET) { if (!tablet.listen(!S.listening)) toast(tr('Keine Verbindung zum Laptop.'), { error: true }); return; }
+  if (TABLET) { askLaptop(!S.listening && S.remote?.starting !== 'ask'); return; }
   if (S.listening) stopListening(); else startListening();
 }
 
@@ -1512,7 +1571,8 @@ async function createInput(kind, aloud = false) {
     const Sim = simMod?.ScoreSimulator;
     if (!Sim) throw new Error(marked('Simulator nicht verfügbar'));
     const err = aloud ? 0 : settings.simErrors || 0;
-    const startPerfIndex = S.state?.perfIndex ?? S.follower?.state?.perfIndex ?? 0;
+    let startPerfIndex = S.state?.perfIndex ?? S.follower?.state?.perfIndex ?? 0;
+    if (aloud && startPerfIndex >= S.score.performance.length - 1) jumpToPerf(startPerfIndex = firstPerf()); // zu Ende gespielt: von vorn
     // Klang: muss in der Klick-Geste gestartet werden, sonst bleibt Chrome stumm
     // Klang immer verbinden; ob er erklingt, entscheidet der Ton-Knopf (ohne Neustart des Simulators)
     let unsubSound = null, onBacking = null, feed = null;
@@ -1687,7 +1747,7 @@ function renderInputPanel() {
   } else if (kind === 'midi') {
     dev = settings.midiInputId ? ((midiInputs || []).find((i) => i.id === settings.midiInputId)?.name || '') : (midiInputs ? (midiInputs.length === 1 ? tr('1 Gerät') : tr`${midiInputs.length} Geräte`) : '');
   }
-  $('#listenText').textContent = TABLET ? tr('hört am Laptop') : tr(INPUT_NAME[kind]) + (dev ? `, ${shortLabel(dev)}` : '');
+  $('#listenText').textContent = TABLET ? (S.remote?.input === 'midi' ? tr('MIDI am Laptop') : tr('Mikrofon am Laptop')) : tr(INPUT_NAME[kind]) + (dev ? `, ${shortLabel(dev)}` : '');
   if (!pult.drawer) return;
 
   if (kind === 'audio') {
@@ -1935,6 +1995,8 @@ $('#passMenu').addEventListener('keydown', (e) => {
   if (e.key === 'Enter' || e.key === ' ') e.stopPropagation(); // gehören hier dem Knopf, nicht Zuhören/Blättern
 });
 
+/** Anfang des Stücks oder des Übebereichs */
+const firstPerf = () => Math.max(0, S.score.performance.findIndex(inRange));
 /** @param {boolean} [skip]  Ablauf, für den `pi` gilt (vom Tablet); passt er nicht zum hiesigen, nichts tun */
 function jumpToPerf(pi, skip = !!S.score?.skipRepeats) {
   if (!S.follower || !S.score?.performance[pi] || !!skip !== !!S.score.skipRepeats) return;
@@ -2188,6 +2250,8 @@ $('#btnOpenEmpty').onclick = () => openDialog();
 $('#btnPrev').onclick = () => manualTurn(-1);
 $('#btnNext').onclick = () => manualTurn(1);
 $('#btnListen').onclick = () => toggleListening();
+$('#btnPlay').onclick = () => askLaptop(!S.remote?.play, true);
+$('#btnFromStart').onclick = () => jumpToPerf(firstPerf());
 $('#btnRead').onclick = $('#btnCheck').onclick = $('#btnImprove').onclick = () => openStudio();
 $('#btnReveal').onclick = () => libMod?.revealLibrary().catch((e) => toast(said(e), { error: true }));
 $('#btnClose').onclick = () => showEmpty();
@@ -2291,14 +2355,14 @@ const pult = createPult({
 const stopFound = () => $$('#more .found').forEach((e) => e.classList.remove('found'));
 
 const where = createWhere({ list: $('#whereList'), search: $('#whereSearch') }, {
-  is: (x) => ({ piece: !!S.view, pdf: S.kind === 'pdf', score: !!S.score, host: !TABLET, server: body.classList.contains('has-tablet'), song: !!S.song })[x],
+  is: (x) => ({ piece: !!S.view, pdf: S.kind === 'pdf', score: !!S.score, host: !TABLET, tablet: TABLET, mayopen: body.classList.contains('may-open'), server: body.classList.contains('has-tablet'), song: !!S.song })[x],
   go(action) {
     const [what, a, b] = action.split(':');
     if (what === 'topic') { pult.topic(a, b); return; }
     if (what === 'fullscreen') { toggleFullscreen(); return; }
     pult.close(); // die Noten zeigen
     ({
-      listen: toggleListening, here: () => setTool('position'), range: () => setTool('range'), tool: () => setTool(a),
+      listen: toggleListening, play: () => askLaptop(true, true), pieces: () => tabShelf.toggle(), here: () => setTool('position'), range: () => setTool('range'), tool: () => setTool(a),
       jump: () => pult.show('jump'), tempo: () => pult.show('tempo'), view: () => pult.show('view'), listenSetup: () => pult.openDrawer(true),
       open: () => openDialog(), close: showEmpty, read: openStudio, chords: () => { location.href = 'akkorde.html'; }, harmony: () => pult.show('chords'), song: () => pult.show('song'), search: () => { if (S.kind !== 'empty') showEmpty(); shelf?.focusSearch(); },
     })[what]();
@@ -2567,7 +2631,7 @@ window.addEventListener('keydown', (e) => {
 // ---------------------------------------------------------------------------
 // Ruhe: beim Spielen bleibt vom Pult nur die Stelle stehen. Sein Platz bleibt frei, die Noten rücken nicht.
 
-const busyAtPult = () => WRITING.has(body.dataset.annotMode) || !!pult.deck || pult.drawer || !!pult.more || !$('#passMenu').hidden;
+const busyAtPult = () => !!tabShelf?.shown || WRITING.has(body.dataset.annotMode) || !!pult.deck || pult.drawer || !!pult.more || !$('#passMenu').hidden;
 const canHover = matchMedia('(hover: hover)');
 const ruhe = createRuhe({
   body, touch: TABLET || !canHover.matches,
@@ -2684,15 +2748,44 @@ function onOtherDoc(hash, patch) {
   if (ch.items || ch.fields.length) { saveAnnotationDoc(doc); backup.soon(hash); }
 }
 
+/** Zuhören heißt am Tablet immer: über Mikrofon oder MIDI, auch wenn hier der Simulator gewählt ist; der steckt hinter „Vorspielen“. */
+const hearKind = () => (settings.input === 'midi' ? 'midi' : 'audio');
+function listenForTablet(on, play) {
+  if (!on) { S.trouble = ''; stopListening(); host.stateChanged(); return; }
+  if (starting ? starting.aloud === play : S.listening && (S.input.kind === 'sim') === play) { host.stateChanged(); return; }
+  stopListening();
+  startListening(play ? 'sim' : hearKind(), play);
+}
+
+/** Was das Tablet von einem Stück erfährt, siehe host.js. */
+async function piecesForTablet() {
+  const recent = (await shelf?.list() || []);
+  return [
+    ...recent.map((p) => ({ key: p.key, piece: p, name: p.name, folder: p.folder, kind: p.demo ? `demo-${p.demo}` : p.notes ? 'score' : 'image', at: p.at })),
+    ...loadSongs().map((s) => ({ key: `lied:${s.id}`, piece: { song: s.id }, name: s.title, folder: '', kind: 'song', at: s.at })),
+  ];
+}
+/** @returns {Promise<boolean>} ist es jetzt offen? */
+async function openForTablet(p, name) {
+  setTool('none');
+  pult.close();
+  const ok = await (p.song ? openSong(p.song) : openPiece(p, null, true));
+  if (ok) toast(tr`Vom Tablet geöffnet: „${name}“.`);
+  return !!ok;
+}
+
 function startHost() {
   host = createHost({
+    settings, saveSettings: persistSettings,
     getPiece: () => (shownDoc() ? {
       kind: S.kind, title: S.score?.title || '', files: S.files, doc: S.doc, xmlText: S.xmlText, pdf: () => S.view.doc.getData(),
     } : null),
     getState: () => {
       const st = S.state;
       return {
-        listening: S.listening, heard: S.heardNote, skip: !!S.score?.skipRepeats, layout: S.layoutStatus,
+        listening: S.listening, play: !!S.input && S.input.kind === 'sim', input: hearKind(), trouble: S.trouble,
+        starting: !starting ? '' : starting.slow ? 'ask' : starting.aloud ? 'play' : 'hear',
+        heard: S.heardNote, skip: !!S.score?.skipRepeats, layout: S.layoutStatus,
         mode: settings.followMode, range: S.range, sound: settings.tabletSound,
         ask: S.listening ? S.follower?.suggestion ?? -1 : -1, // S.ask zieht erst mit dem nächsten Bild nach
         st: st ? { perfIndex: st.perfIndex, eventId: st.eventId, measureIndex: st.measureIndex, perfBeat: st.perfBeat, confidence: st.confidence, tempoBpm: st.tempoBpm, lost: st.lost } : null,
@@ -2700,7 +2793,9 @@ function startHost() {
     },
     onDocChanged,
     onOtherDoc,
-    onListen: (on) => { if (on) startListening(); else stopListening(); },
+    onListen: listenForTablet,
+    listPieces: piecesForTablet,
+    openPiece: openForTablet,
     onJump: jumpToPerf,
     onFollow: (m) => { if (m.mode) setFollowMode(m.mode); if (m.range !== undefined) setPracticeRange(m.range); if (m.refuse) answerJump(-1, false); },
     onTabletView,
@@ -2712,6 +2807,7 @@ function startHost() {
 
 function startTablet() {
   body.classList.add('tablet');
+  tabShelf = createTabletShelf({ list: () => tablet.list(), open: (id) => tablet.openPiece(id), toast });
   tablet = createTablet({
     openPiece: async (p, load) => {
       const has = { pdf: p.kind === 'pdf', xml: !!p.files.xml };
@@ -2721,13 +2817,17 @@ function startTablet() {
         xml: xml && { kind: 'xml', bytes: xml, ...p.files.xml },
         remote: p.doc,
       });
+      tabShelf.opened();
     },
-    closePiece: showEmpty,
+    closePiece: () => { showEmpty(); tabShelf.closed(); },
+    onShelf: (on) => tabShelf.allow(on),
+    onPieces: (list) => tabShelf.show(list),
+    onOpenFailed: (id) => tabShelf.failed(id),
     getDoc: () => S.doc,
     onDocChanged,
     onState: onRemoteState,
     synth: synthMod,
-    onConnection: (on) => { body.classList.toggle('offline', !on); updateStatus(); if (on) { viewKey = ''; reportView(false); } },
+    onConnection: (on) => { body.classList.toggle('offline', !on); tabShelf.online(on); updateStatus(); if (on) { viewKey = ''; reportView(false); } },
     toast,
   });
 }

@@ -12,21 +12,34 @@ Zoom, Hell/Dunkel), Blättern ohne Umweg über den Laptop.
    Firewall, „Private Netzwerke“ zulassen.
 3. QR-Code mit der Tablet-Kamera scannen, oder im Tablet-Browser die angezeigte Adresse öffnen und den
    sechsstelligen Code eingeben.
-4. Stück am Laptop öffnen. Es erscheint auf dem Tablet.
+4. Stück am Laptop öffnen. Es erscheint auf dem Tablet. Oder am Tablet auswählen, siehe „Vom Tablet aus steuern“.
 
 Die Kopplung hält 180 Tage, die Freigabe bis zum Beenden von Leggio. Beim nächsten Mal genügt also Schritt 2 und
 am Tablet die alte Seite (solange der Laptop dieselbe IP-Adresse hat, sonst neu scannen).
 
 | | Laptop | Tablet |
 |---|---|---|
-| Stück öffnen, Noten einlesen, Eingabegerät wählen, Seitenanfänge | ✅ | – |
-| Zuhören starten/stoppen, Spielen/Üben, Übebereich, „Hier bin ich“, Tempo, ohne Wiederholungen | ✅ | ✅ |
+| Noten einlesen, Dateien ordnen und löschen, Eingabegerät wählen, Seitenanfänge | ✅ | – |
+| Stück öffnen | ✅ | wenn es am Laptop erlaubt ist |
+| Vorspielen, Zuhören starten/stoppen, Spielen/Üben, Übebereich, „Hier bin ich“, Tempo, ohne Wiederholungen | ✅ | ✅ |
 | „Ton aus dem Tablet“ an/aus (Klang und Lautstärke am Laptop) | ✅ | ✅ |
 | Annotationen setzen, ändern, löschen | ✅ | ✅ (gespeichert wird am Laptop) |
 | Blättern, Zoom, Darstellung | eigene | eigene |
 
 Das Leggio-Fenster auf dem Laptop sichtbar lassen (nicht minimieren): Chrome bremst verdeckte Fenster, dann hinkt auch das
 Tablet hinterher.
+
+## Vom Tablet aus steuern
+
+Damit der Laptop auch in einem anderen Raum stehen kann:
+
+- **Vorspielen** und **Zuhören** sind am Tablet zwei Tasten, egal welche Eingabe am Laptop gewählt ist. Zuhören nimmt das Mikrofon,
+  oder MIDI, wenn das am Laptop eingestellt ist. **Von vorn** springt an den Anfang des Stücks oder des Übebereichs.
+- Klappt etwas am Laptop nicht (Mikrofon getrennt, belegt, nicht erlaubt), steht es im Pult, bis es wieder läuft.
+- **Stücke öffnen:** Am Laptop hinter dem Zahnrad unter „Tablet“ den Schalter **„Tablet darf Stücke öffnen“** einschalten, ab Werk ist
+  er aus. Am Tablet steht dann oben links „Stücke“, mit Suche, Mappen und den zuletzt geöffneten. Das Stück geht auch am Laptop auf.
+
+Leggio muss am Laptop auf der Seite mit den Noten oder dem Regal stehen. Auf „Noten einlesen“ und im Liedblatt ist das Tablet getrennt.
 
 ## Ton aus dem Tablet
 
@@ -92,7 +105,9 @@ Der Hauptserver (Port 8765) bleibt nur über `localhost` erreichbar; dort liegen
 Noten-Ordner. Fürs Tablet lauscht erst nach Knopfdruck ein **zweiter Server** (Port 8766, `tools/tablet.mjs`):
 
 - Er kennt keine der `/api/`-Funktionen. Ausgeliefert werden die Tablet-Ansicht und das gerade geöffnete Stück.
-- Vom Tablet nimmt er nur an: Zuhören an/aus, „Hier bin ich“, Mithören einstellen (Stufe, Übebereich, Nachfrage), sichtbare Takte, Ton aus dem Tablet an/aus, Annotationen, Stückeinstellungen (Tempo, ohne Wiederholungen).
+- Titel und Mappen des Regals gibt er nur heraus, wenn am Laptop „Tablet darf Stücke öffnen“ an ist, und nie Pfade oder Datei-Hashes. Öffnen
+  lässt sich nur, was in der letzten Liste stand, über eine zufällige Kennung und höchstens alle zwei Sekunden. Das prüfen Server und Laptop-Fenster.
+- Vom Tablet nimmt er nur an: Vorspielen und Zuhören an/aus, Titel anfordern und Stück öffnen (siehe oben), „Hier bin ich“, Mithören einstellen (Stufe, Übebereich, Nachfrage), sichtbare Takte, Ton aus dem Tablet an/aus, Annotationen, Stückeinstellungen (Tempo, ohne Wiederholungen).
 - Antworten nur an private Netzadressen und nur unter der eigenen IP (gegen DNS-Rebinding).
 - Kopplung per Einmal-Code oder Einmal-Link, zehn Minuten gültig, höchstens zehn Fehlversuche. Danach
   gilt ein Cookie; auf dem Laptop liegt davon nur der Hash (`tablets.json` neben `config.json`). Nach 180 Tagen nimmt ihn
@@ -101,7 +116,7 @@ Noten-Ordner. Fürs Tablet lauscht erst nach Knopfdruck ein **zweiter Server** (
 
 **Grenze:** Die Übertragung ist unverschlüsselt (http), weil es für Heimnetz-Adressen keine Zertifikate gibt,
 denen Browser vertrauen. Wer im selben WLAN mitlesen kann, sieht die geöffneten Noten und könnte das Tablet
-nachahmen (Zuhören schalten, Annotationen ändern). An Schlüssel und Dateien kommt er nicht. In fremden Netzen
+nachahmen (Zuhören schalten, Annotationen ändern; mit dem Schalter auch alle Titel sehen und Stücke öffnen). An Schlüssel und Dateien kommt er nicht. In fremden Netzen
 nicht freigeben.
 
 ## Technik
@@ -123,6 +138,9 @@ Laptop-Browser ── localhost:8765 ──► Node ◄── 192.168.x.x:8766 �
   der Browser als Verzögerung bis zum Lautsprecher angibt (Bluetooth). Stopp, Sprung und Tempowechsel verwerfen den Vorrat (neues `run`).
   Gemessen mit zwei Browsern auf einem Rechner: 80 % der Töne liegen binnen 1 ms gleich, die Stelle erscheint im Mittel rund 30 ms vor dem Ton. Bei bis zu
   300 ms künstlicher Schwankung und viermal langsamerer CPU: 80 % binnen 4 ms, nur die Stelle hinkt dann im Mittel 75 ms nach. Echtes Tablet ungetestet.
+- Stücke öffnen: `t:'list'` und `t:'open'` gehen vom Tablet an das Laptop-Fenster, denn nur dieses kennt das ganze Regal (Ordner, Browser, Lieder).
+  Es antwortet mit `t:'pieces'` und lädt das Stück selbst; das Tablet bekommt es auf demselben Weg wie sonst. Oberfläche: `src/ui/tabletregal.js`.
+- Zustand: `play`, `starting`, `input` und `trouble` stehen in `t:'state'`; `trouble` bleibt, bis die Eingabe wieder läuft oder ein anderes Stück offen ist.
 - Annotationen: je Eintrag (`id`) werden Änderungen verschickt. Der Server legt die Reihenfolge fest und schickt sie
   an alle zurück; es gilt die zuletzt angekommene. Neue Eintragsarten brauchen hier keine Anpassung.
 - `tools/netz.mjs` liest Adressen, Netztyp und Firewall-Regeln (nur lesend, über PowerShell, ohne Administratorrechte) und pingt auf Wunsch das

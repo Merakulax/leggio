@@ -50,6 +50,7 @@
   <nav id="pult" class="pult" aria-label="Pult">
     <div class="p-head">
       <button class="key quiet to-shelf piece-only host-side" id="btnClose" title="Zurück ins Regal"><svg class="i" aria-hidden="true"><use href="#i-back"/></svg><span>Regal</span></button>
+      <button class="key quiet to-shelf piece-only shelf-allowed" id="btnTabShelf" title="Ein anderes Stück öffnen" aria-pressed="false"><svg class="i" aria-hidden="true"><use href="#i-back"/></svg><span>Stücke</span></button>
       <button class="key quiet title piece-only" id="btnTitle" title="Alles zu diesem Stück" aria-pressed="false"><span id="pieceTitle">–</span><svg class="i s" aria-hidden="true"><use href="#i-caret"/></svg></button>
       <span class="brand home-only">Leggio</span>
       <button class="key quiet icon chip" id="tabletChip" hidden aria-label="Tablet"><svg class="i" aria-hidden="true"><use href="#i-tablet"/></svg><span class="chip-dot"></span></button>
@@ -97,6 +98,8 @@
     <div class="deck" data-for="listen">
       <div class="g2 song-only host-side" role="group" aria-label="Darstellung"><button class="key mid" aria-pressed="true">Klaviernoten</button><button class="key mid" id="btnSongText" title="Der Text mit den Akkorden, jeder Griff einmal oben">Liedblatt</button></div>
       <div class="g2 song-only host-side"><button class="key mid" id="btnHearSong" aria-pressed="false"><span id="hearText">Vorspielen</span></button><button class="key two" id="btnSong" title="Tonart und Begleitung" aria-pressed="false"><span>Tonart</span><small id="songText"></small></button></div>
+      <p class="say tablet-only" id="remoteSay" role="status" hidden></p>
+      <div class="g2 tablet-only score-only"><button class="key mid" id="btnPlay" title="Leggio spielt die Noten vor" aria-pressed="false"><span id="playText">Vorspielen</span></button><button class="key mid" id="btnFromStart" title="An den Anfang springen"><span>Von vorn</span></button></div>
       <p class="say no-score">Nur das Bild der Noten. Eingelesen kann Leggio mithören und umblättern.</p>
       <button class="key two score-only play-only" id="btnAutoTurn" title="Automatisch umblättern"><span>Umblättern</span><small id="autoText">von selbst</small></button>
       <div class="practice-only score-only stack">
@@ -309,8 +312,16 @@
       </header>
       <div id="library"></div>
     </div>
-    <p class="tablet-wait">Mit dem Laptop verbunden. Sobald du dort Noten öffnest, stehen sie hier.</p>
+    <p class="tablet-wait">Mit dem Laptop verbunden. Sobald du dort Noten öffnest, stehen sie hier.<small>Willst du Stücke hier auswählen, schalte es am Laptop ein: Zahnrad, Tablet, „Tablet darf Stücke öffnen“.</small></p>
     <p class="tablet-off">Keine Verbindung zum Laptop. Läuft Leggio dort, und ist die Tablet-Freigabe an?</p>
+  </section>
+
+  <!-- Nur am Tablet: Stücke vom Laptop öffnen (src/ui/tabletregal.js) -->
+  <section id="tabShelf" class="tab-shelf" hidden aria-label="Stücke">
+    <header><h1>Stücke</h1><button class="key" id="btnTabShelfClose">Zu den Noten</button></header>
+    <div class="search"><svg class="i" aria-hidden="true"><use href="#i-search"/></svg><input type="search" id="tabShelfSearch" placeholder="Stück suchen" aria-label="Stück suchen" autocomplete="off"></div>
+    <div class="maps" id="tabShelfMaps"></div>
+    <div id="tabShelfList" aria-live="polite"></div>
   </section>
 
   <!-- Drag-&-Drop-Overlay -->
@@ -442,6 +453,8 @@
             <p class="say" id="tabAddrHint" hidden></p>
             <p class="say net-bad" id="netFirewall" hidden></p>
             <div class="g2"><button class="key" id="tabStop">Freigabe beenden</button><button class="key" id="tabUnpair" hidden>Kopplung aufheben</button></div>
+            <label class="key switch"><span>Tablet darf Stücke öffnen</span><input type="checkbox" id="chkTabletShelf"></label>
+            <p class="say">Gekoppelte Tablets sehen dann alle Titel und Mappen aus deinem Regal und können jedes Stück öffnen. Ändern oder löschen können sie im Regal nichts.</p>
             <details class="net-help" id="netHelp">
               <summary>Das Tablet findet den Laptop nicht?</summary>
               <p class="say" id="netKnock"></p>

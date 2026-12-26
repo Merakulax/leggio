@@ -40,6 +40,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   simErrors: 0,            // 0..1 Fehlerrate im Simulator
   simSound: true,          // Simulator hörbar abspielen
   simVolume: 0.6,
+  tabletShelf: false,      // Tablet sieht die Titel im Regal und darf Stücke öffnen
   tabletSound: false,      // Ton aus dem Tablet, solange eines verbunden ist
   simDynamics: true,       // Simulator spielt laut und leise, Akzente, Staccato und Pedal
   simVoicing: false,       // … hebt die Oberstimme hervor, auch ohne Zeichen; aus, weil es nicht in den Noten steht (früher simLively, ab Werk an)

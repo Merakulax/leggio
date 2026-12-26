@@ -448,4 +448,5 @@ Gemessen im Dezember 2026, Anteil der Zeit mit richtigem Grundton:
   derselbe), darunter der Text ab dem Akkord, bei dem er steht. Die Zeit einzelner Silben ist unbekannt. Was vor dem ersten
   Akkord einer Zeile steht, gilt als Auftakt und steht unter den letzten zwei Schlägen davor.
 - Die Noten werden bei jedem Öffnen neu gebildet. Eintragungen hängen an einem Hash der Lied-ID, nicht am Inhalt, und überstehen
-  so eine andere Tonart. Die MusicXML geht nicht in den Noten-Ordner; ein gekoppeltes Tablet zeigt sie, solange sie offen ist.
+  so eine andere Tonart. Die MusicXML geht nicht in den Noten-Ordner; ein gekoppeltes Tablet zeigt sie, solange sie offen ist,
+  und nennt den Titel, wenn es Stücke öffnen darf.
