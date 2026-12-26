@@ -54,7 +54,7 @@ Follower kennt nur `NoteEvent`s und weiß über `source`/`confidence`, wie sehr 
 | `src/remote/*`, `tools/tablet.mjs` | Tablet im Heimnetz: Abgleich, Verbindung, eigener Server (Details: `docs/TABLET.md`) | Tablet |
 | `src/annot/*` | Fingersätze, Notizen, Stift-Striche, Rückgängig, Speicherung, Sicherung im Noten-Ordner | UI |
 | `src/ui/pult.js` | das Pult: was die eine Leiste gerade zeigt, Schublade (Mikrofon, Klang, Stimmen, Probelauf, Kamera), Seiten hinter Stücktitel und Zahnrad | UI |
-| `src/score/voices.js`, `src/ui/voicepanel.js`, `src/view/voiceveil.js` | einzelne Stimmen stumm, hervorgehoben oder ausgeblendet: Namen und Klang, Reiter „Stimmen“, Schleier im Blatt | UI |
+| `src/score/voices.js`, `src/score/sublines.js`, `src/ui/voicepanel.js`, `src/view/voiceveil.js` | einzelne Stimmen lauter, leiser, stumm, hervorgehoben oder ausgeblendet: Namen und Klang, Reiter „Stimmen“, Schleier im Blatt | UI |
 | `src/ui/ruhe.js` | wann das Pult beim Spielen zurücktritt (Maus: Zeit, Finger: Tippen) | UI |
 | `src/score/glossary.js`, `src/score/terms.js`, `src/score/termsound.js`, `src/omr/scanwords.js`, `src/view/scantext.js`, `src/ui/terms.js` | Begriffe: Wörterbuch, Anweisungen erkennen und suchen, Wörter im Scan finden, lesen, Deck und Karte | Noten/UI |
 | `src/ui/hardplaces.js` | „Schwere Stellen“: Liste im Pult, eine Stelle wiederholen; markiert mit `src/view/hardmark.js` | UI |
@@ -308,11 +308,17 @@ Anschläge `{ beat, end, written, pitches }` in der Spielfolge, `null` heißt: n
 ### Stimmen (`src/score/voices.js`)
 
 Eine Stimme ist eine Notenzeile (`„Stimme/Zeile“` wie in `events[].lines`): am Klavier jede Hand, im Quartett jedes Instrument. Die Wahl
-steht im Dokument des Stücks, `voices: { mute: ['0/2'], front: ['0/1'], hide: [] }`, und geht auch vom Tablet aus.
+steht im Dokument des Stücks, `voices: { mute: ['0/2'], front: ['0/1'], hide: [], level: { '0/2': 60 } }`, und geht auch vom Tablet aus.
 
+- **Zwei Stimmen in einer Zeile** (`src/score/sublines.js`) zählen einzeln, wenn beide in mindestens einem Drittel der Takte Töne haben:
+  `0/1.1` oben, `0/1.2` unten. Zwei Zeilen mit je zwei einstimmigen Stimmen heißen Sopran, Alt, Tenor, Bass; steht dort in einem Takt nur ein
+  Hals, gehört der obere Ton der oberen Stimme und ein einzelner beiden. `events[].lines` nennt weiter die ganze Zeile, die braucht der
+  Follower. Eine Wahl für die ganze Zeile gilt für beide (`fitVoices`). Ausblenden und Blässe im Blatt gehen nur je Zeile.
+- **Lautstärke** in Prozent, 100 = wie gedruckt, 5 bis 150. Sie wird zum Faktor für die Anschlagstärke; 50 % sind am Flügel 6 dB leiser.
 - **Stumm** fehlt nur im Klang. Der Simulator plant die Töne weiter und markiert sie mit `mute: true`, denn der Follower braucht sie,
   damit die Stelle auch durch lange Pausen läuft. Wer Töne hörbar macht, muss `mute` auslassen (`app.js`, `SoundFeed`).
-- **Hervorgehoben** ist 8 Stufen lauter, der Rest 16 leiser. Schweigt die hervorgehobene Stimme selbst, bleiben die anderen, wie sie sind.
+- **Hervorgehoben** stellt die Regler, die niemand bewegt hat: die Stimme auf 125 %, den Rest auf 60 %. Schweigt die hervorgehobene Stimme
+  selbst, bleiben die anderen, wie sie sind (`levelOf`).
 - **Derselbe Ton in zwei Stimmen:** `events[].shared[i]` nennt alle Besitzer mit ihrer Länge (`null` = nur `lines[i]`). In 15
   Quartettsätzen betrifft das 3,6 % der Töne. Er klingt, solange eine davon zu hören ist. `graceLines` sagt, zu wem ein Vorschlag gehört.
 - **Namen** stehen in `score.parts` (`name`, `staves`, `clef`). Vier namenlose Stimmen mit den Schlüsseln G G C F gelten als Streichquartett.

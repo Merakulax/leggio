@@ -7,6 +7,7 @@
  * Läuft ohne DOM in Node und im Browser (eigener kleiner XML-Parser, eigener ZIP-Leser).
  */
 
+import { splitLines } from './sublines.js';
 import { assignEndings, parseEndingNumbers, performanceFrom, readPrintedJumps, unfoldSteps } from './playorder.js';
 import { quartersPerMinute } from './tempo.js';
 import { readDynamic, readDynamicWord, readTouchWord, touchOf } from './dynamics.js';
@@ -279,6 +280,7 @@ export function parseMusicXML(text, opts = {}) {
   const partState = parts.map(() => ({ divisions: 1, transpose: 0, held: new Map() })); // held: „Ton|Schlag“, an dem ein Haltebogen ankommt → angeschlagene Note
 
   const measures = [];
+  const census = new Map();    // Zeile → je Takt: welche Stimmen darin stehen, siehe sublines.js
   const events = [], sounding = [];
   let timeSig = [4, 4];
   let startBeat = 0;
@@ -425,7 +427,9 @@ export function parseMusicXML(text, opts = {}) {
             const isChord = !!child(el, 'chord');
             const onset = isChord ? lastOnset : cursor;
             if (!isChord) { lastOnset = cursor; cursor += dur; before = graces; graces = []; }
-            const line = `${pi}/${numOf(el, 'staff', 1)}`;
+            const line = `${pi}/${numOf(el, 'staff', 1)}`, voice = textOf(el, 'voice') || '1', singer = `${line}|${voice}`;
+            if (!census.has(line)) census.set(line, []);
+            const sung = ((census.get(line)[mi] ||= new Map()).get(voice) || census.get(line)[mi].set(voice, { onsets: 0, chords: 0, sum: 0 }).get(voice));
             partInfo[pi].staves = Math.max(partInfo[pi].staves, numOf(el, 'staff', 1));
             // die Artikulation eines Akkords steht an seinem ersten Ton
             if (!isChord || !chord) chord = { tones: [], waves: [] };
@@ -448,6 +452,7 @@ export function parseMusicXML(text, opts = {}) {
             }
             const midi = midiOf(el, st.transpose);
             if (midi === null) break; // unpitched percussion etc.
+            if (isChord) sung.chords++; else { sung.onsets++; sung.sum += midi; }
             const at = startBeat + onset, tied = `${midi}|${Math.round(at * BEAT_KEY)}`, tieStart = childrenOf(el, 'tie').some((t) => t.attrs.type === 'start') || childrenOf(el, 'notations').some((n) => childrenOf(n, 'tied').some((t) => ['start', 'continue'].includes(t.attrs.type)));
             const hold = (note) => { if (tieStart) st.held.set(`${midi}|${Math.round((at + dur) * BEAT_KEY)}`, note); };
             const own = tieStop && !st.held.has(tied) ? before.findIndex((g) => g.includes(midi)) : -1;
@@ -457,14 +462,14 @@ export function parseMusicXML(text, opts = {}) {
               if (note) {
                 const len = at + dur - note.at, owners = note.g.owners.get(midi);
                 note.g.lens.set(midi, Math.max(note.g.lens.get(midi), len));
-                owners.set(note.line, Math.max(owners.get(note.line), len));
+                owners.set(note.singer, Math.max(owners.get(note.singer), len));
                 hold(note);
               }
               break;
             }
             const key = Math.round(onset * BEAT_KEY);
             let g = onsets.get(key);
-            if (!g) { g = { beat: key / BEAT_KEY, pitches: new Set(), lens: new Map(), graces: [], graceLines: [], lines: new Map(), owners: new Map(), touch: new Map(), ornaments: new Map(), vels: new Map(), chords: new Set() }; onsets.set(key, g); }
+            if (!g) { g = { beat: key / BEAT_KEY, pitches: new Set(), lens: new Map(), graces: [], graceLines: [], graceSingers: [], lines: new Map(), owners: new Map(), touch: new Map(), ornaments: new Map(), vels: new Map(), chords: new Set() }; onsets.set(key, g); }
             g.pitches.add(midi);
             chord.tones.push(midi); g.chords.add(chord);
             if (!g.lines.has(midi)) g.lines.set(midi, line);
@@ -474,9 +479,9 @@ export function parseMusicXML(text, opts = {}) {
             if (el.attrs.dynamics > 0) g.vels.set(midi, Math.round(el.attrs.dynamics * 0.9)); // Prozent von f = 90
             g.lens.set(midi, Math.max(g.lens.get(midi) || 0, dur));
             const owners = g.owners.get(midi) || new Map(); // spielen zwei Stimmen denselben Ton, gehört er beiden
-            g.owners.set(midi, owners.set(line, Math.max(owners.get(line) || 0, dur)));
-            if (before.length) { g.graces.push(...before); g.graceLines.push(...before.map(() => line)); before = []; }
-            hold({ g, at, line });
+            g.owners.set(midi, owners.set(singer, Math.max(owners.get(singer) || 0, dur)));
+            if (before.length) { g.graces.push(...before); g.graceLines.push(...before.map(() => line)); g.graceSingers.push(...before.map(() => singer)); before = []; }
+            hold({ g, at, singer });
             break;
           }
           case 'backup':
@@ -566,9 +571,16 @@ export function parseMusicXML(text, opts = {}) {
     startBeat += beats;
   }
 
+  const sub = splitLines(census);
+  partInfo.forEach((p, pi) => { p.split = Array.from({ length: p.staves }, (_, k) => k + 1).filter((k) => sub.split.has(`${pi}/${k}`)); });
   for (const [ev, g] of sounding) { // erst jetzt: Haltebögen reichen über Taktstriche
     ev.lens = ev.pitches.map((p) => g.lens.get(p));
-    if ([...g.owners.values()].some((o) => o.size > 1)) ev.shared = ev.pitches.map((p) => (g.owners.get(p).size > 1 ? [...g.owners.get(p)].map(([line, len]) => ({ line, len })) : null));
+    const owners = ev.pitches.map((p, i) => {
+      const all = sub.owners(g.owners.get(p), ev, p);
+      return all.length > 1 || all[0].line !== ev.lines[i] ? all : null;
+    });
+    if (owners.some(Boolean)) ev.shared = owners;
+    if (g.graces.length && sub.split.size) ev.graceVoices = g.graceSingers.map((s) => sub.lineOf(s, ev.measureIndex));
   }
 
   assignEndings(measures, brackets);
@@ -578,6 +590,7 @@ export function parseMusicXML(text, opts = {}) {
     title: title || '',
     divisionsNote: 'beats are quarter notes',
     parts: partInfo,
+    choir: sub.choir,
     measures,
     events,
     ...performanceFrom(measures, events, unfoldSteps(measures, opts)),

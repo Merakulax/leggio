@@ -75,7 +75,7 @@ function ornament(o, pitch, ms) {
  * @property {(ev:Object)=>void} [onBacking]
  * @property {boolean} [count=false]    Zählzeiten als { type: 'click', strong }, ebenfalls nur an onBacking
  * @property {boolean} [ownVelocity=false]  Anschlagstärken aus der MusicXML (events[].vels) statt Lautstärkezeichen und lebendig
- * @property {{mute?:string[], front?:string[]}|null} [voices]  Stimmen stumm oder hervorgehoben (score/voices.js). Stumme Töne
+ * @property {{mute?:string[], front?:string[], level?:object}|null} [voices]  Stimmen stumm, lauter oder leiser (score/voices.js). Stumme Töne
  *                                      kommen mit `mute: true`: Der Follower braucht sie für die Stelle, nur der Klang lässt sie aus
  * @property {boolean} [steady=false]   Tempowechsel und Fermaten der Partitur auslassen
  * @property {number} [tempoDrift=0]    relative Zufallsdrift des Tempos pro Schlag (z.B. 0.02)
@@ -227,7 +227,7 @@ export class ScoreSimulator {
       graces.forEach((chord, g) => {
         const time = first - step * (graces.length - g), part = voices?.grace(ev, g), mute = part?.mute && { mute: true };
         for (const pitch of chord) {
-          out.push({ type: 'on', pitch, velocity: clamp(Math.round(0.85 * (strength(ev, ev.pitches.length - 1) + (part?.add || 0))), 1, 127), time, source, confidence: 1, sim: 'grace', ...mute });
+          out.push({ type: 'on', pitch, velocity: clamp(Math.round(0.85 * strength(ev, ev.pitches.length - 1) * (part?.gain ?? 1)), 1, 127), time, source, confidence: 1, sim: 'grace', ...mute });
           out.push({ type: 'off', pitch, velocity: 0, time: time + step, source, confidence: 1, ...mute });
         }
       });
@@ -256,7 +256,7 @@ export class ScoreSimulator {
         if (o.timingJitterMs) time += rnd.normal() * o.timingJitterMs;
         if (audio) time += (o.latencyMs || 0) + rnd.normal() * 12;
         const part = voices?.tone(ev, ev.pitches.indexOf(p0)), mute = part?.mute && { mute: true };
-        const velocity = clamp(Math.round(strength(ev, ev.pitches.indexOf(p0)) + (part?.add || 0)), 1, 127);
+        const velocity = clamp(Math.round(strength(ev, ev.pitches.indexOf(p0)) * (part?.gain ?? 1)), 1, 127);
         rnd.normal(); // die Zufallsfolge bleibt, wie sie war: gleiche Fehler bei gleichem Startwert
         const confidence = audio ? Math.round((0.35 + 0.55 * rnd()) * 100) / 100 : 1;
         const e = { type: 'on', pitch: p, velocity, time, source, confidence, perfIndex: i, ...mute };
