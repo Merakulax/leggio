@@ -16,7 +16,7 @@ import { idsOf, tag } from './readingedit.js';
 import { conflicts, makeContext } from './repairs.js';
 import { solveRhythm } from './scanrhythm.js';
 
-export const ACCEPT = { cost: 4, margin: 0.25, measures: 3 };
+export const ACCEPT = { cost: 4, margin: 0.25, measures: 3, alone: 2 };
 const LENGTH = new Set(['over', 'short', 'voice']), FAIL = 8, LOOK = 6;
 
 const quartersOf = ([beats, type]) => (beats * 4) / type;
@@ -28,6 +28,27 @@ function readingOf(xmlText, extracted, mi) {
   const m = extracted.measures[mi], reading = tag(currentReading(xmlText, extracted, mi), m.clefs), ids = idsOf(reading, m), byId = new Map(m.notes.map((n) => [n.id, n]));
   for (const s of reading.staves) s.voices.forEach((v, voice) => v.forEach((n, i) => { const o = byId.get(ids.get(`${s.staff}:${voice}:${i}`)); if (o?.clef) n.clef = { ...o.clef }; }));
   return reading;
+}
+
+/**
+ * Was im Bild steht, je Takt einmal zusammengetragen (gatherFacts).
+ * @returns {(mi:number) => object|null}  null: Der Takt hat keinen Platz auf der Seite
+ */
+export function factsFor({ xmlText, extracted, placed, pages, images, assignment }) {
+  const cache = new Map();
+  const starts = (page) => () => pages[page - 1].systems.flatMap((sys, si) => {
+    const first = assignment.boxes.findIndex((b) => b && b.page === page && b.system === si);
+    return first < 0 ? [] : sys.staffIdx.map((k, i) => ({ sign: extracted.measures[first].clefs[i]?.sign, st: pages[page - 1].staves[k], x0: sys.x0 })).filter((q) => q.sign);
+  });
+  return (mi) => {
+    if (!cache.has(mi)) {
+      const pm = placed[mi], m = extracted.measures[mi], img = pm?.box && images[pm.page - 1];
+      const ok = img && pm.staves.length === extracted.staffCount && pm.status !== 'staves';
+      const reading = ok && readingOf(xmlText, extracted, mi);
+      cache.set(mi, ok ? gatherFacts({ reading, timeSig: m.timeSig, fifths: m.keyFifths || 0, pm, measure: m, img, marks: readMarks({ pm, img, pg: pages[pm.page - 1], starts: starts(pm.page) }) }) : null);
+    }
+    return cache.get(mi);
+  };
 }
 
 /**
@@ -65,24 +86,12 @@ export function trueTimes(measures, rhythm, look, known = new Map()) {
 export async function restoreTriplets({ xmlText, extracted, placed, pages, images, assignment, rhythm, skip = () => false, keep = () => false, known = new Map(), pause = async () => {} }) {
   const none = { xml: xmlText, changed: new Map(), times: [] }, count = extracted.measures.length;
   if (!extracted.measures.some((m) => binary(m.timeSig))) return none;
-  const cache = new Map();
-  const starts = (page) => () => pages[page - 1].systems.flatMap((sys, si) => {
-    const first = assignment.boxes.findIndex((b) => b && b.page === page && b.system === si);
-    return first < 0 ? [] : sys.staffIdx.map((k, i) => ({ sign: extracted.measures[first].clefs[i]?.sign, st: pages[page - 1].staves[k], x0: sys.x0 })).filter((q) => q.sign);
-  });
-  const factsOf = (mi) => {
-    if (!cache.has(mi)) {
-      const pm = placed[mi], m = extracted.measures[mi], img = pm?.box && images[pm.page - 1];
-      const ok = img && pm.staves.length === extracted.staffCount && pm.status !== 'staves';
-      const reading = ok && readingOf(xmlText, extracted, mi);
-      cache.set(mi, ok ? gatherFacts({ reading, timeSig: m.timeSig, fifths: m.keyFifths || 0, pm, measure: m, img, marks: readMarks({ pm, img, pg: pages[pm.page - 1], starts: starts(pm.page) }) }) : null);
-    }
-    return cache.get(mi);
-  };
+  const factsOf = factsFor({ xmlText, extracted, placed, pages, images, assignment });
   const look = (mi, timeSig) => { const f = factsOf(mi); return f && solveRhythm(makeContext({ ...f, timeSig })); };
 
   for (let mi = 0; mi < count; mi++) { factsOf(mi); await pause((0.8 * (mi + 1)) / count); }
-  const times = trueTimes(extracted.measures, rhythm, look, known), found = new Map();
+  let times = trueTimes(extracted.measures, rhythm, look, known);
+  const found = new Map();
   let k = 0;
   for (const [mi, m] of extracted.measures.entries()) {
     await pause(0.8 + (0.2 * mi) / count);
@@ -94,9 +103,14 @@ export async function restoreTriplets({ xmlText, extracted, placed, pages, image
     const r = look(mi, timeSig);
     if (!r || r.clashes || r.cost > ACCEPT.cost || r.margin < ACCEPT.margin) continue;
     const diff = diffReadings(f.reading, r.reading);
-    if (diff.some((d) => (d.from || d.to).pitch !== 'rest' || (d.to && d.to.pitch !== 'rest'))) found.set(mi, { before: f.reading, reading: r.reading, diff, triplets: r.triplets });
+    if (diff.some((d) => (d.from || d.to).pitch !== 'rest' || (d.to && d.to.pitch !== 'rest'))) found.set(mi, { before: f.reading, reading: r.reading, diff, triplets: r.triplets, alone: !moved && r.cost <= ACCEPT.alone && rhythm.measures[mi]?.status === 'over' });
   }
-  if ([...found.values()].filter((r) => r.triplets).length < ACCEPT.measures) return none;
+  // Ohne genug Triolen im Stück bleibt nur, was für sich allein sicher ist: ein zu langer Takt, der mit wenig Eingriff aufgeht
+  if ([...found.values()].filter((r) => r.triplets).length < ACCEPT.measures) {
+    times = null;
+    for (const [mi, r] of [...found]) if (!r.alone) found.delete(mi);
+    if (!found.size) return none;
+  }
   let xml = times ? writeHeads(xmlText, extracted, { times, keys: [], clefs: [] }) : xmlText;
   for (const mi of [...found.keys()]) if (keep(mi)) found.delete(mi);
   for (const [mi, { reading }] of found) xml = writeClefs(applyCorrection(xml, extracted, mi, reading).xml, mi, reading);

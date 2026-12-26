@@ -44,6 +44,7 @@ import { placeClefs, readHeads, writeHeads } from './printhead.js';
 import { inkText, readPrint } from './printread.js';
 import { placesDiffer, readPlaces, writePlaces } from './places.js';
 import { restoreTriplets } from './scanfix.js';
+import { restoreMarks } from './scanmarks.js';
 import { applyPrintReadings, comparePrintReadings } from './printapply.js';
 import { pageFromPrint } from './printstaves.js';
 import { addSigns, partialBars, readAlone } from './printengine.js';
@@ -110,7 +111,7 @@ const S = {
   edited: new Set(),
   reviewed: new Set(),  // Takt-Indizes, die von Hand als passend markiert wurden
   autoOff: false,       // selbsttätige Korrektur nach der PDF zurückgenommen: nicht noch einmal anwenden
-  scanDone: false,      // Triolen ohne 3 sind für dieses Stück schon gesucht
+  scanDone: false,      // dieses Stück ist schon am Bild berichtigt (fixScan)
   kiReviewed: new Set(), // Takt-Indizes, die die KI-Prüfung ohne Befund gesehen hat (schließt keine Regel-Befunde)
   skeletonError: '',    // Fehlertext, falls das Taktgerüst nicht bestimmt werden konnte
   skSystemsOpen: false, // „Takte je System“ aufgeklappt
@@ -882,7 +883,7 @@ async function orderReading(by, aside = '') {
   const q = `name=${encodeURIComponent(S.pdf.name)}` + (aside && `&auftrag=${encodeURIComponent(aside)}`);
   const blank = S.pages.filter((p) => !p.analysis.systems.length).map((p) => p.num);
   // Zeilen, in denen homr weniger Takte liest, als hier zu sehen sind, liest der Server einzeln nach (tools/reread.mjs)
-  const lines = new Blob([JSON.stringify(S.pages.map((p) => p.analysis.systems.map(({ top, bottom, spacing, measures }) => ({ top, bottom, spacing, measures: measures.length }))))]);
+  const lines = new Blob([JSON.stringify(S.pages.map((p) => p.analysis.systems.map(({ top, bottom, spacing, measures, staffIdx }) => ({ top, bottom, spacing, measures: measures.length, staves: staffIdx.length }))))]);
   const { job } = by === 'homr'
     ? await api(`/api/homr?${q}&seiten=${S.pages.map((p) => p.num)}&ohne=${blank}&zeilen=${lines.size}`, { method: 'POST', body: new Blob([await pageImages(), lines]) })
     : await api(`/api/omr?${q}&style=${encodeURIComponent(style)}` + (switches ? `&switches=${encodeURIComponent(JSON.stringify(switches))}` : ''), { method: 'POST', body: S.pdf.bytes });
@@ -1815,7 +1816,8 @@ function correctByItself() {
 /** Länge einer Lesung in Vierteln: die längste Stimme. */
 const lengthOf = (reading) => Math.max(0, ...reading.staves.flatMap((s) => s.voices.map((v) => v.reduce((a, n) => a + (n.chord ? 0 : quarters(n)), 0))));
 /**
- * Einmal je Stück nach dem Erkennen oder Öffnen eines Scans: Triolen ohne gedruckte 3 ergänzen (scanfix.js). Rechnet
+ * Einmal je Stück nach dem Erkennen oder Öffnen eines Scans: Triolen ohne gedruckte 3 ergänzen (scanfix.js), dann
+ * Haltebögen und 8va mit dem Bild vergleichen (scanmarks.js). Rechnet
  * Sekunden, darum mit Pausen für die Oberfläche; solange ist S.busy gesetzt. Strg+Z nimmt es zurück.
  * @param {(done:number) => void} show  Fortschritt 0..1
  */
@@ -1823,29 +1825,40 @@ async function fixScan(show, free = async () => {}) {
   if (S.scanDone || S.autoOff || S.print || !S.rhythm || S.source !== 'homr') return; // so liest nur homr
   // Offene Vorschläge von Claude haben Geld gekostet und sind oft besser: Diese Takte bleiben, wie sie sind
   const old = S.extracted, open = [...S.proposals].filter(([mi, p]) => !p.applied && old.measures[mi] && measurePrint(mi) === p.print).map(([mi]) => mi);
-  let last = performance.now(), r;
-  const pause = async (done) => { if (performance.now() - last < 40) return; show(done); await sleep(0); await free(); last = performance.now(); };
-  try {
-    r = await restoreTriplets({ xmlText: S.xmlText, extracted: old, placed: S.placed, pages: S.adjPages, images: S.pages.map((p) => p.gray), assignment: S.assignment, rhythm: S.rhythm, skip: (mi) => S.reviewed.has(mi) || !!lastChange(mi) || byHand(mi), keep: (mi) => open.includes(mi), known: new Map(open.map((mi) => [mi, lengthOf(S.proposals.get(mi).reading)])), pause });
-    if (S.extracted !== old) return; // inzwischen ist etwas anderes geladen
-    S.scanDone = true;
-    if (r.changed.size || r.times.length) {
-      const now = extractNotes(r.xml), at = new Date().toISOString();
-      pushUndo(); S.undo.at(-1).auto = true;
-      for (const [mi, { before, reading, diff }] of r.changed) {
-        const m = now.measures[mi];
-        forgetMeasure(mi, changedNoteIds(diff, now, mi));
-        S.corrections.push({ measureIndex: mi, measure: m.number, at, source: 'bild', how: 'von selbst', changes: [...(r.times.includes(mi) ? [tr`Taktart ${m.timeSig.join('/')} gilt weiter`] : []), ...describeDiff(diff, { timeSig: m.timeSig, staffCount: now.staffCount })], before: readingToText(before), after: readingToText(reading) });
-      }
-      for (const mi of r.times) if (!r.changed.has(mi)) S.corrections.push({ measureIndex: mi, measure: now.measures[mi].number, at, source: 'bild', how: 'von selbst', changes: [tr`Taktart ${now.measures[mi].timeSig.join('/')} gilt weiter`] });
-      S.xmlText = r.xml; S.extracted = now;
-      evalCache.clear();
-      for (const mi of open) S.proposals.set(mi, { ...S.proposals.get(mi), print: measurePrint(mi) }); // die Taktart kann eine andere sein
-      recompute(); updateInspector();
-      if (r.changed.size) toast(tr`Leggio hat in ${r.changed.size} Takten Triolen und Pausen nach dem Bild berichtigt. Strg+Z nimmt alles zurück.`, { ms: 7000 });
+  let last = performance.now(), from = 0;
+  const pause = async (done) => { if (performance.now() - last < 40) return; show(from + done / 2); await sleep(0); await free(); last = performance.now(); };
+  const look = () => ({ xmlText: S.xmlText, extracted: S.extracted, placed: S.placed, pages: S.adjPages, images: S.pages.map((p) => p.gray), assignment: S.assignment, rhythm: S.rhythm, pause });
+  const touched = (mi) => S.reviewed.has(mi) || byHand(mi) || !!lastChange(mi);
+  const hands = new Set(old.measures.map((m, mi) => mi).filter(touched)), done = new Set();
+  /** Ergebnis übernehmen; beide Schritte zusammen sind einmal Strg+Z. */
+  const take = (r) => {
+    if (!r.changed.size && !r.times?.length) return;
+    const now = extractNotes(r.xml), at = new Date().toISOString(), times = r.times || [];
+    if (!done.size) { pushUndo(); S.undo.at(-1).auto = true; }
+    for (const [mi, { before, reading, diff }] of r.changed) {
+      const m = now.measures[mi];
+      forgetMeasure(mi, changedNoteIds(diff, now, mi));
+      S.corrections.push({ measureIndex: mi, measure: m.number, at, source: 'bild', how: 'von selbst', changes: [...(times.includes(mi) ? [tr`Taktart ${m.timeSig.join('/')} gilt weiter`] : []), ...describeDiff(diff, { timeSig: m.timeSig, staffCount: now.staffCount })], before: readingToText(before), after: readingToText(reading) });
+      done.add(mi);
     }
+    for (const mi of times) if (!r.changed.has(mi)) { S.corrections.push({ measureIndex: mi, measure: now.measures[mi].number, at, source: 'bild', how: 'von selbst', changes: [tr`Taktart ${now.measures[mi].timeSig.join('/')} gilt weiter`] }); done.add(mi); }
+    S.xmlText = r.xml; S.extracted = now;
+    evalCache.clear();
+    for (const mi of open) S.proposals.set(mi, { ...S.proposals.get(mi), print: measurePrint(mi) }); // die Taktart kann eine andere sein
+    recompute(); updateInspector();
+  };
+  try {
+    const triplets = await restoreTriplets({ ...look(), skip: (mi) => hands.has(mi), keep: (mi) => open.includes(mi), known: new Map(open.map((mi) => [mi, lengthOf(S.proposals.get(mi).reading)])) });
+    if (S.extracted !== old) return; // inzwischen ist etwas anderes geladen
+    take(triplets);
+    from = 0.5;
+    const next = S.extracted, marks = await restoreMarks({ ...look(), skip: (mi) => hands.has(mi) || open.includes(mi) });
+    if (S.extracted !== next) return;
+    take(marks);
+    S.scanDone = true;
+    if (done.size) toast(done.size === 1 ? tr('Leggio hat 1 Takt nach dem Bild berichtigt. Strg+Z nimmt es zurück.') : tr`Leggio hat ${done.size} Takte nach dem Bild berichtigt. Strg+Z nimmt alles zurück.`, { ms: 7000 });
     saveSoon({ beside: false });
-  } catch (e) { console.warn('Triolen im Scan:', e); }
+  } catch (e) { console.warn('Scan am Bild berichtigen:', e); }
 }
 
 /** Taktart, Tonart und Schlüssel nach der PDF setzen; Noten bleiben, wie sie sind. Liefert die betroffenen Takte. */

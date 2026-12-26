@@ -3,10 +3,11 @@
  * für repairs.js). Marken, die nicht von der Lesung abhängen, werden je Takt einmal gelesen. Ohne DOM.
  */
 
-import { allNotes, idsOf, stepOf } from './readingedit.js';
+import { parsePitch } from './correct.js';
+import { allNotes, idsOf, keyAlter, stepOf } from './readingedit.js';
 import { glyphMarks, glyphSign } from './glyphmarks.js';
 import { printedHeads } from './inkcheck.js';
-import { clefMarks, clefTemplates, dashedLines, exactStep, hollowHeads, ledgered, middleSigns, signAt, smallHead, smallHeads, stemBetween, tieArc } from './printmarks.js';
+import { clefMarks, clefTemplates, dashedLines, exactStep, hollowHeads, ledgered, longArc, middleSigns, signAt, smallHead, smallHeads, stemBetween, tieArc } from './printmarks.js';
 import { staffAt } from './staffdetect.js';
 
 const DARK = 128;
@@ -75,14 +76,16 @@ export function gatherFacts({ reading, timeSig, fifths, pm, measure, img, marks 
     const h = near([...marks.printed, ...marks.hollow], 1.2) || near(marks.small || [], 0.6);
     return h ? { x: h.x, y: h.y, check: 'ok' } : { x: p.x, y: p.y, check: 'nohead' };
   };
-  const sign = (staff, x, y, others) => (marks.exact ? glyphSign(marks, x, y, marks.s) : signAt(img, marks.staves[staff], x, y, others));
+  const sign = (staff, x, y, others, cross) => (marks.exact ? glyphSign(marks, x, y, marks.s) : signAt(img, marks.staves[staff], x, y, others, cross));
+  /** Doppelkreuze liest homr meist als Auflöser: Ton ohne Vorzeichen auf einer Stufe, die in der Tonart erhöht ist. */
+  const maybeCross = (n) => { const p = parsePitch(n.pitch); return p.alter === 0 && keyAlter(p.step, fifths) === 1; };
   /** Lage der Note, vor der ein Vorschlag steht; ohne sie ein Stück rechts von ihm. */
   const mainX = (v, i, staff, voice, p) => { const j = v.findIndex((o, q) => q > i && !o.grace), m = j < 0 ? null : at.get(ids.get(`${staff}:${voice}:${j}`)); return m && m.x > p.x ? m.x : p.x + 2 * marks.s; };
   for (const st of reading.staves) st.voices.forEach((v, voice) => v.forEach((n, i) => {
     const p = at.get(ids.get(`${st.staff}:${voice}:${i}`));
     if (!p) return;
     pos.set(n.u, { x: p.x, y: p.y, check: p.check || 'none', staff: st.staff, ...(marks.exact && !p.rest && !p.grace && !p.byHand ? exactPos(p) : {}), ...(p.grace ? { small: !marks.exact && smallHead(img, marks.s, p.x - 5 * marks.s, mainX(v, i, st.staff, voice, p) - 0.6 * marks.s, p.y, printed) } : {}) });
-    if (!p.rest && !p.grace && marks.staves[p.staff]) signs.set(n.u, sign(p.staff, pos.get(n.u).x, pos.get(n.u).y, [...heads, ...printed.filter((h) => h.score >= 0.95 && h.clear)]));
+    if (!p.rest && !p.grace && marks.staves[p.staff]) signs.set(n.u, sign(p.staff, pos.get(n.u).x, pos.get(n.u).y, [...heads, ...printed.filter((h) => h.score >= 0.95 && h.clear)], maybeCross(n)));
   }));
   // Vorschlagsnoten legt die Seitenlage nur ungefähr vor die Hauptnote: Steht dort ein kleiner Kopf auf ihrer Stufe, ist er es
   const smalls = new Set(marks.small || []);
@@ -95,6 +98,7 @@ export function gatherFacts({ reading, timeSig, fifths, pm, measure, img, marks 
   return {
     reading, timeSig, fifths, s: marks.s, pos, signs, printed, hollow: marks.hollow, small: marks.small || [], clefs: marks.clefs, dashes: marks.dashes,
     arc: (staff, a, b) => !!marks.staves[staff] && tieArc(img, marks.staves[staff], a.x, b ? b.x : pm.box.x1, a.y, { open: !b }),
+    longArc: (staff, a, b) => !!marks.staves[staff] && longArc(img, marks.staves[staff], a.x, b.x, a.y),
     glyphs: !!marks.exact,
     exact: (h) => { if (marks.exact) return true; const e = exactStep(img, marks.staves[h.staff], h); return e.k === h.k && Math.abs(e.off) < 0.3; },
     rests: (staff, x) => (marks.staves[staff] ? middleSigns(img, marks.staves[staff], x, pm.box.x1 - 0.6 * marks.s).length : 0),
