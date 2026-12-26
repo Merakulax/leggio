@@ -1,5 +1,5 @@
 /**
- * Leggio – das Pult: die eine Leiste mit allen Tasten, dazu die Schublade „Mikrofon | Klang | Probelauf“ und die Seite
+ * Leggio – das Pult: die eine Leiste mit allen Tasten, dazu die Schublade „Mikrofon | Klang | Stimmen | Probelauf“ und die Seite
  * mit den Reitern „Dieses Stück | Allgemein | Tablet | Wo ist was?“ (#more). Wohin eine neue Funktion gehört: docs/ARCHITECTURE.md, „Pult“.
  *
  * Entscheidet nur, was gerade zu sehen ist, und schreibt es in Attribute am <body>; styles.css blendet danach ein und
@@ -19,7 +19,7 @@ const DRAWER = { mic: 'btnMic', sound: 'btnSound' }; // Reiter der Schublade →
 /**
  * @param {object} app
  * @param {(name:string|null, before:string|null) => void} app.onDeck  ein Deck ging auf (oder null: zu)
- * @param {(tab:string|null) => void} app.onDrawer  'mic' | 'sound' | 'trial' | 'camera', null = geschlossen
+ * @param {(tab:string|null) => void} app.onDrawer  'mic' | 'sound' | 'voices' | 'trial' | 'camera', null = geschlossen
  * @param {(part:string|null) => void} app.onMore  'piece' | 'app' | 'tablet' | 'where', null = geschlossen
  * @param {(text:string) => void} app.onJump       Zahl aus dem Tastenfeld
  */
@@ -38,6 +38,7 @@ export function createPult(app) {
       : body.dataset.view === 'pdf' && !body.classList.contains('tablet') ? 'read' : '';
     for (const [name, keys] of Object.entries(DECKS)) for (const id of keys) press(id, deck === name && !more);
     for (const [name, id] of Object.entries(DRAWER)) press(id, drawer === name);
+    if (drawer === 'voices') press('btnSound', true);
     if (drawer === 'camera') press('btnTurning', true);
     press('btnTitle', more === 'piece'); press('btnApp', !!more && more !== 'piece');
     $('#backText').textContent = empty ? tr('Zum Regal') : tr('Zu den Noten');
@@ -114,7 +115,7 @@ export function createPult(app) {
   $('#btnHarmony').onclick = () => toggle('chords');
   $('#btnSong').onclick = () => toggle('song');
   $('#btnHard').onclick = $('#btnHardNarrow').onclick = () => toggle('hard');
-  for (const [name, id] of Object.entries(DRAWER)) $(`#${id}`).onclick = () => openDrawer(drawer === name ? null : name);
+  for (const [name, id] of Object.entries(DRAWER)) $(`#${id}`).onclick = () => openDrawer(drawer === name || (name === 'sound' && drawer === 'voices') ? null : name);
   $('#btnTitle').onclick = () => (more === 'piece' ? closeMore() : openMore('piece'));
   $('#btnApp').onclick = () => (more && more !== 'piece' ? closeMore() : openMore('app'));
   $('#btnBack').onclick = $('#btnMoreClose').onclick = closeMore;

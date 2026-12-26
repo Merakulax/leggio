@@ -21,6 +21,7 @@ import { NEUTRAL, dynamicsOf } from '../score/dynamics.js';
 import { expressionOf } from '../score/expression.js';
 import { normalizeSwing, swingWarp } from '../score/swing.js';
 import { tempoWarp } from '../score/tempomap.js';
+import { normalizeVoices, voicing } from '../score/voices.js';
 
 /** Deterministischer Zufall (mulberry32). */
 export function makeRng(seed = 1) {
@@ -60,6 +61,8 @@ const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
  * @property {(ev:Object)=>void} [onBacking]
  * @property {boolean} [count=false]    Zählzeiten als { type: 'click', strong }, ebenfalls nur an onBacking
  * @property {boolean} [ownVelocity=false]  Anschlagstärken aus der MusicXML (events[].vels) statt Lautstärkezeichen und lebendig
+ * @property {{mute?:string[], front?:string[]}|null} [voices]  Stimmen stumm oder hervorgehoben (score/voices.js). Stumme Töne
+ *                                      kommen mit `mute: true`: Der Follower braucht sie für die Stelle, nur der Klang lässt sie aus
  * @property {boolean} [steady=false]   Tempowechsel und Fermaten der Partitur auslassen
  * @property {number} [tempoDrift=0]    relative Zufallsdrift des Tempos pro Schlag (z.B. 0.02)
  * @property {number} [rubato=0]        Amplitude einer langsamen Tempowelle (z.B. 0.15 = ±15 %)
@@ -128,6 +131,7 @@ export class ScoreSimulator {
     const vel0 = o.velocity ?? 80;
     const touch = o.flat ? null : dynamicsOf(sc);
     const lively = o.lively ? expressionOf(sc) : null, hand = makeRng((o.seed ?? 1) + 7919); // eigene Zufallsfolge: Spielfehler bleiben dieselben
+    const voices = voicing(o.voices);
     /** Anschlagstärke von Ton i: Zeichen der Noten, dazu die kleinen Zugaben */
     const strength = (ev, i) => o.ownVelocity && !o.flat && ev.vels?.[i] ? ev.vels[i] : vel0 + (touch ? touch.velocity(ev, i) - NEUTRAL : 0) + (lively ? lively(ev, i) : 0);
     const out = [];
@@ -192,7 +196,7 @@ export class ScoreSimulator {
       const hold = slips && slip() < slips ? (slip() < 0.5 ? 0.3 + 0.4 * slip() : 1.3 + 0.7 * slip()) : 1; // zu kurz oder zu lang gehalten
       /** Gehaltene Töne klingen unter den anderen Stimmen weiter */
       const durOf = (p) => {
-        const at = ev.pitches.indexOf(p), len = ev.lens?.[at];
+        const at = ev.pitches.indexOf(p), len = voices ? voices.tone(ev, at).len : ev.lens?.[at];
         if (!(len > 0)) return nextDur;
         const share = touch ? touch.share(ev, at) : 1, sounding = len * share, held = touch ? touch.held(ev, at, sounding) : len;
         const full = timeAt(pe.perfBeat + held - (stops[i - start] ? 1e-6 : 0), i) - on; // vor einer Pause, nicht erst danach, loslassen
@@ -206,10 +210,10 @@ export class ScoreSimulator {
       const squeeze = Math.min(1, room / (rolling + graces.length * GRACE_MS || 1)), step = GRACE_MS * squeeze, first = on - rolling * squeeze;
       const early = new Map(rolls.flatMap((r) => r.pitches.map((p, k) => [p, (r.pitches.length - 1 - k) * ROLL_MS * squeeze])));
       graces.forEach((chord, g) => {
-        const time = first - step * (graces.length - g);
+        const time = first - step * (graces.length - g), part = voices?.grace(ev, g), mute = part?.mute && { mute: true };
         for (const pitch of chord) {
-          out.push({ type: 'on', pitch, velocity: clamp(Math.round(0.85 * strength(ev, ev.pitches.length - 1)), 1, 127), time, source, confidence: 1, sim: 'grace' });
-          out.push({ type: 'off', pitch, velocity: 0, time: time + step, source, confidence: 1 });
+          out.push({ type: 'on', pitch, velocity: clamp(Math.round(0.85 * (strength(ev, ev.pitches.length - 1) + (part?.add || 0))), 1, 127), time, source, confidence: 1, sim: 'grace', ...mute });
+          out.push({ type: 'off', pitch, velocity: 0, time: time + step, source, confidence: 1, ...mute });
         }
       });
       const sorted = [...ev.pitches].sort((a, b) => a - b);
@@ -236,13 +240,14 @@ export class ScoreSimulator {
         if (lively) time += clamp(hand.normal() * FINGER_MS, -1.5 * FINGER_MS, 1.5 * FINGER_MS) * Math.min(1, room / 100);
         if (o.timingJitterMs) time += rnd.normal() * o.timingJitterMs;
         if (audio) time += (o.latencyMs || 0) + rnd.normal() * 12;
-        const velocity = clamp(Math.round(strength(ev, ev.pitches.indexOf(p0))), 1, 127);
+        const part = voices?.tone(ev, ev.pitches.indexOf(p0)), mute = part?.mute && { mute: true };
+        const velocity = clamp(Math.round(strength(ev, ev.pitches.indexOf(p0)) + (part?.add || 0)), 1, 127);
         rnd.normal(); // die Zufallsfolge bleibt, wie sie war: gleiche Fehler bei gleichem Startwert
         const confidence = audio ? Math.round((0.35 + 0.55 * rnd()) * 100) / 100 : 1;
-        const e = { type: 'on', pitch: p, velocity, time, source, confidence, perfIndex: i };
+        const e = { type: 'on', pitch: p, velocity, time, source, confidence, perfIndex: i, ...mute };
         if (tag) e.sim = tag;
         out.push(e);
-        out.push({ type: 'off', pitch: p, velocity: 0, time: time + lead + dur, source, confidence: 1, perfIndex: i });
+        out.push({ type: 'off', pitch: p, velocity: 0, time: time + lead + dur, source, confidence: 1, perfIndex: i, ...mute });
         // Audio: gelegentlich Oberton als Geisterton
         if (audio && rnd() < 0.05) {
           const g = p + (rnd() < 0.6 ? 12 : 19);
@@ -260,13 +265,13 @@ export class ScoreSimulator {
         out.push({ type: 'off', pitch: p, velocity: 0, time: time + nextDur * 0.5, source, confidence: 1, perfIndex: i });
       }
     }
-    // Eine Taste kann nur einmal unten sein: Wird ein klingender Ton neu angeschlagen, endet er dort
+    // Eine Taste kann nur einmal unten sein: Wird ein klingender Ton neu angeschlagen, endet er dort. Stummes beendet nichts
     const down = new Map();
     const strikes = out.flatMap((e, i) => (e.type === 'on' ? [{ on: e, off: out[i + 1] }] : [])).sort((a, b) => a.on.time - b.on.time);
     for (const s of strikes) {
-      const last = down.get(s.on.pitch);
+      const key = s.on.mute ? -s.on.pitch : s.on.pitch, last = down.get(key);
       if (last && last.time > s.on.time) last.time = s.on.time;
-      down.set(s.on.pitch, s.off);
+      down.set(key, s.off);
     }
     const span = { from: beat0, to: end < perf.length ? perf[end].perfBeat : sc.totalPerfBeats ?? Infinity, timeAt: (beat) => timeAt(beat, start) };
     if (o.backing?.length) out.push(...this._backing(strikes, { ...span, touch, vel0, lively }));
@@ -282,9 +287,9 @@ export class ScoreSimulator {
    */
   _backing(strikes, { from, to, timeAt, touch, vel0, lively }) {
     const out = [], hand = makeRng((this.opts.seed ?? 1) + 104729), source = this.opts.source || 'sim';
-    const close = Math.max(...strikes.map((s) => s.off.time));
+    const close = Math.max(...strikes.map((s) => s.off.time)); // auch stumme: Die Begleitung geht weiter, wenn die Melodie schweigt
     const tune = new Map();
-    for (const s of strikes) tune.set(s.on.pitch, [...(tune.get(s.on.pitch) || []), s]);
+    for (const s of strikes) if (!s.on.mute) tune.set(s.on.pitch, [...(tune.get(s.on.pitch) || []), s]);
     const sounding = new Map(); // Ton → sein letztes Ende
     for (const b of this.opts.backing) {
       if (b.beat >= to - 1e-6 || b.end <= from + 1e-6) continue;
@@ -352,6 +357,11 @@ export class ScoreSimulator {
 
   /** Begleitung wechseln oder weglassen (null), auch mitten im Spiel. */
   setBacking(backing) { this._replan({ backing }, 1); }
+
+  /** Stimmen stumm schalten oder hervorheben, auch mitten im Spiel. */
+  setVoices(voices) {
+    if (JSON.stringify(normalizeVoices(voices)) !== JSON.stringify(normalizeVoices(this.opts.voices))) this._replan({ voices }, 1);
+  }
 
   /** Zählzeit an oder aus, auch mitten im Spiel. */
   setCount(count) { this._replan({ count }, 1); }

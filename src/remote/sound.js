@@ -54,6 +54,7 @@ export class SoundFeed {
     const ev = [];
     for (const e of this.sim.ahead(this.now() + AHEAD_MS)) {
       const time = Math.round(e.time * 10) / 10;
+      if (e.mute) continue;
       if (e.type === 'off') ev.push([time, e.pitch, 0]);
       else {
         const velocity = this.o.velocity(e);

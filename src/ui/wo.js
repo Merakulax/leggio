@@ -2,7 +2,8 @@
  * Leggio – „Wo ist was?“: jede Funktion mit ihrem Ort und Tastenkürzel, durchsuchbar. Ein Klick führt hin.
  *
  * Neue Funktion? Hier eine Zeile dazu, dann ist sie auffindbar. `is` begrenzt sie: piece (Noten sind offen), pdf,
- * score (mit Noten im Sinn von MusicXML), host (Laptop), tablet, mayopen (Tablet darf Stücke öffnen), server (Leggio läuft über Node), song (eingefügtes Lied).
+ * score (mit Noten im Sinn von MusicXML), host (Laptop), tablet, mayopen (Tablet darf Stücke öffnen), server (Leggio läuft über Node), song (eingefügtes Lied),
+ * voices (zwei bis sechs Stimmen).
  */
 
 import { tr } from '../i18n.js';
@@ -37,6 +38,7 @@ export const ORTE = [
     ['Schneller mitspringen', 'Mikrofon', '', 'drawer:mic', 'score', 'folgen stufe springen mithören'],
     ['Klang und Lautstärke', 'Klang', '', 'drawer:sound', 'score host', 'flügel e-piano ausgabe lautsprecher laut leise dynamik forte crescendo pedal lebendig'],
     ['Begleitung zu Akkordnamen', 'Klang', '', 'drawer:sound', 'score host', 'leadsheet griff gebrochen akkorde mitspielen'],
+    ['Stimmen stumm schalten oder hervorheben', 'Klang: Stimmen', '', 'drawer:voices', 'voices', 'instrument hand linke rechte allein begleiten muten solo quartett streicher mitspielen'],
     ['Ton aus dem Tablet', 'Klang', '', 'drawer:sound', 'score', 'lautsprecher vorspielen ausgabe'],
     ['Mithören ohne Klavier ausprobieren', 'Mikrofon: Probelauf', '', 'drawer:trial', 'score host', 'simulator simulieren testen spielfehler fehler falsche töne rhythmus pausen'],
   ]],

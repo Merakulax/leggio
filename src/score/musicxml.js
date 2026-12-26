@@ -264,6 +264,8 @@ export function parseMusicXML(text, opts = {}) {
     if (cw) title = cw.text.trim();
   }
 
+  const names = new Map(childrenOf(child(root, 'part-list'), 'score-part').map((p) => [p.attrs.id, textOf(p, 'part-name').replace(/\s+/g, ' ')]));
+  const partInfo = parts.map((p) => ({ name: names.get(p.attrs.id) || '', staves: 1, clef: '' })); // clef: Zeichen des ersten Schlüssels
   const partMeasures = parts.map((p) => childrenOf(p, 'measure'));
   const measureCount = Math.max(...partMeasures.map((m) => m.length));
   const partState = parts.map(() => ({ divisions: 1, transpose: 0, held: new Map() })); // held: „Ton|Schlag“, an dem ein Haltebogen ankommt → angeschlagene Note
@@ -378,6 +380,8 @@ export function parseMusicXML(text, opts = {}) {
           case 'attributes': {
             const d = numOf(el, 'divisions');
             if (d > 0) st.divisions = d;
+            partInfo[pi].staves = Math.max(partInfo[pi].staves, numOf(el, 'staves', 1));
+            partInfo[pi].clef ||= textOf(child(el, 'clef'), 'sign');
             const time = child(el, 'time');
             if (time) {
               const b = textOf(time, 'beats');
@@ -402,6 +406,7 @@ export function parseMusicXML(text, opts = {}) {
             const onset = isChord ? lastOnset : cursor;
             if (!isChord) { lastOnset = cursor; cursor += dur; before = graces; graces = []; }
             const line = `${pi}/${numOf(el, 'staff', 1)}`;
+            partInfo[pi].staves = Math.max(partInfo[pi].staves, numOf(el, 'staff', 1));
             // die Artikulation eines Akkords steht an seinem ersten Ton
             if (!isChord || !chord) chord = { tones: [], waves: [] };
             for (const a of childrenOf(el, 'notations').flatMap((n) => childrenOf(n, 'arpeggiate'))) chord.waves.push({ midi: midiOf(el, st.transpose), id: a.attrs.number || line, down: a.attrs.direction === 'down' });
@@ -429,20 +434,27 @@ export function parseMusicXML(text, opts = {}) {
             if (own >= 0) before.splice(own, 1); // vom Vorschlag aus gehalten: ein Anschlag
             else if (tieStop) { // tied continuation: no new onset, der erste Anschlag klingt länger
               const note = st.held.get(tied);
-              if (note) { note.g.lens.set(midi, Math.max(note.g.lens.get(midi), at + dur - note.at)); hold(note); }
+              if (note) {
+                const len = at + dur - note.at, owners = note.g.owners.get(midi);
+                note.g.lens.set(midi, Math.max(note.g.lens.get(midi), len));
+                owners.set(note.line, Math.max(owners.get(note.line), len));
+                hold(note);
+              }
               break;
             }
             const key = Math.round(onset * BEAT_KEY);
             let g = onsets.get(key);
-            if (!g) { g = { beat: key / BEAT_KEY, pitches: new Set(), lens: new Map(), graces: [], lines: new Map(), touch: new Map(), vels: new Map(), chords: new Set() }; onsets.set(key, g); }
+            if (!g) { g = { beat: key / BEAT_KEY, pitches: new Set(), lens: new Map(), graces: [], graceLines: [], lines: new Map(), owners: new Map(), touch: new Map(), vels: new Map(), chords: new Set() }; onsets.set(key, g); }
             g.pitches.add(midi);
             chord.tones.push(midi); g.chords.add(chord);
             if (!g.lines.has(midi)) g.lines.set(midi, line);
             if (touch) g.touch.set(midi, touch);
             if (el.attrs.dynamics > 0) g.vels.set(midi, Math.round(el.attrs.dynamics * 0.9)); // Prozent von f = 90
             g.lens.set(midi, Math.max(g.lens.get(midi) || 0, dur));
-            if (before.length) { g.graces.push(...before); before = []; }
-            hold({ g, at });
+            const owners = g.owners.get(midi) || new Map(); // spielen zwei Stimmen denselben Ton, gehört er beiden
+            g.owners.set(midi, owners.set(line, Math.max(owners.get(line) || 0, dur)));
+            if (before.length) { g.graces.push(...before); g.graceLines.push(...before.map(() => line)); before = []; }
+            hold({ g, at, line });
             break;
           }
           case 'backup':
@@ -522,7 +534,7 @@ export function parseMusicXML(text, opts = {}) {
       const pitches = [...g.pitches].sort((a, b) => a - b), ev = {
         id: events.length, measureIndex: mi, beatInMeasure: g.beat, writtenBeat: startBeat + g.beat, pitches,
       };
-      if (g.graces.length) ev.graces = g.graces;
+      if (g.graces.length) { ev.graces = g.graces; ev.graceLines = g.graceLines; }
       ev.lines = pitches.map((p) => g.lines.get(p));
       const rolls = rollsOf(g.chords);
       if (rolls.length) ev.rolls = rolls;
@@ -534,7 +546,10 @@ export function parseMusicXML(text, opts = {}) {
     startBeat += beats;
   }
 
-  for (const [ev, g] of sounding) ev.lens = ev.pitches.map((p) => g.lens.get(p)); // erst jetzt: Haltebögen reichen über Taktstriche
+  for (const [ev, g] of sounding) { // erst jetzt: Haltebögen reichen über Taktstriche
+    ev.lens = ev.pitches.map((p) => g.lens.get(p));
+    if ([...g.owners.values()].some((o) => o.size > 1)) ev.shared = ev.pitches.map((p) => (g.owners.get(p).size > 1 ? [...g.owners.get(p)].map(([line, len]) => ({ line, len })) : null));
+  }
 
   // mark the last ending of each volta group (used after D.C./D.S.)
   const groupMax = new Map();
@@ -548,6 +563,7 @@ export function parseMusicXML(text, opts = {}) {
   return {
     title: title || '',
     divisionsNote: 'beats are quarter notes',
+    parts: partInfo,
     measures,
     events,
     ...performanceFrom(measures, events, unfoldSteps(measures, opts)),

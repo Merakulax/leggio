@@ -8,6 +8,7 @@
 
 import { Pager } from './pager.js';
 import { hardMark } from './hardmark.js';
+import { pale, veils } from './voiceveil.js';
 import { tr } from '../i18n.js';
 import { readChord } from '../score/chords.js';
 
@@ -216,6 +217,7 @@ export class XmlView {
       this.sheets[best]?.svg.appendChild(node);
     }
     this._drawRange();
+    this._drawVoices();
     this._drawHard();
     this._drawOffBars();
     this.page = this.pages.length ? this.pageOfMeasure(keepMeasure) || 1 : 1;
@@ -472,6 +474,25 @@ export class XmlView {
     if (!force && String(range) === String(this.range)) return;
     this.range = range || null;
     this._drawRange();
+  }
+
+  /** Stimmen hervorheben, wie in pdfview.js. */
+  setFront(front) {
+    if (JSON.stringify(front) === JSON.stringify(this.front)) return;
+    this.front = front;
+    this._drawVoices();
+  }
+
+  _drawVoices() {
+    for (const el of this.viewport.querySelectorAll('.voice-layer')) el.remove();
+    if (!this.front) return;
+    const u = this.effectiveZoom * UNIT;
+    this.pages.forEach((p, i) => {
+      this.sheets[i].el.insertBefore(veils(p.systems.flatMap((si) => {
+        const s = this.systems[si];
+        return pale(s.staves, this.front, Math.min(s.top, s.staffTop - 2 * u), s.bottom, u).map(([a, b]) => [0, a, this.width, b - a]);
+      })), this.sheets[i].hl);
+    });
   }
 
   /** Schwere Stellen, wie in pdfview.js. */

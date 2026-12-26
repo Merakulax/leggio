@@ -379,10 +379,10 @@
   <!-- Drag-&-Drop-Overlay -->
   <div id="dropOverlay" class="drop-overlay" hidden><div id="dropText"></div></div>
 
-  <!-- Schublade neben dem Pult, drei Reiter: womit Leggio hört, wie es klingt, Probelauf ohne Klavier. Dazu ohne Reiter die Kamera (von „Umblättern“). Schiebt die Noten zur Seite, statt sie zu verdecken. -->
+  <!-- Schublade neben dem Pult, bis zu vier Reiter: womit Leggio hört, wie es klingt, einzelne Stimmen, Probelauf ohne Klavier. Dazu ohne Reiter die Kamera (von „Umblättern“). Schiebt die Noten zur Seite, statt sie zu verdecken. -->
   <aside id="listenPanel" class="drawer" hidden aria-label="Mikrofon und Klang" data-tab="mic">
     <header>
-      <div class="tabs" role="group" aria-label="Mikrofon und Klang"><button class="key mid" data-tab="mic">Mikrofon</button><button class="key mid" data-tab="sound">Klang</button><button class="key mid laptop-only" data-tab="trial">Probelauf</button></div>
+      <div class="tabs" role="group" aria-label="Mikrofon und Klang"><button class="key mid" data-tab="mic">Mikrofon</button><button class="key mid" data-tab="sound">Klang</button><button class="key mid voices-only" data-tab="voices">Stimmen</button><button class="key mid laptop-only" data-tab="trial">Probelauf</button></div>
       <h2 class="cam-head">Mit der Kamera umblättern</h2>
       <button class="key quiet icon" data-close aria-label="Schließen"><svg class="i" aria-hidden="true"><use href="#i-close"/></svg></button>
     </header>
@@ -468,6 +468,21 @@
         <h3>Begleitung, wenn nur Akkordnamen dastehen</h3>
         <div class="g4" id="backingRow"><button class="key mid" data-backing="off">Aus</button><button class="key mid" data-backing="held">Griff</button><button class="key mid" data-backing="beats">Zählzeit</button><button class="key mid" data-backing="broken">Gebrochen</button></div>
         <label class="slide"><span>Wie laut</span><input type="range" id="rngSimChordVol" min="0.2" max="1" step="0.05"><output id="valSimChordVol"></output></label>
+      </section>
+    </div>
+
+    <div class="tab" data-tab="voices">
+      <section>
+        <h3>Stimmen in diesem Stück</h3>
+        <div class="stack" id="voiceList"></div>
+        <p class="say">Stumm: Beim Vorspielen lässt Leggio die Stimme aus. Hervorheben: Sie klingt lauter, und im Blatt werden die anderen blasser.</p>
+        <p class="say" id="voiceSay" role="status" hidden></p>
+      </section>
+      <section>
+        <h3>Ich spiele selbst</h3>
+        <div class="g2" id="voiceMine" role="group" aria-label="Ich spiele selbst"></div>
+        <p class="say">Deine Stimme ist hervorgehoben und stumm, Leggio spielt die anderen vor.</p>
+        <button class="key mid" id="btnVoicesReset">Alle wieder gleich</button>
       </section>
     </div>
 
