@@ -217,7 +217,7 @@ selbst als farbig und alles bleibt. Schwarz oder grau Geschriebenes bleibt im Le
   Vorschlagsnoten aus Audiveris erscheinen danach auch im Overlay (kleine Geisterköpfe links vor der
   Hauptnote) und im Text für die KI-Prüfung als `Vorschlag(E5/16 F#5/16)`. Die Pixelprüfung meldet
   bei ihnen nur „gefunden“ oder „unsicher“, nie einen Fehler, und sie zählen nicht für den Taktstatus.
-- **Vorhandene MusicXML oder MIDI** zur PDF legen.
+- **Vorhandene MusicXML, capella-Datei (`.capx`) oder MIDI** zur PDF legen.
 
 Löschen lässt sich ein Stück im Regal hinter den drei Punkten. Nach einer Rückfrage wandern PDF und MusicXML aus dem
 Noten-Ordner in den Papierkorb. Erst beim endgültigen Löschen oder nach 30 Tagen vergisst Leggio auch Noten,

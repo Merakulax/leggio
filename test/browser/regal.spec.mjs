@@ -3,6 +3,7 @@ import { spawn } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { storedZip } from '../helfer/zip.mjs';
 import { expect, sample, test } from './buehne.mjs';
 
 const row = (page, name) => page.locator('#library .row:not(.in-bin)', { hasText: name });
@@ -12,7 +13,7 @@ const drop = (page, files) => page.evaluate((list) => {
   const data = new DataTransfer();
   for (const { name, type, bytes } of list) data.items.add(new File([Uint8Array.from(atob(bytes), (c) => c.charCodeAt(0))], name, { type }));
   for (const type of ['dragenter', 'dragover', 'drop']) document.body.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: data }));
-}, files.map(({ from, name, type }) => ({ name, type, bytes: readFileSync(sample(from)).toString('base64') })));
+}, files.map(({ from, name, type, data }) => ({ name, type, bytes: Buffer.from(data || readFileSync(sample(from))).toString('base64') })));
 
 test('PDF hineinziehen: erst die Erklärung, dann liegt sie im Ordner und ist offen', async ({ page, leggio }) => {
   await expect(page.getByText('Noch leer.')).toBeVisible();
@@ -22,6 +23,19 @@ test('PDF hineinziehen: erst die Erklärung, dann liegt sie im Ordner und ist of
   expect(readFileSync(join(leggio.dir, 'Für Übermut.pdf')).equals(readFileSync(sample('demo-rondo.pdf')))).toBe(true);
   await page.locator('#btnClose').click();
   await expect(row(page, 'Für Übermut')).toContainText('nur Bild');
+});
+
+test('capella-Datei hineinziehen: Sie bleibt, wie sie ist, und öffnet sich als Notensatz', async ({ page, leggio }) => {
+  const notes = [['1/8', 'E5'], ['1/8', 'F5'], ['1/4', 'G5'], ['1/2', 'C6'], ['1/1', 'C5']].map(([base, pitch]) => `<chord><duration base="${base}"/><heads><head pitch="${pitch}"/></heads></chord>`).join('');
+  const file = storedZip({ 'score.xml': Buffer.from(`<?xml version="1.0" encoding="UTF-8"?><score xmlns="http://www.capella.de/CapXML/2.0"><layout><staves><staffLayout description="a"/></staves></layout><systems><system><staves><staff layout="a" defaultTime="4/4"><voices><voice><noteObjects>${notes}</noteObjects></voice></voices></staff></staves></system></systems></score>`) });
+  await expect(page.getByText('Noch leer.')).toBeVisible();
+  await drop(page, [{ name: 'Morgenlied.capx', type: '', data: file }]);
+  await page.locator('dialog button.lit').click();
+  await expect(page.locator('#pieceTitle')).toHaveText('Morgenlied');
+  await expect.poll(() => page.evaluate(() => window.leggio.score?.events.map((e) => e.pitches[0]))).toEqual([64, 65, 67, 72, 60]);
+  expect(readFileSync(join(leggio.dir, 'Morgenlied.capx')).equals(Buffer.from(file))).toBe(true);
+  await page.locator('#btnClose').click();
+  await expect(row(page, 'Morgenlied')).toContainText('Notensatz');
 });
 
 test('PDF öffnet sich auch, wenn der erste Worker stehen bleibt', async ({ page, leggio }) => {
