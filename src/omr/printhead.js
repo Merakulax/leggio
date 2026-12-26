@@ -13,6 +13,9 @@ import { bySystem } from './printlayers.js';
 import { yToPitch } from './staffdetect.js';
 
 const FLATS = 'BEADGCF', SHARPS = 'FCGDAEB';
+/** Steht hier in der Zeile ein Vorzeichen, das zu keiner Note gehört? Nur dann kann eine Tonart vorgezeichnet sein. */
+const signature = (marks, st, from, to) => marks.some((g) => g.type === 'accidental' && g.x > from && g.x < to && g.y > st.top - st.spacing && g.y < st.bottom + st.spacing
+  && !marks.some((h) => h.type === 'head' && h.x > g.x && h.x - g.x < 2.2 * st.spacing && Math.abs(h.y - g.y) < 0.3 * st.spacing));
 const sameClef = (a, b) => a.sign === b.sign && a.line === b.line && (a.octaveChange || 0) === (b.octaveChange || 0);
 const agreed = (list) => (list.length && list.every((v) => v !== null && JSON.stringify(v) === JSON.stringify(list[0])) ? list[0] : null);
 
@@ -66,7 +69,7 @@ export function readHeads(extracted, pages, placed, glyphs) {
   const sorted = pages.map((p, i) => bySystem(p, glyphs[i] || []));
   const times = [], keys = [], printed = Array.from({ length: extracted.staffCount }, () => []), at = Array.from({ length: extracted.staffCount }, () => null);
   const wrong = new Set(), wrongFrom = printed.map(() => null);
-  let complete = true, timesClear = true, last = null;
+  let complete = true, timesClear = true, last = null, lineKey = null;
 
   for (const m of boxes) {
     const sys = pages[m.page - 1].systems[m.system], marks = sorted[m.page - 1][m.system], s = sys.spacing, mi = m.measureIndex;
@@ -79,6 +82,17 @@ export function readHeads(extracted, pages, placed, glyphs) {
     if (time) times.push({ measureIndex: mi, ...time });
     else if (marks.some((g) => g.type === 'time' && g.x >= start && g.x < music && m.staves.some((st) => g.y > st.top - 0.5 * s && g.y < st.bottom + 0.5 * s))) timesClear = false; // etwa 3+2/8
     const clefs = clefsOf(pages[m.page - 1], sys, marks);
+    if (first) lineKey = null;
+    // Tonartwechsel mitten in der Zeile, den der Druck nicht zeigt: oft ein Vorzeichen vor der ersten Note
+    if (!first && lineKey !== null && extracted.measures[mi].keyFifths !== lineKey) {
+      if (m.staves.every((st) => signature(marks, st, start - 3 * s, music + 0.5 * s))) lineKey = null;
+      else {
+        // Einmal am Anfang genügt, danach gilt die Tonart weiter
+        const same = keys.at(-1)?.fifths === lineKey && wrong.has(mi - 1) && extracted.measures[mi - 1].keyFifths === extracted.measures[mi].keyFifths;
+        if (!same) keys.push({ measureIndex: mi, fifths: lineKey });
+        wrong.add(mi);
+      }
+    }
     if (first) {
       // Der erste Kasten kann hinter dem Kopf der Zeile beginnen
       const heads = m.staves.map((_, k) => clefs[k]?.find((c) => c.x < sys.x0 + 6 * s && c.x < music));
@@ -88,6 +102,7 @@ export function readHeads(extracted, pages, placed, glyphs) {
       const end = Math.min(music, ...marks.filter((g) => g.type === 'time' && g.x > sys.x0 && g.x < music).map((g) => g.x));
       heads.forEach((c, k) => { if (wrongFrom[k] !== undefined && !sameClef(c, extracted.measures[mi].clefs[k])) { wrongFrom[k] ??= mi; wrong.add(mi); } });
       const key = agreed(m.staves.map((st, k) => keyIn(marks, st, heads[k], end)));
+      lineKey = key;
       if (key !== null && key !== extracted.measures[mi].keyFifths) { keys.push({ measureIndex: mi, fifths: key }); wrong.add(mi); }
     }
     for (let k = 0; k < Math.min(m.staves.length, printed.length); k++) {
