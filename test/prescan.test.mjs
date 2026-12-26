@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, writeFile, chmod, readFile, mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { SWITCHES, FEATURES, PRESCAN_SCHEMA, switchesFromFeatures, sanitizeSwitches, switchArgs, SWITCH_PREFIX } from '../tools/prescan.mjs';
 import { runAudiveris } from '../tools/audiveris.mjs';
 import { pickPages, planBands, limitBands, effectiveSwitches } from '../src/omr/prescan.js';
@@ -73,6 +73,40 @@ test('runAudiveris übergibt die Schalter vor „--“', { skip: process.platfor
   assert.ok(i > 0 && i < dd && args[i - 1] === '-constant');
   assert.ok(args.includes(`${SWITCH_PREFIX}smallBeams=true`));
   assert.equal(args[dd + 1], join(d, 'in.pdf'));
+});
+
+/** Attrappe: der Lauf auf die PDF stürzt auf Seite 3 ab und hinterlässt ein Buch, der auf das Buch endet mit `second`. */
+async function crashing(second, { book = true } = {}) {
+  const d = await mkdtemp(join(tmpdir(), 'leggio-aud-')), out = join(d, 'out'), exe = join(d, 'audiveris');
+  await mkdir(out);
+  await writeFile(exe, `#!/bin/sh
+for last in "$@"; do :; done
+echo "$last" >> "${d}/laeufe.txt"
+case "$last" in *.omr) ${second};; esac
+${book ? `touch "${out}/in.omr"` : ''}
+echo "WARN  [in#3]  Book 2044 | Error processing stub java.lang.RuntimeException: java.lang.IllegalArgumentException: no such edge in graph: Exclusion"
+exit 1
+`);
+  await chmod(exe, 0o755);
+  const log = [];
+  const run = runAudiveris({ pdfPath: join(d, 'in.pdf'), outDir: out, exe, log });
+  return { run, log, inputs: async () => (await readFile(join(d, 'laeufe.txt'), 'utf8')).trim().split('\n').map((p) => basename(p)) };
+}
+
+test('Stürzt Audiveris auf einer Seite ab, macht ein zweiter Lauf mit seinem Buch weiter', { skip: process.platform === 'win32' }, async () => {
+  const { run, log, inputs } = await crashing('exit 0');
+  await run;
+  assert.deepEqual(await inputs(), ['in.pdf', 'in.omr']);
+  assert.ok(log.some((l) => /Seite 3 abgestürzt/.test(l)));
+});
+
+test('Hilft der zweite Lauf nicht, nennt die Meldung Seite und Ursache', { skip: process.platform === 'win32' }, async () => {
+  const twice = await crashing(':');
+  await assert.rejects(twice.run, /Seite 3 abgestürzt: no such edge in graph: Exclusion/);
+  assert.deepEqual(await twice.inputs(), ['in.pdf', 'in.omr']);
+  const none = await crashing('exit 0', { book: false });
+  await assert.rejects(none.run, /Seite 3 abgestürzt/);
+  assert.deepEqual(await none.inputs(), ['in.pdf']);
 });
 
 test('Seitenauswahl: gleichmäßig, erste und letzte dabei', () => {

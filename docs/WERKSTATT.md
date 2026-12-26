@@ -127,6 +127,9 @@ Abstände am besten zu den Taktbreiten der Quelle (`<measure width>`) passen.
   in den üblichen Installationsordnern oder über den Pfad in den Einstellungen.
   Für viele PDFs auf einmal: `node tools/omr-batch.mjs <ordner> [--jazz]` (legt `.musicxml` neben
   jede PDF; danach PDF + MusicXML zusammen in die Werkstatt ziehen und prüfen).
+  Stürzt Audiveris auf einer Seite ab, exportiert es von sich aus gar nichts. Leggio ruft es dann ein zweites Mal auf
+  dem gespeicherten Buch (`.omr`) auf: Die fertigen Seiten bleiben, die abgestürzte geht an der Absturzstelle weiter.
+  Klappt auch das nicht, nennt die Meldung Seite und Ursache.
 - **homr** (Open Source, Python, neuronales Netz) liest **Scans**, wenn es installiert ist (`tools/homr.mjs`, Einrichtung in
   [TESTEN.md](TESTEN.md)). Als Scan gilt eine PDF ohne lesbare Notenzeichen. Exportierte PDFs liest weiter Audiveris,
   und Leggio berichtigt danach nach der PDF. Wer liest, lässt sich je Stück unter „Erkennung einstellen“ umstellen.
@@ -485,10 +488,8 @@ mit. Wer sie weitergeben will, fragt AICoevolution vorher nach einer Lizenz (z. 
 
 ## Ehrliche Grenzen
 
-- **Audiveris ist hier nur gegen eine Attrappe getestet.** In dieser Entwicklungsumgebung ließ sich
-  Audiveris nicht herunterladen. Aufrufformat und Ausgabe folgen dem Audiveris-Handbuch; der erste
-  echte Lauf auf deinem Rechner ist der eigentliche Test. Falls Audiveris unter Windows anders heißt
-  oder liegt: Pfad in den Werkstatt-Einstellungen eintragen.
+- **Audiveris** ist hier mit der echten Version 5.11 unter Linux gelaufen, die Tests nutzen eine Attrappe. Falls es
+  unter Windows anders heißt oder liegt: Pfad in den Werkstatt-Einstellungen eintragen.
 - **Die Claude-Aufrufe sind ohne echten Schlüssel getestet** (Antworten simuliert). Schema und
   Ablauf stimmen; wie gut Sonnet 5.6 Notenbilder liest und
   wie oft die Korrekturvorschläge stimmen, zeigt erst der echte Betrieb. Erwartung:
