@@ -46,7 +46,7 @@ const withShift = (clef, shift) => ({ ...clef, octaveChange: (clef.octaveChange 
  *     clefs:Array<{sign:string,line:number,octaveChange:number}>,
  *     notes:Array<{id:string, staff:number, voice:string, rest:boolean, step?:string, alter?:number, octave?:number,
  *       midi?:number, onset:number, dur:number, type:string, dots:number, chord:boolean, grace:boolean,
- *       tieStop:boolean, defaultX:number|null, fifths:number}>}>
+ *       tieStop:boolean, defaultX:number|null, fifths:number, finger?:number}>}>
  * }}
  */
 export function extractNotes(text) {
@@ -154,6 +154,8 @@ export function extractNotes(text) {
           if (n.defaultX !== null && el.attrs['relative-x'] === '0') n.placed = true; // von Hand gesetzt (places.js)
           if (tieStart) n.tieStart = true;
           if (slurs.length) n.slurs = slurs;
+          const fingers = kids(el, 'notations').flatMap((x) => kids(x, 'technical')).flatMap((x) => kids(x, 'fingering')).map((x) => /[1-5]/.exec(x.text)?.[0]).filter(Boolean);
+          if (fingers.length) n.finger = +fingers[0]; // Fingerwechsel „4-1“: Angeschlagen wird mit dem ersten
           if (p) {
             n.step = txt(p, 'step').toUpperCase();
             n.alter = num(p, 'alter', 0);

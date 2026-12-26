@@ -38,6 +38,8 @@ Follower kennt nur `NoteEvent`s und weiß über `source`/`confidence`, wie sehr 
 | `src/score/chords.js` | ein Akkord als Daten: lesen, transponieren, benennen (B oder H), Töne mit Rolle, Lage auf der Tastatur; ohne DOM | alle |
 | `src/score/harmony.js` | Akkorde aus den Noten rechnen, Notentext für Claude, dessen Antwort lesen und verbinden; ohne DOM | UI |
 | `src/ui/chords.js`, `src/view/chordband.js`, `src/ui/chordcard.js`, `griffkarte.css`, `tools/akkordfrage.mjs` | Akkorde in der Notenansicht: Ablauf und Deck, Namen auf dem Blatt, Griffkarte, Frage an Claude | UI |
+| `src/score/fingering.js`, `src/score/fingering.weights.js` | Fingersätze vorschlagen: Hände, Anschläge, beste Folge; Gewichte (Quellen: `docs/FINGERSATZ-QUELLEN.md`); ohne DOM | UI |
+| `src/ui/fingers.js`, `src/view/fingerghosts.js` | Fingersätze vorschlagen: was schon dasteht, blasse Ziffern auf dem Blatt, übernehmen | UI |
 | `src/chords/*`, `akkorde.html`, `akkorde.css` | kopierter Liedtext mit Akkorden: Zeilen sortieren (`sheet.js`), Längen und Tonart (`song.js`), Klaviernoten daraus (`piano.js`), Begleitmuster (`grooves.js`), Ablage im Browser (`store.js`), Liedblatt (`page.js`) | UI |
 | `src/follow/follower.js` | `ScoreFollower` | Following |
 | `src/turn/pageturner.js` | Blätterlogik (Seiten-Mapping, Vorlauf, Halten bei Unsicherheit) | Following |
@@ -432,6 +434,45 @@ Gemessen im Dezember 2026, Anteil der Zeit mit richtigem Grundton:
 - Vorschläge der Rechnung im Prompt machten Claude nicht besser, deshalb bekommt es nur die Noten.
 - Der Wortlaut in `tools/akkordfrage.mjs` ist nach der Messung leicht zusammengezogen, die Antwort als JSON kam dazu. Diese
   Fassung lief noch nicht gegen die echte API.
+
+## Fingersätze vorschlagen
+
+Pult „Eintragen → Fingersatz → Vorschlagen“ (`settings.hints`, `settings.hintsAll`), ab Werk aus. Blasse Ziffern stehen da, wo ein
+Verlag sie drucken würde. Antippen macht daraus eine gewöhnliche Eintragung (`kind: 'finger'`), die nächste Ziffer ändert sie.
+
+- **Vorschläge werden nie gespeichert** und ändern nichts, was schon dasteht. Eigene Ziffern, `<fingering>` in der MusicXML und
+  gedruckte Ziffern einer PDF (`printedFingers()`, Notenschriften mit SMuFL, LilyPond und gewöhnlicher Text) sind für die Rechnung
+  fest: Ihre Noten bekommen keinen Vorschlag, die Nachbarn richten sich danach. In Scans sieht Leggio gedruckte Ziffern nur als
+  Schwärze; es schreibt nicht darüber, rechnet aber auch nicht mit ihnen.
+- **Zuordnung nach Lage:** `matchDigits` gibt jede Ziffer dem nächsten Anschlag, je Seite. Von mehreren Ziffern an einem Akkord ist nur
+  bekannt, dass diese Finger beteiligt sind. Wäre ein Vorschlag an seinem Platz einer anderen Note zuzuordnen, bleibt er weg.
+- **`noteSpace(mi)`** ist der Vertrag mit den Ansichten: Notenlinien, Lage der Schläge, `hit()` für Gedrucktes, Umrechnung in Anker.
+- **Hände** (`hands`): obere Zeile rechts, untere links; wechselt eine Stimme mitten im Takt die Zeile, bleibt sie in ihrer Hand. Bei
+  mehreren Instrumenten zählt das letzte mit zwei Zeilen. Vorschlagsnoten rechnen mit, bekommen aber keine Ziffer.
+- **„Wechsel“** (`turning`) zeigt nur Ziffern, die etwas sagen: Anfang, nach einer Pause, Lagenwechsel, neuer Griff.
+
+**Rechnung** (`suggest`): ein lineares CRF je Hand. Zustand ist die Fingerlage eines Anschlags (aufsteigende Finger, liegende Töne
+eingeschlossen), bewertet werden die Lage selbst mit ihrer Umgebung, zwei aufeinander folgende und bei Einzeltönen die übernächste.
+Viterbi liefert die beste Folge, Vorwärts-Rückwärts die Sicherheit; unter 60 % ist die Ziffer blasser. Die linke Hand wird gespiegelt und
+nutzt dieselben Gewichte. Ein langes Stück braucht wenige Zehntelsekunden, alles bleibt offline.
+
+**Tonleitern** (`scaleHints`): In einem Lauf ab sieben Tönen, der zu einer Dur- oder harmonischen Molltonleiter passt, bekommt der Finger aus
+der Klavierschule einen Zuschlag. Ohne ihn griff das Modell Leitern mit schwarzen Tasten oft unüblich.
+
+**Messung** (26.12.2026): Gelernt aus 127 freien Mutopia-Ausgaben mit 23.952 gedruckten Ziffern, dazu Tonleiter-, Arpeggio-, Griff- und
+Oktavtabellen (`docs/FINGERSATZ-QUELLEN.md`). „Treffer“ heißt: derselbe Finger wie im Druck.
+
+| Prüfung | Treffer |
+|---|---|
+| Kreuzprobe beim Entwickeln (ganze Stücke ausgelassen) | 70,8 %, im Mittel je Sammlung 63,6 % |
+| Zurückgehaltene Stücke, einmal am Ende gemessen (5.211 Ziffern) | 67,5 %, im Mittel je Sammlung 66,4 % |
+| davon kräftige Ziffern (Sicherheit ab 60 %, 3.957) | 77,4 % |
+| davon blassere Ziffern (1.254) | 36,4 % |
+| Auf denselben 2.157 Tönen: Leggio / pianoplayer 3.0.2 | 73,9 % / 36,7 % |
+
+Leicht: Diabelli op. 149 (85 %), Hanon (78 %). Schwer: Chopin op. 10 (52 %), Schumann op. 15 (54 %). Eine Abweichung ist nicht
+immer ein Fehler, oft gehen mehrere Fingersätze. Der gedruckte ist hier trotzdem der einzige Maßstab.
+Nicht geholfen haben: Gewicht je Quelle, weiter entfernte Nachbarnoten, die Nachbartöne eines ganzen Laufs.
 
 ## Liedtext mit Akkorden
 

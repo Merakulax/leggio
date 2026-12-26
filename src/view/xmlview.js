@@ -237,7 +237,8 @@ export class XmlView {
       const staffBottom = sl.length ? (sl[sl.length - 1].PositionAndShape.AbsolutePosition.y + 4) * z : bottom;
       const lower = sl[sl.length > 2 ? sl.length >> 1 : 1];
       const gap = lower ? [(sl[0].PositionAndShape.AbsolutePosition.y + 4) * z, lower.PositionAndShape.AbsolutePosition.y * z] : null;
-      this.systems.push({ top, bottom, staffTop, staffBottom, gap, measures: [] });
+      const staves = sl.map((l) => { const y0 = l.PositionAndShape.AbsolutePosition.y * z; return { top: y0, bottom: y0 + 4 * z, spacing: z }; });
+      this.systems.push({ top, bottom, staffTop, staffBottom, staves, gap, measures: [] });
       sysIndex.set(sys, i);
     });
     gs.MeasureList.forEach((staves, mi) => {
@@ -525,6 +526,21 @@ export class XmlView {
       }).filter(Boolean);
     });
   }
+  /** Ein Takt zum Setzen von Ziffern an seine Noten, wie in pdfview.js, hier in Pixeln des Satzes. */
+  noteSpace(mi) {
+    const m = this.measures[mi], s = m && this.systems[m.sys], sheet = m && this.sheets[this.pageOfMeasure(mi) - 1];
+    if (!sheet) return null;
+    const u = UNIT * this.effectiveZoom, reach = 2 * u, near = this._boxes(sheet).filter((b) => b.x < m.x + m.w + reach && b.x + b.w > m.x - reach && b.y < s.bottom + 60 * u && b.y + b.h > s.top - 60 * u);
+    const r2 = (v) => Math.round((v / u) * 100) / 100;
+    return {
+      page: this.pageOfMeasure(mi), ready: true, sp: u, x0: m.x, x1: m.x + m.w, start: m.x, staves: s.staves,
+      x: (beat) => this.beatX(m, beat),
+      hit: (x0, y0, x1, y1) => near.some((b) => b.x < x1 && b.x + b.w > x0 && b.y < y1 && b.y + b.h > y0),
+      anchor: (x, y, beat) => ({ mode: 'xml', measureIndex: mi, beat, dx: r2(x - this.beatX(m, beat)), dy: r2(y - (y > m.bottom ? m.bottom : m.top)), ...(y > m.bottom ? { ref: 'bottom' } : {}) }),
+      point: (a) => ({ x: this.beatX(m, a.beat || 0) + (a.dx || 0) * u, y: (a.ref === 'bottom' ? m.bottom : m.top) + (a.dy || 0) * u }),
+    };
+  }
+
   /** Rahmen um alles Gezeichnete einer Seite, einmal je Satz gemessen. */
   _boxes(sheet) {
     const k = this._k;
