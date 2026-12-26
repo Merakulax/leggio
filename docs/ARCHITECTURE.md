@@ -30,7 +30,8 @@ Follower kennt nur `NoteEvent`s und weiß über `source`/`confidence`, wie sehr 
 | `src/score/swing.js` | Swing: Angaben lesen, Zeitachse für den Simulator | Following |
 | `src/score/tempomap.js` | Tempowechsel und Fermaten → Zeitachse für den Simulator | Following |
 | `src/score/passes.js` | Durchgänge eines Takts, Ablauf ohne Wiederholungen | Following |
-| `src/score/musicxml.js` | MusicXML-Text → Score-Modell (inkl. Wiederholungen auffalten) | Following |
+| `src/score/musicxml.js` | MusicXML-Text → Score-Modell | Following |
+| `src/score/playorder.js` | Spielreihenfolge: Klammern und gedruckte Sprünge deuten, Wiederholungen auffalten | Following |
 | `src/score/midifile.js`, `src/score/writer.js` | MIDI-Datei → neutrale Noten → MusicXML | Import |
 | `src/omr/*` | Werkstatt: Notenlinien-/Taktstrich-Erkennung, Takt↔Seite, Overlay, Pixel-Abgleich, Edits, IndexedDB | Import |
 | `einlesen.html`, `werkstatt.css` | Werkstatt-Oberfläche (Details: `docs/WERKSTATT.md`) | Import |

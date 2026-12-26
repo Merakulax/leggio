@@ -275,7 +275,19 @@ man selbst setzt, bleibt. Nach einem D.S. oder D.C. gilt die übliche Lesart: Wi
 Sprünge stehen oft nur als Wort im Druck („D.C. al Fine“, „To Coda“, „(to Outro)“ und „(Outro)“) und fehlen nach dem Erkennen.
 Steht so ein Wort im Text der PDF und würde es die Reihenfolge ändern, nennt Schritt 4 die Stelle und baut den Sprung auf
 Wunsch ein (`printedJumps`). Ein „To Coda“ ohne D.C. und D.S. gilt beim letzten Mal in der Wiederholung, die es umschließt
-(`unfoldSteps` in `src/score/musicxml.js`): „Takt 1 bis 20“, „noch einmal Takt 5 bis 12“, „Coda: Takt 21 bis zum Schluss“.
+(`unfoldSteps` in `src/score/playorder.js`): „Takt 1 bis 20“, „noch einmal Takt 5 bis 12“, „Coda: Takt 21 bis zum Schluss“.
+
+Auch ohne Nachfrage ergänzt `src/score/playorder.js` beim Lesen jeder MusicXML, was sich eindeutig ergibt (Fälle mit Lösung in
+`test/playorder.test.mjs`):
+- **Klammern:** eine „1.“ ohne „2.“, eine Klammer ohne Anfang oder Ende, eine zu kurz gezeichnete „1.“, eine „2.“, in der gleich
+  die nächste Wiederholung beginnt. Kein Takt fällt dabei aus dem Ablauf.
+- **Sprünge, die nur gedruckt dastehen** (ohne `<sound>`): „D.C.“, „D.S.“, „Fine“, „To Coda“, Segno, Coda. Steht das Wort bis zu
+  zwei Takte vor dem Ende des Abschnitts, gilt es erst dort. Nach „Menuetto D.C.“ ohne „Fine“ endet das Stück vor dem Trio.
+- **Im Zweifel nichts:** ein D.S. ohne Segno und ein D.C. nach einem Wechsel der Taktart (vielleicht ein neuer Satz) bleiben ohne
+  Wirkung, bis man sie in Schritt 4 setzt. Was falsch gedeutet ist, lässt sich dort abschalten.
+
+Verglichen mit vorher ändert sich der Ablauf bei 17 von 934 Dateien (music21-Korpus, LilyPond-Testreihe, Trainingsstücke),
+einzeln durchgesehen. In 7 davon fielen bisher Takte ganz aus.
 
 **Tempo** steht in Schritt 4 unter der Spielreihenfolge, mit Notenwert und Zahl. Es kommt aus der MusicXML oder, wenn dort nichts
 steht, aus dem Text der PDF („♩ = 120“, `tempoFromText` in `src/score/tempo.js`). Eine Änderung landet als Metronomangabe in der

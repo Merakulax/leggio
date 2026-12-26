@@ -8,13 +8,12 @@
  */
 
 import { parseMusicXML, parseXML } from '../score/musicxml.js';
+import { JUMP_WORDS } from '../score/playorder.js';
 import { quarterBpm } from '../score/tempo.js';
 import { serializeXML } from './edit.js';
 
 export const JUMPS = ['segno', 'coda', 'tocoda', 'fine', 'dacapo', 'dalsegno'];
 const WORDS = { tocoda: 'To Coda', fine: 'Fine', dacapo: 'D.C.', dalsegno: 'D.S.' };
-/** Woran ein gedrucktes Wort zu erkennen ist („D.C. al Fine“ gehört zum Da capo). */
-const IS_WORD = { tocoda: /\bto\s+coda\b|zur\s+coda/i, fine: /^\s*fine\s*$/i, dacapo: /\bd\.?\s*c\b|da\s+capo/i, dalsegno: /\bd\.?\s*s\b|dal\s+segno/i };
 
 const el = (name, attrs = {}, children = [], text = '') => ({ name, attrs, children, text: String(text) });
 const kids = (n, name) => (n ? n.children.filter((c) => c.name === name) : []);
@@ -67,7 +66,10 @@ export function writeSigns(xmlText, signs) {
       if (bracketsChanged) setEnding(m, want.ending, spans[i]);
       for (const k of JUMPS) {
         if (want[k] === have[k]) continue;
-        if (!want[k]) dropJump(m, k);
+        if (!want[k]) {
+          dropJump(m, k);
+          if (k === 'tocoda' && !want.coda) dropJump(m, 'coda'); // das Coda-Zeichen steht auch dort, wo es zur Coda geht
+        }
         else if (pi === 0) addJump(m, k);
       }
     });
@@ -127,9 +129,10 @@ function setEnding(m, numbers, span) {
 // Sprünge: Segno, Coda, Fine, D.C., D.S.
 
 const typesOf = (d) => kids(d, 'direction-type');
-const isSign = (k, t) => (WORDS[k] ? kids(t, 'words').some((w) => IS_WORD[k].test(w.text)) : kids(t, k).length > 0);
+const isSign = (k, t) => !!JUMP_WORDS[k] && kids(t, 'words').some((w) => JUMP_WORDS[k].test(w.text)) || (!WORDS[k] && kids(t, k).length > 0);
 
 function dropJump(m, k) {
+  if (!WORDS[k]) for (const b of kids(m, 'barline')) b.children = b.children.filter((c) => c.name !== k);
   const bare = (s) => { delete s.attrs[k]; return !Object.keys(s.attrs).length && !s.children.length; };
   m.children = m.children.filter((c) => {
     if (c.name === 'sound') return !(k in c.attrs && bare(c));
