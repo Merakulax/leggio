@@ -49,8 +49,9 @@ export async function analyzePdfLayout(pdf, xmlText, opts = {}) {
     for (let p = 1; p <= n; p++) {
       await opts.beforePage?.();
       if (opts.isCancelled?.()) return null;
-      const bitmap = await pdf.render(p, ANALYSIS_WIDTH / pdf.sizes[p - 1].w);
-      await analysis.call('page', [bitmap], [bitmap]);
+      const scale = ANALYSIS_WIDTH / pdf.sizes[p - 1].w, marks = await pdf.marks(p).catch(() => []); // ohne Zeichen zählt nur das Bild
+      const bitmap = await pdf.render(p, scale);
+      await analysis.call('page', [bitmap, scaleMarks(marks, scale)], [bitmap]);
       opts.onProgress?.(p, n);
     }
     if (opts.isCancelled?.()) return null;
@@ -80,6 +81,26 @@ export async function analyzeRowCut(pdf, xmlText, layout, opts = {}) {
       await analysis.call('cutPage', [p, bitmap, marks], [bitmap]);
     }
     return opts.isCancelled?.() ? null : await analysis.call('cutEnd', []);
+  } finally {
+    analysis.close();
+  }
+}
+
+/**
+ * Wo die Schläge in den gedruckten Takten stehen, für die Markierung beim Spielen.
+ * @returns {Promise<import('../score/layout.js').BeatSpots|null>}
+ */
+export async function analyzeBeatSpots(pdf, xmlText, layout, opts = {}) {
+  const analysis = openAnalysis();
+  try {
+    await analysis.call('spotStart', [layout, xmlText]);
+    for (const p of new Set(layout.systems.map((s) => s.page))) {
+      await opts.beforePage?.();
+      if (opts.isCancelled?.()) return null;
+      const bitmap = await pdf.render(p, ANALYSIS_WIDTH / pdf.sizes[p - 1].w);
+      await analysis.call('spotPage', [p, bitmap], [bitmap]);
+    }
+    return opts.isCancelled?.() ? null : await analysis.call('spotEnd', []);
   } finally {
     analysis.close();
   }

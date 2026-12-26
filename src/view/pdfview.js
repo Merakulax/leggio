@@ -14,7 +14,7 @@
 // Annotationen bleiben in Seitenkoordinaten (Seite, x, y in 0..1) gespeichert und werden in beiden
 // Darstellungen an die richtige Stelle gerechnet.
 
-import { cellV, cellY, flowRows, measureRect, measuresBySystem } from '../score/layout.js';
+import { beatX, cellV, cellY, flowRows, measureRect, measuresBySystem } from '../score/layout.js';
 import { arcPath, pageBows, rowBows, scaleMarks } from '../score/rowbows.js';
 import { validCut } from '../score/rowcut.js';
 import { openPdf } from './pdfhost.js';
@@ -840,7 +840,7 @@ export class PdfView {
   // ---- Markierung und Fehlersuche ----------------------------------------
 
   /**
-   * @param {{measureIndex?:number, frac?:number, uncertain?:boolean, page?:number}|null} info
+   * @param {{measureIndex?:number, beat?:number, beats?:number, uncertain?:boolean, page?:number}|null} info  beats = Länge des Takts
    *   Mit Takt-Layout wird der Takt dezent hinterlegt; ohne nur die Seite am Rand markiert.
    */
   setHighlight(info) {
@@ -851,17 +851,20 @@ export class PdfView {
   _drawHighlight() {
     const info = this.highlight;
     const r = info && this.layoutData && info.measureIndex != null ? measureRect(this.layoutData, info.measureIndex) : null;
+    const x = r && info.beat != null && info.beats > 0 ? beatX(this.layoutData, info.measureIndex, info.beat, info.beats) : null;
+    /** Lage der Linie im Kasten, der den Seitenausschnitt x0 bis x1 zeigt */
+    const line = (x0, x1, w) => (x === null ? null : Math.max(0, Math.min(1, (x - x0) / (x1 - x0))) * w);
     if (this.continuous) {
       for (const row of this.rows) {
         const cell = r ? row.cells.find((c) => c.kind === 'measure' && c.mi === info.measureIndex) : null;
         this._placeHl(row.hl, cell ? { left: cell.x, top: cellY(cell, r.top), width: cell.w,
-          height: cellY(cell, r.bottom) - cellY(cell, r.top), unit: 'px', pad: r.spacing * this._rowPageSize(cell.page).h } : null, info);
+          height: cellY(cell, r.bottom) - cellY(cell, r.top), line: line(cell.sx0, cell.sx1, cell.w), pad: r.spacing * this._rowPageSize(cell.page).h } : null, info);
       }
       return;
     }
     for (const s of this.slots) {
       s.el.classList.toggle('is-current', !!info && !r && info.page === s.page);
-      this._placeHl(s.hl, r && r.page === s.page ? { left: r.x0 * s.w, top: r.top * s.h, width: (r.x1 - r.x0) * s.w, height: (r.bottom - r.top) * s.h, unit: 'px', pad: r.spacing * s.h } : null, info);
+      this._placeHl(s.hl, r && r.page === s.page ? { left: r.x0 * s.w, top: r.top * s.h, width: (r.x1 - r.x0) * s.w, height: (r.bottom - r.top) * s.h, line: line(r.x0, r.x1, (r.x1 - r.x0) * s.w), pad: r.spacing * s.h } : null, info);
     }
   }
 
@@ -876,16 +879,21 @@ export class PdfView {
     }
     const pad = Math.max(4, box.pad * 2.2); // etwas über und unter die Notenlinien hinaus
     const key = `${box.left}|${box.top}|${box.width}|${box.height}|${pad}`;
-    if (el._box !== key) { // nur beim Taktwechsel: Breite und Höhe lösen ein Layout aus
+    const moved = el._box !== key;
+    if (moved) { // nur beim Taktwechsel: Breite und Höhe lösen ein Layout aus
       el._box = key;
       el.style.transform = `translate(${box.left}px, ${box.top - pad}px)`;
       el.style.width = `${box.width}px`;
       el.style.height = `${box.height + 2 * pad}px`;
     }
-    const f = info?.frac;
     const beat = el.firstChild;
-    beat.hidden = !(f >= 0 && f <= 1);
-    if (!beat.hidden) beat.style.transform = `translateX(${(f * box.width).toFixed(1)}px)`;
+    beat.hidden = box.line === null;
+    if (!beat.hidden) {
+      // Gleiten nur vorwärts im selben Takt: Im neuen Kasten liefe die Linie sonst von ihrer alten Lage aus zurück
+      beat.style.transition = moved || box.line < beat._x ? 'none' : '';
+      beat.style.transform = `translateX(${box.line.toFixed(1)}px)`;
+      beat._x = box.line;
+    }
     layer.classList.add('on');
     layer.classList.toggle('uncertain', !!info?.uncertain);
   }

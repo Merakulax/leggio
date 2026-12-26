@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { analyzePage, staffAt, pitchToY, bottomLineDiatonic, yToPitch } from '../src/omr/staffdetect.js';
 import { extractNotes, measureToText, noteLabel } from '../src/omr/notes.js';
 import { assignMeasures, layoutNotes, refineAssignment } from '../src/omr/geometry.js';
+import { createSpotter } from '../src/omr/beatspots.js';
+import { buildMeasureLayout, validSpots } from '../src/score/layout.js';
 import { expectedAccidentals, inkCheck } from '../src/omr/inkcheck.js';
 import { assessMeasures } from '../src/omr/suspicion.js';
 import { checkRhythm } from '../src/score/rhythmcheck.js';
@@ -371,4 +373,17 @@ test('8va-Klammer ohne Ende gilt nur in ihrem Takt, mit Ende bis dorthin', () =>
   assert.deepEqual(score(note + oct('down') + note, oct('down') + note + note, note + note), [[0, 1], [1, 1], [0, 0]]);
   // vollständige Klammer über den Taktstrich bleibt, wie sie ist
   assert.deepEqual(score(note + oct('down') + note, note + oct('stop') + note, note + note), [[0, 1], [1, 0], [0, 0]]);
+});
+
+test('Schläge im Druck: jeder Einsatz bekommt die Lage seines Kopfes', () => {
+  const img = drawPage(), page = analyzePage(img), xml = extractNotes(scoreXml()), asg = assignMeasures([page], xml);
+  const L = buildMeasureLayout([page], asg, xml), spotter = createSpotter(L, xml);
+  spotter.page(1, img);
+  L.spots = spotter.finish();
+  assert.ok(validSpots(L));
+  const placed = layoutNotes(xml, [page], [img], asg);
+  L.spots.bars.forEach((b, mi) => {
+    assert.deepEqual(b.map(([beat]) => beat), [0, 1, 2, 3]);
+    for (const [beat, x] of b) assert.ok(placed[mi].notes.some((n) => n.note.onset === beat && Math.abs(n.x / W - x) < 0.3 * SP / W), `Takt ${mi + 1}, Schlag ${beat}`);
+  });
 });

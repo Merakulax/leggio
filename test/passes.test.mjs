@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { parseMusicXML } from '../src/score/musicxml.js';
-import { applyPlayOrder, hasRepeats, passesOf, nearestPass } from '../src/score/passes.js';
+import { applyPlayOrder, hasRepeats, passesOf, nearestPass, placeAt } from '../src/score/passes.js';
 import { ScoreSimulator } from '../src/input/simulator.js';
 
 const load = (name) => parseMusicXML(readFileSync(new URL(`../samples/${name}`, import.meta.url), 'utf8'));
@@ -80,4 +80,17 @@ test('laufender Simulator springt mit und lässt keinen Ton hängen', () => {
   sim.stop();
   sim.jumpTo(0);
   assert.equal(sim.playing, false);
+});
+
+test('Stelle der Markierung: Pause nach dem Taktstrich gehört schon zum neuen Takt', () => {
+  const rest = (d) => `<note><rest/><duration>${d}</duration></note>`;
+  const sc = piece(bar, rest(1) + note('D') + note('E', 2), rest(4), bar);
+  const at = (perfIndex, perfBeat) => { const p = placeAt(sc, { perfIndex, perfBeat }); return [p.measureIndex, p.beat]; };
+  assert.deepEqual(at(3, 3.5), [0, 3.5]);
+  assert.deepEqual(at(3, 4), [0, 4]);
+  assert.deepEqual(at(3, 4.5), [1, 0.5]);
+  assert.deepEqual(at(5, 9), [2, 1], 'ganzer Pausentakt');
+  assert.deepEqual(at(5, 12), [2, 4], 'vor dem nächsten Anschlag stehen bleiben');
+  assert.deepEqual(at(6, 12), [3, 0]);
+  assert.equal(placeAt(sc, { perfIndex: 99 }), null);
 });

@@ -51,6 +51,7 @@ export function assignMeasures(pages, xml) {
   xml.measures.forEach((m, i) => { if (i === 0 || m.newSystem) xmlSystems.push([]); xmlSystems[xmlSystems.length - 1].push(i); });
   const hasBreaks = xml.measures.some((m, i) => i > 0 && m.newSystem);
   const boxes = new Array(M).fill(null);
+  let exact = true; // so viele Kästen wie Takte, ohne auszuwählen
 
   if (hasBreaks && xmlSystems.length === systems.length) {
     log.push(tr('Systemumbrüche aus der MusicXML passen zur Seite: systemweiser Abgleich.'));
@@ -58,6 +59,7 @@ export function assignMeasures(pages, xml) {
       let bx = s.boxes;
       const want = xmlSystems[k].length;
       if (bx.length === want + 1 && isHeader(s)) bx = bx.slice(1);
+      if (bx.length !== want) exact = false;
       if (bx.length > want) {
         const before = bx.length;
         bx = chooseBoxes(bx, xmlSystems[k].map((mi) => xml.measures[mi]), s.sys.spacing);
@@ -78,10 +80,11 @@ export function assignMeasures(pages, xml) {
       if (dropped.has(b)) continue;
       if (mi < M) boxes[mi++] = { page: s.page, system: s.system, x0: b.x0, x1: b.x1 };
     }
-    if (all.length - dropped.size !== M) log.push(tr`Takte gefunden: ${all.length - dropped.size}, in der Partitur: ${M}. Zuordnung kann ab der ersten Abweichung verrutschen.`);
+    exact = all.length - dropped.size === M;
+    if (!exact) log.push(tr`Takte gefunden: ${all.length - dropped.size}, in der Partitur: ${M}. Zuordnung kann ab der ersten Abweichung verrutschen.`);
   }
 
-  return { boxes, pageMap: pageMapOf(boxes, pages.length), log };
+  return { boxes, pageMap: pageMapOf(boxes, pages.length), log, exact };
 }
 
 /**

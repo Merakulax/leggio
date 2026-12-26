@@ -41,6 +41,7 @@ läuft mit und blättert kurz vor Seitenende. Darauf achten:
 - **Laut und leise:** ein Stück mit p, f und Gabeln abspielen. Ist der Unterschied zu groß, zu klein? Klingt Staccato zu kurz, das Pedal
   verwaschen? Abschalten: „Zuhören einstellen“ → „Laut und leise“.
 - **Gebrochene Akkorde:** Stück mit Wellenlinien neu bis „Übernehmen“ durchgehen und abspielen. Zu schnell, zu langsam, fehlt eine?
+- **Sprünge:** Stück mit D.S. al Coda einlesen. Stimmt in Schritt 4 die Reihenfolge? Ab dem Takt vor dem Sprung abspielen: springt die Markierung und blättert Leggio?
 - **Gedruckte Akkorde:** Leadsheet-PDF einlesen. Steht jeder Akkord auf der richtigen Zählzeit? Im Takt-Editor (**E**) einen ändern, einen
   dazusetzen, danach im Notenpult **C** drücken.
 - **Akkorde mitspielen:** ein Leadsheet mit Akkordnamen abspielen und unter „Zuhören einstellen“ → „Akkorde mitspielen“ die drei Arten

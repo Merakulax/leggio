@@ -44,6 +44,22 @@ export function passesOf(score, measureIndex, beat = 0) {
   return out;
 }
 
+/**
+ * Takt und Schlag zu einer Stelle des Followers. Beginnt der nächste Takt ohne Anschlag (Haltebogen, Pause), gehört die
+ * Zeit nach dem Taktstrich schon ihm, auch wenn der letzte Anschlag noch im Takt davor liegt.
+ * @param {{perfIndex:number, perfBeat?:number}} st
+ * @returns {{measureIndex:number, beat:number}|null}
+ */
+export function placeAt(score, st) {
+  const pm = score?.performanceMeasures, pe = score?.performance?.[st?.perfIndex];
+  if (!pe || !pm?.length) return null;
+  const now = st.perfBeat ?? pe.perfBeat;
+  let k = Math.max(0, pm.findLastIndex((m) => m.perfIndex <= st.perfIndex));
+  while (k + 1 < pm.length && now > pm[k + 1].perfBeat + 0.01) k++;
+  const mi = pm[k].measureIndex;
+  return { measureIndex: mi, beat: Math.max(0, Math.min(score.measures[mi].beats, now - pm[k].perfBeat)) };
+}
+
 /** Durchgang, der einer Stelle im Ablauf am nächsten liegt. */
 export function nearestPass(passes, perfIndex) {
   let best = null;

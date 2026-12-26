@@ -16,12 +16,18 @@
  *   der beim Ausschneiden mitgenommen wird; headerX1 = Ende von Schlüssel + Tonart am Systemanfang.
  * @typedef {{system:number, x0:number, x1:number}|null} LayoutMeasure   je Taktindex der Partitur
  * @typedef {{version:1, source:string, scoreKey:string, measureCount:number, pages:number,
- *   systems:LayoutSystem[], measures:LayoutMeasure[], log?:string[]}} MeasureLayout
+ *   bars?:number, exact?:boolean, systems:LayoutSystem[], measures:LayoutMeasure[], log?:string[], spots?:BeatSpots}} MeasureLayout
+ *   bars = Stand der Taktstrich-Suche (BARS_VERSION), exact = in jeder Zeile gleich viele Kästen wie Takte
+ * @typedef {{version:number, bars:Array<Array<[number, number]>|null>}} BeatSpots
+ *   je Takt [Schlag, x] der Einsätze im Druck (omr/beatspots.js), beides aufsteigend
  */
 
 import { tr } from '../i18n.js';
 
 export const LAYOUT_VERSION = 1;
+/** Erhöhen, wenn sich die Taktstrich-Suche ändert: Ältere Layouts sucht die Spielansicht dann einmal neu. */
+export const BARS_VERSION = 1;
+export const SPOTS_VERSION = 1;
 
 const r5 = (v) => Math.round(v * 1e5) / 1e5;
 
@@ -83,6 +89,8 @@ export function buildMeasureLayout(pages, assignment, extracted, meta = {}) {
   });
   return {
     version: LAYOUT_VERSION,
+    bars: BARS_VERSION,
+    exact: !!assignment?.exact,
     source: meta.source || 'berechnet',
     scoreKey: meta.scoreKey || '',
     measureCount: measures.length,
@@ -112,6 +120,18 @@ export function validLayout(layout, { measureCount, pageCount } = {}) {
   return layout.measures.some(Boolean);
 }
 
+/**
+ * Gespeichertes Layout aussuchen: das vom Einlesen (`own`) geht vor, außer die Spielansicht hat es schon neu gesucht (`cached`).
+ * Von Hand gerichtete Kästen (`edited`) bleiben immer.
+ * @returns {{layout:MeasureLayout|null, stale:boolean}}  stale = mit älterer Taktstrich-Suche entstanden, einmal neu suchen
+ */
+export function pickLayout(own, cached, edited = false) {
+  if (own && edited) return { layout: own, stale: false };
+  const layout = own && cached?.bars === BARS_VERSION && own.bars !== BARS_VERSION ? cached : own || cached || null;
+  // Ohne den Stand vom Einlesen ist nicht zu erkennen, ob jemand Kästen gerichtet hat
+  return { layout, stale: !!layout && layout.bars !== BARS_VERSION && (!!own || layout.source === 'berechnet') };
+}
+
 /** Wie viele Takte liegen im Bild? (Anteil 0..1) */
 export function layoutCoverage(layout) {
   if (!layout?.measures?.length) return 0;
@@ -124,6 +144,32 @@ export function measureRect(layout, mi) {
   if (!m) return null;
   const s = layout.systems[m.system];
   return { page: s.page, x0: m.x0, x1: m.x1, top: s.top, bottom: s.bottom, bandTop: s.bandTop, bandBottom: s.bandBottom, system: m.system, spacing: s.spacing };
+}
+
+/** Aus dem Speicher oder vom Laptop: nur benutzen, was zu diesem Layout passt. */
+export function validSpots(layout) {
+  const s = layout?.spots;
+  return !!s && s.version === SPOTS_VERSION && Array.isArray(s.bars) && s.bars.length === layout.measures.length
+    && s.bars.every((b) => b === null || (Array.isArray(b) && b.length > 0 && b.every((p, i) => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite) && (!i || (p[0] > b[i - 1][0] && p[1] > b[i - 1][1])))));
+}
+
+/** Wo die Musik eines Takts beginnt: am Anfang eines Systems erst hinter Schlüssel und Vorzeichen. */
+const musicStart = (sys, m) => (Math.abs(m.x0 - sys.x0) < 2 * sys.spacingX ? Math.min(m.x1, sys.headerX1) : m.x0);
+
+/**
+ * x (Seitenanteil) eines Schlags im Takt: zwischen den gedruckten Einsätzen gleichmäßig, ohne sie über den ganzen Takt.
+ * @param {MeasureLayout} layout  mit geprüften `spots` (validSpots) oder ohne
+ * @param {number} beats  Länge des Takts
+ */
+export function beatX(layout, mi, beat, beats) {
+  const m = layout.measures[mi], start = musicStart(layout.systems[m.system], m), spots = layout.spots?.bars[mi] || [];
+  const points = [...spots.filter(([b]) => b < beats), [beats, m.x1]];
+  if (points[0][0] > 0) points.unshift([0, Math.min(start, points[0][1])]);
+  if (beat <= points[0][0]) return points[0][1];
+  const i = points.findIndex(([b]) => b >= beat);
+  if (i < 0) return m.x1;
+  const [b0, x0] = points[i - 1], [b1, x1] = points[i];
+  return x0 + ((beat - b0) / (b1 - b0)) * (x1 - x0);
 }
 
 /** Taktindizes je System (in Lesereihenfolge). */
@@ -157,7 +203,7 @@ export function hitMeasure(layout, page, x, y) {
     if (!hit || d < hit.d || (d === 0 && hit.d === 0 && x >= m.x0)) hit = { mi, d, m };
   });
   if (!hit) return null;
-  const startX = Math.abs(hit.m.x0 - sys.x0) < 2 * sys.spacingX ? Math.min(hit.m.x1, sys.headerX1) : hit.m.x0;
+  const startX = musicStart(sys, hit.m);
   const frac = Math.max(0, Math.min(1, (x - startX) / Math.max(1e-6, hit.m.x1 - startX)));
   return { measureIndex: hit.mi, frac, system: best.k, exact: best.d === 0 && hit.d === 0, dist: best.d + hit.d };
 }

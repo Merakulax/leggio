@@ -12,13 +12,13 @@ import { INK_COLORS, INK_SIZES } from './annot/ink.js';
 import { Gestures } from './view/gestures.js';
 import { PdfView } from './view/pdfview.js';
 import { XmlView } from './view/xmlview.js';
-import { validLayout, hitMeasure, pageMapFromLayout, layoutCoverage, describeLayout, measureRect } from './score/layout.js';
+import { validLayout, validSpots, pickLayout, hitMeasure, pageMapFromLayout, layoutCoverage, describeLayout, measureRect } from './score/layout.js';
 import {
   BEAT_UNITS, quarterBpm, convertTempo, unitKey, unitGlyph, unitName, unitQuarters, defaultTempo, roundBpm,
 } from './score/tempo.js';
 import { SWING_RATIO, canSwingEighths, printedSwing, swingInUse } from './score/swing.js';
 import { tempoWarp } from './score/tempomap.js';
-import { applyPlayOrder, hasRepeats, passesOf, nearestPass } from './score/passes.js';
+import { applyPlayOrder, hasRepeats, passesOf, nearestPass, placeAt } from './score/passes.js';
 import { normalizeTempo } from './annot/storage.js';
 import { createFollowPanel, MODE_TEXT } from './view/followpanel.js';
 import { createPult } from './ui/pult.js';
@@ -733,9 +733,20 @@ async function resolveLayout(token, saved) {
   const xmlText = S.xmlText;
   const key = await hashBytes(new TextEncoder().encode(xmlText));
   if (stale()) return;
-  let lay = null;
-  if (saved?.layout?.scoreKey === key && validLayout(saved.layout, want)) { lay = saved.layout; if (host && S.doc.layout?.scoreKey !== key) { S.doc.layout = lay; scheduleSave(); } }
-  else if (S.doc?.layout?.scoreKey === key && validLayout(S.doc.layout, want)) lay = S.doc.layout;
+  const usable = (l) => (l?.scoreKey === key && validLayout(l, want) ? l : null), edits = saved?.review?.boxEdits;
+  let { layout: lay, stale: old } = pickLayout(usable(saved?.layout), usable(S.doc?.layout), !!(edits?.ignore?.length || edits?.merge?.length));
+  if (lay && host && S.doc.layout?.scoreKey !== key) { S.doc.layout = lay; scheduleSave(); }
+  if (lay && old) {
+    applyLayout(lay); // damit geht es sofort los, ersetzt wird es nur durch ein sicheres
+    const mod = await import('./view/pageanalysis.js');
+    const next = await mod.analyzePdfLayout(S.view.doc, xmlText, { scoreKey: key, isCancelled: stale, beforePage: () => S.view?.whenIdle?.() }).catch((e) => { console.warn('Takt-Layout erneuern:', e); return null; });
+    if (stale() || !next) return;
+    const better = next.exact && validLayout(next, want);
+    S.doc.layout = better ? next : { ...lay, bars: next.bars }; // sonst gilt das alte als geprüft
+    scheduleSave();
+    if (better) applyLayout(next);
+    return;
+  }
   if (!lay) {
     S.layoutStatus = 'searching'; S.layoutProgress = 0; updateLayoutUi();
     try {
@@ -781,7 +792,22 @@ async function findRowCut(view, lay) {
   } catch (e) { console.warn('Zeilen schneiden:', e); } // dann bleiben die alten Köpfe stehen
 }
 
+/** Wo die Schläge im Druck stehen, für die Markierung beim Spielen. Einmal je Stück, danach steht es im Layout. */
+async function findBeatSpots(lay) {
+  if (TABLET || lay.spots || !S.xmlText) return; // das Tablet bekommt sie vom Laptop
+  const view = S.view, stale = () => S.view !== view || S.layout !== lay;
+  try {
+    const mod = await import('./view/pageanalysis.js');
+    const spots = await mod.analyzeBeatSpots(view.doc, S.xmlText, lay, { isCancelled: stale, beforePage: () => view.whenIdle() });
+    if (!spots || stale()) return;
+    lay.spots = spots;
+    if (S.doc.layout === lay) scheduleSave();
+    updateStatus();
+  } catch (e) { console.warn('Schläge im Druck suchen:', e); } // dann läuft die Markierung gleichmäßig durch den Takt
+}
+
 function applyLayout(lay) {
+  if (lay.spots && !validSpots(lay)) delete lay.spots;
   S.layout = lay; S.layoutStatus = 'ready'; S.layoutError = '';
   S.view.labelFor = (mi) => measureLabel(mi);
   S.view.setMeasureLayout(lay);
@@ -798,6 +824,7 @@ function applyLayout(lay) {
   annots.render();
   chords.refresh();
   updateStatus();
+  findBeatSpots(lay);
 }
 
 function updateLayoutUi() {
@@ -1283,18 +1310,9 @@ function updateStatus() {
   if (S.debug) updateDebug();
   // Markierung (nur MusicXML-Modus kennt Taktpositionen)
   if (S.view && st && S.heardNote && settings.showHighlight) {
-    if (S.kind === 'xml') {
-      S.view.setHighlight({ measureIndex: st.measureIndex, beat: beatInMeasure(st), uncertain: S.listening && fs !== 'follow' });
-    } else {
-      const m = S.score?.measures?.[st.measureIndex];
-      const b = beatInMeasure(st);
-      S.view.setHighlight({
-        page: pdfPageOfMeasure(st.measureIndex),
-        measureIndex: S.layout ? st.measureIndex : null,
-        frac: S.layout && m?.beats && b != null ? b / m.beats : null,
-        uncertain: S.listening && fs !== 'follow',
-      });
-    }
+    const at = placeAt(S.score, st), mi = at?.measureIndex ?? st.measureIndex, uncertain = S.listening && fs !== 'follow';
+    if (S.kind === 'xml') S.view.setHighlight({ measureIndex: mi, beat: at?.beat, uncertain });
+    else S.view.setHighlight({ page: pdfPageOfMeasure(mi), measureIndex: S.layout ? mi : null, beat: at?.beat, beats: S.score?.measures?.[mi]?.beats, uncertain });
   } else S.view?.setHighlight(null);
 }
 

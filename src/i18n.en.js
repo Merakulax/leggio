@@ -2029,5 +2029,6 @@ export const EN = {
   '„{0}“ ist kein Akkordname, den Leggio kennt. Beispiele: Am7, F#m7b5, Bb/D, N.C.': '“{0}” is not a chord name Leggio knows. Examples: Am7, F#m7b5, Bb/D, N.C.',
   '1 Akkord aus der PDF übernommen.': '1 chord taken from the PDF.',
   '{0} Akkorde aus der PDF übernommen.': '{0} chords taken from the PDF.',
+  'Klammern und Sprünge aus der PDF übernommen. Schritt 4 zeigt, in welcher Reihenfolge gespielt wird.': 'Endings and jumps taken from the PDF. Step 4 shows the order in which it is played.',
   'Akkordsymbole: <b>{0}</b> in der Partitur, {1} in der PDF gelesen.': 'Chord symbols: <b>{0}</b> in the score, {1} read from the PDF.',
 };
