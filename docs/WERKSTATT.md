@@ -332,6 +332,16 @@ liest sie beim Öffnen (`src/omr/pdfglyphs.js`) und gleicht jede Note damit ab (
 - **LilyPond** (`src/omr/lilypond.js`; die meisten freien Noten, etwa von Mutopia): Die Zeichencodes sind in jeder Datei andere, nur die
   Namen in der eingebetteten Schrift sagen, was ein Zeichen ist. LilyPond zeichnet vieles doppelt, Hälse als Rechtecke, Taktstriche und
   Balken in Stücken; das wird zuerst vereinheitlicht. „8va“ und Triolenziffern sind dort gewöhnlicher Text.
+- **Zeichen an der Form erkennen** (`src/omr/glyphshape.js`, `shapemarks.js`, `fontoutline.js`): Zuerst zählt der Name eines Zeichens in der
+  Schrift, dann sein Code (SMuFL, Unicode, Sonata). Was beide nicht verraten, sagt der Umriss, verglichen mit 18 freien Notenschriften.
+  So sind unbekannte Notenschriften lesbar und PDFs, in denen die Zeichen nur gefüllte Pfade sind (abcm2ps, Verovio im Browser, in Kurven
+  gewandelter Satz). Maßstab sind die fünf Notenlinien der Seite, ohne sie wird nichts gedeutet. Weil ein „o“ im Liedtext wie eine Halbe
+  aussieht, muss sich eine Schrift erst als Notenschrift ausweisen: durch bekannte Codes oder durch Köpfe, Vorzeichen und Schlüssel, die
+  richtig auf den Linien sitzen. Gefüllte Pfade zählen nur auf Seiten ohne Notenschrift.
+  Gemessen mit verdeckten Namen und Codes auf 715 Seiten: In Schriften ohne eigene Vorlage (Opus, Reprise, Helsinki; Maestro nur
+  über das freie Finale Maestro) stimmen 99,9 % der Köpfe, 99,6 % der Vorzeichen, 99,7 % der Schlüssel und Pausen, 99,1 % der
+  Fähnchen und 99,0 % der Punkte. Schwach bleiben dort Akzente (Reprise), Fermaten, Segno, Coda und Ziffern.
+  Die Vorlagen (`glyphshapes.data.js`) erzeugt `tools/zeichenformen.mjs`; hinein dürfen nur Schriften unter der SIL Open Font License.
 - **N-tolen ohne Ziffer** (`src/omr/hiddentuplets.js`): Nur wenn ein Takt mit den gedruckten Werten nicht aufgeht, probiert Leggio, ob gleiche
   Gruppen Triolen (im 6/8, 9/8, 12/8 Duolen) sind. Es muss genau aufgehen, und was untereinander steht, muss zugleich klingen.
   Gemessen an acht Sätzen von Beethoven und Debussy: 803 von 814 Takten ganz aus der PDF, der Rest ist als offen markiert.
@@ -631,6 +641,7 @@ mit. Wer sie weitergeben will, fragt AICoevolution vorher nach einer Lizenz (z. 
 | `src/omr/overlay.js` | Geisterköpfe zeichnen, Klicktreffer |
 | `src/omr/edit.js` | Korrekturen in die MusicXML schreiben |
 | `src/omr/pdfglyphs.js`, `src/omr/printcheck.js` | Notenzeichen aus der PDF lesen und mit der Partitur abgleichen |
+| `src/omr/glyphshape.js`, `src/omr/shapemarks.js`, `src/omr/fontoutline.js` | Notenzeichen an der Form erkennen; Umrisse und Namen aus der eingebetteten Schrift |
 | `src/omr/lilypond.js`, `src/omr/hiddentuplets.js` | Schrift und Satzweise von LilyPond; Triolen und Duolen ohne Ziffer |
 | `src/omr/printhead.js` | Taktart, Tonart und Schlüssel am Zeilenanfang aus der PDF |
 | `src/omr/temposigns.js` | Tempowörter, Metronomangaben und Fermaten aus der PDF in die MusicXML schreiben |

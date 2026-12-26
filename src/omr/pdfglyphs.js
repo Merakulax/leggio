@@ -6,7 +6,9 @@
  * Analysebilds. Scans enthalten nur ein Bild und ergeben eine leere Liste.
  */
 
-import { glyphNames, isLilyFont, lilyKind, lilyMarks, lilyRest, lilyText, textRuns } from './lilypond.js';
+import { openFont, PATH_ARGS } from './fontoutline.js';
+import { isLilyFont, isLilyName, lilyKind, lilyMarks, lilyRest, lilyText, textRuns } from './lilypond.js';
+import { resolveShapes, splitPath, subpaths } from './shapemarks.js';
 
 const SMUFL = new Map([
   [0xe0a4, 'head'], [0xe0a3, 'half'], [0xe0a2, 'whole'],
@@ -108,6 +110,8 @@ export function classifyGlyph(fontName, code) {
   return k ? markOf(k) : null;
 }
 
+/** Zeichen, die eine Schrift als Notenschrift ausweisen; Ziffern und Buchstaben der Lautstärke hat auch eine Textschrift. */
+const PLAIN = new Set(['head', 'accidental', 'clef', 'rest', 'flag', 'time', 'cross', 'slash']);
 /** Kennung wie 'rest:half' oder 'sharp' → Zeichen. */
 function markOf(k) {
   if (['dot', 'segno', 'coda', 'accent', 'strong-accent', 'staccato', 'slash', 'cross'].includes(k)) return { type: k };
@@ -121,7 +125,6 @@ function markOf(k) {
   return { type: 'clef', sign: k[0], line: LINE[k[0]], octaveChange: k.endsWith('-8') ? -1 : k.endsWith('+8') ? 1 : 0 };
 }
 
-const PATH_ARGS = [2, 2, 6, 4, 0]; // moveTo, lineTo, curveTo, quadraticCurveTo, closePath
 /** Pfad in Pixeln: gerade Linie, gefülltes Viereck (Balken) oder Bogen; alles andere ist für die Noten unwichtig. */
 function classifyPath(data, m, dashed) {
   const pts = [], ops = [];
@@ -154,6 +157,22 @@ function separateLines(data) {
   return lines.every((l) => l[0] === 0 && l[3] === 1) ? lines : [];
 }
 
+/**
+ * Ein gefüllter Pfad, in dem mehrere Dinge stecken: Beim Umwandeln in Kurven landen Notenlinien, Hälse und Zeichen manchmal in einem
+ * einzigen Pfad. Schmale Rechtecke sind Linien, der Rest zerfällt in seine einzelnen Umrisse samt Löchern. null, wenn der Pfad ein Zeichen ist.
+ */
+function piecesOf(data, m) {
+  const subs = subpaths(data);
+  if (subs.length < 5) return null;
+  const lines = [], rest = [];
+  for (const d of subs) {
+    const mark = classifyPath(d, m, false), w = mark && mark.x1 - mark.x;
+    if (mark?.type === 'beam' && Math.max(w / mark.h, mark.h / w) > 10) lines.push(mark); else rest.push(...d);
+  }
+  if (!lines.length) return null;
+  return [...lines.map((was) => ({ data: [], was })), ...splitPath(rest).map((d) => ({ data: d, was: classifyPath(d, m, false) }))];
+}
+
 const mul = (a, b) => [
   a[0] * b[0] + a[2] * b[1], a[1] * b[0] + a[3] * b[1], a[0] * b[2] + a[2] * b[3], a[1] * b[2] + a[3] * b[3],
   a[0] * b[4] + a[2] * b[5] + a[4], a[1] * b[4] + a[3] * b[5] + a[5],
@@ -165,24 +184,25 @@ const mul = (a, b) => [
  * @param {object} OPS  pdfjs.OPS
  * @param {number[]} viewport  Umrechnung PDF → Pixel (viewport.transform)
  * @param {(id:string)=>string} fontName
- * @param {(id:string)=>Map<string,string>} [namesOf]  Zeichennamen einer LilyPond-Schrift (glyphNames)
+ * @param {(id:string)=>object|null} [fontOf]  Namen und Umrisse der Zeichen einer Schrift (glyphSource)
  * @returns {Array<{type:string, x:number, y:number}>} Zeichen mit w und size: x = linker Rand, y = Bezugshöhe; Linien, Balken und Bögen von (x|y) nach (x1|y1), Wellenstücke eines Arpeggios von y nach y1; Bögen auch mit Pfad, Strichstärke (0 = gefüllt) und Nummer des Zeichenbefehls
  */
-export function glyphsFromOperators(list, OPS, viewport, fontName, namesOf = () => new Map()) {
-  const out = [];
+export function glyphsFromOperators(list, OPS, viewport, fontName, fontOf = () => null) {
+  const out = [], coded = new Map(); // Schriftname → Zeichen mit bekanntem Code
   let ctm = viewport, tm = [1, 0, 0, 1, 0, 0], line = tm;
   let g = { font: '', size: 0, charSpace: 0, wordSpace: 0, scale: 1, rise: 0, leading: 0, visible: true, dashed: false, lineWidth: 1 };
   const stack = [];
-  const names = new Map();
-  const nameOf = (id) => { if (!names.has(id)) names.set(id, fontName(id)); return names.get(id); };
+  const fonts = new Map();
+  const fontFor = (id) => { if (!fonts.has(id)) { const name = fontName(id); fonts.set(id, { name, bare: bare(name), source: fontOf(id) }); } return fonts.get(id); };
   const move = (x, y) => { line = mul(line, [1, 0, 0, 1, x, y]); tm = line; };
   let isLily = false; // die Seite enthält Notenzeichen von LilyPond
   const place = (mark, w, dx = 0) => {
     const m = mul(ctm, mul(tm, [g.scale, 0, 0, 1, dx, g.rise])), right = m[0] * w + m[4];
+    if (mark.todo) mark.m = [m[0] * g.size, m[1] * g.size, m[2] * g.size, m[3] * g.size, m[4], m[5]];
     out.push({ ...mark, x: Math.min(m[4], right), y: m[5], w: Math.abs(right - m[4]), size: Math.abs(g.size) * Math.hypot(m[2], m[3]), ...(mark.type === 'arpeggio' ? { y1: m[1] * w + m[5] } : {}) });
   };
   const show = (items) => {
-    const lily = g.names; // Zeichennamen, wenn eine Schrift von LilyPond gilt
+    const src = g.source, lily = isLilyFont(bare(g.font)) || src?.lily; // LilyPond verrät sich im Namen der Schrift oder in dem ihrer Zeichen
     // „8va“ und N-tolen von LilyPond sind gewöhnlicher Text; ob die Seite von LilyPond ist, zeigt sich erst am Ende
     for (const run of g.visible && !lily ? textRuns(items || []) : []) {
       const word = lilyText(g.font, run.text), per = g.size / 1000;
@@ -191,10 +211,18 @@ export function glyphsFromOperators(list, OPS, viewport, fontName, namesOf = () 
     for (const it of items || []) {
       if (typeof it === 'number') { tm = mul(tm, [1, 0, 0, 1, (-it / 1000) * g.size * g.scale, 0]); continue; }
       if (!it) continue;
-      const w = ((it.width || 0) / 1000) * g.size;
-      const name = lily && (lily.get(it.fontChar) ?? it.unicode ?? ''), known = lily && lilyKind(name);
-      const kind = !g.visible ? null : lily ? (known ? markOf(known) : lilyRest(name)) : nameGlyph(g.font, String(it.unicode || '').codePointAt(0) ?? 0);
-      if (kind) { place(kind, w); isLily ||= !!lily; }
+      const w = ((it.width || 0) / (src?.per ?? 1000)) * g.size;
+      if (g.visible && lily) {
+        const name = src?.nameOf(it) || (it.unicode ?? ''), known = lilyKind(name), kind = known ? markOf(known) : lilyRest(name);
+        if (kind) { place(kind, w); isLily = true; }
+      } else if (g.visible) {
+        // Der Name eines Zeichens in der Schrift sagt mehr als sein Code; was beide nicht verraten, klärt am Ende die Form
+        const code = String(it.unicode || '').codePointAt(0) ?? 0, named = musicName(src?.nameOf(it)), kind = nameGlyph(g.font, named || code), sure = kind && kind.type !== 'unknown';
+        // Bei Sonata und Verwandten steht ab 0x80 mal der alte Mac-Code, mal der daraus gemachte Unicode-Wert; da hat die Form ein Veto
+        if (sure && src && it.fontChar && !named && code >= 0x80 && code <= 0xff && SONATA_FONT.test(g.bare)) place({ todo: 'glyph', font: src, name: g.bare, char: src.key(it), code, was: kind, claim: true }, w);
+        else if (sure) { place(kind, w); if (PLAIN.has(kind.type)) coded.set(g.bare, (coded.get(g.bare) || 0) + 1); } else if (!it.isSpace && (src ? it.fontChar : code >= 0x30 && code <= 0x39)) place({ todo: 'glyph', font: src, name: g.bare, char: src?.key(it), code, was: kind }, w);
+        else if (kind) place(kind, w);
+      }
       tm = mul(tm, [1, 0, 0, 1, (w + g.charSpace + (it.isSpace ? g.wordSpace : 0)) * g.scale, 0]);
     }
   };
@@ -207,7 +235,7 @@ export function glyphsFromOperators(list, OPS, viewport, fontName, namesOf = () 
       case OPS.paintFormXObjectBegin: stack.push([ctm, { ...g }]); if (a[0]) ctm = mul(ctm, a[0]); break;
       case OPS.paintFormXObjectEnd: if (stack.length) [ctm, g] = stack.pop(); break;
       case OPS.beginText: tm = line = [1, 0, 0, 1, 0, 0]; break;
-      case OPS.setFont: g.font = nameOf(a[0]); g.size = a[1]; g.names = isLilyFont(bare(g.font)) ? namesOf(a[0]) : null; break;
+      case OPS.setFont: { const f = fontFor(a[0]); g.font = f.name; g.bare = f.bare; g.source = f.source; g.size = a[1]; break; }
       case OPS.setTextMatrix: { const m = a.length === 6 ? a : a[0]; tm = line = Array.from({ length: 6 }, (_, k) => m[k]); break; }
       case OPS.moveText: move(a[0], a[1]); break;
       case OPS.setLeadingMoveText: g.leading = a[1]; move(a[0], a[1]); break;
@@ -224,7 +252,11 @@ export function glyphsFromOperators(list, OPS, viewport, fontName, namesOf = () 
         const d = a[1]?.[0], drawn = a[0] !== OPS.fill && a[0] !== OPS.eoFill, mark = d?.length && a[0] !== OPS.endPath ? classifyPath(d, ctm, g.dashed) : null;
         if (mark?.type === 'curve') Object.assign(mark, { op: i, stroke: a[0] === OPS.fill || a[0] === OPS.eoFill ? 0 : g.lineWidth * Math.hypot(ctm[0], ctm[1]) });
         if (mark?.type === 'line' || (mark?.type === 'beam' && a[0] !== OPS.fill && a[0] !== OPS.eoFill)) mark.stroke = g.lineWidth * Math.hypot(ctm[0], ctm[1]);
-        if (mark) out.push(mark);
+        const filled = a[0] !== OPS.stroke && a[0] !== OPS.closeStroke && a[0] !== OPS.endPath;
+        if (filled && d?.length && (!mark || mark.type === 'curve')) {
+          const one = { todo: 'path', data: d, m: ctm, evenOdd: a[0] === OPS.eoFill || a[0] === OPS.eoFillStroke, was: mark }, pieces = !mark && piecesOf(d, ctm);
+          out.push(...(pieces ? pieces.map((p) => ({ ...one, ...p, part: true })) : [one]));
+        } else if (mark) out.push(mark);
         else if (d?.length && drawn && a[0] !== OPS.endPath) for (const l of separateLines(d)) out.push({ ...classifyPath(l, ctm, g.dashed), stroke: g.lineWidth * Math.hypot(ctm[0], ctm[1]) });
         break;
       }
@@ -232,30 +264,80 @@ export function glyphsFromOperators(list, OPS, viewport, fontName, namesOf = () 
       default: break;
     }
   });
-  return isLily ? lilyMarks(out) : out.filter((m) => !m.text);
+  // Ein ungedeutetes Zeichen trägt seine Lage selbst; `was` bekommt sie, falls es dabei bleibt
+  for (const m of out) if (m.todo === 'glyph' && m.was) m.was = { ...m.was, x: m.x, y: m.y, w: m.w, size: m.size };
+  const all = resolveShapes(out, markOf, coded);
+  return isLily ? lilyMarks(all) : all.filter((m) => !m.text);
+}
+
+/** Zeichennamen nach SMuFL, wie sie in Schriften und in der Kodierung einer PDF stehen → Code; 0 für alles andere. */
+const SMUFL_NAMES = new Map(Object.entries({ noteheadBlack: 0xe0a4, noteheadHalf: 0xe0a3, noteheadWhole: 0xe0a2, accidentalFlat: 0xe260, accidentalNatural: 0xe261, accidentalSharp: 0xe262, accidentalDoubleSharp: 0xe263, accidentalDoubleFlat: 0xe264, gClef: 0xe050, gClef8vb: 0xe052, gClef8va: 0xe053, fClef: 0xe062, fClef8vb: 0xe064, fClef8va: 0xe065, cClef: 0xe05c, restWhole: 0xe4e3, restHalf: 0xe4e4, restQuarter: 0xe4e5, rest8th: 0xe4e6, rest16th: 0xe4e7, rest32nd: 0xe4e8, rest64th: 0xe4e9, flag8thUp: 0xe240, flag8thDown: 0xe241, flag16thUp: 0xe242, flag16thDown: 0xe243, flag32ndUp: 0xe244, flag32ndDown: 0xe245, augmentationDot: 0xe1e7, timeSigCommon: 0xe08a, timeSigCutCommon: 0xe08b }));
+export function musicName(name) {
+  if (!name) return 0;
+  const uni = /^uni(E[0-9A-F]{3}|F[4-8][0-9A-F]{2})\b/.exec(name), digit = /^timeSig(\d)$/.exec(name);
+  return uni ? parseInt(uni[1], 16) : digit ? 0xe080 + Number(digit[1]) : SMUFL_NAMES.get(name) || 0;
 }
 
 /** Notenzeichen einer Seite, [] bei Scans oder unbekannter Notenschrift. */
 export async function readPageGlyphs(page, viewport, OPS) {
   const list = await page.getOperatorList();
-  return onSheet(glyphsFromOperators(list, OPS, viewport.transform, (id) => fontNameOf(page, id), (id) => lilyNamesOf(page, id)), viewport);
+  return onSheet(glyphsFromOperators(list, OPS, viewport.transform, (id) => fontNameOf(page, id), (id) => glyphSource(fontObject(page, id), OPS)), viewport);
 }
 
+function fontObject(page, id) { try { return (id.startsWith('g_') ? page.commonObjs : page.objs).get(id) || null; } catch { return null; } }
 /** Name einer Schrift; erst bekannt, wenn die Seite gezeichnet oder ihre Zeichenbefehle geladen sind. */
-export function fontNameOf(page, id) {
-  try { return (id.startsWith('g_') ? page.commonObjs : page.objs).get(id)?.name || ''; } catch { return ''; }
+export const fontNameOf = (page, id) => fontObject(page, id)?.name || '';
+
+let sourceCount = 0;
+const sources = new WeakMap(); // Schrift von pdf.js → Namen und Umrisse, für alle Seiten
+/**
+ * Namen und Umrisse der Zeichen einer Schrift von pdf.js. Beides wird erst bei Bedarf gelesen.
+ * @returns {null|{lily:boolean, per:number, key:Function, nameOf:Function, outline:Function}}
+ *   per: Breiteneinheiten je Schrifthöhe; key(glyph): Schlüssel eines Zeichens; nameOf(glyph): sein Name oder ''; outline(key): Umriss in Schrifthöhen
+ */
+export function glyphSource(font, OPS) {
+  if (!font || (!font.data && !font.charProcOperatorList)) return null;
+  if (sources.has(font)) return sources.get(font);
+  const src = font.isType3Font ? type3Source(font, OPS) : fileSource(font);
+  sources.set(font, src);
+  return src;
 }
 
-const namesByFont = new WeakMap(); // Schrift von pdf.js → Zeichennamen
-function lilyNamesOf(page, id) {
-  let font = null;
-  try { font = (id.startsWith('g_') ? page.commonObjs : page.objs).get(id); } catch { return new Map(); }
-  if (!namesByFont.has(font)) {
-    let names = new Map();
-    try { names = glyphNames(font.data); } catch (e) { console.warn('Zeichennamen der Notenschrift:', e); }
-    namesByFont.set(font, names);
-  }
-  return namesByFont.get(font);
+function fileSource(font) {
+  let file = null;
+  const safe = (fn, other) => { try { return fn((file ||= openFont(font.data))); } catch (e) { console.warn('Schrift der PDF:', font.name, e); return other; } };
+  const gid = (f, char) => f.chars.get(char.codePointAt(0)), names = new Map();
+  const src = {
+    id: ++sourceCount, per: 1000, key: (it) => it.fontChar,
+    nameOf: (it) => {
+      if (!names.has(it.fontChar)) names.set(it.fontChar, safe((f) => { const g = gid(f, it.fontChar || ''); return (g !== undefined && f.nameOf(g)) || font.differences?.[it.originalCharCode] || ''; }, ''));
+      return names.get(it.fontChar);
+    },
+    outline: (char) => safe((f) => { const g = gid(f, char); return g === undefined ? null : f.outline(g); }, null),
+  };
+  src.lily = safe((f) => [...f.chars.values()].some((g) => isLilyName(f.nameOf(g))), false);
+  return src;
+}
+
+/** Type-3-Schriften beschreiben jedes Zeichen mit eigenen Zeichenbefehlen; hier zählen nur gefüllte Pfade. */
+function type3Source(font, OPS) {
+  const fm = font.fontMatrix || [0.001, 0, 0, 0.001, 0, 0];
+  return {
+    id: ++sourceCount, per: 1 / fm[0], lily: false, key: (it) => it.operatorListId, nameOf: (it) => font.differences?.[it.originalCharCode] || '',
+    outline(id) {
+      const list = font.charProcOperatorList.get(id), path = [], stack = [];
+      let m = fm;
+      list?.fnArray.forEach((fn, i) => {
+        const a = list.argsArray[i] || [];
+        if (fn === OPS.save) stack.push(m); else if (fn === OPS.restore) m = stack.pop() || m; else if (fn === OPS.transform) m = mul(m, a);
+        else if (fn === OPS.constructPath && a[0] !== OPS.stroke && a[0] !== OPS.closeStroke && a[0] !== OPS.endPath && a[1]?.[0]) {
+          const d = a[1][0];
+          for (let k = 0; k < d.length;) { const op = d[k++]; path.push(op); for (let j = 0; j < PATH_ARGS[op]; j += 2, k += 2) path.push(m[0] * d[k] + m[2] * d[k + 1] + m[4], m[1] * d[k] + m[3] * d[k + 1] + m[5]); }
+        }
+      });
+      return path.length ? path : null;
+    },
+  };
 }
 
 /** Nur was auf dem sichtbaren Teil der Seite steht: Beschnittene Seiten (cutpdf.js) enthalten die Nachbarstücke weiter, nur unsichtbar. */
