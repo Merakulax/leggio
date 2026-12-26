@@ -16,7 +16,7 @@ import { assessMeasures } from './suspicion.js';
 import { drawChords, drawOverlay, drawSigns, hitTest } from './overlay.js';
 import { applyEdits, shiftStep } from './edit.js';
 import { createEditor } from './editor.js';
-import { idsOf, tag } from './readingedit.js';
+import { idsOf, lengths, tag } from './readingedit.js';
 import { createListener, tonesOf } from './listen.js';
 import * as synth from '../input/synth.js';
 import { compareBows, describeSlurs, slursOf, writeSlurs } from './bows.js';
@@ -1083,8 +1083,10 @@ function coverLine() {
     const lost = S.suspicion.filter((m) => m.hints.some((h) => h.code === 'unclaimed')).length;
     return [`${tr('Vollständigkeit: Aus diesem Blatt lassen sich keine einzelnen Zeichen lesen, wie bei jedem Scan. Leggio kann deshalb nur nach Auffälligem suchen, nicht nachzählen.')}${lost ? ` ${lost === 1 ? tr('In 1 Takt steht ein Notenkopf, zu dem keine Note gelesen ist.') : tr`In ${lost} Takten steht ein Notenkopf, zu dem keine Note gelesen ist.`}` : ''}`];
   }
+  const runs = S.reads.filter((r) => r?.run && !r.problems.length).length;
   const all = S.extracted.measures.length, done = S.extracted.measures.filter((_, mi) => covered(mi)).length, bows = S.reads.filter((r) => r?.reading && !r.problems.length && !r.slurs).length;
-  return [tr`Vollständigkeit: In <b>${done}</b> von ${all} Takten ist jedes gedruckte Zeichen verstanden${done < all ? tr('; die übrigen stehen in der Prüfliste') : ''}.${bows ? ` ${bows === 1 ? tr('In 1 Takt ließ sich nicht jeder Bogen zuordnen.') : tr`In ${bows} Takten ließ sich nicht jeder Bogen zuordnen.`}` : ''}`];
+  return [tr`Vollständigkeit: In <b>${done}</b> von ${all} Takten ist jedes gedruckte Zeichen verstanden${done < all ? tr('; die übrigen stehen in der Prüfliste') : ''}.${bows ? ` ${bows === 1 ? tr('In 1 Takt ließ sich nicht jeder Bogen zuordnen.') : tr`In ${bows} Takten ließ sich nicht jeder Bogen zuordnen.`}` : ''}`,
+    ...(runs ? [`${runs === 1 ? tr('In 1 Takt stehen Köpfe ohne Hals, ihre Notenwerte sind nicht gedruckt.') : tr`In ${runs} Takten stehen Köpfe ohne Hals, ihre Notenwerte sind nicht gedruckt.`} ${tr('Leggio liest sie als Sechzehntel. Ein solcher Takt darf länger oder kürzer sein als die Taktart.')}`] : [])];
 }
 
 function rhythmLine() {
@@ -1953,7 +1955,9 @@ function draw() {
     signHits = S.step === 4 && S.skeleton ? drawSigns(ctx, signTags(), ov.width / ($('#pageBox').clientWidth || ov.width)) : [];
     return;
   }
-  drawOverlay(ctx, S.placed.filter((p) => p.page === S.page), {
+  // Unter einem Wiederholungszeichen steht kein Kopf, den das Bild bestätigen könnte; hier zählt, dass die PDF verstanden ist
+  const understood = (p) => S.reads[p.measureIndex]?.repeats && covered(p.measureIndex) && S.readDiff[p.measureIndex].same;
+  drawOverlay(ctx, S.placed.filter((p) => p.page === S.page).map((p) => (understood(p) ? { ...p, status: 'ok' } : p)), {
     opacity: +$('#rngOpacity').value / 100,
     labels: $('#chkLabels').checked,
     boxes: $('#chkBoxes').checked,
@@ -2106,13 +2110,15 @@ function selectedNote() {
 
 /** Geht die Taktlänge nicht auf? Auftakte und andere erklärbare Teiltakte zählen nicht. */
 const lengthBad = (r) => !!lengthMark(r);
+/** Taktart zum Rechnen: Ein freier Takt ist immer so lang wie das, was darin steht. */
+const sigOf = (m, reading) => (m.free ? [Math.round(1e6 * Math.max(...lengths(reading, [4, 4]).map((x) => x.sum))) / 1e6, 4] : m.timeSig);
 
 let stripFor = { xml: null, mi: null, html: '' };
 /** Längenstreifen eines Takts der jetzigen Partitur; das Lesen kostet bei langen Stücken etwas Zeit. */
 function measureStrip(mi) {
   if (stripFor.xml !== S.xmlText || stripFor.mi !== mi) {
     let html = '';
-    try { html = rhythmStrip(currentReading(S.xmlText, S.extracted, mi), S.extracted.measures[mi].timeSig, { bad: lengthBad(S.rhythm?.measures[mi]) }); } catch (e) { console.warn('Längenstreifen:', e); }
+    try { const now = currentReading(S.xmlText, S.extracted, mi); html = rhythmStrip(now, sigOf(S.extracted.measures[mi], now), { bad: lengthBad(S.rhythm?.measures[mi]) }); } catch (e) { console.warn('Längenstreifen:', e); }
     stripFor = { xml: S.xmlText, mi, html };
   }
   return stripFor.html;
@@ -2619,7 +2625,7 @@ function evaluateProposal(mi, p) {
   const bows = pm?.box && placedBefore?.box ? compareBows(placedBefore, pm) : null;
   const v = {
     lines, spots: spotsOf(changes, extracted.measures[mi], pm, m, placedBefore), ids, before, ...verdict, trust: safe,
-    strips: { now: rhythmStrip(before, m.timeSig, { bad: lengthBad(S.rhythm?.measures[mi]) }), then: rhythmStrip(p.reading, m.timeSig, { bad: verdict.checks.some((c) => c.kind === 'length' && !c.ok) }) }, suspicion: [S.suspicion[mi]?.p, suspicion?.p],
+    strips: { now: rhythmStrip(before, sigOf(m, before), { bad: lengthBad(S.rhythm?.measures[mi]) }), then: rhythmStrip(p.reading, sigOf(m, p.reading), { bad: verdict.checks.some((c) => c.kind === 'length' && !c.ok) }) }, suspicion: [S.suspicion[mi]?.p, suspicion?.p],
     rect: pm?.box ? cropMeasure(pm, { width: 90 }).rect : null,
     images: pm?.box ? { orig: cropMeasure(pm, { width: 900 }).dataUrl, now: cropMeasure(pm, { width: 900, overlay: placedBefore, bows: bows ? { absent: bows.absent, extra: bows.extra } : undefined }).dataUrl, then: cropMeasure(pm, { width: 900, overlay: pm, edited: ids, bows: bows ? { fresh: bows.fresh } : undefined }).dataUrl } : null,
     bows: !!bows && (bows.absent.length > 0 || bows.extra.size > 0),
@@ -2942,7 +2948,7 @@ const editor = createEditor({
   /** Lesung legen und mit dem Bild vergleichen. Wirft mit deutscher Meldung, wenn sie sich nicht schreiben lässt. */
   render(mi, reading, marks) {
     const { pm, measure } = layReading(mi, reading), m = S.extracted.measures[mi];
-    return { pm, measure, facts: gatherFacts({ reading, timeSig: m.timeSig, fifths: m.keyFifths || 0, pm, measure, img: S.pages[pm.page - 1].gray, marks }) };
+    return { pm, measure, facts: gatherFacts({ reading, timeSig: sigOf(m, reading), fifths: m.keyFifths || 0, pm, measure, img: S.pages[pm.page - 1].gray, marks }) };
   },
   onAccept({ mi, reading, fromProposal, changed }) {
     if (S.busy) { toast(tr('Bitte warten, bis die laufende Erkennung/Prüfung fertig ist.')); return false; }
@@ -2980,7 +2986,8 @@ function editMeasure(mi, proposal = null) {
   const pm = S.placed.find((p) => p.measureIndex === mi), m = S.extracted?.measures[mi];
   if (!m) return;
   if (!pm?.box) { toast(tr('Dieser Takt hat keinen Platz auf der Seite. Erst die Taktkästen richten.')); return; }
-  editor.open({ mi, number: m.number, timeSig: m.timeSig, fifths: m.keyFifths || 0, fromProposal: !!proposal, reading: proposal ? proposal.reading : currentReading(S.xmlText, S.extracted, mi), before: currentReading(S.xmlText, S.extracted, mi) });
+  const before = currentReading(S.xmlText, S.extracted, mi), reading = proposal ? proposal.reading : before;
+  editor.open({ mi, number: m.number, timeSig: sigOf(m, reading), fifths: m.keyFifths || 0, fromProposal: !!proposal, reading, before });
 }
 $('#btnEditMeasure').onclick = () => { if (S.selected) editMeasure(S.selected.measureIndex); };
 

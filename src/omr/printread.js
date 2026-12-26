@@ -24,6 +24,8 @@ const SURE = 5;
 /** Takt aus Dreiergruppen, etwa 6/8 oder 9/8. */
 const compound = (m) => m.timeSig[0] % 3 === 0 && m.timeSig[0] > 3;
 const normal = (n) => 2 ** Math.floor(Math.log2(n));
+/** So viele Köpfe ohne Hals in Folge sind ein Lauf und kein Zeichen, dem ein Hals fehlt. */
+const RUN = 3;
 const ACC = { '-2': 'bb', '-1': 'b', 0: '', 1: '#', 2: '##' };
 const median = (v) => [...v].sort((a, b) => a - b)[v.length >> 1];
 
@@ -354,6 +356,31 @@ function solveOnsets(events, total, s, open, together = 0.55) {
   return best;
 }
 
+/**
+ * Läufe aus bloßen Köpfen, ohne Hals und Balken: In freien Teilen („tempo rubato“) lassen manche Ausgaben die Notenwerte weg.
+ * Sie gelten als Sechzehntel, eins nach dem anderen; was sonst im Takt steht, behält seinen gedruckten Wert. Der Takt ist dann
+ * so lang wie sein Inhalt. Nur, wenn alles nacheinander klingt: Bei zwei Stimmen bliebe offen, was zusammengehört.
+ * @returns {{cost:number, onsets:Map, end:number}|null}
+ */
+function bareRun(events, s) {
+  const cols = [];
+  for (const e of [...events].sort((a, b) => a.x - b.x)) {
+    const c = cols.at(-1);
+    if (c && e.x - c[0].x < 0.55 * s) c.push(e); else cols.push([e]);
+  }
+  const bare = (e) => !e.rest && !e.stem && e.shape === 'head';
+  let row = 0, longest = 0;
+  for (const c of cols) { row = c.every(bare) ? row + 1 : 0; longest = Math.max(longest, row); }
+  if (longest < RUN) return null;
+  const length = (e) => printed(bare(e) ? { ...e, duration: '16th' } : e) * (e.tuplet ? normal(e.tuplet.n) / e.tuplet.n : 1);
+  if (cols.some((c) => c.some((e) => !eq(length(e), length(c[0]))))) return null;
+  for (const e of events) { e.q = length(e); if (bare(e)) e.duration = '16th'; }
+  const onsets = new Map();
+  let end = 0;
+  for (const c of cols) { for (const e of c) onsets.set(e, end); end += c[0].q; }
+  return { cost: 0, onsets, end };
+}
+
 /** Akkorde einer Zeile auf Stimmen verteilen und Lücken mit Pausen füllen. */
 function voicesOf(events, tuplets, end) {
   const lanes = [];
@@ -382,7 +409,7 @@ function voicesOf(events, tuplets, end) {
 
 /**
  * @param {ReturnType<import('./notes.js').extractNotes>} extracted  für Taktart, Tonart und Schlüssel am Anfang
- * @returns {Array<null|{reading:object|null, cost:number, problems:string[], heads:number, used:Set (verstandene Zeichen), slurs:Array|null}>} slurs: Bindebögen, die in diesem Takt anfangen, [{a, b}] mit {mi, staff, onset, step, octave, grace}; null: nicht sicher; problems: Kennungen wie 'onsets' (Zählzeiten gehen nicht auf); je Takt; null = kein Kasten oder keine Zeichen
+ * @returns {Array<null|{reading:object|null, cost:number, problems:string[], heads:number, used:Set (verstandene Zeichen), slurs:Array|null}>} slurs: Bindebögen, die in diesem Takt anfangen, [{a, b}] mit {mi, staff, onset, step, octave, grace}; null: nicht sicher; problems: Kennungen wie 'onsets' (Zählzeiten gehen nicht auf); run: enthält einen Lauf ohne gedruckte Notenwerte (als Sechzehntel gelesen); free: der Takt ist so lang wie sein Inhalt (end), nicht wie die Taktart (total); je Takt; null = kein Kasten oder keine Zeichen
  */
 export function readPrint(extracted, pages, placed, glyphs) {
   const all = glyphs.flatMap((g) => g || []).filter((g) => g.type === 'head');
@@ -424,8 +451,11 @@ export function readPrint(extracted, pages, placed, glyphs) {
       const close = solveOnsets(events, total, s, open, 0.25);
       return fits(close) && close.cost <= SURE ? close : found;
     };
-    let events = [...notesAndRests, ...beats], sol = attempt(events);
-    const sharing = c.main.filter((k) => k.sharedDots);
+    let events = [...notesAndRests, ...beats];
+    const run = problems.length && problems.every((p) => p === 'stemless') && !beats.length && !silent.length && !full.length ? bareRun(events, s) : null;
+    if (run) problems.length = 0;
+    let sol = run || attempt(events);
+    const sharing = run ? [] : c.main.filter((k) => k.sharedDots);
     if (sharing.length) {
       const was = sharing.map((k) => k.dots);
       for (const k of sharing) k.dots = k.sharedDots;
@@ -433,8 +463,16 @@ export function readPrint(extracted, pages, placed, glyphs) {
       if (fits(other) && (!fits(sol) || other.cost < sol.cost)) { sol = other; for (const k of sharing) if (k.farDot) c.used.add(k.farDot); } else { sharing.forEach((k, i) => { k.dots = was[i]; }); sol = attempt(events); }
     }
     if (!fits(sol) && beats.length) { const other = attempt(notesAndRests); if (fits(other)) { events = notesAndRests; sol = other; } }
+    // Quartole: vier Noten füllen einen Dreiertakt, jede dauert wie punktiert. Eine 4 kann auch ein Fingersatz sein, darum nur, wenn der Takt anders nicht aufgeht
+    const fours = run || fits(sol) || problems.length ? [] : t.tuplets.filter((x) => x.n === 4);
+    if (fours.length) {
+      const set = (on) => { for (const x of fours) for (const e of x.events) { e.tuplet = on ? null : x; e.dots += on ? 1 : -1; } };
+      set(true);
+      const other = attempt(events);
+      if (fits(other) && other.cost <= SURE) { sol = other; t.tuplets = t.tuplets.filter((x) => !fours.includes(x)); } else { set(false); sol = attempt(events); }
+    }
     // Triolen ohne gedruckte 3: nur, wenn der Takt anders nicht aufgeht
-    if (!fits(sol) && !problems.length && total > 0) {
+    if (!run && !fits(sol) && !problems.length && total > 0) {
       const list = [...events].sort((a, b) => a.x - b.x), known = sol, mark = (runs, on) => { for (const run of runs) { const x = on ? { n: 3, events: run } : null; for (const e of run) e.tuplet = x; if (on) t.tuplets.push(x); else t.tuplets.pop(); } };
       let best = null;
       if (compound(m)) {
@@ -489,7 +527,7 @@ export function readPrint(extracted, pages, placed, glyphs) {
 
     for (const o of ottavas) if (c.heads.some((h) => h.staff === o.staff && h.x > o.x0 && h.x < o.x1)) c.used.add(o.g);
     for (const g of [...beat, ...slashes.apart]) c.used.add(g);
-    drafts.set(pm.measureIndex, { pm, c, t, sol, full, events, total, problems, s, sys });
+    drafts.set(pm.measureIndex, { pm, c, t, sol, full, events, total, problems, s, sys, run: !!run });
     for (const e of c.main) for (const h of e.heads) { h.chord = e; h.mi = pm.measureIndex; notes.push(h); }
   }
 
@@ -504,7 +542,7 @@ export function readPrint(extracted, pages, placed, glyphs) {
   };
 
   for (const [mi, d] of drafts) {
-    const { pm, c, t, sol, full, events, total, problems } = d;
+    const { pm, c, t, sol, full, events, total, problems, run } = d;
     const staves = pm.staves.map((_, k) => {
       const list = [];
       for (const e of events) {
@@ -527,7 +565,7 @@ export function readPrint(extracted, pages, placed, glyphs) {
     const written = staves.reduce((a, x) => a + x.voices.reduce((b, v) => b + (v || []).filter((n) => n.pitch !== 'rest').length, 0), 0);
     const want = new Set(c.chords.flatMap((k) => k.heads)).size;
     if (written < want) problems.push('heads');
-    out[mi] = { reading: problems.includes('gap') ? null : { staves }, cost: sol.cost, problems, used: c.used, slurs: slurs.get(mi) || null, heads: c.heads.length, end: sol.end, total, marks: events.filter((e) => !e.rest).flatMap((e) => e.heads.map((h) => ({ staff: h.staff, onset: e.t, step: h.step, octave: h.octave, shift: h.shift, x: h.x, s: d.s }))),
+    out[mi] = { reading: problems.includes('gap') ? null : { staves }, cost: sol.cost, problems, used: c.used, slurs: slurs.get(mi) || null, heads: c.heads.length, end: sol.end, total, run, free: run && !eq(sol.end, total), marks: events.filter((e) => !e.rest).flatMap((e) => e.heads.map((h) => ({ staff: h.staff, onset: e.t, step: h.step, octave: h.octave, shift: h.shift, x: h.x, s: d.s }))),
       graces: c.grace.flatMap((g) => g.heads.map((h) => ({ staff: h.staff, step: h.step, octave: h.octave, shift: h.shift, x: h.x, s: d.s }))).sort((a, b) => a.x - b.x),
       rests: events.filter((e) => e.rest).map((e) => ({ staff: e.staff, onset: e.t, x: e.x, s: d.s })) };
   }
@@ -539,7 +577,7 @@ export function readPrint(extracted, pages, placed, glyphs) {
       const from = out[mi - n], source = from?.problems.length === 0 && eq(from.total, r.total) && from.reading?.staves[k];
       if (!source || r.marks.some((h) => h.staff === k)) { r.problems.push('repeat'); continue; }
       r.reading.staves[k] = { staff: k + 1, voices: source.voices.map(withoutOuterTies) };
-      if (r.end < r.total) r.end = Math.max(r.end, from.end);
+      if (from.free) { r.free = true; r.end = from.end; } else if (r.end < r.total) r.end = Math.max(r.end, from.end);
     }
     r.repeats = repeats.get(mi);
   }

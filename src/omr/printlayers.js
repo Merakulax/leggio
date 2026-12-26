@@ -16,7 +16,7 @@ const most = (list) => { const n = new Map(); for (const v of list) n.set(v, (n.
 
 /**
  * Zeichen einer Seite den Systemen zuordnen. Im Zweifel gilt das nächste System; ein Kopf zwischen zwei Systemen gehört
- * dorthin, wohin seine Hilfslinien führen, und nimmt Hals, Balken, Fähnchen, Punkte, Vorzeichen und Bögen mit.
+ * dorthin, wohin seine Hilfslinien führen, und nimmt Hals, Balken, Fähnchen, Punkte, Vorzeichen, Bögen und N-tolen-Ziffern mit.
  * @returns {Array<Array>} je System seine Zeichen, in der Reihenfolge der Seite
  */
 export function bySystem(page, glyphs) {
@@ -34,13 +34,13 @@ export function bySystem(page, glyphs) {
     // Weit weg von der Zeile und nicht viel weiter vom nächsten System: Die Lage entscheidet nicht
     if (d > s && next < 14 * s) loose.add(g);
   }
-  if (loose.size) settle(systems, glyphs, home, loose);
+  if (loose.size) settle(systems, glyphs, home, loose, far);
   const out = systems.map(() => []);
   for (const g of glyphs) if (home.has(g)) out[home.get(g)].push(g);
   return out;
 }
 
-function settle(systems, glyphs, home, loose) {
+function settle(systems, glyphs, home, loose, far) {
   const s = systems[0].spacing, of = (test) => glyphs.filter(test), move = (g, k) => { if (k !== undefined && loose.has(g)) home.set(g, k); };
   const heads = of((g) => g.type === 'head'), ledgers = of((g) => flat(g, s) && loose.has(g) || flat(g, s) && systems.some((y) => g.y < y.top || g.y > y.bottom));
   for (const h of heads) {
@@ -78,6 +78,20 @@ function settle(systems, glyphs, home, loose) {
       const at = near(g.x, g.y) || near(g.x1, g.y1);
       if (at) move(g, home.get(at));
     }
+  }
+  // 8va steht über ihrer Zeile, 8vb darunter; die gestrichelte Linie gehört zu ihrem Zeichen, auch wenn sie der Zeile davor näher ist
+  for (const g of loose) if (g.type === 'ottava') {
+    const k = g.value > 0 ? systems.findIndex((y) => y.top > g.y) : systems.findLastIndex((y) => y.bottom < g.y);
+    if (k >= 0 && far(systems[k], g.y) < 14 * s) move(g, k);
+  }
+  for (const g of loose) if (g.type === 'line' && g.dashed && Math.abs(g.y1 - g.y) < 0.2 * s) {
+    move(g, home.get(of((o) => o.type === 'ottava' && Math.abs(g.y - o.y) < 2.5 * s && g.x > o.x - s && g.x - o.x < 5 * s).sort((a, b) => Math.abs(a.x - g.x) - Math.abs(b.x - g.x))[0]));
+  }
+  // Die Ziffer einer N-tole gehört zu dem Balken, über oder unter dem sie steht
+  const beams = of((g) => g.type === 'beam');
+  for (const g of loose) if (g.type === 'digit') {
+    const away = (b) => Math.min(Math.abs(beamY(b, mid(g)) - g.y), Math.abs(beamY(b, mid(g)) - (g.y - s)));
+    move(g, home.get(beams.filter((b) => onBeam(b, mid(g), s) && away(b) < 2 * s).sort((a, b) => away(a) - away(b))[0]));
   }
 }
 

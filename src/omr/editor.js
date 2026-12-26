@@ -464,7 +464,7 @@ export function createEditor({ begin, render, onAccept, onNext, toast, hear, hus
   function strip() {
     const v = ed.preview || ed.now, { reading } = v, want = v.ctx.want, old = changedFrom(ed.preview ? ed.reading : ed.start);
     const total = Math.max(want, ...v.ctx.voices.map((x) => x.sum)), pct = (q) => `${((100 * q) / total).toFixed(3)}%`, [beats, type] = ed.timeSig;
-    const marks = Array.from({ length: beats }, (_, i) => `<span style="left:${pct((i * 4) / type)}">${i + 1}</span>`).join('');
+    const marks = Array.from({ length: Math.ceil(beats) }, (_, i) => `<span style="left:${pct((i * 4) / type)}">${i + 1}</span>`).join('');
     const cell = (g, cls, style) => {
       const n = g[0], names = g.map((m) => R.name(m.pitch)).join(' '), c = [...cls, E.isRest(n) && 'rest', n.hidden && 'unseen', g.some((m) => old.get(m.u) !== print(m)) && 'new', !ed.preview && g.some((m) => ed.sel.has(m.u)) && 'on'].filter(Boolean).join(' ');
       return `<button type="button" tabindex="-1" class="${c}" data-cell="${g.map((m) => m.u).join(' ')}" style="${style}" title="${esc(`${names}, ${valueText(n)}${n.hidden ? `, ${tr('nicht gedruckt')}` : ''}`)}">${esc(names)}<small>${n.grace ? tr('klein') : FRAC[n.duration] + '.'.repeat(n.dots)}</small></button>`;
