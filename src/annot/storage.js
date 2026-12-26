@@ -33,6 +33,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   leadBeats: 2,
   sensitivity: 0.5,
   input: 'sim',            // 'audio' | 'midi' | 'sim'
+  tabletMic: false,        // Tablet: selbst zuhören statt des Laptops
   audioDeviceId: '',
   audioDeviceLabel: '',    // Name des Mikrofons (findet es wieder, falls sich die ID ändert)
   midiInputId: '',

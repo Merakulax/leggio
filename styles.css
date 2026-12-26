@@ -84,6 +84,7 @@ body[data-view="empty"] .piece-only, body:not([data-view="empty"]) .home-only,
 body:not([data-view="pdf"]) .pdf-only, body:not([data-view="xml"]) .xml-only,
 body:not(.has-score) .score-only, body.has-score .no-score, body:not(.has-song) .song-only,
 body:not([data-activity="play"]) .play-only, body:not([data-activity="practice"]) .practice-only,
+body:not(.tablet) .tablet-only,
 body:not(.has-tablet) .host-only,                 /* nur mit Node-Server */
 body.tablet :is(.laptop-only, .host-side) { display: none !important; }  /* Dateien, Eingabe und Seitenanfänge gehören dem Laptop */
 
@@ -124,6 +125,10 @@ body.tablet :is(.laptop-only, .host-side) { display: none !important; }  /* Date
 .step { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; gap: 2px; }
 .cell { display: flex; align-items: center; justify-content: center; min-height: var(--h); padding: 0 4px; background: var(--key); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .say { padding: 4px 10px; font-size: 14px; line-height: 1.4; color: var(--muted); }
+#earSetup ol { margin: 0; padding: 4px 10px 4px 30px; display: grid; gap: 10px; font-size: 14px; line-height: 1.4; }
+#earSetup .copy { display: flex; gap: 6px; margin-top: 6px; }
+#earSetup .copy input { flex: 1; width: 0; min-width: 0; padding: 0 10px; font: 13px ui-monospace, monospace; }
+#earSetup .copy .key { flex: none; width: auto; padding-inline: 14px; }
 .say b { color: var(--text); font-weight: 600; }
 
 /* Schalter: an/aus */

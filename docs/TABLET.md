@@ -20,12 +20,33 @@ am Tablet die alte Seite (solange der Laptop dieselbe IP-Adresse hat, sonst neu 
 | | Laptop | Tablet |
 |---|---|---|
 | Stück öffnen, Noten einlesen, Eingabegerät wählen, Seitenanfänge | ✅ | – |
+| Mikrofon | ✅ | ✅ zur Probe, siehe „Das Tablet hört selbst zu“ |
 | Zuhören starten/stoppen, Spielen/Üben, Übebereich, „Hier bin ich“, Tempo, ohne Wiederholungen | ✅ | ✅ |
 | Annotationen setzen, ändern, löschen | ✅ | ✅ (gespeichert wird am Laptop) |
 | Blättern, Zoom, Darstellung | eigene | eigene |
 
 Das Leggio-Fenster auf dem Laptop sichtbar lassen (nicht minimieren): Chrome bremst verdeckte Fenster, dann hinkt auch das
 Tablet hinterher.
+
+## Das Tablet hört selbst zu (Probe)
+
+Am Tablet „Zuhören einstellen“ → **Wer hört zu?** → „Dieses Tablet“. Mikrofon, Erkennung und Verfolgung laufen dann auf dem
+Tablet. Der Laptop liefert nur Stück und Annotationen, darf in einem anderen Raum stehen und verdeckt sein; er zeigt die Stelle
+einmal je Takt mit. Fällt das WLAN aus, läuft das Mitverfolgen weiter. Startet jemand am Laptop Zuhören oder Vorspielen, hört
+das Tablet auf: Das zuletzt Gestartete gilt.
+
+Browser geben das Mikrofon nur sicheren Adressen. Deshalb einmalig in **Chrome** am Tablet (Leggio zeigt die Schritte mit
+Kopierknöpfen):
+
+1. `chrome://flags/#unsafely-treat-insecure-origin-as-secure` öffnen.
+2. Die Adresse des Laptops eintragen, z. B. `http://192.168.1.20:8766`, und „Enabled“ wählen.
+3. „Relaunch“, Leggio öffnen, „Zuhören“, Mikrofon erlauben.
+
+Bekommt der Laptop eine andere Adresse, noch einmal. Der Ton verlässt das Tablet nicht. Die Seite selbst kommt aber weiter
+unverschlüsselt: Wer im selben WLAN die Verbindung manipuliert, könnte ihr anderen Code unterschieben und so mithören. Also
+nur im eigenen WLAN, und die Einstellung wieder auf „Default“, wenn du sie nicht mehr brauchst.
+
+Am echten Tablet ungetestet: ob das Mikrofon das Klavier gut genug hört und ob Android seine Sprachfilter abschaltet.
 
 ## Bildschirm und Akku
 
@@ -82,7 +103,7 @@ Der Hauptserver (Port 8765) bleibt nur über `localhost` erreichbar; dort liegen
 Noten-Ordner. Fürs Tablet lauscht erst nach Knopfdruck ein **zweiter Server** (Port 8766, `tools/tablet.mjs`):
 
 - Er kennt keine der `/api/`-Funktionen. Ausgeliefert werden die Tablet-Ansicht und das gerade geöffnete Stück.
-- Vom Tablet nimmt er nur an: Zuhören an/aus, „Hier bin ich“, Mithören einstellen (Stufe, Übebereich, Nachfrage), sichtbare Takte, Annotationen, Stückeinstellungen (Tempo, ohne Wiederholungen).
+- Vom Tablet nimmt er nur an: Zuhören an/aus, „Hier bin ich“, Mithören einstellen (Stufe, Übebereich, Nachfrage), sichtbare Takte, „höre selbst zu, Stelle …“, Annotationen, Stückeinstellungen (Tempo, ohne Wiederholungen).
 - Antworten nur an private Netzadressen und nur unter der eigenen IP (gegen DNS-Rebinding).
 - Kopplung per Einmal-Code oder Einmal-Link, zehn Minuten gültig, höchstens zehn Fehlversuche. Danach
   gilt ein Cookie; auf dem Laptop liegt davon nur der Hash (`tablets.json` neben `config.json`).
@@ -106,6 +127,8 @@ Laptop-Browser ── localhost:8765 ──► Node ◄── 192.168.x.x:8766 �
 - Das Tablet bekommt den Zustand des Followers höchstens alle 60 ms und gibt ihn in dieselbe Funktion wie der Laptop
   (`onFollowerState`). Blättern, Mitscrollen und Markierung sind also derselbe Code, gerechnet mit den
   Seiten, die das Tablet zeigt.
+- Hört das Tablet selbst zu (`S.ear` in `src/app.js`), hat es einen eigenen Follower; vom Laptop übernimmt es dann nur noch Stufe
+  und Übebereich. Es meldet `t:'ear'`. In der Simulation wird Blättern erst ab 0,4 s Verzögerung knapp; hier liegt gar kein Netz dazwischen.
 - Annotationen: je Eintrag (`id`) werden Änderungen verschickt. Der Server legt die Reihenfolge fest und schickt sie
   an alle zurück; es gilt die zuletzt angekommene. Neue Eintragsarten brauchen hier keine Anpassung.
 - `tools/netz.mjs` liest Adressen, Netztyp und Firewall-Regeln (nur lesend, über PowerShell, ohne Administratorrechte) und pingt auf Wunsch das

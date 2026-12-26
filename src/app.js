@@ -1029,15 +1029,15 @@ function setupFollower() {
   const FollowerClass = followMod?.ScoreFollower || followMod?.default;
   if (!FollowerClass) { toast(tr('Mitverfolgen nicht verfügbar (follower.js fehlt).'), { error: true }); updateTitle(); return; }
   try {
-    // Auf dem Tablet verfolgt der Laptop; „Hier bin ich“ geht dorthin
-    S.follower = TABLET ? { state: null, jumpTo: (pi) => tablet.jump(pi, S.score.skipRepeats) } : new FollowerClass(S.score);
-    S.follower.onPosition?.((st) => { onFollowerState(st); host?.positionChanged(); });
+    // Verfolgt der Laptop, geht „Hier bin ich“ vom Tablet dorthin
+    S.follower = remote() ? { state: null, jumpTo: (pi) => tablet.jump(pi, S.score.skipRepeats) } : new FollowerClass(S.score);
+    S.follower.onPosition?.((st) => { onFollowerState(st); host?.positionChanged(); tellEar(); });
   } catch (e) {
     console.error(e);
     S.follower = null;
     toast(tr`Mitverfolgen konnte nicht gestartet werden: ${said(e)}`, { error: true });
   }
-  S.follower?.setMode?.(settings.followMode);
+  S.follower?.setMode?.(followMode());
   if (S.range && !S.score.performance.some(inRange)) { // etwa eine 1. Klammer, die jetzt ausgelassen wird
     S.range = null;
     if (!TABLET) toast(tr('Übebereich aufgehoben: Er kommt in diesem Ablauf nicht vor.'), { ms: 3500 });
@@ -1074,13 +1074,38 @@ function reportView(byHand) {
   const key = String(v);
   if (!byHand && key === viewKey) return; // die Meldung nach dem Blättern soll „von Hand“ nicht wieder löschen
   viewKey = key;
-  if (TABLET) tablet?.view(v, byHand);
+  if (TABLET) { tablet?.view(v, byHand); if (S.ear) S.follower?.setView?.(v?.[0], v?.[1], byHand); }
   else { const w = tabletView || v; S.follower?.setView?.(w?.[0], w?.[1], byHand && !tabletView); }
 }
 let tabletView = null; // liest gerade jemand vom Tablet ab? Dann zählt, was dort zu sehen ist
 function onTabletView(v, byHand) {
   tabletView = v;
   if (v) S.follower?.setView?.(v[0], v[1], byHand); else { viewKey = ''; reportView(false); }
+}
+
+// Das Tablet kann selbst zuhören (`S.ear`): Mikrofon, Erkennung und Verfolgung laufen dann dort, und der Laptop bekommt nur
+// die Stelle gesagt. Sonst zeigt das Tablet, was der Laptop verfolgt.
+const remote = () => TABLET && !S.ear;
+let earTold = '';
+/** Tablet: dem Laptop sagen, wo wir sind, einmal je Takt. */
+function tellEar(force = false) {
+  if (!S.ear) return;
+  const st = S.heardNote ? S.follower?.state : null, key = `${S.listening}|${st?.measureIndex}`;
+  if (!force && key === earTold) return;
+  earTold = key;
+  tablet.ear({ on: S.listening, perfIndex: st?.perfIndex ?? -1, skip: !!S.score?.skipRepeats });
+}
+/** Laptop: Ein Tablet hört selbst zu; die Stelle hier mitführen, damit man jederzeit am Laptop weitermachen kann. */
+function onTabletEar(m) {
+  if (m.on && body.classList.contains('loading')) return; // gehört noch zum vorigen Stück
+  S.away = m.on;
+  if (m.on && m.perfIndex >= 0 && !S.listening && S.follower && S.score.performance[m.perfIndex] && m.skip === !!S.score.skipRepeats) {
+    S.follower.jumpTo(m.perfIndex);
+    S.state = { ...S.follower.state };
+    S.heardNote = true;
+    showPosition(S.state.measureIndex);
+  }
+  updateStatus();
 }
 
 /** Was der Mensch gerade tut. Folgt aus Werkzeug und Mithör-Stufe, gilt also auf Laptop und Tablet gleich. */
@@ -1108,19 +1133,27 @@ for (const b of $$('.act[data-activity]')) b.onclick = () => setActivity(b.datas
 
 function setFollowMode(mode) {
   if (mode !== 'hier') { settings.practiceMode = mode; persistSettings(); }
-  if (TABLET) { if (!tablet.follow({ mode })) toast(tr('Keine Verbindung zum Laptop.'), { error: true }); return; }
-  settings.followMode = mode; persistSettings();
-  if (mode === 'hier' && S.range) setPracticeRange(null); // Übebereich gibt es nur beim Üben
+  if (TABLET && !tellFollow({ mode })) return;
+  applyFollowMode(mode);
+}
+function applyFollowMode(mode) {
+  if (TABLET) S.followMode = mode; else { settings.followMode = mode; persistSettings(); }
+  if (mode === 'hier' && S.range) applyRange(null); // Übebereich gibt es nur beim Üben
   S.follower?.setMode?.(mode);
   updateFollowUi();
   host?.stateChanged();
 }
 
-function setPracticeRange(range) {
-  if (TABLET) { if (!tablet.follow({ range })) toast(tr('Keine Verbindung zum Laptop.'), { error: true }); return; }
+/** Tablet: Einstellung an den Laptop. Hört das Tablet selbst zu, gilt sie zusätzlich hier und auch ohne Verbindung. */
+function tellFollow(m) {
+  if (!tablet.follow(m) && !S.ear) toast(tr('Keine Verbindung zum Laptop.'), { error: true });
+  return S.ear;
+}
+function setPracticeRange(range) { if (!TABLET || tellFollow({ range })) applyRange(range); }
+function applyRange(range) {
   if (!S.score || !S.follower) { toast(tr(NO_SCORE), { error: true }); return; }
   if (range && !S.score.performance.some((p) => p.measureIndex >= range[0] && p.measureIndex <= range[1])) { toast(tr('In diesem Bereich gibt es nichts zu spielen.'), { error: true }); return; }
-  if (range && settings.followMode === 'hier') setFollowMode(settings.practiceMode);
+  if (range && followMode() === 'hier') applyFollowMode(settings.practiceMode);
   S.range = range;
   const before = S.follower.state?.perfIndex;
   S.follower.setRange?.(...(range || []));
@@ -1134,7 +1167,7 @@ function setPracticeRange(range) {
 
 function answerJump(perfIndex, yes) {
   if (yes) jumpToPerf(perfIndex);
-  else if (TABLET) tablet.follow({ refuse: true });
+  else if (remote()) tablet.follow({ refuse: true });
   else { S.follower?.refuseSuggestion?.(); updateFollowUi(); host?.stateChanged(); }
 }
 
@@ -1148,7 +1181,7 @@ const pageOfMeasure = (mi) => (S.kind === 'xml' ? S.view.pageOfMeasure(mi) : pdf
 
 function updateFollowUi(force = false) {
   if (!S.listening) S.ask = -1;
-  else if (!TABLET) S.ask = S.follower?.suggestion ?? -1;
+  else if (!remote()) S.ask = S.follower?.suggestion ?? -1;
   updateActivity();
   $('#btnRangeOff').hidden = !S.range;
   S.view?.setRange?.(rangeFrom == null ? S.range : [rangeFrom, rangeFrom], force);
@@ -1167,7 +1200,7 @@ function playOrderChanged() {
     // Position halten: derselbe notierte Takt, im neuen Ablauf der nächstgelegene Durchgang
     const pi = nearestPass(passesFor(st.measureIndex, beat), st.perfIndex)?.perfIndex ?? 0;
     const pe = S.score.performance[pi];
-    if (!TABLET) { S.follower.jumpTo(pi); playSim(pi); }
+    if (!remote()) { S.follower.jumpTo(pi); playSim(pi); }
     S.state = { ...st, ...(S.follower.state || {}), perfIndex: pi, eventId: pe.eventId, measureIndex: pe.measureIndex, perfBeat: pe.perfBeat };
   }
   updateStatus();
@@ -1268,15 +1301,15 @@ function eventById(id) {
 }
 
 function followState(st) {
-  if (TABLET && !tablet?.connected) return 'offline';
-  if (!S.listening) return 'idle';
+  if (remote() && !tablet?.connected) return 'offline';
+  if (!S.listening) return S.away ? 'away' : 'idle';
   if (!st || !S.heardNote) return 'wait';
   if (st.lost) return 'lost';
   if ((st.confidence ?? 0) < 0.6) return 'unsure';
   return 'follow';
 }
 const NO_SCORE = marked('Dafür müssen die Noten eingelesen sein.');
-const STATE_TEXT = marked({ idle: 'bereit', wait: 'wartet …', follow: 'folgt', unsure: 'unsicher', lost: 'verloren', offline: 'getrennt' });
+const STATE_TEXT = marked({ idle: 'bereit', wait: 'wartet …', follow: 'folgt', unsure: 'unsicher', lost: 'verloren', offline: 'getrennt', away: 'Tablet hört zu' });
 
 /** Text nur schreiben, wenn er sich ändert: beim Spielen läuft das bis zu 60-mal pro Sekunde. */
 function setText(el, t) { if (el._text !== t) { el._text = t; el.textContent = t; } }
@@ -1374,6 +1407,14 @@ function updateListenLabel() {
 
 /** Zustand vom Laptop (nur Tablet): läuft durch dieselbe Blätter- und Markierungslogik wie dort. */
 function onRemoteState(m, jumped, late) {
+  if (S.ear) {
+    const started = m.listening && !laptopListens;
+    laptopListens = m.listening;
+    if (!started) { followLaptop(m); return; }
+    stopListening(); // am Laptop hat jemand Zuhören oder Vorspielen gestartet: Das zuletzt Gestartete gilt
+  }
+  laptopListens = m.listening;
+  followTold = JSON.stringify([m.mode, m.range]);
   showRemoteListening(m.listening);
   if (!!m.skip !== !!S.score?.skipRepeats) return; // anderer Ablauf: Stellen nicht vergleichbar, gleich kommt der passende
   S.heardNote = m.heard;
@@ -1386,6 +1427,36 @@ function onRemoteState(m, jumped, late) {
   // Nach einer Pause (Bildschirm aus, WLAN weg) kann das Stück Seiten weiter sein: hinspringen statt weiterblättern
   const behind = late && m.listening && m.heard && !st.lost && settings.autoTurn && !S.view?.busy;
   if (jumped || behind) { S.state = st; showPosition(st.measureIndex); updateStatus(); } else onFollowerState(st);
+}
+
+let laptopListens = false; // laut letzter Meldung
+let followTold = '';       // … Stufe und Übebereich
+/** Das Tablet hört selbst zu: vom Laptop nur übernehmen, was dort jemand umgestellt hat. */
+function followLaptop(m) {
+  if (m.layout === 'failed' && S.layoutStatus === 'searching') { S.layoutStatus = 'failed'; updateLayoutUi(); }
+  const told = JSON.stringify([m.mode, m.range]);
+  if (told === followTold) return;
+  followTold = told;
+  if (m.mode && m.mode !== followMode()) applyFollowMode(m.mode);
+  if (String(m.range) !== String(S.range)) applyRange(m.range || null);
+}
+
+/** Zuhören mit dem Mikrofon dieses Tablets. */
+async function startEar() {
+  if (starting || !S.follower) return;
+  if (!canHear()) { toast(tr('Das Mikrofon dieses Tablets ist noch gesperrt. So schaltest du es frei:'), { ms: 5000 }); pult.openDrawer(true); return; }
+  if (S.listening) tablet.listen(false); // nicht beide
+  showRemoteListening(false);
+  const at = S.state?.perfIndex;
+  setEar(true);
+  if (at > 0) S.follower.jumpTo(at);
+  await startListening('audio');
+  if (S.listening) tellEar(true); else setEar(false);
+  showEarSetup();
+}
+function setEar(on) {
+  S.ear = on; earTold = '';
+  setupFollower();
 }
 
 let starting = false; // verhindert zwei Eingaben bei schnellem Doppelklick
@@ -1405,12 +1476,12 @@ async function startListening(kind = settings.input, aloud = false) {
     starting = false;
   }
   S.listening = true;
-  keepAwake(true, 'listen'); // sonst schläft der Laptop ein, während niemand ihn berührt
+  keepAwake(true, 'listen'); // sonst schläft das Gerät ein, während niemand es berührt
   body.classList.add('listening');
   updateListenLabel();
   unsubNotes = S.bus.subscribe((ev) => {
     if (ev.type === 'on') {
-      if (!S.heardNote) { S.heardNote = true; }
+      if (!S.heardNote) { S.heardNote = true; tellEar(); }
       if (S.input?.kind !== 'audio') pulseMeter(ev.velocity / 127);
     }
     try { S.follower.onNote(ev); } catch (e) { console.warn(e); }
@@ -1439,7 +1510,7 @@ function inputErrorText(kind, e) {
 
 function stopListening() {
   if (!S.listening) return;
-  if (TABLET) { showRemoteListening(false); updateStatus(); return; }
+  if (remote()) { showRemoteListening(false); updateStatus(); return; }
   S.listening = false;
   keepAwake(false, 'listen');
   clearInterval(tickTimer);
@@ -1451,12 +1522,14 @@ function stopListening() {
   updateListenLabel();
   showChrome();
   setMeter(0);
+  if (S.ear) { tellEar(true); setEar(false); }
   updateStatus();
   host?.stateChanged();
 }
 
 function toggleListening() {
-  if (TABLET) { if (!tablet.listen(!S.listening)) toast(tr('Keine Verbindung zum Laptop.'), { error: true }); return; }
+  if (TABLET && !S.ear && !S.listening && settings.tabletMic) { startEar(); return; }
+  if (remote()) { if (!tablet.listen(!S.listening)) toast(tr('Keine Verbindung zum Laptop.'), { error: true }); return; }
   if (S.listening) stopListening(); else startListening();
 }
 
@@ -1575,6 +1648,11 @@ let micTestError = '';    // Fehler des letzten Testversuchs (bleibt sichtbar, b
 /** Texte für Mikrofonfehler – so konkret wie möglich, mit dem, was man tun kann. */
 function micErrorText(e) {
   const n = e?.name || '';
+  if (TABLET) {
+    if (n === 'NotAllowedError' || n === 'SecurityError') return tr('Kein Zugriff auf das Mikrofon. Tippe links neben der Adresse auf das Symbol, dann auf „Berechtigungen“, und erlaube das Mikrofon. Fragt Android danach, erlaube es auch für Chrome.');
+    if (n === 'NotFoundError' || n === 'NotReadableError' || n === 'AbortError') return tr('Das Mikrofon des Tablets ist nicht zu bekommen. Schließ andere Apps, die es benutzen, und versuch es noch einmal.');
+    return tr`Mikrofon konnte nicht gestartet werden: ${said(e)}`;
+  }
   if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
     return tr('Das Mikrofon geht nur, wenn Leggio über http://localhost läuft (start.bat), nicht als Datei oder über eine Netzwerkadresse.');
   }
@@ -1643,6 +1721,7 @@ async function loadMicDevices() {
 }
 
 function renderInputPanel() {
+  if (TABLET) showEarSetup();
   const kind = settings.input;
   $$('#inputKindRow [data-input]').forEach((b) => press(b, b.dataset.input === kind));
   $$('#listenPanel .input').forEach((sec) => { sec.hidden = sec.dataset.for !== kind; });
@@ -1653,7 +1732,7 @@ function renderInputPanel() {
   } else if (kind === 'midi') {
     dev = settings.midiInputId ? ((midiInputs || []).find((i) => i.id === settings.midiInputId)?.name || '') : (midiInputs ? (midiInputs.length === 1 ? tr('1 Gerät') : tr`${midiInputs.length} Geräte`) : '');
   }
-  $('#listenText').textContent = TABLET ? tr('hört am Laptop') : tr(INPUT_NAME[kind]) + (dev ? `, ${shortLabel(dev)}` : '');
+  $('#listenText').textContent = TABLET ? (settings.tabletMic ? tr('hört am Tablet') : tr('hört am Laptop')) : tr(INPUT_NAME[kind]) + (dev ? `, ${shortLabel(dev)}` : '');
   if (!pult.drawer) return;
 
   if (kind === 'audio') {
@@ -1905,7 +1984,7 @@ $('#passMenu').addEventListener('keydown', (e) => {
 function jumpToPerf(pi, skip = !!S.score?.skipRepeats) {
   if (!S.follower || !S.score?.performance[pi] || !!skip !== !!S.score.skipRepeats) return;
   const goal = S.score.performance[pi].measureIndex;
-  if (!TABLET && S.range && (goal < S.range[0] || goal > S.range[1])) { // „Hier bin ich“ außerhalb: der Mensch hat recht
+  if (!remote() && S.range && (goal < S.range[0] || goal > S.range[1])) { // „Hier bin ich“ außerhalb: der Mensch hat recht
     setPracticeRange(null);
     toast(tr('Übebereich aufgehoben.'), { ms: 2500 });
   }
@@ -2399,6 +2478,29 @@ bindRange('#rngSens', '#valSens', 'sensitivity', (v) => `${Math.round(v * 100)} 
   S.input?.obj?.setSensitivity?.(settings.sensitivity);
   micTest?.h?.setSensitivity?.(settings.sensitivity);
 });
+// Tablet: Wer hört zu? Ohne die Chrome-Einstellung gibt der Browser das Mikrofon im Heimnetz nicht her.
+function canHear() { return window.isSecureContext && !!navigator.mediaDevices?.getUserMedia; }
+function showEarSetup() {
+  for (const b of $$('#earRow [data-ear]')) press(b, (b.dataset.ear === 'tablet') === settings.tabletMic);
+  $('#earSetup').hidden = !settings.tabletMic || canHear();
+  $('#earReady').hidden = !settings.tabletMic || !canHear();
+  $('#inpEarAddr').value = location.origin;
+  const got = S.ear && S.input?.obj?.stream?.getAudioTracks()[0]?.getSettings?.();
+  setText($('#earFilter'), got && (got.echoCancellation || got.noiseSuppression || got.autoGainControl) ? tr('Android filtert den Ton dieses Mikrofons für Gespräche. Leise und lang klingende Töne können dabei verloren gehen.') : '');
+}
+for (const b of $$('#earRow [data-ear]')) b.onclick = () => {
+  settings.tabletMic = b.dataset.ear === 'tablet'; persistSettings();
+  if (S.listening) toggleListening(); // läuft noch am anderen Gerät
+  renderInputPanel();
+};
+for (const b of $$('#earSetup [data-copy]')) b.onclick = () => {
+  const inp = $(b.dataset.copy);
+  inp.focus(); inp.select();
+  const ok = document.execCommand('copy'); // navigator.clipboard gibt es ohne sichere Verbindung nicht
+  inp.blur();
+  toast(ok ? tr('Kopiert.') : tr('Kopieren ging nicht. Halte den Finger auf das Feld und wähle „Kopieren“.'), { ms: 2500 });
+};
+bindRange('#rngEarSens', '#valEarSens', 'sensitivity', (v) => `${Math.round(v * 100)} %`, () => S.input?.obj?.setSensitivity?.(settings.sensitivity));
 bindRange('#rngSimVol', '#valSimVol', 'simVolume', (v) => `${Math.round(v * 100)} %`, () => synthMod?.setVolume(settings.simVolume));
 $('#chkSimSound').checked = settings.simSound;
 $('#chkSimSound').onchange = (e) => {
@@ -2670,6 +2772,7 @@ function startHost() {
     onJump: jumpToPerf,
     onFollow: (m) => { if (m.mode) setFollowMode(m.mode); if (m.range !== undefined) setPracticeRange(m.range); if (m.refuse) answerJump(-1, false); },
     onTabletView,
+    onEar: onTabletEar,
     toast,
   });
 }
@@ -2690,7 +2793,7 @@ function startTablet() {
     getDoc: () => S.doc,
     onDocChanged,
     onState: onRemoteState,
-    onConnection: (on) => { body.classList.toggle('offline', !on); updateStatus(); if (on) { viewKey = ''; reportView(false); } },
+    onConnection: (on) => { body.classList.toggle('offline', !on); updateStatus(); if (on) { viewKey = ''; reportView(false); tellEar(true); } },
     toast,
   });
 }
