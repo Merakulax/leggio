@@ -6,21 +6,20 @@
  * daraus eine gewöhnliche Eintragung.
  */
 import { extractNotes } from '../omr/notes.js';
-import { diatonic } from '../omr/staffdetect.js';
-import { hands, strokes, suggest, turning } from '../score/fingering.js';
+import { hands, strokes, suggest } from '../score/fingering.js';
+import { spots } from '../score/fingerspots.js';
 import { hitMeasure } from '../score/layout.js';
 import { FingerGhosts, matchDigits, placeDigits, strokeSpot } from '../view/fingerghosts.js';
 import { tr } from '../i18n.js';
 
 const SURE = 0.6;                               // darunter blasser: Dort sind sich auch Herausgeber oft uneinig
 const REACH = { mouse: 3, pen: 8, touch: 14 };  // so nah an einem Vorschlag genügt (px)
+const FAR_OFF = 1.5;                            // so viel schlechter muss der naheliegende Finger sein, damit Leggio ihn nennt
 const SIDES = ['right', 'left'];
 
 /**
  * @param {object} app
  * @param {() => object} app.state     S aus app.js: view, kind, xmlText, doc, layout, layoutStatus
- * @param {object} app.settings        hints (an/aus), hintsAll (alle Noten oder nur die Wechsel)
- * @param {() => void} app.persist
  * @param {import('../annot/annotations.js').AnnotationManager} app.annots
  * @param {() => boolean} app.active   Werkzeug „Fingersatz“ ist an
  * @param {() => DOMRect} app.stage    sichtbarer Ausschnitt
@@ -28,13 +27,15 @@ const SIDES = ['right', 'left'];
  */
 export function createFingers(app) {
   const $ = (s) => document.querySelector(s);
-  const { settings, annots } = app, ghosts = new FingerGhosts();
+  const { annots } = app, ghosts = new FingerGhosts();
   let piece = null;   // { xmlText, x, byId, sides: [{ left, list }] }
   let sheet = null;   // { view, spaces, spots, spotsOn }: wo die Anschläge auf dem Blatt stehen, bis die Ansicht neu setzt
   const printed = new WeakMap(); // Ansicht → Map(Seite → gedruckte Ziffern, solange gelesen wird null)
   let waiting = 0;
+  let wanted = false; // Jedes Stück beginnt ohne Vorschläge
+  let why = '';    // warum der eben übernommene Finger nicht der naheliegende ist
 
-  const on = () => settings.hints && app.active() && !!app.state().view && !!app.state().xmlText;
+  const on = () => wanted && app.active() && !!app.state().view && !!app.state().xmlText;
 
   function read() {
     const { xmlText } = app.state();
@@ -107,26 +108,29 @@ export function createFingers(app) {
     clearTimeout(waiting); waiting = 0;
     const p = on() ? read() : null, { view, kind, layout } = app.state();
     if (!p || p.failed || (kind === 'pdf' && !layout)) { ghosts.clear(); updateUi(); return; }
-    const place = survey(p, view), { fixed, own } = known(p, view, place), wanted = [], taken = new Map();
+    const place = survey(p, view), { fixed, own } = known(p, view, place), marks = [], taken = new Map();
     const onPage = (page) => taken.get(page) || taken.set(page, []).get(page);
     for (const [page, { digits }] of own) onPage(page).push(...digits);
-    const height = (n) => { const q = p.byId.get(n.id); return diatonic(q.step, q.octave); };
-    const found = p.sides.map((side, k) => { const f = suggest(side.list, side.left, fixed[k]); return { f, show: settings.hintsAll ? null : turning(side.list, f, side.left, height) }; });
-    place.spots.forEach((spots, mi) => {
+    const found = p.sides.map((side, k) => {
+      const f = suggest(side.list, side.left, fixed[k]), free = side.free ||= suggest(side.list, side.left);
+      // Jede übernommene Ziffer macht ihre Nachbarn sicherer. Neue Stellen sollen dadurch nicht auftauchen, nur wenn sich ein Finger ändert
+      return { f, show: spots(side.list, f.map((x, i) => (String(x.fingers) === String(free[i].fingers) ? { ...x, sure: free[i].sure } : x)), side.left) };
+    });
+    place.spots.forEach((here, mi) => {
       const space = place.spaces[mi];
-      for (const s of spots) {
+      for (const s of here) {
         const { f, show } = found[s.k], have = fixed[s.k].get(s.i) || [], { fingers, sure } = f[s.i];
-        if (show && !show[s.i]) continue;
+        if (!show[s.i]) continue;
         if (have.length >= fingers.length) continue;
         const open = fingers.map((value, i) => ({ value, sure: sure[i] >= SURE })).filter((q) => !have.includes(q.value));
         // Gestapelt wie im Druck: der Daumen am nächsten an den Noten
         placeDigits(space, s, s.below, open.length, onPage(space.page)).forEach((at, i) => {
           // Liest sich die Ziffer dort als die einer anderen Note, bleibt sie weg
-          if (matchDigits(space.sp, [at], place.spotsOn.get(space.page))[0] === s) wanted.push({ ...open[i], anchor: space.anchor(at.x, at.y, p.byId.get(p.sides[s.k].list[s.i].notes[0].id).onset) });
+          if (matchDigits(space.sp, [at], place.spotsOn.get(space.page))[0] === s) marks.push({ ...open[i], instead: f[s.i].loss >= FAR_OFF ? f[s.i].obvious : null, anchor: space.anchor(at.x, at.y, p.byId.get(p.sides[s.k].list[s.i].notes[0].id).onset) });
         });
       }
     });
-    ghosts.show(view, wanted);
+    ghosts.show(view, marks);
     updateUi();
   }
   const later = () => { if (!waiting && on()) waiting = setTimeout(draw, 60); };
@@ -137,23 +141,21 @@ export function createFingers(app) {
   function tap(ev) {
     if (!on()) return false;
     const g = ghosts.at(ev.clientX, ev.clientY, REACH[ev.pointerType] || REACH.mouse);
+    why = g?.instead ? tr`statt ${g.instead.join('-')} für den Anschluss` : '';
     if (g) take([g]);
     return !!g;
   }
 
   function updateUi() {
-    const S = app.state(), p = piece, want = settings.hints;
-    $('#btnHints').setAttribute('aria-pressed', String(!!want));
+    const S = app.state(), p = piece;
+    $('#btnHints').setAttribute('aria-pressed', String(wanted));
     $('#btnHints').disabled = !S.xmlText;
-    $('#hintsText').textContent = !S.xmlText ? tr('braucht eingelesene Noten') : !want ? tr('aus')
-      : p?.failed ? tr('Noten nicht lesbar') : S.kind === 'pdf' && !S.layout ? (S.layoutStatus === 'searching' ? tr('Takte werden gesucht …') : tr('Takte nicht gefunden')) : tr('antippen übernimmt');
-    $('#hintSet').hidden = !want || !S.xmlText;
-    for (const b of document.querySelectorAll('[data-hints]')) b.setAttribute('aria-pressed', String((b.dataset.hints === 'all') === !!settings.hintsAll));
+    $('#hintsText').textContent = !S.xmlText ? tr('braucht eingelesene Noten') : !wanted ? tr('aus')
+      : p?.failed ? tr('Noten nicht lesbar') : S.kind === 'pdf' && !S.layout ? (S.layoutStatus === 'searching' ? tr('Takte werden gesucht …') : tr('Takte nicht gefunden')) : why || tr('antippen übernimmt');
+    $('#btnHintsTake').hidden = !wanted || !S.xmlText;
   }
 
-  const set = (patch) => { Object.assign(settings, patch); app.persist(); draw(); };
-  $('#btnHints').onclick = () => set({ hints: !settings.hints });
-  for (const b of document.querySelectorAll('[data-hints]')) b.onclick = () => set({ hintsAll: b.dataset.hints === 'all' });
+  $('#btnHints').onclick = () => { wanted = !wanted; why = ''; draw(); };
   $('#btnHintsTake').onclick = () => {
     const list = ghosts.inside(app.stage());
     if (list.length) take(list); else app.toast(tr('Hier steht kein Vorschlag.'));
@@ -163,7 +165,7 @@ export function createFingers(app) {
   return {
     tap, updateUi,
     /** Neu gesetzt, geblättert, anderes Stück oder anderes Werkzeug. */
-    refresh() { sheet = null; draw(); },
+    refresh() { sheet = null; if (!app.state().view) { wanted = false; why = ''; } draw(); },
     /** Eintragungen haben sich geändert: Die Vorschläge richten sich danach. */
     changed: later,
     pageDrawn(page) { if (on() && sheet && !sheet.spaces.some((s) => s?.page === page)) { sheet = null; later(); } },

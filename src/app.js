@@ -21,7 +21,7 @@ import { dynamicsOf, loudnessOf } from './score/dynamics.js';
 import { tempoWarp } from './score/tempomap.js';
 import { applyPlayOrder, hasRepeats, passesOf, nearestPass, placeAt } from './score/passes.js';
 import { normalizeTempo } from './annot/storage.js';
-import { createFollowPanel, MODE_TEXT } from './view/followpanel.js';
+import { createFollowPanel } from './view/followpanel.js';
 import { createPult } from './ui/pult.js';
 import { createRuhe } from './ui/ruhe.js';
 import { createWhere } from './ui/wo.js';
@@ -522,7 +522,6 @@ function updateSongUi() {
   if (!S.song) return;
   const { key, keyText } = inKey(S.song.song, S.song), pattern = patternOf(S.song);
   $('#songKey').textContent = key.minor ? tr`${keyText}-Moll` : tr`${keyText}-Dur`;
-  $('#songText').textContent = $('#songKey').textContent;
   $$('[data-pattern]').forEach((b) => press(b, b.dataset.pattern === pattern));
   $('#chkCount').checked = countsIn(S.song);
 }
@@ -536,7 +535,6 @@ $('#chkCount').onchange = (e) => {
   S.input?.sim?.setCount(S.song.count);
 };
 $('#btnSongText').onclick = () => { flushSave(); location.href = `akkorde.html?lied=${encodeURIComponent(S.song.id)}`; };
-$('#btnHearSong').onclick = () => { const on = S.input?.aloud; stopListening(); if (!on) startListening('sim', true); };
 
 // ---- Regal (Startseite) ----
 
@@ -585,8 +583,7 @@ const lessons = TABLET ? null : createLessons({ now: $('#btnLesson'), step: $('#
     if (ok) { setTool('none'); setActivity('practice'); }
     return ok;
   },
-  // „Selbst spielen“ heißt Mikrofon oder MIDI; ab Werk steht hier der Simulator
-  listen: () => { stopListening(); if (settings.input === 'sim') { settings.input = 'audio'; persistSettings(); renderInputPanel(); updateListenLabel(); } startListening(); },
+  listen: () => { stopListening(); startListening(); },
   play: () => { stopListening(); jumpToPerf(0); startListening('sim', true); },
   again: () => jumpToPerf(0),
   close: () => { showEmpty(); shelf?.showCourse(); },
@@ -664,6 +661,7 @@ function updateTitle() {
   $('#pieceTitle').textContent = $('#pieceName').textContent = t;
   document.title = `${t} – Leggio`;
   body.classList.toggle('has-score', !!S.score);
+  updateAutoTurnUi();
   updateSongUi();
   renderOffBars();
   const n = S.score?.measures.length;
@@ -672,7 +670,6 @@ function updateTitle() {
     S.score ? barsText(n) : tr('noch nicht eingelesen'),
   ].join(', ');
   $('#btnListen').disabled = !S.follower;
-  $('#btnImprove').textContent = S.score ? tr('In „Prüfen“ nachbessern') : tr('Noten einlesen');
   pult.sync();
 }
 
@@ -831,7 +828,7 @@ async function resolveLayout(token, saved) {
   if (lay && old) {
     applyLayout(lay); // damit geht es sofort los, ersetzt wird es nur durch ein sicheres
     const mod = await import('./view/pageanalysis.js');
-    const next = await mod.analyzePdfLayout(S.view.doc, xmlText, { scoreKey: key, isCancelled: stale, beforePage: () => S.view?.whenIdle?.() }).catch((e) => { console.warn('Takt-Layout erneuern:', e); return null; });
+    const next = await mod.analyzePdfLayout(S.view.doc, xmlText, { scoreKey: key, isCancelled: stale, beforePage: () => S.view?.whenIdle?.() }).catch((e) => { console.warn('Takt-Layout erneuern:', e?.message, e); return null; });
     if (stale() || !next) return;
     const better = next.exact && validLayout(next, want);
     S.doc.layout = better ? next : { ...lay, bars: next.bars }; // sonst gilt das alte als geprüft
@@ -850,7 +847,7 @@ async function resolveLayout(token, saved) {
         onProgress: (d, n) => { S.layoutProgress = d / n; updateLayoutUi(); },
       });
     } catch (e) {
-      console.warn('Takt-Layout:', e);
+      console.warn('Takt-Layout:', e?.message, e);
       S.layoutError = e.message || String(e);
       lay = null;
     }
@@ -881,7 +878,7 @@ async function findRowCut(view, lay) {
     lay.cut = cut;
     if (S.doc.layout === lay) scheduleSave();
     view.refreshCut();
-  } catch (e) { console.warn('Zeilen schneiden:', e); } // dann bleiben die alten Köpfe stehen
+  } catch (e) { console.warn('Zeilen schneiden:', e?.message, e); } // dann bleiben die alten Köpfe stehen
 }
 
 /** Wo die Schläge im Druck stehen, für die Markierung beim Spielen. Einmal je Stück, danach steht es im Layout. */
@@ -896,7 +893,7 @@ async function findBeatSpots(lay) {
     if (S.doc.layout === lay) scheduleSave();
     fingers.refresh();
     updateStatus();
-  } catch (e) { if (!stale()) console.warn('Schläge im Druck suchen:', e); } // dann läuft die Markierung gleichmäßig durch den Takt
+  } catch (e) { if (!stale()) console.warn('Schläge im Druck suchen:', e?.message, e); } // dann läuft die Markierung gleichmäßig durch den Takt
 }
 
 function applyLayout(lay) {
@@ -921,18 +918,20 @@ function applyLayout(lay) {
   findBeatSpots(lay);
 }
 
+let pmDone = null; // alles gefunden: die Seiten stehen zugeklappt da, bis sie jemand sehen will
 function updateLayoutUi() {
-  setText($('#rowsText'), S.layoutStatus === 'ready' ? tr('so viele Takte wie passen') : S.layoutStatus === 'searching' ? tr('Takte werden gesucht …') : tr('braucht eingelesene Noten'));
-  let html = '';
+  let html = '', done = false;
   if (S.kind !== 'pdf') html = '';
   else if (!S.score) html = tr('Welcher Takt auf welcher Seite beginnt, steht hier, sobald die Noten eingelesen sind.');
   else if (S.layoutStatus === 'searching') html = tr`Die Takte werden im Notenbild gesucht … ${Math.round((S.layoutProgress || 0) * 100)} %`;
   else if (S.layoutStatus === 'ready') {
     const auto = JSON.stringify(S.doc.pageMap) === JSON.stringify(pageMapFromLayout(S.layout, S.view.pageCount));
     const n = S.layout.measures.filter(Boolean).length;
+    done = auto;
     html = tr`<b>${n} von ${S.layout.measures.length} Takten</b> im Notenbild gefunden${S.layout.source === 'einlesen' ? tr(' und beim Einlesen geprüft') : ''}. ${auto ? tr('Die Seitenanfänge kommen von dort, zu tun ist nichts.') : tr('Die Seitenanfänge sind von Hand geändert.')}`;
   } else if (S.layoutStatus === 'failed') html = tr('<b class="bad">Die Takte wurden im Notenbild nicht gefunden.</b> Trag die Seitenanfänge ein, oder lass sie Leggio beim Spielen lernen.');
   $('#pmStatus').innerHTML = html;
+  if (pmDone !== done) { pmDone = done; $('#pmBox').open = !done; }
   $('#pmActions').hidden = !S.score;
   $('#btnPmLayout').disabled = $('#btnPmFrames').disabled = S.layoutStatus !== 'ready';
   press($('#btnPmFrames'), S.debug);
@@ -1049,7 +1048,7 @@ function updateSwingUi() {
   $('[data-swing="eighth"]').disabled = !canSwingEighths(S.score);
   $('#swingRow').hidden = style === 'straight';
   for (const b of document.querySelectorAll('[data-ratio]')) press(b, Math.abs(ratioOf(b) - ratio) < 0.01);
-  $('#swingHint').textContent = printed && printed.style !== 'straight' ? tr('In den Noten steht Swing. Der Simulator spielt ihn.') : tr('Gilt, wenn der Simulator spielt.');
+  $('#swingHint').textContent = printed && printed.style !== 'straight' ? tr('In den Noten steht Swing. Leggio spielt ihn so vor.') : canSwingEighths(S.score) ? tr('Gilt, wenn Leggio vorspielt.') : tr('Achtel lassen sich hier nicht swingen: Sie sind schon der Grundschlag.');
 }
 
 function updateTempoUi() {
@@ -1106,8 +1105,6 @@ $('#inpBpm').addEventListener('change', (e) => setTempoBpm(parseFloat(e.target.v
 $('#inpBpm').addEventListener('focus', (e) => e.target.select());
 $('#inpBpm').addEventListener('blur', () => updateTempoUi());
 for (const b of $$('[data-bpm]')) b.onclick = () => setTempoBpm(S.tempo.bpm + +b.dataset.bpm);
-$('#btnSlower').onclick = () => setTempoBpm(S.tempo.bpm - 5);
-$('#btnFaster').onclick = () => setTempoBpm(S.tempo.bpm + 5);
 
 // ---------------------------------------------------------------------------
 // Follower & PageTurner
@@ -1223,13 +1220,20 @@ function updateActivity() {
   showRest();
   pult.sync();
 }
-function showRest() { setText($('#nowRest'), tr(MODE_TEXT[followMode() === 'hier' ? 'hier' : 'ueben'].name)); }
+function showRest() { setText($('#nowRest'), followMode() === 'hier' ? tr('Spielen') : tr('Üben')); }
 for (const b of $$('.act[data-activity]')) b.onclick = () => setActivity(b.dataset.activity);
 
 function setFollowMode(mode) {
   if (mode !== 'hier') { settings.practiceMode = mode; persistSettings(); }
   if (TABLET && !tellFollow({ mode })) return;
   applyFollowMode(mode);
+}
+/** Beim Üben flinker mitspringen; gilt beim Spielen erst wieder, wenn geübt wird. */
+const quick = () => (followMode() === 'hier' ? settings.practiceMode : followMode()) === 'frei';
+function setQuick(on) {
+  const mode = on ? 'frei' : 'ueben';
+  if (followMode() !== 'hier') { setFollowMode(mode); return; }
+  settings.practiceMode = mode; persistSettings();
 }
 function applyFollowMode(mode) {
   if (TABLET) S.followMode = mode; else { settings.followMode = mode; persistSettings(); }
@@ -1299,8 +1303,10 @@ function recountHard() {
   saveNow();
 }
 
-const followPanel = createFollowPanel({ body: $('#followBody'), ask: $('#jumpAsk'), button: $('#btnRange') }, {
-  onMode: setFollowMode, onRange: setPracticeRange, onAnswer: answerJump, toast,
+const followPanel = createFollowPanel({
+  ask: $('#jumpAsk'), button: $('#btnRange'), from: $('#rangeFrom'), to: $('#rangeTo'), quick: $('#chkQuick'), now: $('#whereNow'), map: $('#whereMap'),
+}, {
+  onQuick: setQuick, onRange: setPracticeRange, onAnswer: answerJump, toast,
   label: (mi) => measureLabel(mi), find: (t) => findMeasureByNumber(t), visible: visibleMeasures,
   pageOf: (mi) => pageOfMeasure(mi), pageStarts: () => turnerPageMap().map((e) => e.firstMeasureIndex),
   distribution: () => S.follower?.distribution?.() || null,
@@ -1314,7 +1320,7 @@ function updateFollowUi(force = false) {
   $('#btnRangeOff').hidden = !S.range;
   S.view?.setRange?.(rangeFrom == null ? S.range : [rangeFrom, rangeFrom], force);
   followPanel.update({
-    mode: followMode(), range: S.range, ask: S.ask, measure: S.state?.measureIndex ?? 0, force,
+    quick: quick(), range: S.range, ask: S.ask, measure: S.state?.measureIndex ?? 0, force,
     askMeasure: S.ask >= 0 ? S.score?.performance[S.ask]?.measureIndex ?? 0 : 0,
   });
 }
@@ -1342,8 +1348,8 @@ function toggleSkipRepeats() {
   toast(S.doc.skipRepeats ? tr('Wiederholungen werden ausgelassen, von Klammern gilt die letzte.') : tr('Wiederholungen werden gespielt.'));
 }
 function updateRepeatsUi() {
-  $('#repeatsGroup').hidden = !hasRepeats(S.score);
-  $('#chkSkipRepeats').checked = !!S.score?.skipRepeats;
+  $('#repeatsGroup').hidden = $('#skipHere').hidden = !hasRepeats(S.score);
+  $('#chkSkipRepeats').checked = $('#chkSkipHere').checked = !!S.score?.skipRepeats;
 }
 
 function rebuildTurner(force = false) {
@@ -1471,7 +1477,7 @@ function showLoudness() {
   setText($('#loudHit'), ev ? dynamics.accents(ev).join(' ') : '');
   setText($('#loudText'), way ? (way > 0 ? tr('wird lauter') : tr('wird leiser')) : since == null ? tr('gleich laut') : tr`seit Takt ${measureLabel(since)}`);
 }
-/** Alle Zeichen des Stücks in den Einstellungen, damit nachzulesen ist, wonach der Simulator spielt. */
+/** Alle Zeichen des Stücks unter „Klang“, damit nachzulesen ist, wonach Leggio vorspielt. */
 const MOST_SIGNS = 12;
 function listLoudness() {
   const { signs, accents } = loudness(), rest = signs.length - MOST_SIGNS;
@@ -1535,11 +1541,13 @@ function showRemoteListening(on) {
 function updateListenLabel() {
   const r = S.remote;
   $('#btnListen .label').textContent = S.listening ? tr('Stopp') : r?.starting === 'hear' ? tr('Startet …') : tr('Zuhören');
-  $('#hearText').textContent = S.input?.aloud ? tr('Stopp') : tr('Vorspielen');
-  press($('#btnHearSong'), !!S.input?.aloud);
+  const plays = TABLET ? r?.play : S.input?.aloud, tries = !!S.input?.sim && !S.input.aloud;
+  $('#playText').textContent = plays ? tr('Stopp') : r?.starting === 'play' ? tr('Startet …') : tr('Vorspielen');
+  press($('#btnPlay'), !!plays);
+  $('#playIcon').setAttribute('href', plays ? '#i-stop' : '#i-play');
+  $('#trialText').textContent = tries ? tr('Probelauf beenden') : tr('Probelauf starten');
+  press($('#btnTrial'), tries);
   if (!TABLET) return;
-  $('#playText').textContent = r?.play ? tr('Stopp') : r?.starting === 'play' ? tr('Startet …') : tr('Vorspielen');
-  press($('#btnPlay'), !!r?.play);
   const say = $('#remoteSay');
   say.textContent = r?.trouble || (r?.starting === 'ask' ? tr('Am Laptop fragt der Browser nach dem Mikrofon. Erlaube es dort.') : '');
   say.hidden = !say.textContent;
@@ -1575,7 +1583,7 @@ function onRemoteState(m, jumped, late) {
   laptopListens = m.listening;
   followTold = JSON.stringify([m.mode, m.range]);
   showRemoteListening(m.listening);
-  $('#chkTabletSound').checked = !!m.sound;
+  $('#chkTabletSound').checked = !!m.sound; updateSoundUi();
   if (!!m.skip !== !!S.score?.skipRepeats) return; // anderer Ablauf: Stellen nicht vergleichbar, gleich kommt der passende
   S.heardNote = m.heard;
   S.followMode = m.mode; S.ask = m.ask ?? -1;
@@ -1594,7 +1602,7 @@ let laptopListens = false; // laut letzter Meldung
 let followTold = '';       // … Stufe und Übebereich
 /** Das Tablet hört selbst zu: vom Laptop nur übernehmen, was dort jemand umgestellt hat. */
 function followLaptop(m) {
-  $('#chkTabletSound').checked = !!m.sound;
+  $('#chkTabletSound').checked = !!m.sound; updateSoundUi();
   if (m.layout === 'failed' && S.layoutStatus === 'searching') { S.layoutStatus = 'failed'; updateLayoutUi(); }
   const told = JSON.stringify([m.mode, m.range]);
   if (told === followTold) return;
@@ -1606,7 +1614,7 @@ function followLaptop(m) {
 /** Zuhören mit dem Mikrofon dieses Tablets. */
 async function startEar() {
   if (starting || !S.follower) return;
-  if (!canHear()) { toast(tr('Das Mikrofon dieses Tablets ist noch gesperrt. So schaltest du es frei:'), { ms: 5000 }); pult.openDrawer(true); return; }
+  if (!canHear()) { toast(tr('Das Mikrofon dieses Tablets ist noch gesperrt. So schaltest du es frei:'), { ms: 5000 }); pult.openDrawer('mic'); return; }
   if (S.listening) tablet.listen(false); // nicht beide
   showRemoteListening(false);
   const at = S.state?.perfIndex;
@@ -1719,6 +1727,20 @@ function toggleListening() {
   if (S.listening) stopListening(); else startListening();
 }
 
+/** Vorspielen (P). Am Tablet spielt der Laptop. */
+function togglePlay() {
+  if (TABLET) { askLaptop(!S.remote?.play, true); return; }
+  const on = S.input?.aloud;
+  stopListening();
+  if (!on) startListening('sim', true);
+}
+/** Probelauf: Der Simulator spielt mit Fehlern statt eines Menschen, Leggio folgt ihm. */
+function toggleTrial() {
+  const on = S.input?.sim && !S.input.aloud;
+  stopListening();
+  if (!on) startListening('sim');
+}
+
 /** Begleitung aus den Akkordnamen der Noten, oder null: abgeschaltet, keine Namen, schon ausgeschrieben. */
 let namedChords = {}; // { xmlText, list } der zuletzt gelesenen Fassung
 function simBacking() {
@@ -1757,6 +1779,7 @@ function moveSound() {
 function setTabletSound(on) {
   if (settings.tabletSound !== on) { settings.tabletSound = on; persistSettings(); moveSound(); }
   $('#chkTabletSound').checked = on;
+  updateSoundUi();
   host?.stateChanged();
 }
 
@@ -1781,7 +1804,7 @@ async function createInput(kind, aloud = false) {
   const bus = S.bus;
   if (kind === 'sim') {
     const Sim = simMod?.ScoreSimulator;
-    if (!Sim) throw new Error(marked('Simulator nicht verfügbar'));
+    if (!Sim) throw new Error(marked('Vorspielen ist nicht verfügbar'));
     let startPerfIndex = S.state?.perfIndex ?? S.follower?.state?.perfIndex ?? 0;
     if (aloud && startPerfIndex >= S.score.performance.length - 1) jumpToPerf(startPerfIndex = firstPerf()); // zu Ende gespielt: von vorn
     // Klang: muss in der Klick-Geste gestartet werden, sonst bleibt Chrome stumm
@@ -1797,7 +1820,7 @@ async function createInput(kind, aloud = false) {
             if (navigator.userActivation?.hasBeenActive) setTimeout(tellSilent, 3000); // manche Ausgabe braucht einen Moment
             else { // vom Tablet aus gestartet, am Laptop hat noch niemand geklickt
               toast(tr('Einmal in dieses Fenster klicken, dann ist der Laptop zu hören.'), { ms: 8000 });
-              host?.note(tr('Der Laptop ist erst zu hören, wenn dort einmal jemand klickt. Oder du nimmst unter „Zuhören einstellen“ den Ton aus dem Tablet.'));
+              host?.note(tr('Der Laptop ist erst zu hören, wenn dort einmal jemand klickt. Oder du nimmst unter „Klang“ den Ton aus dem Tablet.'));
             }
           }
         }
@@ -1830,7 +1853,7 @@ async function createInput(kind, aloud = false) {
       onEnd: () => {
         simTimer = setTimeout(() => {
           if (S.range) playSim(S.score.performance.findIndex(inRange)); // Stelle noch einmal
-          else { stopListening(); toast(tr('Simulator: Ende des Stücks')); }
+          else { stopListening(); toast(tr('Ende des Stücks')); }
         }, S.range ? 700 : 1500);
       },
     });
@@ -1873,7 +1896,7 @@ function decayMeter() { if (meterValue > 0) setMeter(meterValue * 0.8 - 0.01); }
 // ---------------------------------------------------------------------------
 // Eingabe wählen und testen (Schublade „Zuhören“)
 
-const INPUT_NAME = marked({ audio: 'Mikrofon', midi: 'MIDI', sim: 'Simulator' });
+const INPUT_NAME = marked({ audio: 'Mikrofon', midi: 'E-Piano (MIDI)' });
 let micDevices = [];      // [{deviceId,label}]
 let micPermission = 'unknown'; // 'granted' | 'prompt' | 'denied' | 'unknown'
 let midiInputs = null;    // null = noch nicht gesucht
@@ -1960,15 +1983,10 @@ function renderInputPanel() {
   const kind = settings.input;
   $$('#inputKindRow [data-input]').forEach((b) => press(b, b.dataset.input === kind));
   $$('#listenPanel .input').forEach((sec) => { sec.hidden = sec.dataset.for !== kind; });
-  let dev = '';
-  if (kind === 'audio') {
-    const id = settings.audioDeviceId;
-    dev = id ? said(micDevices.find((d) => d.deviceId === id)?.label || settings.audioDeviceLabel || '') : '';
-  } else if (kind === 'midi') {
-    dev = settings.midiInputId ? ((midiInputs || []).find((i) => i.id === settings.midiInputId)?.name || '') : (midiInputs ? (midiInputs.length === 1 ? tr('1 Gerät') : tr`${midiInputs.length} Geräte`) : '');
-  }
-  $('#listenText').textContent = !TABLET ? tr(INPUT_NAME[kind]) + (dev ? `, ${shortLabel(dev)}` : '')
-    : settings.tabletMic ? tr('hört am Tablet') : S.remote?.input === 'midi' ? tr('MIDI am Laptop') : tr('Mikrofon am Laptop');
+  const id = settings.audioDeviceId;
+  $('#micTitle').textContent = !TABLET && kind === 'midi' ? tr('E-Piano') : tr('Mikrofon');
+  $('#listenText').textContent = TABLET ? (settings.tabletMic ? tr('am Tablet') : tr('am Laptop'))
+    : kind === 'midi' ? 'MIDI' : id ? shortLabel(said(micDevices.find((d) => d.deviceId === id)?.label || settings.audioDeviceLabel || '')) : tr('Standard');
   if (!pult.drawer) return;
 
   if (kind === 'audio') {
@@ -1978,14 +1996,12 @@ function renderInputPanel() {
     if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) status.textContent = micErrorText(null);
     else if (micPermission === 'denied') status.innerHTML = tr('<b>Das Mikrofon ist im Browser gesperrt.</b> Klick auf das Schloss-Symbol links in der Adresszeile, erlaub das Mikrofon und lade die Seite neu.');
     else if (needAllow) status.textContent = tr('Der Browser zeigt die Mikrofone erst, wenn du es einmal erlaubt hast. Dann erscheinen alle Geräte mit Namen.');
-    else status.textContent = micDevices.length ? tr('Wähl ein Gerät und prüf es mit „Testen“.') : tr('Kein Mikrofon gefunden. Ist eines angeschlossen und in Windows aktiviert?');
+    else status.textContent = micDevices.length ? tr('Drück „Testen“ und spiel ein paar Töne.') : tr('Kein Mikrofon gefunden. Ist eines angeschlossen und in Windows aktiviert?');
     if (micTestError) status.textContent = micTestError;
-    const list = $('#micList');
-    list.textContent = '';
     const cur = settings.audioDeviceId || '';
-    const opts = [['', tr('Standard-Mikrofon (wie in Windows eingestellt)')], ...micDevices.map((d) => [d.deviceId, said(d.label)])];
+    const opts = [['', tr('Standard (Windows)')], ...micDevices.map((d) => [d.deviceId, said(d.label)])];
     if (cur && !opts.some(([v]) => v === cur)) opts.push([cur, tr`${settings.audioDeviceLabel || tr('Gespeichertes Mikrofon')} (nicht gefunden)`]);
-    for (const [v, t] of opts) list.appendChild(devOption('mic', v, t, v === cur));
+    fillSelect($('#selMic'), opts, cur);
     $('#btnMicTest').textContent = micTest ? tr('Test beenden') : tr('Testen');
     $('#btnMicTest').disabled = S.listening && S.input?.kind === 'audio';
   } else if (kind === 'midi') {
@@ -1993,11 +2009,7 @@ function renderInputPanel() {
     if (!navigator.requestMIDIAccess) st.textContent = tr('Dieser Browser kann kein MIDI. Nimm Chrome oder Edge.');
     else if (midiInputs === null) st.textContent = tr('Noch nicht gesucht.');
     else st.textContent = midiInputs.length ? (midiInputs.length === 1 ? tr('Ein MIDI-Eingang gefunden.') : tr`${midiInputs.length} MIDI-Eingänge gefunden.`) : tr('Kein MIDI-Gerät gefunden. Prüf Kabel und Gerät und such dann noch einmal.');
-    const list = $('#midiList');
-    list.textContent = '';
-    const cur = settings.midiInputId || '';
-    list.appendChild(devOption('midi', '', tr('Alle MIDI-Eingänge'), !cur));
-    for (const i of midiInputs || []) list.appendChild(devOption('midi', i.id, said(i.name || i.id), i.id === cur));
+    fillSelect($('#selMidi'), [['', tr('Alle MIDI-Eingänge')], ...(midiInputs || []).map((i) => [i.id, said(i.name || i.id)])], settings.midiInputId || '');
   }
 }
 
@@ -2006,16 +2018,13 @@ function shortLabel(t) {
   return s.length > 28 ? `${s.slice(0, 26)}…` : s;
 }
 
-function devOption(group, value, text, checked) {
-  const lab = document.createElement('label');
-  lab.className = 'dev-opt' + (checked ? ' active' : '');
-  const r = document.createElement('input');
-  r.type = 'radio'; r.name = `dev-${group}`; r.value = value; r.checked = checked;
-  r.onchange = () => selectDevice(group, value, text);
-  const span = document.createElement('span'); span.textContent = text;
-  lab.append(r, span);
-  return lab;
+/** Auswahl füllen; bleibt sie gleich, klappt eine offene Liste nicht zu. */
+function fillSelect(sel, opts, value) {
+  const now = JSON.stringify(opts);
+  if (sel.dataset.opts !== now) { sel.dataset.opts = now; sel.replaceChildren(...opts.map(([v, t]) => new Option(t, v))); }
+  sel.value = value;
 }
+for (const [id, group] of [['#selMic', 'mic'], ['#selMidi', 'midi']]) $(id).onchange = (e) => { e.target.blur(); selectDevice(group, e.target.value, e.target.selectedOptions[0].text); };
 
 function selectDevice(group, value, text) {
   if (group === 'mic') {
@@ -2289,11 +2298,11 @@ function measureUnder({ clientX, clientY }) {
 function handlePositionClick(ev) {
   const hit = measureUnder(ev);
   if (!hit) return;
-  setTool('none'); // einmal gesagt genügt
+  endPosition(); // einmal gesagt genügt
   jumpToMeasure(hit.measureIndex, hit.beat, { x: ev.clientX, y: ev.clientY });
 }
 
-/** Taktnummer aus dem Tastenfeld; ohne eingelesene Noten ist es die Seite. */
+/** Taktnummer aus dem Tastenfeld „Wo bist du?“; ohne eingelesene Noten ist es die Seite. */
 function jumpToTyped(text) {
   if (!S.score) {
     if (!(+text >= 1 && +text <= S.view.pageCount)) { toast(tr`Es gibt ${pagesText(S.view.pageCount)}.`, { error: true }); return; }
@@ -2308,7 +2317,7 @@ function jumpToTyped(text) {
   jumpToMeasure(mi, 0, { x: r.left + r.width / 2, y: r.top });
 }
 
-// ---- Übebereich: ersten und letzten Takt antippen ----
+// ---- Übebereich: ersten und letzten Takt antippen oder eingeben (die Felder liest followpanel.js) ----
 
 let rangeFrom = null; // schon angetippter erster Takt
 function handleRangeClick(ev) {
@@ -2333,28 +2342,34 @@ $('#btnRangePage').onclick = () => { const v = visibleMeasures(); setTool('none'
 const HELPERS = new Set(['erase', 'select']); // gehören zum Werkzeug, von dem aus man sie einschaltet
 let toolBefore = 'finger'; // dorthin kehrt der Radierer zurück
 let lastTool = 'finger';   // damit beginnt „Eintragen“
-const TOOL_NAME = marked({ finger: 'Fingersatz', text: 'Notiz', ink: 'Stift', select: 'Auswählen', erase: 'Radieren' });
+let heldTool = '';         // Werkzeug, das „Wo bist du?“ unterbrochen hat
+function showTool(tool = body.dataset.annotMode) {
+  const { group } = $('#stampPalette').dataset; // Dynamik, Pedal, Zeichen und Text sind ein Werkzeug mit vier Tasten
+  $$('.tools [data-tool]').forEach((b) => press(b, b.dataset.tool === tool && (!b.dataset.group || b.dataset.group === group)));
+  press($('#btnErase'), tool === 'erase');
+  press($('#btnSelect'), tool === 'select');
+}
 
 function setTool(tool) {
   const from = body.dataset.annotMode;
   if (HELPERS.has(tool) && !HELPERS.has(from)) toolBefore = WRITING.has(from) ? from : lastTool;
   if (WRITING.has(tool) && !HELPERS.has(tool)) lastTool = tool;
-  $$('.tools [data-tool]').forEach((b) => press(b, b.dataset.tool === tool));
-  press($('#btnErase'), tool === 'erase');
-  press($('#btnSelect'), tool === 'select');
-  setText($('#toolName'), tr(TOOL_NAME[tool] || ''));
+  if (tool === 'position' && from !== 'position') heldTool = WRITING.has(from) ? from : '';
+  showTool(tool);
   body.dataset.palette = WRITING.has(tool) ? tool : 'none';
   body.dataset.annotMode = tool;
   annots.setMode(WRITING.has(tool) ? tool : 'none');
   if (rangeFrom != null) { rangeFrom = null; updateFollowUi(); }
   updateActivity();
   fingers.refresh();
-  if (tool === 'position') pult.show('here');
+  if (tool === 'position') pult.show('jump');
   else if (tool === 'range') { updateRangeHint(); pult.show('range'); }
-  else if (tool !== 'none') { pult.openDrawer(false); pult.show(null); }
-  else if (pult.deck === 'here' || pult.deck === 'range') pult.show(null);
+  else if (tool !== 'none') { pult.openDrawer(null); pult.show(null); }
+  else if (pult.deck === 'jump' || pult.deck === 'range') pult.show(null);
   showChrome();
 }
+/** Die Stelle ist gesagt oder abgebrochen: zurück zum Eintragen, wenn man von dort kam. */
+const endPosition = () => setTool(heldTool || 'none');
 const toggleTool = (tool) => setTool(body.dataset.annotMode === tool ? 'none' : tool);
 
 // ---- Stift ----
@@ -2423,7 +2438,7 @@ stage.addEventListener('click', (ev) => { if (ev.button === 0 && ev.pointerType 
 function tapStage(ev) {
   if (!S.view) return;
   const tool = body.dataset.annotMode;
-  if (/jump|tempo|view/.test(pult.deck)) pult.show(null);
+  if (tool !== 'position' && /jump|tempo|view|turning|setup/.test(pult.deck)) pult.show(null);
   if (passDismissed && tool === 'none') return;
   if (tool === 'none' && (terms.tap(ev) || chords.tap(ev))) return;
   if (tool === 'finger' && fingers.tap(ev)) return;
@@ -2447,24 +2462,24 @@ function tapScore(x, type) {
 }
 stage.addEventListener('contextmenu', (ev) => { if (!ev.target.closest('.annot')) ev.preventDefault(); });
 
-$$('.tools [data-tool]').forEach((b) => b.addEventListener('click', () => setTool(b.dataset.tool)));
-$('#btnHere').onclick = () => toggleTool('position');
-$('#btnToolsBack').onclick = () => setTool('finger');
+$$('.tools [data-tool]').forEach((b) => b.addEventListener('click', () => { if (b.dataset.group) showStamps(b.dataset.group); setTool(b.dataset.tool); }));
 $('#btnDone').onclick = () => setTool('none');
+$('#btnImprove').onclick = () => $('#btnCheck').click();
+$('#btnTrialHere').onclick = () => pult.openDrawer('trial');
 $$('#fingerPalette .digit').forEach((b) => b.addEventListener('click', () => annots.setDigit(b.dataset.digit) ?? setDigit(b.dataset.digit)));
-// Notiz-Arten (Text, Dynamik, Pedal, Zeichen …)
-const stampValue = (btn) => (btn.dataset.kind === 'hand' ? btn.textContent : btn.dataset.value); // r.H. heißt auf Englisch R.H.
+// Dynamik, Pedal, Zeichen, Text: was als Nächstes gesetzt wird. Jede Gruppe merkt sich, was zuletzt gewählt war
+const lastStamp = {};
+const stampValue = (btn) => (btn.dataset.kind === 'hand' ? btn.querySelector('b').textContent : btn.dataset.value); // r.H. heißt auf Englisch R.H.
 function setStamp(btn) {
+  const group = btn.closest('[data-stamps]').dataset.stamps;
+  lastStamp[group] = btn;
   annots.stamp = { kind: btn.dataset.kind, value: stampValue(btn) };
   settings.stamp = { ...annots.stamp }; persistSettings();
   $$('#stampPalette .stamp').forEach((b) => press(b, b === btn));
-  showStamps(btn.closest('[data-stamps]').dataset.stamps);
-}
-function showStamps(group) {
   $('#stampPalette').dataset.group = group;
-  $$('#stampGroups [data-group]').forEach((b) => press(b, b.dataset.group === group));
+  showTool();
 }
-$$('#stampGroups [data-group]').forEach((b) => b.addEventListener('click', () => showStamps(b.dataset.group)));
+const showStamps = (group) => setStamp(lastStamp[group] || $(`#stampPalette [data-stamps="${group}"] .stamp`));
 $$('#stampPalette .stamp').forEach((b) => b.addEventListener('click', () => { setStamp(b); if (body.dataset.annotMode !== 'text') setTool('text'); }));
 function pickStamp() {
   const st = settings.stamp;
@@ -2477,16 +2492,19 @@ $('#btnOpenEmpty').onclick = () => openDialog();
 $('#btnPrev').onclick = () => manualTurn(-1);
 $('#btnNext').onclick = () => manualTurn(1);
 $('#btnListen').onclick = () => toggleListening();
-$('#btnPlay').onclick = () => askLaptop(!S.remote?.play, true);
-$('#btnFromStart').onclick = () => jumpToPerf(firstPerf());
-$('#btnRead').onclick = $('#btnCheck').onclick = $('#btnImprove').onclick = () => openStudio();
+$('#btnPlay').onclick = () => togglePlay();
+$('#btnTrial').onclick = () => toggleTrial();
+const fromStart = () => jumpToPerf(firstPerf());
+$('#btnFromStart').onclick = fromStart;
+$('#btnRead').onclick = $('#btnCheck').onclick = () => openStudio();
 $('#btnReveal').onclick = () => libMod?.revealLibrary().catch((e) => toast(said(e), { error: true }));
 $('#btnClose').onclick = () => showEmpty();
 $('#btnAttach').onclick = () => openDialog(true);
 $('#rest').onclick = () => showChrome();
 
 let attachNext = false;
-$('#btnTabletEmpty').onclick = $('#tabletChip').onclick = () => pult.topic('app', 'tablet');
+$('#tabletChip').onclick = () => pult.openMore('tablet');
+$('#btnTabletEmpty').onclick = () => { host?.share(); pult.openMore('tablet'); }; // bewusst gedrückt: gleich mit QR-Code
 function openDialog(attach = false) { attachNext = attach; $('#fileInput').value = ''; $('#fileInput').click(); }
 $('#fileInput').addEventListener('change', (e) => { const a = attachNext; attachNext = false; if (a) openFiles(e.target.files, { attachXml: true }); else takeIn(e.target.files); });
 
@@ -2507,7 +2525,8 @@ function updateViewUi() {
   const zoom = xml ? settings.xmlZoom : S.view?.continuous ? settings.rowZoom : settings.pdfZoom;
   $('#zoomText').textContent = `${Math.round((zoom || 1) * 100)} %`;
   const n = S.view?.spreadCount || 1;
-  $('#viewText').textContent = xml ? (m ? tr`${barsText(m)} pro Zeile` : tr('Takte wie es passt'))
+  if (S.score) $('#viewText').textContent = settings.chords ? tr('Akkorde an') : tr('Akkorde aus'); // was nebeneinander liegt, sieht man; dass die Akkorde hier sind, nicht
+  else $('#viewText').textContent = xml ? (m ? tr`${barsText(m)} pro Zeile` : tr('automatisch'))
     : settings.fit === 'rows' ? tr('Zeilen') : (n === 1 ? tr('eine Seite') : pagesText(n)) + (settings.fit === 'width' ? tr(', ganze Breite') : '');
 }
 function setPdfLayout(p) {
@@ -2555,18 +2574,23 @@ $('#btnZoomOut').onclick = () => zoomBy(1 / 1.15);
 
 // ---- Pult: was gerade zu sehen ist (src/ui/pult.js) ----
 
-const updateJumpTitle = () => { $('#jumpTitle').textContent = S.score ? tr('Zu Takt') : tr('Zu Seite'); };
+const updateJumpTitle = () => { $('#jumpTitle').textContent = S.score ? tr('Wo bist du?') : tr('Zu Seite'); };
 const pult = createPult({
   onDeck(name, before) {
     if (name) showChrome();
     updateJumpTitle();
-    if (before === 'here' && body.dataset.annotMode === 'position') setTool('none');
+    if (name === 'jump' && S.score && body.dataset.annotMode !== 'position') setTool('position'); // Zahl eingeben oder Takt antippen
+    if (before === 'jump' && body.dataset.annotMode === 'position') endPosition();
     if (before === 'range' && body.dataset.annotMode === 'range') setTool('none');
     terms.show(name === 'terms');
   },
-  onDrawer(open) {
+  onDrawer(tab) {
     showChrome();
-    if (open) { refreshDevices.userAction = true; if (!TABLET) refreshDevices(); updateFollowUi(true); } else stopMicTest();
+    if (TABLET && tab) showEarSetup();
+    if (tab !== 'mic') { stopMicTest(); return; }
+    refreshDevices.userAction = true;
+    if (!TABLET) refreshDevices();
+    updateFollowUi(true);
   },
   onMore(part) {
     showChrome();
@@ -2590,8 +2614,8 @@ const where = createWhere({ list: $('#whereList'), search: $('#whereSearch') }, 
     if (what === 'fullscreen') { toggleFullscreen(); return; }
     pult.close(); // die Noten zeigen
     ({
-      listen: toggleListening, play: () => askLaptop(true, true), pieces: () => tabShelf.toggle(), here: () => setTool('position'), range: () => setTool('range'), hard: () => pult.show('hard'), tool: () => setTool(a),
-      jump: () => pult.show('jump'), tempo: () => pult.show('tempo'), view: () => pult.show('view'), listenSetup: () => pult.openDrawer(true),
+      listen: toggleListening, play: togglePlay, start: fromStart, pieces: () => tabShelf.toggle(), range: () => setTool('range'), hard: () => pult.show('hard'), tool: () => { if (b) showStamps(b); setTool(a); },
+      jump: () => pult.show('jump'), tempo: () => pult.show('tempo'), view: () => pult.show('view'), turning: () => pult.show('turning'), drawer: () => pult.openDrawer(a),
       open: () => openDialog(), close: showEmpty, read: openStudio, chords: () => { location.href = 'akkorde.html'; }, harmony: () => pult.show('chords'), terms: () => pult.show('terms'), song: () => pult.show('song'), search: () => { if (S.kind !== 'empty') showEmpty(); shelf?.focusSearch(); },
       course: () => { if (S.kind !== 'empty') showEmpty(); shelf?.showCourse(); }, free: () => { if (S.kind !== 'empty') showEmpty(); shelf?.showFree(); },
     })[what]();
@@ -2604,7 +2628,7 @@ const chords = createChords({
 });
 
 const fingers = createFingers({
-  state: () => S, settings, persist: persistSettings, annots, active: () => body.dataset.annotMode === 'finger', stage: () => stage.getBoundingClientRect(), toast,
+  state: () => S, annots, active: () => body.dataset.annotMode === 'finger', stage: () => stage.getBoundingClientRect(), toast,
 });
 
 const terms = createTerms({ list: $('#termList'), search: $('#termSearch'), say: $('#termSay') }, {
@@ -2636,8 +2660,8 @@ onLang(() => {
   terms.changed();
   updateInkUi();
   updateAutoTurnUi();
+  updateSoundUi();
   pickStamp();
-  setText($('#toolName'), tr(TOOL_NAME[body.dataset.annotMode] || ''));
   $('#clearAsk').hidden = true;
   renderPageMap();
   renderInputPanel();
@@ -2654,7 +2678,8 @@ onLang(() => {
 for (const b of document.querySelectorAll('[data-swing]')) b.onclick = () => setSwing(b.dataset.swing);
 for (const b of document.querySelectorAll('[data-ratio]')) b.onclick = () => setSwing(swingInUse(S.score, S.doc?.swing).style, ratioOf(b));
 $('#chkTempoChanges').onchange = (e) => { e.target.blur(); toggleSteadyTempo(); };
-$('#chkSkipRepeats').onchange = (e) => { e.target.blur(); toggleSkipRepeats(); };
+for (const c of [$('#chkSkipRepeats'), $('#chkSkipHere')]) c.onchange = () => { c.blur(); toggleSkipRepeats(); };
+$('#btnSwingHere').onclick = () => pult.show('tempo');
 $('#chkDebug').onchange = (e) => { e.target.blur(); setDebug(e.target.checked); };
 $('#chkFull').onchange = (e) => { e.target.blur(); toggleFullscreen(); };
 document.addEventListener('fullscreenchange', () => { $('#chkFull').checked = !!document.fullscreenElement; });
@@ -2667,6 +2692,7 @@ $('#btnClear').onclick = () => {
   $('#clearAsk').hidden = false;
 };
 $('#btnClearYes').onclick = () => { $('#clearAsk').hidden = true; annots.clearAll(); toast(tr('Gelöscht. Unter „Eintragen“ lässt es sich rückgängig machen.')); };
+$('#btnEraseAll').onclick = () => { if (S.doc?.items.length) pult.topic('piece', 'written'); $('#btnClear').click(); };
 $('#btnClearNo').onclick = () => { $('#clearAsk').hidden = true; };
 $('#btnPmLayout').onclick = () => {
   if (S.kind !== 'pdf' || !S.layout) return;
@@ -2734,7 +2760,6 @@ function bindRange(id, valId, key, fmt, after) {
   // Fokus zurückgeben, damit Pfeiltasten/Pedal wieder blättern
   el.addEventListener('change', () => el.blur());
 }
-bindRange('#rngLead', '#valLead', 'leadBeats', (v) => (v === 1 ? tr`${num(v)} Schlag` : tr`${num(v)} Schläge`), () => rebuildTurner(true));
 bindRange('#rngSens', '#valSens', 'sensitivity', (v) => `${Math.round(v * 100)} %`, () => {
   S.input?.obj?.setSensitivity?.(settings.sensitivity);
   micTest?.h?.setSensitivity?.(settings.sensitivity);
@@ -2743,9 +2768,9 @@ bindRange('#rngSens', '#valSens', 'sensitivity', (v) => `${Math.round(v * 100)} 
 function canHear() { return window.isSecureContext && !!navigator.mediaDevices?.getUserMedia; }
 function showEarSetup() {
   for (const b of $$('#earRow [data-ear]')) press(b, (b.dataset.ear === 'tablet') === settings.tabletMic);
-  const camera = !!faceCam?.blocked; // auch die Kamera braucht die Chrome-Einstellung; die Schritte stehen dort, wo man sie gerade will
+  const camera = pult.drawer === 'camera'; // auch die Kamera braucht die Chrome-Einstellung; die Schritte stehen dort, wo man gerade ist
   $(camera ? '#camSection' : '#earSection').append($('#earSetup'));
-  $('#earSetup').hidden = canHear() || !(settings.tabletMic || camera);
+  $('#earSetup').hidden = canHear() || !(camera ? faceCam?.blocked : settings.tabletMic);
   $('#earReady').hidden = !settings.tabletMic || !canHear();
   $('#inpEarAddr').value = location.origin;
   const got = S.ear && S.input?.obj?.stream?.getAudioTracks()[0]?.getSettings?.();
@@ -2768,8 +2793,8 @@ faceCam = createFaceCam({
   settings, persist: persistSettings, tablet: TABLET, toast,
   turn: (dir) => { if (!pult.more) manualTurn(dir); },
   awake: (on) => keepAwake(on, 'camera'),
-  open: () => pult.openDrawer(true),
-  changed: () => { if (TABLET) showEarSetup(); },
+  open: () => pult.openDrawer('camera'),
+  changed: () => { if (TABLET) showEarSetup(); updateAutoTurnUi(); },
 });
 bindRange('#rngCam', '#valCam', 'cameraSensitivity', (v) => `${Math.round(v * 100)} %`, () => faceCam.apply());
 bindRange('#rngEarSens', '#valEarSens', 'sensitivity', (v) => `${Math.round(v * 100)} %`, () => S.input?.obj?.setSensitivity?.(settings.sensitivity));
@@ -2792,12 +2817,17 @@ $('#chkSimDynamics').checked = settings.simDynamics;
 $('#chkSimDynamics').onchange = (e) => { settings.simDynamics = e.target.checked; persistSettings(); e.target.blur(); S.input?.sim?.setStyle({ flat: !settings.simDynamics }); };
 $('#chkSimLively').checked = settings.simVoicing;
 $('#chkSimLively').onchange = (e) => { settings.simVoicing = e.target.checked; persistSettings(); e.target.blur(); S.input?.sim?.setStyle({ lively: settings.simVoicing }); };
-$('#selSimChords').value = settings.simChords;
-$('#selSimChords').onchange = (e) => { settings.simChords = e.target.value; persistSettings(); e.target.blur(); S.input?.sim?.setBacking(simBacking()); };
+for (const b of $$('[data-backing]')) b.onclick = () => { settings.simChords = b.dataset.backing; persistSettings(); updateSoundUi(); S.input?.sim?.setBacking(simBacking()); };
 bindRange('#rngSimChordVol', '#valSimChordVol', 'simChordVolume', (v) => `${Math.round(v * 100)} %`);
 synthMod?.setSound(settings.sound);
-$('#selSound').value = settings.sound;
-$('#selSound').onchange = (e) => { settings.sound = e.target.value; persistSettings(); e.target.blur(); synthMod?.setSound(settings.sound); };
+for (const b of $$('[data-sound]')) b.onclick = () => { settings.sound = b.dataset.sound; persistSettings(); updateSoundUi(); synthMod?.setSound(settings.sound); };
+const SOUND_NAME = marked({ grand: 'Flügel', epiano: 'E-Piano', plain: 'Einfach' });
+function updateSoundUi() {
+  for (const b of $$('[data-sound]')) press(b, b.dataset.sound === settings.sound);
+  for (const b of $$('[data-backing]')) press(b, b.dataset.backing === settings.simChords);
+  $('#soundText').textContent = (TABLET ? $('#chkTabletSound').checked : soundAway()) ? tr('am Tablet') : TABLET ? tr('am Laptop') : tr(SOUND_NAME[settings.sound] || '');
+}
+updateSoundUi();
 async function refreshOutputs() {
   const sel = $('#selOutput');
   if (!synthMod?.canChooseOutput()) {
@@ -2838,11 +2868,21 @@ function setAutoTurn(on) {
 }
 function updateAutoTurnUi() {
   $('#chkAutoTurn').checked = settings.autoTurn;
-  $('#autoText').textContent = settings.autoTurn ? tr('von selbst') : tr('nur von Hand');
+  const camera = !!faceCam && faceCam.state !== 'off';
+  $('#autoText').textContent = S.score && settings.autoTurn ? tr('von selbst') : camera ? tr('per Kamera') : tr('von Hand');
+  $('#leadRow').hidden = !settings.autoTurn;
+  $('#valLead').textContent = settings.leadBeats === 1 ? tr`${num(settings.leadBeats)} Schlag` : tr`${num(settings.leadBeats)} Schläge`;
+  $('#btnLeadLess').disabled = settings.leadBeats <= 0; $('#btnLeadMore').disabled = settings.leadBeats >= 8;
 }
+function stepLead(d) {
+  settings.leadBeats = Math.max(0, Math.min(8, settings.leadBeats + d)); persistSettings();
+  updateAutoTurnUi();
+  rebuildTurner(true);
+}
+$('#btnLeadLess').onclick = () => stepLead(-0.5);
+$('#btnLeadMore').onclick = () => stepLead(0.5);
 updateAutoTurnUi();
 $('#chkAutoTurn').onchange = (e) => { setAutoTurn(e.target.checked); e.target.blur(); };
-$('#btnAutoTurn').onclick = () => setAutoTurn(!settings.autoTurn);
 $('#chkHighlight').checked = settings.showHighlight;
 $('#chkHighlight').onchange = (e) => { e.target.blur(); settings.showHighlight = e.target.checked; persistSettings(); body.classList.toggle('no-highlight', !settings.showHighlight); updateStatus(); };
 body.classList.toggle('no-highlight', !settings.showHighlight);
@@ -2869,7 +2909,7 @@ window.addEventListener('keydown', (e) => {
   const has = !!S.view;
   if (!$('#passMenu').hidden && /^[1-9]$/.test(k)) { $('#passRow').children[k - 1]?.click(); return; }
   if (pult.jumpKey(k) || terms.key(k) || chords.key(k)) { e.preventDefault(); return; }
-  if (pult.more && /^(Arrow|Page|Home|End|Enter| )/.test(k)) return; // blättert und scrollt auf der Seite „Mehr“
+  if (pult.more && /^(Arrow|Page|Home|End|Enter| |p$)/i.test(k)) return; // blättert und scrollt auf der Seite „Mehr“
   if (/^(ArrowRight|ArrowDown|PageDown| )$/.test(k)) {
     if (!has) return;
     e.preventDefault();
@@ -2894,6 +2934,7 @@ window.addEventListener('keydown', (e) => {
   if (!has) return;
   if (lower === 't') { pult.show(pult.deck === 'jump' ? null : 'jump'); return; }
   if (lower === 'w') { pult.show(pult.deck === 'terms' ? null : 'terms'); return; }
+  if (lower === 'p' && S.score) { togglePlay(); return; }
   if (lower === 'b' && S.score) { toggleTool('range'); return; }
   if (lower === 'g') toggleTool('finger');
   else if (lower === 'n') toggleTool('text');
@@ -2911,7 +2952,7 @@ window.addEventListener('keydown', (e) => {
 // ---------------------------------------------------------------------------
 // Ruhe: beim Spielen bleibt vom Pult nur die Stelle stehen. Sein Platz bleibt frei, die Noten rücken nicht.
 
-const busyAtPult = () => !!tabShelf?.shown || WRITING.has(body.dataset.annotMode) || !!pult.deck || pult.drawer || !!pult.more || !$('#passMenu').hidden;
+const busyAtPult = () => !!tabShelf?.shown || WRITING.has(body.dataset.annotMode) || !!pult.deck || !!pult.drawer || !!pult.more || !$('#passMenu').hidden;
 const canHover = matchMedia('(hover: hover)');
 const ruhe = createRuhe({
   body, touch: TABLET || !canHover.matches,
@@ -3039,13 +3080,11 @@ function onOtherDoc(hash, patch) {
   if (ch.items || ch.fields.length) { saveAnnotationDoc(doc); backup.soon(hash); }
 }
 
-/** Zuhören heißt am Tablet immer: über Mikrofon oder MIDI, auch wenn hier der Simulator gewählt ist; der steckt hinter „Vorspielen“. */
-const hearKind = () => (settings.input === 'midi' ? 'midi' : 'audio');
 function listenForTablet(on, play) {
   if (!on) { S.trouble = ''; stopListening(); host.stateChanged(); return; }
   if (starting ? starting.aloud === play : S.listening && (S.input.kind === 'sim') === play) { host.stateChanged(); return; }
   stopListening();
-  startListening(play ? 'sim' : hearKind(), play);
+  startListening(play ? 'sim' : settings.input, play);
 }
 
 /** Was das Tablet von einem Stück erfährt, siehe host.js. */
@@ -3075,7 +3114,7 @@ function startHost() {
     getState: () => {
       const st = S.state;
       return {
-        listening: S.listening, play: !!S.input && S.input.kind === 'sim', input: hearKind(), trouble: S.trouble,
+        listening: S.listening, play: !!S.input && S.input.kind === 'sim', input: settings.input, trouble: S.trouble,
         starting: !starting ? '' : starting.slow ? 'ask' : starting.aloud ? 'play' : 'hear',
         heard: S.heardNote, skip: !!S.score?.skipRepeats, layout: S.layoutStatus,
         mode: settings.followMode, range: S.range, drill: hard.drill, sound: settings.tabletSound,
@@ -3093,7 +3132,7 @@ function startHost() {
     onTabletView,
     onEar: onTabletEar,
     onSound: setTabletSound,
-    onTablets: (n) => { body.classList.toggle('tablet-there', n > 0); moveSound(); },
+    onTablets: (n) => { body.classList.toggle('tablet-there', n > 0); moveSound(); updateSoundUi(); },
     toast,
   });
 }

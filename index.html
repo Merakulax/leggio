@@ -23,6 +23,7 @@
     <symbol id="i-redo" viewBox="0 0 24 24"><path d="M15.5 5.5l4 4-4 4M19 9.5h-8.5a5 5 0 0 0 0 10H14"/></symbol>
     <symbol id="i-eraser" viewBox="0 0 24 24"><path d="M9 19.5h11M5.2 14.7l8.3-8.7a1.8 1.8 0 0 1 2.6 0l3 3a1.8 1.8 0 0 1 0 2.6l-7.6 7.9H9l-3.8-3a1.3 1.3 0 0 1 0-1.8zM9.7 10l5.6 5.6"/></symbol>
     <symbol id="i-select" viewBox="0 0 24 24"><path d="M6 3.8l12 7-5.4 1.5-2.8 5z"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5z"/></symbol>
     <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6.5" y="6.5" width="11" height="11" rx="1" fill="currentColor"/></symbol>
     <symbol id="i-here" viewBox="0 0 24 24"><path d="M12 21s-6-5.7-6-10.5a6 6 0 0 1 12 0C18 15.3 12 21 12 21z"/><circle cx="12" cy="10.5" r="1.9"/></symbol>
     <symbol id="i-ear" viewBox="0 0 24 24"><path d="M5 10v4M9 7v10M13 4.5v15M17 8v8M21 10.5v3"/></symbol>
@@ -99,100 +100,105 @@
     <!-- Startseite -->
     <div class="deck" data-for="home">
       <button class="key" id="btnBin" hidden><svg class="i" aria-hidden="true"><use href="#i-trash"/></svg><span>Papierkorb</span><small id="binCount"></small></button>
-      <button class="key host-only" id="btnReveal" title="Noten-Ordner im Explorer öffnen"><svg class="i" aria-hidden="true"><use href="#i-folder"/></svg>Ordner öffnen</button>
+      <button class="key host-only" id="btnReveal" title="Noten-Ordner im Explorer öffnen"><svg class="i" aria-hidden="true"><use href="#i-folder"/></svg>Im Explorer zeigen</button>
       <button class="key host-only" id="btnTabletEmpty"><svg class="i" aria-hidden="true"><use href="#i-tablet"/></svg>Tablet verbinden</button>
     </div>
 
-    <!-- Spielen und Üben -->
+    <!-- Spielen und Üben. Was eingestellt wird (.set), steht immer an derselben Stelle; hochkant hinter „Einstellen“ -->
     <div class="deck" data-for="listen">
-      <div class="g2 song-only host-side" role="group" aria-label="Darstellung"><button class="key mid" aria-pressed="true">Klaviernoten</button><button class="key mid" id="btnSongText" title="Der Text mit den Akkorden, jeder Griff einmal oben">Liedblatt</button></div>
-      <div class="g2 song-only host-side"><button class="key mid" id="btnHearSong" aria-pressed="false"><span id="hearText">Vorspielen</span></button><button class="key two" id="btnSong" title="Tonart und Begleitung" aria-pressed="false"><span>Tonart</span><small id="songText"></small></button></div>
+      <button class="key quiet back only-tall" id="btnSetupBack"><svg class="i s" aria-hidden="true"><use href="#i-back"/></svg>Einstellen</button>
+      <div class="g3 song-only host-side" role="group" aria-label="Lied"><button class="key mid" aria-pressed="true">Noten</button><button class="key mid" id="btnSongText" title="Der Text mit den Akkorden, jeder Griff einmal oben">Liedblatt</button><button class="key mid" id="btnSong" title="Tonart und Begleitung" aria-pressed="false">Tonart</button></div>
       <button class="key two host-side" id="btnLesson" hidden title="Was in diesem Schritt neu ist"><span id="lessonStep"></span><small>Erklärung</small></button>
       <p class="say tablet-only" id="remoteSay" role="status" hidden></p>
-      <div class="g2 tablet-only score-only"><button class="key mid" id="btnPlay" title="Leggio spielt die Noten vor" aria-pressed="false"><span id="playText">Vorspielen</span></button><button class="key mid" id="btnFromStart" title="An den Anfang springen"><span>Von vorn</span></button></div>
       <p class="say no-score">Nur das Bild der Noten. Eingelesen kann Leggio mithören und umblättern.</p>
-      <button class="key two no-score" id="btnCamera" title="Mit einer Kopfbewegung oder einem Zwinkern blättern"><span>Mit der Kamera</span><small id="cameraText"></small></button>
-      <button class="key two score-only play-only" id="btnAutoTurn" title="Automatisch umblättern"><span>Umblättern</span><small id="autoText">von selbst</small></button>
       <div class="practice-only score-only stack">
         <div class="split"><button class="key two" id="btnRange" title="Einen Übebereich festlegen (B)" aria-pressed="false"><span>Nur hier üben</span><small class="follow-text">ganzes Stück</small></button><button class="key mid" id="btnRangeOff" hidden title="Übebereich aufheben" aria-label="Übebereich aufheben"><svg class="i" aria-hidden="true"><use href="#i-close"/></svg></button></div>
         <button class="key two" id="btnHard" title="Takte, an denen du öfter hängen bleibst" aria-pressed="false"><span>Schwere Stellen</span><small class="hard-text"></small></button>
-        <div class="g3 slower"><button class="key mid" id="btnSlower" title="Fünf Schläge langsamer">−5</button><span class="cell">Tempo</span><button class="key mid" id="btnFaster" title="Fünf Schläge schneller">+5</button></div>
       </div>
-      <button class="key two score-only" id="btnListenSetup" title="Wie weit Leggio folgt, Umblättern, Eingabe wählen und testen" aria-pressed="false"><span>Zuhören einstellen</span><small id="listenText"></small></button>
-      <button class="key two" id="btnView" title="Seiten, Größe, Zoom" aria-pressed="false"><span>Ansicht</span><small id="viewText"></small></button>
-      <button class="key score-only" id="btnHere" data-tool="position" title="Takt antippen: hier bin ich (H)"><svg class="i" aria-hidden="true"><use href="#i-here"/></svg><span>Hier bin ich</span><kbd>H</kbd></button>
+      <div class="g2 set" role="group" aria-label="Einstellen">
+        <button class="key two" id="btnView" title="Seiten nebeneinander, Größe, Papier, Akkordnamen" aria-pressed="false"><span>Ansicht</span><small id="viewText"></small></button>
+        <button class="key two" id="btnTurning" title="Von selbst oder mit der Kamera umblättern" aria-pressed="false"><span>Umblättern</span><small id="autoText">von selbst</small></button>
+        <button class="key two score-only" id="btnMic" title="Womit Leggio dich hört: Mikrofon oder E-Piano" aria-pressed="false"><span id="micTitle">Mikrofon</span><small id="listenText"></small></button>
+        <button class="key two score-only" id="btnSound" title="Wie es klingt, wenn Leggio vorspielt: Instrument, Lautstärke" aria-pressed="false"><span>Klang</span><small id="soundText"></small></button>
+      </div>
+      <button class="key score-only only-tall" id="btnSetup"><span>Einstellen</span></button>
+      <div class="g2 score-only play-row"><button class="key mid" id="btnPlay" title="Leggio spielt die Noten vor (P)" aria-pressed="false"><svg class="i s" aria-hidden="true"><use href="#i-play" id="playIcon"/></svg><span id="playText">Vorspielen</span></button><button class="key mid" id="btnFromStart" title="An den Anfang springen"><span>Von vorn</span></button></div>
+      <button class="key score-only" id="btnHere" title="Leggio sagen, wo du bist: Takt antippen oder Zahl eingeben (H)" aria-pressed="false"><svg class="i" aria-hidden="true"><use href="#i-here"/></svg><span>Hier bin ich</span><kbd>H</kbd></button>
     </div>
 
     <!-- Eintragen -->
     <div class="deck" data-for="write" role="toolbar" aria-label="Eintragen">
-      <button class="key quiet only-tall" id="btnToolsBack" aria-label="Andere Werkzeuge"><svg class="i s" aria-hidden="true"><use href="#i-back"/></svg><span id="toolName">Notiz</span></button>
+      <p class="say" data-say="finger">Ziffer wählen, dann Note antippen.</p>
+      <p class="say" data-say="text">Zeichen wählen, dann in die Noten tippen.</p>
       <div class="g5 fingers" id="fingerPalette" aria-label="Finger wählen">
         <button class="key ink mid digit" data-digit="1">1</button><button class="key ink mid digit" data-digit="2">2</button><button class="key ink mid digit" data-digit="3">3</button><button class="key ink mid digit" data-digit="4">4</button><button class="key ink mid digit" data-digit="5">5</button>
       </div>
       <div class="hints" id="fingerHints">
-        <button class="key two" id="btnHints" title="Leggio schlägt Fingersätze vor. Was schon dasteht, bleibt." aria-pressed="false"><span>Vorschlagen</span><small id="hintsText"></small></button>
-        <div class="hint-set" id="hintSet" hidden>
-          <div class="g2"><button class="key mid" data-hints="turn" title="Nur wo die Hand ihre Lage wechselt">Wechsel</button><button class="key mid" data-hints="all" title="Eine Ziffer an jede Note">Alle</button></div>
-          <button class="key mid" id="btnHintsTake" title="Alle Vorschläge übernehmen, die gerade zu sehen sind">Übernehmen</button>
-        </div>
+        <button class="key two" id="btnHints" title="Leggio schlägt Fingersätze vor, wo die Hand umgreift oder schon an den nächsten Griff denken muss. Was schon dasteht, bleibt." aria-pressed="false"><span>Vorschlagen</span><small id="hintsText"></small></button>
+        <button class="key mid" id="btnHintsTake" title="Alle Vorschläge übernehmen, die gerade zu sehen sind" hidden>Alle übernehmen</button>
       </div>
-      <div class="stamps" id="stampPalette" aria-label="Art der Notiz" data-group="dyn">
-        <div class="g3" data-stamps="dyn">
-          <button class="key ink mid stamp" data-kind="dynamic" data-value="pp" title="pianissimo">pp</button>
-          <button class="key ink mid stamp" data-kind="dynamic" data-value="p" title="piano">p</button>
-          <button class="key ink mid stamp" data-kind="dynamic" data-value="mp" title="mezzopiano">mp</button>
-          <button class="key ink mid stamp" data-kind="dynamic" data-value="mf" title="mezzoforte">mf</button>
-          <button class="key ink mid stamp" data-kind="dynamic" data-value="f" title="forte">f</button>
-          <button class="key ink mid stamp" data-kind="dynamic" data-value="ff" title="fortissimo">ff</button>
-          <button class="key ink mid stamp word" data-kind="dynamic" data-value="cresc." title="crescendo">cresc.</button>
-          <button class="key ink mid stamp word" data-kind="dynamic" data-value="dim." title="diminuendo">dim.</button>
+      <!-- Alles, was man in die Noten setzt, mit seinem Namen; welche Gruppe zu sehen ist, sagt data-group -->
+      <div class="stamps" id="stampPalette" data-group="dyn">
+        <div class="g3" data-stamps="dyn" aria-label="Dynamik">
+          <button class="key ink two stamp" data-kind="dynamic" data-value="pp" title="pianissimo"><b>pp</b><small>sehr leise</small></button>
+          <button class="key ink two stamp" data-kind="dynamic" data-value="p" title="piano"><b>p</b><small>leise</small></button>
+          <button class="key ink two stamp" data-kind="dynamic" data-value="mp" title="mezzopiano"><b>mp</b><small>halb leise</small></button>
+          <button class="key ink two stamp" data-kind="dynamic" data-value="mf" title="mezzoforte"><b>mf</b><small>halb laut</small></button>
+          <button class="key ink two stamp" data-kind="dynamic" data-value="f" title="forte"><b>f</b><small>laut</small></button>
+          <button class="key ink two stamp" data-kind="dynamic" data-value="ff" title="fortissimo"><b>ff</b><small>sehr laut</small></button>
+          <button class="key ink two stamp word" data-kind="dynamic" data-value="cresc." title="crescendo"><b>cresc.</b><small>lauter</small></button>
+          <button class="key ink two stamp word" data-kind="dynamic" data-value="dim." title="diminuendo"><b>dim.</b><small>leiser</small></button>
         </div>
-        <div class="g3" data-stamps="sign">
-          <button class="key ink mid stamp word" data-kind="pedal" data-value="Ped." title="Pedal treten">Ped.</button>
-          <button class="key ink mid stamp sign" data-kind="pedal" data-value="✱" title="Pedal loslassen">✱</button>
-          <button class="key ink mid stamp breath" data-kind="breath" data-value="’" title="Atemzeichen, kurz absetzen">’</button>
-          <button class="key ink mid stamp sign" data-kind="accidental" data-value="♯" title="Kreuz (Erinnerung)">♯</button>
-          <button class="key ink mid stamp sign" data-kind="accidental" data-value="♭" title="b (Erinnerung)">♭</button>
-          <button class="key ink mid stamp sign" data-kind="accidental" data-value="♮" title="Auflösungszeichen (Erinnerung)">♮</button>
-          <button class="key ink mid stamp" data-kind="circle" data-value="" title="Kreis: Stelle markieren" aria-label="Kreis"><i class="ring"></i></button>
-          <button class="key ink mid stamp" data-kind="text" data-value="!" title="Achtung">!</button>
+        <div class="g2" data-stamps="pedal" aria-label="Pedal">
+          <button class="key ink two stamp word" data-kind="pedal" data-value="Ped." title="Pedal treten"><b>Ped.</b><small>treten</small></button>
+          <button class="key ink two stamp sign" data-kind="pedal" data-value="✱" title="Pedal loslassen"><b>✱</b><small>loslassen</small></button>
         </div>
-        <div class="g2" data-stamps="word">
-          <button class="key ink mid stamp word" data-kind="text" data-value="" title="Text (danach tippen)">Text</button>
-          <button class="key ink mid stamp word" data-kind="hand" data-value="r.H." title="rechte Hand">r.H.</button>
-          <button class="key ink mid stamp word" data-kind="hand" data-value="l.H." title="linke Hand">l.H.</button>
-          <button class="key ink mid stamp word" data-kind="count" data-value="1 + 2 +" title="Zählhilfe (danach anpassen)">1+2+</button>
+        <div class="g3" data-stamps="sign" aria-label="Zeichen">
+          <button class="key ink two stamp breath" data-kind="breath" data-value="’" title="Atemzeichen, kurz absetzen"><b>’</b><small>Atem</small></button>
+          <button class="key ink two stamp" data-kind="circle" data-value="" title="Kreis: Stelle markieren"><b><i class="ring"></i></b><small>Kreis</small></button>
+          <button class="key ink two stamp" data-kind="text" data-value="!" title="Achtung"><b>!</b><small>Achtung</small></button>
+          <button class="key ink two stamp sign" data-kind="accidental" data-value="♯" title="Kreuz (Erinnerung)"><b>♯</b><small>Kreuz</small></button>
+          <button class="key ink two stamp sign" data-kind="accidental" data-value="♭" title="b (Erinnerung)"><b>♭</b><small>Be</small></button>
+          <button class="key ink two stamp sign" data-kind="accidental" data-value="♮" title="Auflösungszeichen (Erinnerung)"><b>♮</b><small>auflösen</small></button>
         </div>
-        <div class="g3 groups" id="stampGroups">
-          <button class="key mid" data-group="dyn" title="Lautstärke" aria-label="Lautstärke"><em>f</em></button>
-          <button class="key mid" data-group="sign" title="Zeichen und Pedal" aria-label="Zeichen und Pedal"><em class="word">Ped.</em></button>
-          <button class="key mid" data-group="word" title="Text und Hände" aria-label="Text und Hände"><em class="word">Text</em></button>
+        <div class="g2" data-stamps="word" aria-label="Text">
+          <button class="key ink two stamp word" data-kind="text" data-value="" title="Text (danach tippen)"><b>Text</b><small>frei schreiben</small></button>
+          <button class="key ink two stamp word" data-kind="count" data-value="1 + 2 +" title="Zählhilfe (danach anpassen)"><b>1+2+</b><small>zählen</small></button>
+          <button class="key ink two stamp word" data-kind="hand" data-value="l.H." title="linke Hand"><b>l.H.</b><small>linke Hand</small></button>
+          <button class="key ink two stamp word" data-kind="hand" data-value="r.H." title="rechte Hand"><b>r.H.</b><small>rechte Hand</small></button>
         </div>
       </div>
       <div class="pens" id="inkPalette" aria-label="Stift">
         <div class="g2"><button class="key mid" data-ink-tool="pen">Stift</button><button class="key mid" data-ink-tool="marker">Marker</button></div>
         <div class="g4"><button class="key mid" data-color="red" title="Rot" aria-label="Rot"><i class="swatch"></i></button><button class="key mid" data-color="blue" title="Blau" aria-label="Blau"><i class="swatch"></i></button><button class="key mid" data-color="green" title="Grün" aria-label="Grün"><i class="swatch"></i></button><button class="key mid" data-color="ink" title="Schwarz" aria-label="Schwarz"><i class="swatch"></i></button></div>
-        <div class="g3"><button class="key mid" data-size="0" title="fein" aria-label="fein"><i class="nib"></i></button><button class="key mid" data-size="1" title="mittel" aria-label="mittel"><i class="nib"></i></button><button class="key mid" data-size="2" title="breit" aria-label="breit"><i class="nib"></i></button></div>
+        <div class="g3 sizes"><button class="key mid" data-size="0" title="fein" aria-label="fein"><i class="nib"></i></button><button class="key mid" data-size="1" title="mittel" aria-label="mittel"><i class="nib"></i></button><button class="key mid" data-size="2" title="breit" aria-label="breit"><i class="nib"></i></button></div>
         <button class="key two" id="btnFingerDraws" hidden title="Schreibt nur der Stift, wischt der Finger"><span>Es schreibt</span><small id="fingerDrawsText"></small></button>
       </div>
       <p class="say" data-say="select">Tippe einen Eintrag an. Ziehen verschiebt ihn.</p>
-      <p class="say" data-say="erase">Fahr über das, was weg soll.</p>
+      <div data-say="erase"><p class="say">Fahr über das, was weg soll.</p><button class="key" id="btnEraseAll">Alle löschen …</button></div>
+    </div>
+    <!-- Die Werkzeuge stehen fest, darüber wechselt, was das gewählte Werkzeug kann -->
+    <div class="p-tools">
       <div class="g2 tools" role="group" aria-label="Werkzeuge">
         <button class="key" data-tool="finger" title="Fingersatz setzen (G), Ziffer mit 1 bis 5">Fingersatz</button>
-        <button class="key" data-tool="text" title="Notiz setzen (N): Text, Dynamik, Pedal, Zeichen">Notiz</button>
+        <button class="key" data-tool="text" data-group="dyn" title="Lautstärke in die Noten setzen: p, f, cresc. (N)">Dynamik</button>
+        <button class="key" data-tool="text" data-group="pedal" title="Pedal treten und loslassen">Pedal</button>
+        <button class="key" data-tool="text" data-group="sign" title="Atemzeichen, Vorzeichen, Kreis, Achtung">Zeichen</button>
+        <button class="key" data-tool="text" data-group="word" title="Eigener Text, Zählhilfe, linke und rechte Hand">Text</button>
         <button class="key" data-tool="ink" title="Freihand schreiben (S), mit Stift oder Finger">Stift</button>
-        <button class="key" id="btnSelect" title="Einträge antippen, verschieben, ändern, löschen (A)">Auswählen</button>
+        <button class="key" id="btnSelect" title="Einträge antippen, verschieben, größer, kleiner, löschen (A)">Ändern</button>
+        <button class="key" id="btnErase" title="Radierer (R)">Radieren</button>
       </div>
-      <div class="g3 undo">
-        <button class="key mid" id="btnErase" title="Radierer (R)" aria-label="Radierer"><svg class="i" aria-hidden="true"><use href="#i-eraser"/></svg></button>
+      <div class="g2 undo">
         <button class="key mid" id="btnUndo" title="Rückgängig (Strg+Z)" aria-label="Rückgängig"><svg class="i" aria-hidden="true"><use href="#i-undo"/></svg></button>
         <button class="key mid" id="btnRedo" title="Wiederholen (Strg+Y)" aria-label="Wiederholen"><svg class="i" aria-hidden="true"><use href="#i-redo"/></svg></button>
       </div>
     </div>
 
-    <!-- Zu Takt … (ohne Noten: zu Seite …) -->
+    <!-- Wo bist du? Takt in den Noten antippen oder die Zahl eingeben (ohne Noten: zu Seite …) -->
     <div class="deck" data-for="jump">
-      <button class="key quiet back" data-back><svg class="i s" aria-hidden="true"><use href="#i-back"/></svg><span id="jumpTitle">Zu Takt</span></button>
+      <button class="key quiet back" data-back><svg class="i s" aria-hidden="true"><use href="#i-back"/></svg><span id="jumpTitle">Wo bist du?</span></button>
+      <p class="say score-only">Tippe den Takt in den Noten an oder gib seine Zahl ein.</p>
       <output class="big" id="jumpValue" aria-live="polite">–</output>
       <div class="g3 pad" id="jumpPad">
         <button class="key mid" data-n="1">1</button><button class="key mid" data-n="2">2</button><button class="key mid" data-n="3">3</button><button class="key mid" data-n="4">4</button><button class="key mid" data-n="5">5</button><button class="key mid" data-n="6">6</button><button class="key mid" data-n="7">7</button><button class="key mid" data-n="8">8</button><button class="key mid" data-n="9">9</button><button class="key mid" data-n="back" aria-label="Letzte Ziffer löschen"><svg class="i" aria-hidden="true"><use href="#i-back"/></svg></button><button class="key mid" data-n="0">0</button><button class="key mid go" data-n="go">Los</button>
@@ -209,8 +215,9 @@
       </div>
       <p class="say" id="tempoHint"></p>
       <div class="stack" id="tempoSwing">
-        <div class="g3" role="group" aria-label="Spielweise">
-          <button class="key mid" data-swing="straight" title="Noten gleichmäßig spielen, wie notiert">Gerade</button><button class="key mid" data-swing="eighth" title="Swing oder Shuffle: Achtelpaare lang und kurz">Swing ♪</button><button class="key mid" data-swing="16th" title="Swing mit Sechzehnteln: Sechzehntelpaare lang und kurz">Swing 𝅘𝅥𝅯</button>
+        <p class="lab">Swing</p>
+        <div class="g3" role="group" aria-label="Swing">
+          <button class="key mid" data-swing="straight" title="Noten gleichmäßig spielen, wie notiert">Aus</button><button class="key mid" data-swing="eighth" title="Swing oder Shuffle: Achtelpaare lang und kurz">Achtel</button><button class="key mid" data-swing="16th" title="Swing mit Sechzehnteln: Sechzehntelpaare lang und kurz">16tel</button>
         </div>
         <div class="g3" id="swingRow" role="group" aria-label="Swing-Stärke">
           <button class="key mid" data-ratio="0.6" title="Leichter Swing, 60 zu 40">Leicht</button><button class="key mid" data-ratio="triplet" title="Wie Triolen, zwei zu eins">Triole</button><button class="key mid" data-ratio="0.75" title="Wie punktiert, drei zu eins">Hart</button>
@@ -219,7 +226,7 @@
       </div>
       <div class="stack" id="tempoChanges" hidden>
         <label class="key switch"><span>Tempowechsel mitspielen</span><input type="checkbox" id="chkTempoChanges"></label>
-        <p class="say">Der Simulator spielt rit., accel., neue Tempi und Fermaten.</p>
+        <p class="say">Leggio spielt rit., accel., neue Tempi und Fermaten.</p>
       </div>
     </div>
 
@@ -227,22 +234,28 @@
     <div class="deck" data-for="view">
       <button class="key quiet back" data-back><svg class="i s" aria-hidden="true"><use href="#i-back"/></svg>Ansicht</button>
       <div class="pdf-only stack" id="spreadRow">
-        <button class="key" data-spread="auto">Seiten automatisch</button>
-        <div class="g3"><button class="key mid" data-spread="single">Eine</button><button class="key mid" data-spread="double">Zwei</button><button class="key mid" data-spread="triple">Drei</button></div>
-      </div>
-      <div class="pdf-only stack" id="fitRow">
-        <button class="key" data-fit="height">Ganze Höhe</button>
-        <button class="key" data-fit="width">Ganze Breite</button>
-        <button class="key two" data-fit="rows"><span>Zeilen</span><small id="rowsText">so viele Takte wie passen</small></button>
+        <p class="lab">Seiten nebeneinander</p>
+        <div class="g4"><button class="key mid" data-spread="auto" title="So viele Seiten, wie gut lesbar nebeneinander passen">Auto</button><button class="key mid" data-spread="single">1</button><button class="key mid" data-spread="double">2</button><button class="key mid" data-spread="triple">3</button></div>
       </div>
       <div class="xml-only stack">
-        <p class="say">Takte pro Zeile</p>
+        <p class="lab">Takte pro Zeile</p>
         <div class="step"><button class="key mid" id="btnFewer" aria-label="Weniger Takte pro Zeile"><svg class="i" aria-hidden="true"><use href="#i-minus"/></svg></button><span class="cell" id="perLine">automatisch</span><button class="key mid" id="btnMore" aria-label="Mehr Takte pro Zeile"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg></button></div>
       </div>
-      <div class="step"><button class="key mid" id="btnZoomOut" title="Verkleinern (−)" aria-label="Verkleinern"><svg class="i" aria-hidden="true"><use href="#i-minus"/></svg></button><span class="cell" id="zoomText">100 %</span><button class="key mid" id="btnZoomIn" title="Vergrößern (+, Strg + Mausrad)" aria-label="Vergrößern"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg></button></div>
-      <div class="halves">
-        <button class="key score-only" id="btnHarmony" title="Akkordnamen zu den Noten (C schaltet sie ein und aus)"><span>Akkorde</span><small id="chordsText">aus</small></button>
-        <button class="key" id="btnTerms" title="Was die Wörter und Zeichen im Blatt heißen und wie man sie spielt (W)"><span>Begriffe</span></button>
+      <div class="stack">
+        <p class="lab">Größe</p>
+        <div class="g3 pdf-only" id="fitRow"><button class="key mid" data-fit="height" title="Die ganze Seite ist zu sehen">Höhe</button><button class="key mid" data-fit="width" title="Die Seite ist so breit wie der Bildschirm">Breite</button><button class="key mid" data-fit="rows" title="Neu umbrochen: so viele Takte je Zeile, wie passen">Zeilen</button></div>
+        <div class="step"><button class="key mid" id="btnZoomOut" title="Verkleinern (−)" aria-label="Verkleinern"><svg class="i" aria-hidden="true"><use href="#i-minus"/></svg></button><span class="cell" id="zoomText">100 %</span><button class="key mid" id="btnZoomIn" title="Vergrößern (+, Strg + Mausrad)" aria-label="Vergrößern"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg></button></div>
+      </div>
+      <div class="stack">
+        <p class="lab">Papier</p>
+        <div class="g3" id="themeRow"><button class="key mid" data-theme="light">Hell</button><button class="key mid" data-theme="sepia">Sepia</button><button class="key mid" data-theme="dark">Dunkel</button></div>
+      </div>
+      <div class="stack">
+        <label class="key switch score-only"><span>Takt markieren</span><input type="checkbox" id="chkHighlight"></label>
+        <div class="halves">
+          <button class="key score-only" id="btnHarmony" title="Akkordnamen zu den Noten (C schaltet sie ein und aus)"><span>Akkorde</span><small id="chordsText">aus</small></button>
+          <button class="key" id="btnTerms" title="Was die Wörter und Zeichen im Blatt heißen und wie man sie spielt (W)"><span>Begriffe</span></button>
+        </div>
       </div>
     </div>
 
@@ -254,15 +267,29 @@
       <div class="stack" id="termList" role="group" aria-label="Begriffe"></div>
     </div>
 
+    <!-- Umblättern -->
+    <div class="deck" data-for="turning">
+      <button class="key quiet back" data-back><svg class="i s" aria-hidden="true"><use href="#i-back"/></svg>Umblättern</button>
+      <label class="key switch"><span>Von selbst</span><input type="checkbox" id="chkAutoTurn"></label>
+      <div class="stack" id="leadRow">
+        <p class="lab">Wie früh</p>
+        <div class="step"><button class="key mid" id="btnLeadLess" aria-label="Später umblättern"><svg class="i" aria-hidden="true"><use href="#i-minus"/></svg></button><span class="cell" id="valLead"></span><button class="key mid" id="btnLeadMore" aria-label="Früher umblättern"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg></button></div>
+        <p class="say">So viele Schläge vor dem Ende der Seite. Bei 0 erst mit dem letzten Ton.</p>
+      </div>
+      <button class="key two" id="btnCamera" title="Mit einer Kopfbewegung oder einem Zwinkern blättern"><span>Mit der Kamera</span><small id="cameraText"></small></button>
+    </div>
+
     <!-- Akkorde -->
     <div class="deck" data-for="chords">
       <button class="key quiet back" data-back><svg class="i s" aria-hidden="true"><use href="#i-back"/></svg>Akkorde</button>
       <label class="key switch"><span>Anzeigen</span><input type="checkbox" id="chkChords"></label>
       <div class="stack" id="chordSet">
+        <p class="lab">Wo</p>
         <div class="g3" role="group" aria-label="Stelle"><button class="key mid" data-chord-place="over">Über</button><button class="key mid" data-chord-place="between" aria-label="Zwischen den Notenzeilen">Mitte</button><button class="key mid" data-chord-place="under">Unter</button></div>
+        <p class="lab">Form</p>
         <div class="g3" role="group" aria-label="Aussehen"><button class="key mid" data-chord-look="name">Name</button><button class="key mid" data-chord-look="band">Band</button><button class="key mid" data-chord-look="tick">Strich</button></div>
+        <p class="lab">Farbe</p>
         <div class="g2" role="group" aria-label="Farbe"><button class="key mid" data-chord-tint="0">Einfarbig</button><button class="key mid" data-chord-tint="1">Bunt</button></div>
-        <div class="g2" role="group" aria-label="Schreibweise"><button class="key mid" data-chord-german="0">B, B♭</button><button class="key mid" data-chord-german="1">H, B</button></div>
         <div class="g2" role="group" aria-label="Herkunft" id="chordFrom"><button class="key mid" id="btnChordsAuto">Gerechnet</button><button class="key mid" id="btnChordsClaude">Claude</button></div>
         <button class="key two" id="btnChordsAsk"><span>Genau bestimmen</span><small id="chordsAskText"></small></button>
       </div>
@@ -272,24 +299,19 @@
     <!-- Eingefügtes Lied: Tonart und wie die rechte Hand die Griffe spielt -->
     <div class="deck" data-for="song">
       <button class="key quiet back" data-back><svg class="i s" aria-hidden="true"><use href="#i-back"/></svg>Lied</button>
-      <p class="say">Tonart</p>
+      <p class="lab">Tonart</p>
       <div class="step"><button class="key mid" id="btnKeyDown" aria-label="Halbton tiefer"><svg class="i" aria-hidden="true"><use href="#i-minus"/></svg></button><span class="cell" id="songKey"></span><button class="key mid" id="btnKeyUp" aria-label="Halbton höher"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg></button></div>
-      <p class="say">Begleitung</p>
-      <div class="stack" role="group" aria-label="Begleitung"><button class="key" data-pattern="held">Einmal je Akkord</button><div class="g2"><button class="key mid" data-pattern="beats">Viertelpuls</button><button class="key mid" data-pattern="bossa">Bossa</button></div><button class="key" data-pattern="alternate">Wechselbass</button><button class="key" data-pattern="broken">Gebrochen</button></div>
+      <p class="lab">Begleitung</p>
+      <div class="stack" role="group" aria-label="Begleitung"><button class="key mid" data-pattern="held">Einmal je Akkord</button><div class="g2"><button class="key mid" data-pattern="beats">Viertelpuls</button><button class="key mid" data-pattern="bossa">Bossa</button><button class="key mid" data-pattern="alternate">Wechselbass</button><button class="key mid" data-pattern="broken">Gebrochen</button></div></div>
       <label class="key switch"><span>Zählzeit mitklingen</span><input type="checkbox" id="chkCount"></label>
       <p class="say">Ohne Angabe dauert jeder Akkord einen Takt. Ändern geht im Liedblatt unter „Mehr“.</p>
     </div>
 
-    <!-- Hier bin ich -->
-    <div class="deck" data-for="here">
-      <button class="key quiet back" data-back><svg class="i s" aria-hidden="true"><use href="#i-back"/></svg>Hier bin ich</button>
-      <p class="say">Tippe den Takt an, in dem du bist.</p>
-    </div>
-
-    <!-- Nur hier üben: ersten und letzten Takt antippen -->
+    <!-- Nur hier üben: ersten und letzten Takt antippen oder eingeben -->
     <div class="deck" data-for="range">
       <button class="key quiet back" data-back><svg class="i s" aria-hidden="true"><use href="#i-back"/></svg>Nur hier üben</button>
       <p class="say" id="rangeHint"></p>
+      <div class="from-to"><span>Takt</span><input class="num" id="rangeFrom" inputmode="numeric" autocomplete="off" aria-label="von Takt"><span>bis</span><input class="num" id="rangeTo" inputmode="numeric" autocomplete="off" aria-label="bis Takt"></div>
       <button class="key two narrow-only" id="btnHardNarrow" title="Takte, an denen du öfter hängen bleibst"><span>Schwere Stellen</span><small class="hard-text"></small></button>
       <button class="key" id="btnRangePage">Diese Seite</button>
       <button class="key" id="btnRangeAll">Ganzes Stück</button>
@@ -312,7 +334,7 @@
 
     <!-- Die Haupttaste: was jetzt am ehesten kommt -->
     <div class="p-main">
-      <button class="key main lit" id="btnListen" data-for="listen" title="Zuhören starten oder stoppen (Enter)"><svg class="i off" aria-hidden="true"><use href="#i-ear"/></svg><svg class="i on" aria-hidden="true"><use href="#i-stop"/></svg><span class="label">Zuhören</span><kbd>Enter</kbd><span class="meter"><i id="meterFill"></i></span></button>
+      <button class="key main lit" id="btnListen" data-for="listen" title="Zuhören starten oder stoppen (Enter)"><svg class="i off" aria-hidden="true"><use href="#i-ear"/></svg><svg class="i on" aria-hidden="true"><use href="#i-stop"/></svg><span class="does"><span class="label">Zuhören</span><small class="off">Leggio folgt dir</small></span><kbd>Enter</kbd><span class="meter"><i id="meterFill"></i></span></button>
       <button class="key main lit" id="btnDone" data-for="done" title="Eintragen beenden (Esc)"><svg class="i" aria-hidden="true"><use href="#i-check"/></svg><span>Fertig</span><kbd>Esc</kbd></button>
       <button class="key main lit" id="btnBack" data-for="back" title="Schließen (Esc)"><span id="backText">Zu den Noten</span><kbd>Esc</kbd></button>
       <button class="key main lit" id="btnRead" data-for="read" title="Noten aus der PDF erkennen und prüfen"><span>Noten einlesen</span></button>
@@ -323,7 +345,7 @@
       <button class="key act" data-activity="play">Spielen</button>
       <button class="key act" data-activity="practice">Üben</button>
       <button class="key act" data-activity="write">Eintragen</button>
-      <button class="key act host-side pdf-only score-only" id="btnCheck" title="Erkannte Noten mit der PDF vergleichen und korrigieren">Prüfen</button>
+      <button class="key act host-side pdf-only score-only" id="btnCheck" title="Erkannte Noten mit der PDF vergleichen und korrigieren"><span class="wide">Noten prüfen</span><span class="slim">Prüfen</span></button>
     </div>
   </nav>
 
@@ -367,116 +389,140 @@
   <!-- Drag-&-Drop-Overlay -->
   <div id="dropOverlay" class="drop-overlay" hidden><div id="dropText"></div></div>
 
-  <!-- Schublade neben dem Pult: Zuhören einstellen. Schiebt die Noten zur Seite, statt sie zu verdecken. -->
-  <aside id="listenPanel" class="drawer" hidden aria-label="Zuhören einstellen">
-    <header><h2 class="score-only">Zuhören</h2><h2 class="no-score">Umblättern</h2><button class="key quiet icon" data-close aria-label="Schließen"><svg class="i" aria-hidden="true"><use href="#i-close"/></svg></button></header>
-    <div id="followBody" class="score-only"></div>
-    <section class="score-only">
-      <h3>Umblättern</h3>
-      <div class="g2">
-        <label class="key switch"><span>Von selbst</span><input type="checkbox" id="chkAutoTurn"></label>
-        <label class="key switch"><span>Takt markieren</span><input type="checkbox" id="chkHighlight"></label>
-      </div>
-      <label class="slide"><span>Vorlauf</span><input type="range" id="rngLead" min="0" max="8" step="0.5"><output id="valLead"></output></label>
-    </section>
-    <section id="camSection">
-      <h3>Mit der Kamera umblättern</h3>
-      <label class="key switch"><span>Kamera</span><input type="checkbox" id="chkCamera"></label>
-      <div id="camOn" class="cam" hidden>
-        <div class="cam-row">
-          <div class="cam-seen" id="camSeen"><div class="cam-bar" aria-hidden="true"><i id="camSwing"></i></div></div>
-          <p class="say" id="camState" role="status"></p>
+  <!-- Schublade neben dem Pult, drei Reiter: womit Leggio hört, wie es klingt, Probelauf ohne Klavier. Dazu ohne Reiter die Kamera (von „Umblättern“). Schiebt die Noten zur Seite, statt sie zu verdecken. -->
+  <aside id="listenPanel" class="drawer" hidden aria-label="Mikrofon und Klang" data-tab="mic">
+    <header>
+      <div class="tabs" role="group" aria-label="Mikrofon und Klang"><button class="key mid" data-tab="mic">Mikrofon</button><button class="key mid" data-tab="sound">Klang</button><button class="key mid laptop-only" data-tab="trial">Probelauf</button></div>
+      <h2 class="cam-head">Mit der Kamera umblättern</h2>
+      <button class="key quiet icon" data-close aria-label="Schließen"><svg class="i" aria-hidden="true"><use href="#i-close"/></svg></button>
+    </header>
+
+    <div class="tab" data-tab="mic">
+      <section class="tablet-only" id="earSection">
+        <h3>Wer hört dir zu?</h3>
+        <div class="g2" id="earRow">
+          <button class="key mid" data-ear="laptop">Laptop</button>
+          <button class="key mid" data-ear="tablet">Dieses Tablet</button>
         </div>
-        <div class="g2" id="camKind">
-          <button class="key mid" data-gesture="head">Kopf drehen</button>
-          <button class="key mid" data-gesture="wink">Zwinkern</button>
+        <div id="earReady" hidden>
+          <p class="say">Das Tablet hört und blättert selbst, der Ton bleibt auf dem Gerät. Der Laptop darf in einem anderen Raum stehen. Leg das Tablet nah ans Klavier und lass das Mikrofon frei.</p>
+          <label class="slide"><span>Empfindlichkeit</span><input type="range" id="rngEarSens" min="0" max="1" step="0.05"><output id="valEarSens"></output></label>
+          <p class="say" id="earFilter"></p>
         </div>
-        <p class="say" id="camHow"></p>
-        <label class="slide"><span>Empfindlichkeit</span><input type="range" id="rngCam" min="0" max="1" step="0.05"><output id="valCam"></output></label>
-      </div>
-      <p class="say">Für Konzerte und Stücke, bei denen Leggio nicht zuhört. Die Bilder bleiben auf diesem Gerät und werden nicht gespeichert.</p>
-    </section>
-    <section class="tablet-only score-only" id="earSection">
-      <h3>Wer hört zu?</h3>
-      <div class="g2" id="earRow">
-        <button class="key mid" data-ear="laptop">Laptop</button>
-        <button class="key mid" data-ear="tablet">Dieses Tablet</button>
-      </div>
-      <div id="earReady" hidden>
-        <p class="say">Das Tablet hört und blättert selbst, der Ton bleibt auf dem Gerät. Der Laptop darf in einem anderen Raum stehen. Leg das Tablet nah ans Klavier und lass das Mikrofon frei.</p>
-        <label class="slide"><span>Empfindlichkeit</span><input type="range" id="rngEarSens" min="0" max="1" step="0.05"><output id="valEarSens"></output></label>
-        <p class="say" id="earFilter"></p>
-      </div>
-      <div id="earSetup" hidden>
-        <p class="say">Chrome gibt Mikrofon und Kamera für Adressen im Heimnetz erst nach einer Einstellung frei. Nur im eigenen WLAN machen: Die Verbindung ist nicht verschlüsselt.</p>
-        <ol>
-          <li>Kopiere die Adresse des Laptops:<div class="copy"><input id="inpEarAddr" readonly aria-label="Adresse des Laptops"><button class="key lift mid" data-copy="#inpEarAddr">Kopieren</button></div></li>
-          <li>Öffne in Chrome einen neuen Tab mit dieser Seite:<div class="copy"><input id="inpEarFlag" readonly value="chrome://flags/#unsafely-treat-insecure-origin-as-secure" aria-label="Einstellungsseite"><button class="key lift mid" data-copy="#inpEarFlag">Kopieren</button></div></li>
-          <li>Füge die Adresse des Laptops in das Textfeld bei „Insecure origins treated as secure“ ein und stelle daneben auf „Enabled“.</li>
-          <li>Tippe unten auf „Relaunch“, öffne Leggio wieder und schalte Zuhören oder Kamera ein. Erlaube dann, wonach Chrome fragt.</li>
-        </ol>
-        <p class="say">Bekommt der Laptop eine andere Adresse, ist das noch einmal nötig.</p>
-      </div>
-    </section>
-    <section class="with-tablet score-only">
-      <h3>Ton beim Vorspielen</h3>
-      <label class="key switch"><span>Ton aus dem Tablet</span><input type="checkbox" id="chkTabletSound"></label>
-      <p class="say">Spielt Leggio die Noten vor, klingt das Tablet statt des Laptops. Klang und Lautstärke stellst du am Laptop ein, am Tablet gelten zusätzlich dessen Lautstärketasten.</p>
-    </section>
-    <section class="laptop-only score-only">
-      <h3>Eingabe</h3>
-      <div class="g3" id="inputKindRow">
-        <button class="key mid" data-input="audio">Mikrofon</button>
-        <button class="key mid" data-input="midi">MIDI</button>
-        <button class="key mid" data-input="sim">Simulator</button>
-      </div>
-      <div class="input" data-for="audio">
-        <p class="say" id="micStatus"></p>
-        <button class="key lift" id="btnMicAllow" hidden>Mikrofon erlauben</button>
-        <div class="dev-list" id="micList" role="radiogroup" aria-label="Mikrofon"></div>
-        <div class="mic-test">
-          <div class="row"><div class="meter-row" title="Pegel"><i id="micTestFill"></i></div><button class="key lift mid" id="btnMicTest">Testen</button></div>
-          <p class="mic-notes" id="micTestNotes" aria-live="polite">Spiel nach „Testen“ ein paar Töne. Der Pegel sollte ausschlagen und die Töne sollten hier stehen.</p>
+        <div id="earSetup" hidden>
+          <p class="say">Chrome gibt Mikrofon und Kamera für Adressen im Heimnetz erst nach einer Einstellung frei. Nur im eigenen WLAN machen: Die Verbindung ist nicht verschlüsselt.</p>
+          <ol>
+            <li>Kopiere die Adresse des Laptops:<div class="copy"><input id="inpEarAddr" readonly aria-label="Adresse des Laptops"><button class="key lift mid" data-copy="#inpEarAddr">Kopieren</button></div></li>
+            <li>Öffne in Chrome einen neuen Tab mit dieser Seite:<div class="copy"><input id="inpEarFlag" readonly value="chrome://flags/#unsafely-treat-insecure-origin-as-secure" aria-label="Einstellungsseite"><button class="key lift mid" data-copy="#inpEarFlag">Kopieren</button></div></li>
+            <li>Füge die Adresse des Laptops in das Textfeld bei „Insecure origins treated as secure“ ein und stelle daneben auf „Enabled“.</li>
+            <li>Tippe unten auf „Relaunch“, öffne Leggio wieder und schalte Zuhören oder Kamera ein. Erlaube dann, wonach Chrome fragt.</li>
+          </ol>
+          <p class="say">Bekommt der Laptop eine andere Adresse, ist das noch einmal nötig.</p>
         </div>
-        <label class="slide"><span>Empfindlichkeit</span><input type="range" id="rngSens" min="0" max="1" step="0.05"><output id="valSens"></output></label>
-        <p class="say">Kein Ausschlag? Nimm ein anderes Gerät, sieh in Windows unter Einstellungen, Datenschutz, Mikrofon nach, oder schließ Programme, die das Mikrofon belegen (Teams, Zoom, Discord).</p>
-      </div>
-      <div class="input" data-for="midi">
-        <p class="say" id="midiStatus"></p>
-        <div class="dev-list" id="midiList" role="radiogroup" aria-label="MIDI-Eingang"></div>
-        <button class="key" id="btnMidiScan"><svg class="i" aria-hidden="true"><use href="#i-search"/></svg>Nach MIDI-Geräten suchen</button>
-        <p class="say">Schließ das E-Piano per USB-Kabel an, schalte es ein und such dann. MIDI ist genauer als das Mikrofon.</p>
-      </div>
-      <div class="input" data-for="sim">
-        <p class="say">Leggio spielt die Noten selbst ab, zum Ausprobieren ohne Klavier. Das Tempo stellst du oben im Pult ein.</p>
-        <label class="key switch"><span>Hörbar abspielen</span><input type="checkbox" id="chkSimSound"></label>
-        <label class="key switch"><span>Laut und leise</span><input type="checkbox" id="chkSimDynamics"></label>
-        <p class="say">Spielt p, f, Crescendo, Akzente, Staccato und Pedal, wie sie in den Noten stehen.</p>
-        <p class="say score-only" id="loudList"></p>
-        <label class="key switch"><span>Lebendig spielen</span><input type="checkbox" id="chkSimLively"></label>
-        <p class="say">Hebt die Oberstimme hervor und schlägt nicht maschinengenau an, auch wo keine Zeichen stehen.</p>
-        <label class="field"><span>Akkorde mitspielen</span><select id="selSimChords"><option value="off">Aus</option><option value="held">Griff liegt</option><option value="beats">Auf jede Zählzeit</option><option value="broken">Gebrochen</option></select></label>
-        <label class="slide"><span>Lautstärke der Akkorde</span><input type="range" id="rngSimChordVol" min="0.2" max="1" step="0.05"><output id="valSimChordVol"></output></label>
-        <p class="say">Stehen über der Melodie nur Akkordnamen, spielt Leggio dazu Bass und Griff. Ausgeschriebene Begleitung bleibt, wie sie ist.</p>
-        <label class="field"><span>Klang</span><select id="selSound"><option value="grand">Konzertflügel</option><option value="epiano">E-Piano</option><option value="plain">Einfach</option></select></label>
+      </section>
+      <section class="laptop-only">
+        <h3>Womit Leggio dich hört</h3>
+        <div class="g2" id="inputKindRow">
+          <button class="key mid" data-input="audio">Mikrofon</button>
+          <button class="key mid" data-input="midi">E-Piano (MIDI)</button>
+        </div>
+        <div class="input" data-for="audio">
+          <p class="say" id="micStatus"></p>
+          <button class="key lift" id="btnMicAllow" hidden>Mikrofon erlauben</button>
+          <label class="field"><span>Gerät</span><select id="selMic"></select></label>
+          <div class="mic-test">
+            <div class="row"><div class="meter-row" title="Pegel"><i id="micTestFill"></i></div><button class="key lift mid" id="btnMicTest">Testen</button></div>
+            <p class="mic-notes" id="micTestNotes" aria-live="polite">Spiel nach „Testen“ ein paar Töne. Der Pegel sollte ausschlagen und die Töne sollten hier stehen.</p>
+          </div>
+          <label class="slide"><span>Empfindlichkeit</span><input type="range" id="rngSens" min="0" max="1" step="0.05"><output id="valSens"></output></label>
+          <details><summary>Kein Ausschlag?</summary><p class="say">Nimm ein anderes Gerät, sieh in Windows unter Einstellungen, Datenschutz, Mikrofon nach, oder schließ Programme, die das Mikrofon belegen (Teams, Zoom, Discord).</p></details>
+        </div>
+        <div class="input" data-for="midi">
+          <p class="say" id="midiStatus"></p>
+          <label class="field"><span>Gerät</span><select id="selMidi"></select></label>
+          <button class="key" id="btnMidiScan"><svg class="i" aria-hidden="true"><use href="#i-search"/></svg>Nach MIDI-Geräten suchen</button>
+          <p class="say">Schließ das E-Piano per USB-Kabel an, schalte es ein und such dann. MIDI ist genauer als das Mikrofon.</p>
+        </div>
+      </section>
+      <section class="score-only">
+        <h3>Wenn du beim Üben woanders neu ansetzt</h3>
+        <label class="key switch two"><span>Schneller mitspringen</span><small>findet dich früher, springt aber öfter falsch</small><input type="checkbox" id="chkQuick"></label>
+        <details id="whereNow" hidden><summary>Wo Leggio dich gerade vermutet</summary><canvas class="where-map" id="whereMap" aria-hidden="true"></canvas><p class="say">Ganzes Stück von links nach rechts, Striche sind Seitenwechsel. Je höher der Balken, desto wahrscheinlicher.</p></details>
+      </section>
+    </div>
+
+    <div class="tab" data-tab="sound">
+      <section class="laptop-only">
+        <h3>Wie es klingt, wenn Leggio vorspielt</h3>
+        <div class="g3" id="soundRow"><button class="key mid" data-sound="grand">Flügel</button><button class="key mid" data-sound="epiano">E-Piano</button><button class="key mid" data-sound="plain">Einfach</button></div>
         <label class="slide"><span>Lautstärke</span><input type="range" id="rngSimVol" min="0" max="1" step="0.05"><output id="valSimVol"></output></label>
-        <label class="slide"><span>Spielfehler</span><input type="range" id="rngSimErr" min="0" max="1" step="0.01"><output id="valSimErr"></output></label>
-        <label class="slide"><span>Rhythmusfehler</span><input type="range" id="rngSimRhythm" min="0" max="1" step="0.01"><output id="valSimRhythm"></output></label>
-        <p class="say">Zu früh, zu spät, zu kurz, zu lang, und manchmal stockt es.</p>
-        <label class="key switch"><span>Pausen zum Notenlesen</span><input type="checkbox" id="chkSimPauses"></label>
-        <p class="say">Hält ab und zu 5 bis 25 Sekunden an und spielt dann weiter. So siehst du, ob Leggio die Stelle behält.</p>
-        <label class="field"><span>Ausgabe</span><select id="selOutput" title="Lautsprecher oder Kopfhörer für den Simulator"><option value="">Standard (Windows)</option></select></label>
+        <label class="field"><span>Lautsprecher</span><select id="selOutput"><option value="">Standard (Windows)</option></select></label>
         <p class="say" id="outputHint"></p>
-      </div>
-    </section>
+      </section>
+      <section class="with-tablet">
+        <h3 class="tablet-only">Wo klingt es, wenn Leggio vorspielt?</h3>
+        <label class="key switch two"><span>Ton aus dem Tablet</span><small>statt aus dem Laptop</small><input type="checkbox" id="chkTabletSound"></label>
+        <p class="say tablet-only">Klang und Lautstärke stellst du am Laptop ein, am Tablet gelten zusätzlich dessen Lautstärketasten.</p>
+      </section>
+      <section class="laptop-only">
+        <h3>Wie Leggio spielt</h3>
+        <div class="stack">
+          <label class="key switch two"><span>Laut und leise</span><small>nach p, f, Crescendo, Akzenten und Pedal in den Noten</small><input type="checkbox" id="chkSimDynamics"></label>
+          <label class="key switch two"><span>Lebendig</span><small>Melodie etwas lauter, nicht ganz gleichmäßig</small><input type="checkbox" id="chkSimLively"></label>
+          <label class="key switch score-only" id="skipHere"><span>Ohne Wiederholungen</span><input type="checkbox" id="chkSkipHere"></label>
+          <button class="key score-only" id="btnSwingHere"><span>Tempo und Swing</span><svg class="i s" aria-hidden="true"><use href="#i-next"/></svg></button>
+        </div>
+        <details class="score-only" id="loudBox"><summary>Zeichen in diesem Stück</summary><p class="say" id="loudList"></p></details>
+      </section>
+      <section class="laptop-only">
+        <h3>Begleitung, wenn nur Akkordnamen dastehen</h3>
+        <div class="g4" id="backingRow"><button class="key mid" data-backing="off">Aus</button><button class="key mid" data-backing="held">Griff</button><button class="key mid" data-backing="beats">Zählzeit</button><button class="key mid" data-backing="broken">Gebrochen</button></div>
+        <label class="slide"><span>Wie laut</span><input type="range" id="rngSimChordVol" min="0.2" max="1" step="0.05"><output id="valSimChordVol"></output></label>
+      </section>
+    </div>
+
+    <div class="tab laptop-only" data-tab="trial">
+      <section>
+        <h3>Mithören ohne Klavier ausprobieren</h3>
+        <p class="say">Leggio spielt die Noten selbst und hört sich dabei zu. Bau unten Fehler ein und sieh, ob es trotzdem an der richtigen Stelle bleibt.</p>
+        <button class="key lift" id="btnTrial" aria-pressed="false"><span id="trialText">Probelauf starten</span></button>
+        <label class="key switch"><span>Dabei zu hören</span><input type="checkbox" id="chkSimSound"></label>
+      </section>
+      <section>
+        <h3>Was dabei schiefgeht</h3>
+        <label class="slide"><span>Falsche Töne</span><input type="range" id="rngSimErr" min="0" max="1" step="0.01"><output id="valSimErr"></output></label>
+        <label class="slide"><span>Falscher Rhythmus</span><input type="range" id="rngSimRhythm" min="0" max="1" step="0.01"><output id="valSimRhythm"></output></label>
+        <p class="say">Zu früh, zu spät, zu kurz, zu lang, und manchmal stockt es.</p>
+        <label class="key switch two"><span>Pausen zum Notenlesen</span><small>hält ab und zu 5 bis 25 Sekunden an</small><input type="checkbox" id="chkSimPauses"></label>
+      </section>
+    </div>
+
+    <div class="tab" data-tab="camera">
+      <section id="camSection">
+        <p class="say">Für Konzerte und Stücke, bei denen Leggio nicht zuhört. Die Bilder bleiben auf diesem Gerät und werden nicht gespeichert.</p>
+        <label class="key switch"><span>Kamera</span><input type="checkbox" id="chkCamera"></label>
+        <div id="camOn" class="cam" hidden>
+          <div class="cam-row">
+            <div class="cam-seen" id="camSeen"><div class="cam-bar" aria-hidden="true"><i id="camSwing"></i></div></div>
+            <p class="say" id="camState" role="status"></p>
+          </div>
+          <div class="g2" id="camKind">
+            <button class="key mid" data-gesture="head">Kopf drehen</button>
+            <button class="key mid" data-gesture="wink">Zwinkern</button>
+          </div>
+          <p class="say" id="camHow"></p>
+          <label class="slide"><span>Empfindlichkeit</span><input type="range" id="rngCam" min="0" max="1" step="0.05"><output id="valCam"></output></label>
+        </div>
+      </section>
+    </div>
   </aside>
 
-  <!-- Alles Seltene, auf zwei Seiten: hinter dem Titel dieses Stück, hinter dem Zahnrad Leggio mit „Wo ist was?“ -->
+  <!-- Alles Seltene auf einer Seite mit Reitern: hinter dem Titel „Dieses Stück“, hinter dem Zahnrad „Allgemein“, „Tablet“ und „Aufbau“ -->
   <section id="more" class="more" hidden>
-    <button class="key quiet icon more-close" id="btnMoreClose" title="Schließen (Esc)" aria-label="Schließen"><svg class="i" aria-hidden="true"><use href="#i-close"/></svg></button>
-    <div class="more-tabs" role="tablist">
-      <button class="key mid" data-part="app">Leggio</button><button class="key mid" data-part="where">Wo ist was?</button>
-    </div>
+    <header>
+      <div class="tabs" role="group" aria-label="Einstellungen"><button class="key mid piece-only" data-part="piece">Dieses Stück</button><button class="key mid" data-part="app">Allgemein</button><button class="key mid host-only" data-part="tablet">Tablet</button><button class="key mid" data-part="where">Aufbau</button></div>
+      <button class="key quiet icon" id="btnMoreClose" title="Schließen (Esc)" aria-label="Schließen"><svg class="i" aria-hidden="true"><use href="#i-close"/></svg></button>
+    </header>
     <div class="more-in">
       <div class="col" data-part="piece">
         <h2 id="pieceName"></h2>
@@ -495,6 +541,7 @@
         <section class="pdf-only laptop-only" data-topic="pages" id="pageMapPanel">
           <h3>Seitenanfänge</h3>
           <p class="say" id="pmStatus"></p>
+          <details id="pmBox" open><summary>Seiten ansehen und ändern</summary>
           <div class="pages" id="pmBody"></div>
           <div class="g2" id="pmActions">
             <button class="key" id="btnPmLayout" title="Seitenanfänge aus den im Notenbild gefundenen Takten übernehmen">Aus dem Notenbild</button>
@@ -503,33 +550,56 @@
             <button class="key" id="btnPmFrames" title="Taktrahmen und Taktnummern über die Noten legen (D)">Takte zeigen</button>
           </div>
           <p class="say" id="pmLearnHint" hidden>Starte das Zuhören und spiel. Blättere im <b>letzten Takt</b> jeder Seite um (→, Leertaste, Pedal). Der nächste Takt wird als Anfang der neuen Seite gespeichert.</p>
+          </details>
         </section>
         <section class="pdf-only laptop-only" data-topic="score">
           <h3>Noten zur PDF</h3>
-          <div class="stack">
-            <button class="key" id="btnImprove">In „Prüfen“ nachbessern</button>
-            <button class="key two" id="btnAttach"><span>MusicXML oder MIDI dazulegen …</span><small>falls du die Noten schon als Datei hast</small></button>
-          </div>
+          <button class="key two" id="btnAttach"><span>MusicXML oder MIDI dazulegen …</span><small>falls du die Noten schon als Datei hast</small></button>
+          <button class="key score-only only-tall" id="btnImprove">Noten prüfen</button>
         </section>
         <section data-topic="written">
           <h3>Eintragungen</h3>
           <div class="stack">
             <div class="g2"><button class="key" id="btnExport"><svg class="i" aria-hidden="true"><use href="#i-out"/></svg>Exportieren</button><button class="key laptop-only" id="btnImport"><svg class="i" aria-hidden="true"><use href="#i-in"/></svg>Importieren …</button></div>
-            <button class="key" id="btnClear"><svg class="i" aria-hidden="true"><use href="#i-trash"/></svg>Alles löschen …</button>
+            <button class="key" id="btnClear"><svg class="i" aria-hidden="true"><use href="#i-trash"/></svg>Alle löschen …</button>
             <div class="ask" id="clearAsk" hidden><span id="clearText"></span><button class="key lift" id="btnClearYes">Löschen</button><button class="key" id="btnClearNo">Behalten</button></div>
           </div>
         </section>
       </div>
 
       <div class="col" data-part="app">
-        <h2>Leggio einstellen</h2>
-        <p class="sub">Gilt für alle Stücke</p>
-        <section class="host-only" data-topic="tablet" id="tabletPanel">
-          <h3>Tablet</h3>
+        <section data-topic="lang">
+          <h3>Sprache</h3>
+          <div class="g2" id="langRow"></div>
+          <div class="score-only" id="chordNames"><p class="lab">Akkordnamen</p><div class="g2" role="group" aria-label="Akkordnamen"><button class="key mid" data-chord-german="1">H, B</button><button class="key mid" data-chord-german="0">B, B♭</button></div></div>
+        </section>
+        <section data-topic="screen" id="screenPanel">
+          <h3>Bildschirm</h3>
+          <label class="key switch"><span>Vollbild</span><kbd>V</kbd><input type="checkbox" id="chkFull"></label>
+          <p id="screenState" class="tab-count"></p>
+          <p class="say" id="screenSleep" hidden></p>
+          <p class="say" id="screenPower"></p>
+          <p class="say" id="screenTip"></p>
+        </section>
+        <section class="laptop-only" data-topic="folder" id="libSettings">
+          <h3>Noten-Ordner</h3>
+          <p class="say">Hier liegen deine PDFs, MusicXML- und MIDI-Dateien. Das Regal zeigt sie an, Unterordner sind Mappen. Eingelesene Noten kommen als .musicxml daneben. Umbenennen, Verschieben und Löschen im Regal ändern diese Dateien. Deine Fingersätze und Notizen sichert Leggio hier mit, im versteckten Ordner .leggio.</p>
+          <div class="ask"><input type="text" id="inpLibDir" class="text" placeholder="z. B. C:\Users\…\Documents\Leggio" autocomplete="off" aria-label="Noten-Ordner"><button class="key" id="btnLibDir">Übernehmen</button></div>
+        </section>
+        <section data-topic="debug">
+          <h3>Fehlersuche</h3>
+          <label class="key switch two"><span>Taktrahmen, Nummern und Infotafel</span><small>was Leggio in den Noten sieht</small><kbd>D</kbd><input type="checkbox" id="chkDebug"></label>
+          <button class="key score-only laptop-only" id="btnTrialHere"><span>Probelauf mit Spielfehlern</span><svg class="i s" aria-hidden="true"><use href="#i-next"/></svg></button>
+        </section>
+      </div>
+
+      <div class="col host-only" data-part="tablet" id="tabletPanel">
+        <section data-topic="pair">
+          <h3>Tablet als Notenpult</h3>
           <div id="tabOff">
-            <p class="say">Das Tablet zeigt dieselben Noten, markiert die Stelle und blättert mit. Mikrofon und Mitverfolgen bleiben am Laptop. Beide müssen im selben WLAN sein.</p>
-            <button class="key lift" id="tabStart">Fürs Tablet freigeben</button>
-            <p class="say">Die Freigabe gilt, bis du sie beendest oder Leggio schließt. Nur gekoppelte Tablets sehen die geöffneten Noten. Fragt Windows beim ersten Mal nach der Firewall, lass „Private Netzwerke“ zu.</p>
+            <p class="say">Das Tablet zeigt dieselben Noten, markiert die Stelle und blättert mit. Beide müssen im selben WLAN sein.</p>
+            <button class="key lift" id="tabStart"><svg class="i" aria-hidden="true"><use href="#i-tablet"/></svg>Tablet verbinden</button>
+            <p class="say">Zeigt einen QR-Code für das Tablet und gibt dafür deine geöffneten Noten im WLAN frei, bis du es beendest oder Leggio schließt. Nur gekoppelte Tablets sehen sie.</p>
           </div>
           <div id="tabOn" hidden>
             <p class="tab-count" id="tabCount"></p>
@@ -541,54 +611,32 @@
             <label class="field" id="tabAddrRow" hidden><span>Weg zum Laptop</span><select id="tabAddr"></select></label>
             <p class="say" id="tabAddrHint" hidden></p>
             <p class="say net-bad" id="netFirewall" hidden></p>
-            <div class="g2"><button class="key" id="tabStop">Freigabe beenden</button><button class="key" id="tabUnpair" hidden>Kopplung aufheben</button></div>
-            <label class="key switch"><span>Tablet darf Stücke öffnen</span><input type="checkbox" id="chkTabletShelf"></label>
-            <p class="say">Gekoppelte Tablets sehen dann alle Titel und Mappen aus deinem Regal und können jedes Stück öffnen. Ändern oder löschen können sie im Regal nichts.</p>
-            <details class="net-help" id="netHelp">
-              <summary>Das Tablet findet den Laptop nicht?</summary>
-              <p class="say" id="netKnock"></p>
-              <p class="say" id="netOk" hidden></p>
-              <p class="say"><b>Anderes WLAN als sonst?</b> Dort hat der Laptop eine andere Adresse. Scanne den QR-Code neu, die alte Seite am Tablet lädt dann nicht.</p>
-              <p class="say"><b>Verbindung prüfen:</b> Tippe die IP-Adresse des Tablets ein. Sie steht dort in den WLAN-Einstellungen beim verbundenen Netz.</p>
-              <form class="ask" id="netForm"><input type="text" id="netIp" class="text" inputmode="decimal" placeholder="192.168.178.40" autocomplete="off" aria-label="IP-Adresse des Tablets"><button class="key" id="netGo">Prüfen</button></form>
-              <p class="say net-result" id="netReach" role="status" hidden></p>
-              <p class="say"><b>Ohne gemeinsames WLAN:</b> Schalte in Windows unter Einstellungen → Netzwerk und Internet den „Mobilen Hotspot“ ein und verbinde das Tablet damit. Der QR-Code hier wechselt dann von selbst.</p>
-              <p class="say" id="netHidden" hidden></p>
-            </details>
+            <p class="say">Die Freigabe gilt, bis du sie beendest oder Leggio schließt. Nur gekoppelte Tablets sehen die geöffneten Noten.</p>
+            <div class="g2"><button class="key mid" id="tabStop">Freigabe beenden</button><button class="key mid" id="tabUnpair" hidden>Kopplung aufheben</button></div>
           </div>
         </section>
-        <section data-topic="screen" id="screenPanel">
-          <h3>Bildschirm</h3>
-          <p id="screenState" class="tab-count"></p>
-          <p class="say" id="screenSleep" hidden></p>
-          <p class="say" id="screenPower"></p>
-          <p class="say" id="screenTip"></p>
+        <section data-topic="shelf">
+          <h3>Was das Tablet darf</h3>
+          <label class="key switch"><span>Tablet darf Stücke öffnen</span><input type="checkbox" id="chkTabletShelf"></label>
+          <p class="say">Gekoppelte Tablets sehen dann alle Titel und Mappen aus deinem Regal und können jedes Stück öffnen. Ändern oder löschen können sie im Regal nichts.</p>
         </section>
-        <section data-topic="sheet">
-          <h3>Blatt</h3>
-          <div class="stack">
-            <div class="g3" id="themeRow"><button class="key mid" data-theme="light">Hell</button><button class="key mid" data-theme="sepia">Sepia</button><button class="key mid" data-theme="dark">Dunkel</button></div>
-            <label class="key switch"><span>Vollbild</span><kbd>V</kbd><input type="checkbox" id="chkFull"></label>
-          </div>
-        </section>
-        <section data-topic="lang">
-          <h3>Sprache</h3>
-          <div class="g2" id="langRow"></div>
-        </section>
-        <section class="laptop-only" data-topic="folder" id="libSettings">
-          <h3>Noten-Ordner</h3>
-          <p class="say">Hier liegen deine PDFs, MusicXML- und MIDI-Dateien. Das Regal zeigt sie an, Unterordner sind Mappen. Eingelesene Noten kommen als .musicxml daneben. Umbenennen, Verschieben und Löschen im Regal ändern diese Dateien. Deine Fingersätze und Notizen sichert Leggio hier mit, im versteckten Ordner .leggio.</p>
-          <div class="ask"><input type="text" id="inpLibDir" class="text" placeholder="z. B. C:\Users\…\Documents\Leggio" autocomplete="off" aria-label="Noten-Ordner"><button class="key" id="btnLibDir">Übernehmen</button></div>
-        </section>
-        <section data-topic="debug">
-          <h3>Fehlersuche</h3>
-          <label class="key switch"><span>Taktrahmen, Nummern und Infotafel</span><kbd>D</kbd><input type="checkbox" id="chkDebug"></label>
+        <section class="net-help" id="netHelp" data-topic="help" hidden>
+          <h3>Das Tablet findet den Laptop nicht?</h3>
+          <p class="say">Fragt Windows beim ersten Mal nach der Firewall, lass „Private Netzwerke“ zu.</p>
+          <p class="say" id="netKnock"></p>
+          <p class="say" id="netOk" hidden></p>
+          <p class="say"><b>Anderes WLAN als sonst?</b> Dort hat der Laptop eine andere Adresse. Scanne den QR-Code neu, die alte Seite am Tablet lädt dann nicht.</p>
+          <p class="say"><b>Verbindung prüfen:</b> Tippe die IP-Adresse des Tablets ein. Sie steht dort in den WLAN-Einstellungen beim verbundenen Netz.</p>
+          <form class="ask" id="netForm"><input type="text" id="netIp" class="text" inputmode="decimal" placeholder="192.168.178.40" autocomplete="off" aria-label="IP-Adresse des Tablets"><button class="key" id="netGo">Prüfen</button></form>
+          <p class="say net-result" id="netReach" role="status" hidden></p>
+          <p class="say"><b>Ohne gemeinsames WLAN:</b> Schalte in Windows unter Einstellungen → Netzwerk und Internet den „Mobilen Hotspot“ ein und verbinde das Tablet damit. Der QR-Code hier wechselt dann von selbst.</p>
+          <p class="say" id="netHidden" hidden></p>
         </section>
       </div>
 
       <div class="col where" data-part="where">
-        <h2><label for="whereSearch">Wo ist was?</label></h2>
-        <div class="search"><svg class="i" aria-hidden="true"><use href="#i-search"/></svg><input type="search" id="whereSearch" placeholder="Tempo, Fingersatz, Tablet …" autocomplete="off"></div>
+        <div class="search"><svg class="i" aria-hidden="true"><use href="#i-search"/></svg><input type="search" id="whereSearch" placeholder="Suchen: Tempo, Fingersatz, Tablet …" aria-label="Funktion suchen" autocomplete="off"></div>
+        <p class="say">Alles, was Leggio kann, und wo es steht. Ein Klick führt hin.</p>
         <div id="whereList"></div>
       </div>
     </div>

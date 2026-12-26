@@ -1,6 +1,6 @@
 /**
  * Leggio – Tests für die Verdrahtung der Oberfläche: Der Code greift nur auf Elemente zu, die es gibt, und jede Zeile
- * in „Wo ist was?“ führt irgendwohin. Fehlt ein Element, bricht app.js beim Laden ab und die Seite bleibt leer.
+ * in „Aufbau“ führt irgendwohin. Fehlt ein Element, bricht app.js beim Laden ab und die Seite bleibt leer.
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -20,7 +20,7 @@ test('Jedes angesprochene Element steht genau einmal in index.html', () => {
   }
 });
 
-test('„Wo ist was?“: jede Zeile ist vollständig, Themen und Werkzeuge gibt es', () => {
+test('„Aufbau“: jede Zeile ist vollständig, Themen und Werkzeuge gibt es', () => {
   const app = read('src/app.js');
   for (const [group, rows] of ORTE) {
     for (const row of rows) {
@@ -31,6 +31,7 @@ test('„Wo ist was?“: jede Zeile ist vollständig, Themen und Werkzeuge gibt 
       const [what, a, b] = action.split(':');
       if (what === 'topic') assert.match(html, new RegExp(`data-part="${a}"[\\s\\S]*data-topic="${b}"`), name);
       else if (what === 'tool') assert.match(app, new RegExp(`(WRITING|HELPERS) = new Set\\([^)]*'${a}'`), name);
+      else if (what === 'drawer') assert.match(html, new RegExp(`class="tab[^"]*" data-tab="${a}"`), name);
       else if (what) assert.match(app, new RegExp(`\\b${what}: |what === '${what}'`), `${name}: ${what}`);
     }
   }
@@ -55,7 +56,7 @@ test('Pult: Schublade, Deck und die beiden Seiten sind nie gleichzeitig offen', 
     const { createPult } = await import('../src/ui/pult.js');
     const pult = createPult({ onDeck() {}, onDrawer() {}, onMore() {}, onJump() {} });
     const open = () => [pult.deck && 'deck', pult.drawer && 'drawer', pult.more && 'more'].filter(Boolean);
-    const steps = { deck: () => pult.show('range'), drawer: () => pult.openDrawer(true), more: () => pult.openMore('piece') };
+    const steps = { deck: () => pult.show('range'), drawer: () => pult.openDrawer('mic'), more: () => pult.openMore('piece') };
     for (const a in steps) for (const b in steps) {
       steps[a](); steps[b]();
       assert.deepEqual(open(), [b], `${a}, dann ${b}`);

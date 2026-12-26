@@ -31,7 +31,7 @@ test('Vorspielen: es klingt, die Markierung läuft mit und Leggio blättert um',
   await open(page, leggio);
   await app(page, () => leggioApi.jumpToMeasure(45)); // kurz vor dem Ende der zweiten Seite
   const before = await app(page, () => leggio.view.page);
-  await page.keyboard.press('Enter');
+  await page.locator('#btnPlay').click();
   await expect(page.locator('body')).toHaveClass(/listening/);
   await expect.poll(() => app(page, () => leggio.state?.measureIndex ?? 0), { timeout: 20_000 }).toBeGreaterThan(47);
   // Ohne Lautsprecher bleibt Firefox stumm (Chromium nicht) und Leggio sagt es
@@ -42,7 +42,7 @@ test('Vorspielen: es klingt, die Markierung läuft mit und Leggio blättert um',
     await expect(silent).toBeHidden();
   }
   await expect.poll(() => app(page, () => leggio.view.page), { timeout: 40_000 }).toBeGreaterThan(before);
-  await page.keyboard.press('Enter');
+  await page.locator('#btnPlay').click();
   await expect(page.locator('body')).not.toHaveClass(/listening/);
 });
 
@@ -92,7 +92,7 @@ test('Schwere Stelle: steht in der Liste, wird wiederholt, bis sie dreimal ohne 
 test('Demo als Notensatz wird gesetzt und spielt', async ({ page }) => {
   await page.locator('#library .row', { hasText: 'Demo als Notensatz' }).getByRole('button', { name: 'Öffnen', exact: true }).click();
   await expect(page.locator('#stage svg:visible').first()).toBeVisible();
-  await page.keyboard.press('Enter');
+  await page.keyboard.press('p');
   await expect.poll(() => app(page, () => leggio.state?.measureIndex ?? 0), { timeout: 20_000 }).toBeGreaterThan(1);
 });
 

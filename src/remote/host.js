@@ -1,7 +1,7 @@
 /**
  * Leggio – Laptop-Seite der Tablet-Anzeige: meldet Stück, Position und Annotationen an den Server und
  * nimmt Zuhören an/aus, „Hier bin ich“, Annotationen und Tempo vom Tablet entgegen.
- * Dazu der Abschnitt „Tablet“ der Seite „Mehr“ mit QR-Code.
+ * Dazu der Reiter „Tablet“ hinter dem Zahnrad mit dem QR-Code.
  */
 
 import { Link, randomId } from './link.js';
@@ -247,7 +247,7 @@ export function createHost(app) {
     const on = !!status?.running;
     $('#tabOff').hidden = on; $('#tabOn').hidden = !on;
     $('#tabUnpair').hidden = !status?.paired;
-    if (!on) return;
+    if (!on) { $('#netHelp').hidden = true; return; }
     const n = tablets;
     $('#tabCount').textContent = n ? (n === 1 ? tr('Ein Tablet ist verbunden.') : tr`${n} Tablets sind verbunden.`) : tr('Noch kein Tablet verbunden.');
     $('#tabCount').classList.toggle('ok', n > 0);
@@ -316,7 +316,7 @@ export function createHost(app) {
   }
 
   /** Der angezeigte Code läuft ab; solange das Panel offen ist, rechtzeitig einen neuen holen. */
-  let watchTimer = 0;
+  let watchTimer = 0, sharing = false;
   /** Solange das Panel offen und noch kein Tablet da ist: Netzwechsel, Hotspot und Anklopfen mitbekommen. */
   function watch() {
     clearTimeout(watchTimer);
@@ -373,12 +373,17 @@ export function createHost(app) {
     /** Töne für den Klang am Tablet, siehe sound.js */
     notes(m) { if (tablets) link?.send(m); },
     note(text, error = false) { if (tablets) link?.send({ t: 'note', text, error }); },
+    /** „Tablet verbinden“ gedrückt: Der Reiter, der gleich aufgeht, startet die Freigabe und zeigt den QR-Code sofort. Sonst startet sie nichts von selbst. */
+    share() { sharing = true; },
     /** Koppeln nur anbieten, solange das Panel wirklich zu sehen ist: jeder Code öffnet das Heimnetz für fünf Minuten. */
     async openPanel() {
+      const start = sharing;
+      sharing = false;
       if (!panelShown()) return;
       await refresh();
       if (!panelShown()) return;
-      if (status?.running && !status.pairing) await act('/pair'); else { renderPanel(); renew(); watch(); }
+      if (status && !status.running && start) await act('/start');
+      else if (status?.running && !status.pairing) await act('/pair'); else { renderPanel(); renew(); watch(); }
     },
     get debug() { return { id, pieceId, published, tablets, outbox: sync.outbox.length }; },
   };
