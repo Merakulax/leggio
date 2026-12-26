@@ -709,7 +709,6 @@ body.drawer-open { --drawer: 424px; }
 .cam-seen[data-hit="left"]::after { border-left-width: 14px; }
 .cam-bar { position: absolute; z-index: 1; inset: auto 8px 8px; height: 4px; background: rgba(0, 0, 0, 0.55); overflow: hidden; }
 .cam-bar i { display: block; width: 100%; height: 100%; background: linear-gradient(90deg, transparent 47%, var(--light) 47% 53%, transparent 53%); }
-.cam-seen[data-kind="wink"] .cam-bar { display: none; }
 .mic-notes { min-height: 2.8em; font-size: 14px; color: var(--muted); }
 .mic-notes.live { color: var(--text); font-weight: 600; }
 @media (max-aspect-ratio: 1/1) {
