@@ -1712,6 +1712,8 @@ export const EN = {
   'Unter diesem Pfad gibt es keine Datei.': 'There is no file at this path.',
   'Pfad enthält Zeichen, die unter Windows nicht sicher übergeben werden können: {0}': 'The path contains characters that cannot be passed safely on Windows: {0}',
   'Audiveris endete mit Code {0}': 'Audiveris ended with code {0}',
+  'Seite {0}: auffällige Zeilen einzeln nachgelesen ({1}), davon berichtigt: {2}.': 'Page {0}: suspicious lines read again one by one ({1}), corrected: {2}.',
+  'Ungültige Notenzeilen': 'Invalid staff lines',
   'Audiveris ist auf Seite {0} abgestürzt: {1}': 'Audiveris crashed on page {0}: {1}',
   'Audiveris ist auf Seite {0} abgestürzt. Leggio lässt es dort weitermachen.': 'Audiveris crashed on page {0}. Leggio is having it carry on from there.',
   'Audiveris ist abgestürzt. Leggio lässt es dort weitermachen.': 'Audiveris crashed. Leggio is having it carry on from there.',

@@ -853,8 +853,10 @@ async function orderReading(by, aside = '') {
   const switches = S.status?.switches ? currentSwitches() : null;
   const q = `name=${encodeURIComponent(S.pdf.name)}` + (aside && `&auftrag=${encodeURIComponent(aside)}`);
   const blank = S.pages.filter((p) => !p.analysis.systems.length).map((p) => p.num);
+  // Zeilen, in denen homr weniger Takte liest, als hier zu sehen sind, liest der Server einzeln nach (tools/reread.mjs)
+  const lines = new Blob([JSON.stringify(S.pages.map((p) => p.analysis.systems.map(({ top, bottom, spacing, measures }) => ({ top, bottom, spacing, measures: measures.length }))))]);
   const { job } = by === 'homr'
-    ? await api(`/api/homr?${q}&seiten=${S.pages.map((p) => p.num)}&ohne=${blank}`, { method: 'POST', body: await pageImages() })
+    ? await api(`/api/homr?${q}&seiten=${S.pages.map((p) => p.num)}&ohne=${blank}&zeilen=${lines.size}`, { method: 'POST', body: new Blob([await pageImages(), lines]) })
     : await api(`/api/omr?${q}&style=${encodeURIComponent(style)}` + (switches ? `&switches=${encodeURIComponent(JSON.stringify(switches))}` : ''), { method: 'POST', body: S.pdf.bytes });
   return job;
 }
