@@ -49,6 +49,7 @@ import { createScreenUi } from './ui/wach.js';
 import { offBars, pastedScore } from './score/incoming.js';
 import { clipTexts, findSong, handPaste, loadSongs, saveSong } from './chords/store.js';
 import { inKey, newEntry, turnKey } from './chords/song.js';
+import { dropHiddenRows } from './score/rows.js';
 import { LANGS, lang, setLang, onLang, num, tr, marked, said, translatePage } from './i18n.js';
 
 translatePage();
@@ -253,6 +254,8 @@ async function openFiles(fileList, { attachXml = false, libPath = null, fresh = 
   }
 }
 
+/** Text einer Notendatei, ohne die leeren Zeilen, die sie selbst als versteckt kennzeichnet. */
+const scoreTextFrom = async (item) => { const text = await xmlTextFrom(item); try { return dropHiddenRows(text); } catch { return text; } };
 async function xmlTextFrom(item) {
   if (item.kind === 'mxl') {
     if (!xmlMod?.extractMxl) throw new Error(marked('MXL wird nicht unterstützt (musicxml.js fehlt)'));
@@ -289,12 +292,16 @@ async function loadScore({ pdf, xml, xmlKeep = false, pageMapDefault = null, dem
   stopListening();
   S.trouble = '';
   setLearn(false);
+  const editable = !!xml && !pdf && !remote && !song && !lesson;
   try {
     let score = xmlKeep ? S.score : null, xmlText = xmlKeep ? S.xmlText : null, xmlFile = xmlKeep ? S.files.xml : null;
     if (xml) {
-      xmlText = await xmlTextFrom(xml);
-      score = parseScore(xmlText, xml.name);
       xmlFile = { name: xml.name, hash: xml.hash || await hashBytes(xml.bytes) };
+      // Auf der Seite „Noten bearbeiten“ geändert? Dann diese Fassung; die Datei selbst bleibt, wie sie ist
+      const edited = editable && (await omrStore?.getEntry(xmlFile.hash))?.xml;
+      xmlText = edited || await scoreTextFrom(xml);
+      score = parseScore(xmlText, xml.name);
+      if (edited && score && !xml.back) toast(tr('Geöffnet mit deinen Änderungen.'));
     }
     const pdfFile = pdf ? { name: pdf.name, hash: pdf.hash || await hashBytes(pdf.bytes) } : null;
     const libPath = (pdf || xml)?.libPath || null;
@@ -303,6 +310,7 @@ async function loadScore({ pdf, xml, xmlKeep = false, pageMapDefault = null, dem
 
     destroyView();
     S.score = score; S.xmlText = xmlText; S.song = song;
+    S.source = editable ? { xml, demo } : null;
     lessons?.opened(lesson, score);
     S.files = { pdf: pdfFile, xml: xmlFile };
     S.offBars = [];
@@ -424,7 +432,7 @@ $('#chkOffBars').onchange = (e) => {
 
 async function attachScoreToPdf(xml) {
   try {
-    const text = await xmlTextFrom(xml);
+    const text = await scoreTextFrom(xml);
     const score = parseScore(text, xml.name);
     if (!score) return;
     S.score = score; S.xmlText = text; S.range = null; tabletView = null;
@@ -480,7 +488,7 @@ function showEmpty() {
   stopListening();
   destroyView();
   hidePassMenu();
-  S.kind = 'empty'; lessons?.opened(null); S.offBars = []; S.song = null; S.score = null; S.doc = null; S.follower = null; S.turner = null;
+  S.kind = 'empty'; lessons?.opened(null); S.offBars = []; S.song = null; S.source = null; S.score = null; S.doc = null; S.follower = null; S.turner = null;
   S.layout = null; S.layoutStatus = 'none'; S.layoutError = ''; S.layoutJob = null; S.tempo = null; S.lastClick = null;
   S.libPath = null; S.state = null; S.range = null; S.ask = -1; tabletView = null;
   hard.clear();
@@ -637,8 +645,20 @@ async function takeIn(fileList) {
   await shelf?.offerReading(pieces.map((p) => p.hash).filter(Boolean));
 }
 
+/** Noten ohne PDF Takt für Takt ändern: auf der Seite „Noten bearbeiten“ (src/edit/page.js). */
+async function openEdit() {
+  const { xml, demo } = S.source, { hash, name } = S.files.xml;
+  flushSave();
+  try {
+    await omrStore.putEntry({ hash, name, original: await xmlTextFrom(xml), libPath: xml.libPath, demo });
+    location.href = `bearbeiten.html?stueck=${hash}`;
+  } catch (e) { toast(tr`„Noten bearbeiten“ konnte nicht geöffnet werden: ${said(e)}`, { error: true }); }
+}
+const canEdit = () => S.kind === 'xml' && !!S.source && !!S.score && !TABLET;
+
 /** Noten zu dieser PDF einlesen oder prüfen: auf der Seite „Noten einlesen“, mit dem, was hier schon da ist. */
 async function openStudio() {
+  if (canEdit()) return openEdit();
   if (S.kind !== 'pdf' || TABLET) return;
   flushSave();
   const { hash, name } = S.files.pdf;
@@ -661,6 +681,8 @@ function updateTitle() {
   $('#pieceTitle').textContent = $('#pieceName').textContent = t;
   document.title = `${t} – Leggio`;
   body.classList.toggle('has-score', !!S.score);
+  $('#btnCheck').hidden = S.kind !== 'pdf' && !canEdit();
+  $('#btnCheck').title = S.kind === 'pdf' ? tr('Erkannte Noten mit der PDF vergleichen und korrigieren') : tr('Noten Takt für Takt ansehen und ändern');
   updateAutoTurnUi();
   updateSongUi();
   renderOffBars();
@@ -3031,6 +3053,18 @@ if (!TABLET) navigator.mediaDevices?.addEventListener?.('devicechange', () => re
       const bytes = new Uint8Array(await e.pdf.arrayBuffer());
       await loadScore({ pdf: { kind: 'pdf', name: e.name, bytes } });
     }).catch((err) => toast(tr`Eingelesene Noten konnten nicht geladen werden: ${said(err)}`, { error: true }));
+  }
+}
+
+// Von der Seite „Noten bearbeiten“ zurück
+{
+  const hash = !TABLET && new URLSearchParams(location.search).get('noten');
+  if (hash) {
+    history.replaceState(null, '', location.pathname);
+    omrStore?.getEntry(hash).then((e) => {
+      if (!e?.original) { toast(tr('Diese Noten sind hier nicht mehr gespeichert.'), { error: true }); return; }
+      return loadScore({ xml: { kind: 'xml', name: e.name, bytes: new TextEncoder().encode(e.original), hash, libPath: e.libPath, back: true }, demo: e.demo });
+    }).catch((e) => console.warn(e));
   }
 }
 

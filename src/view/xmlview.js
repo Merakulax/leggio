@@ -80,6 +80,7 @@ export class XmlView {
   /** @param {string|Blob} source  MusicXML-Text oder MXL-Blob */
   async load(source, title) {
     const lib = await loadOsmd();
+    this.osmdHost.replaceChildren(); // beim zweiten Laden läge sonst der alte Satz davor
     this.osmd = new lib.OpenSheetMusicDisplay(this.osmdHost, {
       autoResize: false,
       backend: 'svg',
