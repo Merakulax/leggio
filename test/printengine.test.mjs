@@ -119,13 +119,26 @@ test('Haltebogen, Vorschlag und Punktierung über den Taktstrich', () => {
   assert.deepEqual(r.covered, [true, true]);
 });
 
-test('Pedal, Tenuto und Tempo kommen aus der PDF dazu, ohne eine Note zu ändern', () => {
+test('Bindebögen: auch von einem Ton zum selben Ton, wenn anderes dazwischen liegt; ein unklarer Bogen kostet die übrigen nicht', () => {
+  const b = melodie([4, 4]).strich(900).strich(1700);
+  const n = b.noten(0, 260, 'C5/4 D5/4 C5/4 E5/4', { hoch: false }), m = b.noten(0, 940, 'G4/4 F4/4 A4/4 A4/4', { hoch: true });
+  const bogen = (p, q, dy = 1) => b.push({ type: 'curve', x: p.x + 10, y: p.y - dy * S, x1: q.x + 10, y1: q.y - dy * S, up: true });
+  bogen(n[0], n[2]); bogen(m[0], m[1]); bogen(m[2], m[3], 4.4); // der letzte liegt an den Hälsen: kein Haltebogen
+  b.push({ type: 'curve', x: 1150, y: 200, x1: 1190, y1: 190, up: true });
+  const r = lies(b), ton = new Map(r.extracted.measures.flatMap((t) => t.notes.map((o) => [o.id, o.step])));
+  assert.deepEqual(r.extracted.measures.map((t) => t.notes.flatMap((o) => (o.slurs || []).filter((x) => x.type === 'start').map((x) => o.step + ton.get(x.other)))), [['CC'], ['GF', 'AA']]);
+  assert.equal(r.extracted.measures[1].notes.some((o) => o.tieStart), false);
+});
+
+test('Pedal, Tenuto, Triller und Tempo kommen aus der PDF dazu, ohne eine Note zu ändern', () => {
   const b = new Blatt().zeit(170, 2, 4).strich(900).strich(1700);
   const [a] = b.noten(0, 260, 'C5/4 D5/4'); b.noten(1, 260, 'C3/2'); b.noten(0, 940, 'E5/2'); const [c] = b.noten(1, 940, 'G2/2');
   const unten = b.unten + 3 * S, zeichen = (name, x, w) => b.push({ type: 'sign', name, x, y: unten, w, size: 4 * S });
   zeichen('pedal.Ped', 255, 48); zeichen('pedal.*', c.x, 20);
   b.push({ type: 'sign', name: 'scripts.tenuto', x: a.x + 0.3 * S, y: a.y + S, w: 9, size: 4 * S });
+  b.push({ type: 'sign', name: 'scripts.trill', x: a.x, y: a.y - 5 * S, w: 20, size: 4 * S });
   const r = lies(b), xml = addSigns(r.xml, r.extracted, r.pages, r.placed);
+  assert.equal(xml.match(/<ornaments>\s*<trill-mark/g)?.length, 1);
   assert.deepEqual([(xml.match(/<pedal[^>]*type="start"/g) || []).length, (xml.match(/<pedal[^>]*type="stop"/g) || []).length, (xml.match(/<tenuto/g) || []).length], [1, 1, 1]);
   assert.equal((xml.match(/<note/g) || []).length, (r.xml.match(/<note/g) || []).length);
   assert.equal(addSigns(xml, r.extracted, r.pages, r.placed), xml, 'ein zweiter Lauf ändert nichts');

@@ -664,7 +664,7 @@ export function readPrint(extracted, pages, placed, glyphs, { partial = null } =
   // Ganz ohne lesbare Bögen (manche Programme zeichnen sie als unbekannte Form) bleiben die Haltebögen der Partitur
   const drawn = sorted.some((systems) => systems.some((marks) => marks.some((g) => g.type === 'curve' && Math.abs(g.y1 - g.y) < g.x1 - g.x)));
   const bows = sorted.map((systems) => systems.map((marks) => marks.filter((g) => !beside.has(g))));
-  const slurs = slursFrom(drafts, bows, ties(drafts, bows));
+  const slurs = slursFrom(drafts, bows, ties(drafts, bows), !!partial);
   const tieOf = (h, t, mi) => {
     const o = drawn ? null : extracted.measures[mi].notes.find((x) => !x.rest && !x.grace && x.staff === h.staff && x.step === h.step && x.octave === h.octave && eq(x.onset, t));
     const [out, into] = drawn ? [h.tieOut, h.tieIn] : [o?.tieStart, o?.tieStop || o?.tieFrom];
@@ -857,29 +857,34 @@ function ties(drafts, sorted) {
  * Bindebögen: was nach den Haltebögen an Bögen übrig ist und an zwei verschiedenen Tönen ansetzt. Über einen
  * Zeilenwechsel gehören ein auslaufender und ein einlaufender Bogen zusammen.
  * @param {Set} held Zeichen, die Haltebögen sind
+ * @param {boolean} alone Es gibt keine andere Lesung: Lieber die sicheren Bögen eines Takts als gar keine
  * @returns {Map<number, Array|null>} je Takt; null, wenn dort ein Bogen steht, der sich nicht zuordnen lässt. Leer, wenn
  *   die PDF gar keine lesbaren Bögen enthält: Dann sagt ihr Fehlen nichts.
  */
-function slursFrom(drafts, sorted, held) {
+function slursFrom(drafts, sorted, held, alone) {
   const out = new Map();
-  if (!held.size) return out;
+  if (!held.size && !alone) return out;
   for (const mi of drafts.keys()) out.set(mi, []);
-  const outs = [], ins = [], fail = (list) => { for (const mi of list) if (out.has(mi)) out.set(mi, null); };
+  const outs = [], ins = [], fail = (list) => { if (!alone) for (const mi of list) if (out.has(mi)) out.set(mi, null); };
   const add = (a, b) => { const list = out.get(a.mi); if (list) list.push({ a, b }); };
   sorted.forEach((systems, pi) => systems.forEach((marks, si) => {
     const bars = [...drafts].filter(([, d]) => d.pm.page === pi + 1 && d.pm.system === si).sort((p, q) => p[0] - q[0]);
     if (!bars.length) return;
     const { s } = bars[0][1], right = Math.max(...bars.map(([, d]) => d.pm.box.x1)), left = Math.min(...bars.map(([, d]) => d.pm.box.x0));
     const heads = bars.flatMap(([mi, d]) => [
-      ...d.c.main.flatMap((c) => c.heads.map((h) => ({ h, x: (h.left + h.right) / 2, at: { mi, staff: h.staff, onset: c.t, step: h.step, octave: h.octave, grace: false } }))),
-      ...d.c.grace.flatMap((g) => { const next = d.c.main.filter((c) => c.x > g.x && c.heads.some((h) => h.staff === g.heads[0].staff)).sort((a, b) => a.x - b.x)[0]; return g.heads.map((h) => ({ h, x: h.x, at: { mi, staff: h.staff, onset: next?.t ?? d.sol.end, step: h.step, octave: h.octave, grace: true } })); }),
+      ...d.c.main.flatMap((c) => c.heads.map((h) => ({ h, c, x: (h.left + h.right) / 2, at: { mi, staff: h.staff, onset: c.t, step: h.step, octave: h.octave, grace: false } }))),
+      ...d.c.grace.flatMap((g) => { const next = d.c.main.filter((c) => c.x > g.x && c.heads.some((h) => h.staff === g.heads[0].staff)).sort((a, b) => a.x - b.x)[0]; return g.heads.map((h) => ({ h, c: g, x: h.x, at: { mi, staff: h.staff, onset: next?.t ?? d.sol.end, step: h.step, octave: h.octave, grace: true } })); }),
     ]);
-    // Ende am Kopf oder, auf der Halsseite, bis eine Halslänge davon entfernt
-    const end = (x, y, up) => heads.map((o) => { const dy = up ? o.h.y - y : y - o.h.y; return { ...o, dy, d: Math.abs(o.x - x) + 0.5 * Math.abs(dy) }; }).filter((o) => Math.abs(o.x - x) < 1.4 * s && o.dy > -0.8 * s && o.dy < 5 * s).sort((a, b) => a.d - b.d)[0];
+    // Ende am Kopf oder, auf der Halsseite, an der Spitze des Halses; dort weicht es Fähnchen und Balken nach innen aus (way: 1 am Anfang, -1 am Schluss)
+    const end = (x, y, up, way) => heads.map((o) => {
+      const { stem } = o.c, dy = up ? o.h.y - y : y - o.h.y, reach = stem && o.c.up === up ? (up ? o.h.y - stem.top : stem.bottom - o.h.y) : 0, off = Math.min(Math.abs(dy), reach ? Math.abs(dy - reach) : Infinity);
+      return { ...o, dy, reach, d: Math.abs(o.x - x) + 0.5 * off };
+    }).filter((o) => Math.abs(o.x - x) < (o.reach && (x - o.x) * way > 0 ? 2 : 1.4) * s && o.dy > -0.8 * s && o.dy < Math.max(5.5 * s, o.reach + 2 * s)).sort((a, b) => a.d - b.d)[0];
     for (const k of marks) {
       if (k.type !== 'curve' || held.has(k)) continue;
-      const a = end(k.x, k.y, k.up), b = end(k.x1, k.y1, k.up), over = bars.filter(([, d]) => k.x < d.pm.box.x1 && k.x1 > d.pm.box.x0).map(([mi]) => mi);
-      const same = a && b && a.at.step === b.at.step && a.at.octave === b.at.octave && a.at.staff === b.at.staff;
+      const a = end(k.x, k.y, k.up, 1), to = end(k.x1, k.y1, k.up, -1), b = to && to.c === a?.c ? null : to, over = bars.filter(([, d]) => k.x < d.pm.box.x1 && k.x1 > d.pm.box.x0).map(([mi]) => mi);
+      // Derselbe Ton gleich danach wäre ein Haltebogen; liegt anderes dazwischen oder der Bogen an den Hälsen, ist es ein Bindebogen
+      const same = a && b && Math.min(a.dy, b.dy) < 2.2 * s && a.at.step === b.at.step && a.at.octave === b.at.octave && a.at.staff === b.at.staff && !a.at.grace && (a.at.mi === b.at.mi ? b.at.onset : drafts.get(a.at.mi).sol.end + b.at.onset) < a.at.onset + a.c.q + EPS && b.at.mi - a.at.mi < 2;
       if (a && b && a.x < b.x - 0.5 * s && !same) add(a.at, b.at);
       else if (a && !b && k.x1 > right - 2.5 * s) outs.push({ pi, si, at: a.at, over });
       else if (b && !a && k.x < left + 12 * s) ins.push({ pi, si, at: b.at, over });

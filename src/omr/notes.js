@@ -237,7 +237,7 @@ function linkBows(measures, partCount) {
   for (let pi = 0; pi < partCount; pi++) {
     const open = new Map();
     for (const m of measures) {
-      const mine = m.notes.filter((n) => n.slurs && +n.id.split(':')[1] === pi).sort((a, b) => a.onset - b.onset || a.id.split(':')[2] - b.id.split(':')[2]);
+      const mine = m.notes.filter((n) => n.slurs && +n.id.split(':')[1] === pi).sort((a, b) => a.onset - b.onset || !!b.grace - !!a.grace || a.id.split(':')[2] - b.id.split(':')[2]);
       for (const n of mine) for (const type of ['stop', 'start']) for (const s of n.slurs.filter((x) => x.type === type)) {
         const a = open.get(s.number);
         if (type === 'start') open.set(s.number, { n, s });

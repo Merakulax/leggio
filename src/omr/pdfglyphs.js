@@ -25,6 +25,7 @@ const SMUFL = new Map([
 for (const [code, text] of [[0xe520, 'p'], [0xe521, 'm'], [0xe522, 'f'], [0xe523, 'r'], [0xe524, 's'], [0xe525, 'z'], ...['pppppp', 'ppppp', 'pppp', 'ppp', 'pp', 'mp', 'mf', 'pf', 'ff', 'fff', 'ffff', 'fffff', 'ffffff', 'fp', 'fz', 'sf', 'sfp', 'sfpp', 'sfz', 'sfzp', 'sffz', 'rf', 'rfz'].map((t, i) => [0xe527 + i, t])]) SMUFL.set(code, `dynamic:${text}`);
 for (const [code, kind] of [[0xe4a0, 'accent'], [0xe4a1, 'accent'], [0xe4a2, 'staccato'], [0xe4a3, 'staccato'], [0xe4ac, 'strong-accent'], [0xe4ad, 'strong-accent'], [0xe044, 'dot'],
   [0xe4a4, 'sign:tenuto'], [0xe4a5, 'sign:tenuto'], [0xe4b2, 'sign:portato'], [0xe4b3, 'sign:portato'], [0xe4a6, 'sign:staccatissimo'], [0xe4a7, 'sign:staccatissimo'], [0xe4a8, 'sign:staccatissimo'], [0xe4a9, 'sign:staccatissimo'], [0xe4aa, 'sign:staccatissimo'], [0xe4ab, 'sign:staccatissimo'],
+  [0xe566, 'sign:trill'], [0xe567, 'sign:turn'], [0xe568, 'sign:scripts.reverseturn'], [0xe56c, 'sign:scripts.prall'], [0xe56d, 'sign:scripts.mordent'],
   [0xe650, 'sign:pedal'], [0xe655, 'sign:pedal-up']]) SMUFL.set(code, kind);
 /**
  * Viele Zeichen von SMuFL haben eine zweite Nummer im Unicode-Block der Notenzeichen. Welche der beiden in der PDF steht,
@@ -141,8 +142,8 @@ function classifyPath(data, m, dashed) {
   if (kinds === '01') return { type: 'line', ...ends(pts[0], pts[1]), dashed };
   if (/^02(1?21?)?$/.test(kinds)) {
     // Haltebögen und Bindebögen: einfach gezogen oder als gefüllte Sichel; Finale zieht die Sichel mit einer Linie zu
-    const e = ends(pts[0], pts[3]), top = Math.min(...pts.map((p) => p[1])), bottom = Math.max(...pts.map((p) => p[1]));
-    return { type: 'curve', ...e, up: Math.min(e.y, e.y1) - top > bottom - Math.max(e.y, e.y1), path: ops.map((op) => [op, ...pts.splice(0, PATH_ARGS[op] / 2).flat()]) };
+    const e = ends(pts[0], pts[3]), over = (p) => e.y + ((e.y1 - e.y) * (p[0] - e.x)) / (e.x1 - e.x || 1) - p[1]; // so weit über der Geraden zwischen den Enden
+    return { type: 'curve', ...e, up: over(pts[1]) + over(pts[2]) > 0, path: ops.map((op) => [op, ...pts.splice(0, PATH_ARGS[op] / 2).flat()]) };
   }
   if (kinds === '0111' || kinds === '01111') {
     const c = pts.slice(0, 4).sort((a, b) => a[0] - b[0]);
