@@ -157,6 +157,12 @@ function separateLines(data) {
   return lines.every((l) => l[0] === 0 && l[3] === 1) ? lines : [];
 }
 
+/** Lauter Balken in einem gefüllten Pfad: So zeichnet MuseScore die Striche eines Tremolos. Leer, wenn der Pfad etwas anderes ist. */
+function strokesOf(data, m) {
+  const subs = subpaths(data), bars = subs.length > 1 && subs.length < 6 ? subs.map((d) => classifyPath(d, m, false)) : [];
+  return bars.every((b) => b?.type === 'beam' && b.x1 - b.x > b.h) ? bars : [];
+}
+
 /** Ein gezogener Linienzug mit Ecken, etwa eine Klammer samt Haken: seine geraden Stücke. Leer, wenn der Pfad etwas anderes ist. */
 function cornerLines(data) {
   if (data[0] !== 0 || data.length < 9 || data.length > 15 || data.length % 3) return [];
@@ -260,7 +266,9 @@ export function glyphsFromOperators(list, OPS, viewport, fontName, fontOf = () =
         if (mark?.type === 'curve') Object.assign(mark, { op: i, stroke: a[0] === OPS.fill || a[0] === OPS.eoFill ? 0 : g.lineWidth * Math.hypot(ctm[0], ctm[1]) });
         if (mark?.type === 'line' || (mark?.type === 'beam' && a[0] !== OPS.fill && a[0] !== OPS.eoFill)) mark.stroke = g.lineWidth * Math.hypot(ctm[0], ctm[1]);
         const filled = a[0] !== OPS.stroke && a[0] !== OPS.closeStroke && a[0] !== OPS.endPath;
-        if (filled && d?.length && (!mark || mark.type === 'curve')) {
+        const strokes = filled && d?.length && !mark ? strokesOf(d, ctm) : [];
+        if (strokes.length) out.push(...strokes);
+        else if (filled && d?.length && (!mark || mark.type === 'curve')) {
           const one = { todo: 'path', data: d, m: ctm, evenOdd: a[0] === OPS.eoFill || a[0] === OPS.eoFillStroke, was: mark }, pieces = !mark && piecesOf(d, ctm);
           out.push(...(pieces ? pieces.map((p) => ({ ...one, ...p, part: true })) : [one]));
         } else if (mark) out.push(mark);

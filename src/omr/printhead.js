@@ -44,17 +44,20 @@ function lineTime(marks, st, from, to) {
   if (!mine.length) return null;
   if (mine[0].symbol) return { beats: mine[0].symbol === 'cut' ? 2 : 4, type: mine[0].symbol === 'cut' ? 2 : 4, symbol: mine[0].symbol };
   const near = mine.filter((g) => g.x - mine[0].x < 6 * s);
-  /** Zahlen einer Reihe; Ziffern, zwischen denen Platz ist, gehören nicht zusammen („3 + 2“) */
-  const row = (k) => near.filter((g) => Math.abs(g.y - (st.top + k * s)) < 0.6 * s).reduce((out, g) => {
+  /** Zahlen einer Reihe; Ziffern, zwischen denen mehr als `gap` Platz ist, gehören nicht zusammen („3 + 2“) */
+  const row = (k, gap) => near.filter((g) => Math.abs(g.y - (st.top + k * s)) < 0.6 * s).reduce((out, g) => {
     const last = out.at(-1);
-    if (last && g.x - last.x1 < 0.45 * s) { last.n = last.n * 10 + g.value; last.x1 = g.x + g.w; } else out.push({ n: g.value, x1: g.x + g.w });
+    if (last && g.x - last.x1 < gap) { last.n = last.n * 10 + g.value; last.x1 = g.x + g.w; } else out.push({ n: g.value, x1: g.x + g.w });
     return out;
   }, []).map((o) => o.n);
-  const over = row(1), under = row(3), parts = over.map((n, i) => fraction(n, under[under.length === 1 ? 0 : i]));
-  if (!parts.length || parts.some((p) => !p) || (under.length > 1 && under.length !== over.length)) return null;
-  // „3 + 2 / 8“ zählt zusammen; „6/8 (3/4)“ sind zwei Schreibweisen für dieselbe Länge
-  if (parts.every((p) => p.type === parts[0].type)) return fraction(parts.reduce((sum, p) => sum + p.beats, 0), parts[0].type);
-  return parts.every((p) => p.beats / p.type === parts[0].beats / parts[0].type) ? parts[0] : null;
+  // „3 + 2 / 8“ zählt zusammen; „6/8 (3/4)“ sind zwei Schreibweisen für dieselbe Länge, es gilt die erste
+  for (const gap of [0.45 * s, -Infinity]) {
+    const over = row(1, gap), under = row(3, gap), parts = over.map((n, i) => fraction(n, under[under.length === 1 ? 0 : i]));
+    if (!parts.length || parts.some((p) => !p) || (under.length > 1 && under.length !== over.length)) continue;
+    if (parts.every((p) => p.type === parts[0].type)) return fraction(parts.reduce((sum, p) => sum + p.beats, 0), parts[0].type);
+    if (parts.every((p) => p.beats / p.type === parts[0].beats / parts[0].type)) return parts[0];
+  }
+  return null;
 }
 
 /** Vorzeichnung einer Zeile hinter ihrem Schlüssel: nur Zeichen in der Reihenfolge des Quintenzirkels zählen. */

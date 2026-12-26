@@ -166,6 +166,7 @@ function chordsOf(marks, pm, s, headSize, headWidth) {
     const level = c.beams.length || flag?.value || 0, shape = solid.length ? solid[0].shape : level ? 'head' : 'half';
     c.duration = shape === 'whole' ? 'whole' : shape === 'half' ? 'half' : ['quarter', 'eighth', '16th', '32nd', '64th'][level] || 'quarter';
     c.hollow = shape === 'half' && level > 0;
+    c.struck = !!c.stem && strokes.some((g) => crosses(g, c.stem));
     const right = Math.max(...c.heads.map((h) => h.right));
     const dots = c.small ? [] : dotted.filter((g) => g.x > right - 0.2 * s && g.x < right + 2.2 * s && c.heads.some((h) => Math.abs(g.y - h.y) < 0.75 * s));
     c.dots = dotCount(dots, s);
@@ -224,7 +225,7 @@ function chordsOf(marks, pm, s, headSize, headWidth) {
   for (const b of beams) if (b.x1 - b.x > s && !chords.some((c) => c.beams.includes(b))) {
     const edge = (c, side) => (c.stem ? c.stem.x : side > 0 ? Math.max(...c.heads.map((h) => h.right)) : Math.min(...c.heads.map((h) => h.left)));
     const level = (c, x) => (c.stem ? beamY(b, x) > c.stem.top - 0.7 * s && beamY(b, x) < c.stem.bottom + 0.7 * s : c.heads.some((h) => Math.abs(beamY(b, x) - h.y) < 5 * s));
-    const near = (side) => main.filter((c) => { const d = side > 0 ? b.x - edge(c, 1) : edge(c, -1) - b.x1; return d > -0.15 * s && d < 1.6 * s && level(c, side > 0 ? b.x : b.x1); }).sort((p, q) => (side > 0 ? edge(q, 1) - edge(p, 1) : edge(p, -1) - edge(q, -1)))[0];
+    const near = (side) => main.filter((c) => { const d = side > 0 ? b.x - edge(c, 1) : edge(c, -1) - b.x1; return d > -0.15 * s && d < 3.5 * s && level(c, side > 0 ? b.x : b.x1); }).sort((p, q) => (side > 0 ? edge(q, 1) - edge(p, 1) : edge(p, -1) - edge(q, -1)))[0];
     const from = near(1), to = near(-1);
     if (!from || !to || from === to || !!from.stem !== !!to.stem) continue;
     if (!trem.has(from) && !trem.has(to) && from.duration === to.duration && SHORTER[from.duration]) { pair(from, to); trem.add(from).add(to); }
@@ -329,6 +330,9 @@ function findTuplets(marks, pm, m, s, compound) {
       }
       if (best > 3.5) run = null;
     }
+    // „3“ über einer punktierten Note mit Tremolostrich kürzt eine Triole ab: Die Note dauert, was die drei zusammen dauern
+    const short = !run && num.n === 3 && m.main.filter((c) => c.struck && c.dots === 1 && !c.tuplet && Math.abs(c.x - x) < 1.5 * s).sort((a, b) => Math.abs(a.stem.top - y) - Math.abs(b.stem.top - y))[0];
+    if (short) { short.dots = 0; num.marks.forEach((g) => m.used.add(g)); continue; }
     if (!run) { if (num.marks.every((g) => g.maybe)) num.marks.forEach((g) => m.used.add(g)); else problems.push('tuplet'); continue; }
     num.marks.forEach((g) => m.used.add(g));
     if (num.n === 2) { for (const e of run) e.dots++; continue; } // Duole: zwei in der Zeit von drei, jede dauert wie punktiert
