@@ -43,6 +43,7 @@ export class XmlView {
     this.osmd = null;
     this.zoom = 1;               // Nutzerfaktor
     this.measuresPerSystem = 0;  // 0 = automatisch
+    this.barNumbers = true;      // im Kurs aus: Anfänger hielten sie für Fingersätze
     this.effectiveZoom = 1;
     this.page = 1;
     this.pages = [];             // [{ top, bottom, firstMeasureIndex, systems: [i] }] (px)
@@ -88,7 +89,7 @@ export class XmlView {
       drawCredits: false,
       drawPartNames: false,
       drawPartAbbreviations: false,
-      drawMeasureNumbers: true,
+      drawMeasureNumbers: this.barNumbers,
       pageFormat: 'Endless',
       followCursor: false,
       disableCursor: true,

@@ -44,6 +44,7 @@
     <symbol id="i-blank" viewBox="0 0 24 24"><path d="M6 3.5h12v17H6z"/></symbol>
     <symbol id="i-score" viewBox="0 0 24 24"><path d="M6 3.5h12v17H6z"/><circle cx="10.2" cy="15.2" r="1.7" fill="currentColor"/><path d="M11.9 15V8l2.6 1.4"/></symbol>
     <symbol id="i-done" viewBox="0 0 24 24"><path d="M6 3.5h12v17H6z"/><path d="M9 12.3l2.3 2.3L15.3 10"/></symbol>
+    <symbol id="i-learn" viewBox="0 0 24 24"><path d="M4 5.5h16v13H4zM9.3 5.5v13M14.7 5.5v13"/><path stroke-width="3" d="M9.3 6v6M14.7 6v6"/></symbol>
     <symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 4.2L21 19.5H3z"/><path d="M12 10v4.3M12 16.9v.1"/></symbol>
   </svg>
 
@@ -92,6 +93,8 @@
     <div id="jumpAsk" class="ask-jump" hidden role="status"></div>
     <!-- Eine schwere Stelle sitzt: weiter mit der nächsten? (src/ui/hardplaces.js) -->
     <div id="drillAsk" class="ask-jump" hidden role="status"></div>
+    <!-- Ein Schritt im Klavierkurs ist durchgespielt (src/ui/lessons.js) -->
+    <div id="lessonAsk" class="ask-jump" hidden role="status"></div>
 
     <!-- Startseite -->
     <div class="deck" data-for="home">
@@ -104,6 +107,7 @@
     <div class="deck" data-for="listen">
       <div class="g2 song-only host-side" role="group" aria-label="Darstellung"><button class="key mid" aria-pressed="true">Klaviernoten</button><button class="key mid" id="btnSongText" title="Der Text mit den Akkorden, jeder Griff einmal oben">Liedblatt</button></div>
       <div class="g2 song-only host-side"><button class="key mid" id="btnHearSong" aria-pressed="false"><span id="hearText">Vorspielen</span></button><button class="key two" id="btnSong" title="Tonart und Begleitung" aria-pressed="false"><span>Tonart</span><small id="songText"></small></button></div>
+      <button class="key two host-side" id="btnLesson" hidden title="Was in diesem Schritt neu ist"><span id="lessonStep"></span><small>Erklärung</small></button>
       <p class="say tablet-only" id="remoteSay" role="status" hidden></p>
       <div class="g2 tablet-only score-only"><button class="key mid" id="btnPlay" title="Leggio spielt die Noten vor" aria-pressed="false"><span id="playText">Vorspielen</span></button><button class="key mid" id="btnFromStart" title="An den Anfang springen"><span>Von vorn</span></button></div>
       <p class="say no-score">Nur das Bild der Noten. Eingelesen kann Leggio mithören und umblättern.</p>

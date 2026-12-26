@@ -7,6 +7,7 @@
  */
 
 import { tr } from './i18n.js';
+import { FREE, freePiece } from './learn/free.js';
 
 const RECENT_KEY = 'leggio.recent';
 const RECENT_MAX = 1000; // auch der Weg von der Datei zu ihrem Hash, darum viel mehr, als vorn im Regal steht
@@ -189,6 +190,8 @@ export function listPieces(files, stored, recent, { trash = [], gone = {} } = {}
     out.push({ key: s.hash, name: stem(s.name), folder: '', stored: s.hash, kind: 'pdf', at: r?.at || s.updated, notes: s.xmlSize > 0, open: s.review?.open || 0, hash: s.hash });
   }
   for (const d of DEMOS) out.push({ ...d, folder: '', name: tr(d.name), at: recent.find((x) => x.demo === d.demo)?.at || 0, notes: true, open: 0 });
+  // Freie Stücke stehen im Regal, sobald man sie einmal offen hatte
+  for (const p of FREE.map(freePiece)) { const at = recent.find((x) => x.demo === p.demo)?.at; if (at) out.push({ ...p, at }); }
   return out.sort((a, b) => b.at - a.at || !!a.demo - !!b.demo || byName(a, b));
 }
 /**

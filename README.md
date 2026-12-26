@@ -54,6 +54,8 @@ und Verfolgung bleiben am Laptop. Braucht Node.js und dasselbe WLAN. Details: [d
 | PDF per Drag & Drop oder Öffnen-Dialog, eine bis drei Seiten nebeneinander, ganze Höhe/Breite oder neu umbrochene Zeilen | ✅ |
 | MusicXML / .mxl, neu gesetzt mit OpenSheetMusicDisplay, **Takt-Zoom** (1–8 Takte pro Zeile + Zoom) | ✅ |
 | Touch: wischen, mit zwei Fingern zoomen, mit Stift oder Finger schreiben, radieren, rückgängig | ✅ gebaut, auf echtem Tablet ungetestet |
+| **Klavier lernen**: Kurs in 16 Schritten vom ersten Ton bis „Stille Nacht“ mit beiden Händen; je Schritt eine kurze Erklärung mit den neuen Tasten, Leggio hört zu und bietet am Ende den nächsten an | ✅ gebaut, mit echten Anfängern ungetestet |
+| **Freie Stücke**: gemeinfreie Klaviermusik in drei Stufen, mit Druck und Noten zum Mitlaufen, ohne Internet | ✅ |
 | PDF **und** MusicXML zusammen laden: PDF wird angezeigt, MusicXML steuert die Verfolgung | ✅ |
 | Eingang **Mikrofon** → eigene polyphone Noten-Erkennung → MIDI-artige Note-Events | ✅ (nur mit synthetischem Klang getestet) |
 | Eingang **MIDI** (Web MIDI, Hot-Plug, Sustain-Pedal) | ✅ (gebaut, mangels Gerät nicht live getestet) |
@@ -179,7 +181,7 @@ node tools/texte.mjs          # Texte ohne englische Übersetzung finden
 
 Laufzeit-Abhängigkeiten: `vendor/` (pdf.js, Apache-2.0, mit Bilddecodern aus PDFium, OpenJPEG und qcms, Lizenzen in `vendor/pdfjs/wasm/`; OpenSheetMusicDisplay, BSD-3-Clause; qrcode-generator, MIT; MediaPipe Face Landmarker, Apache-2.0, siehe `vendor/mediapipe/`; Flügelaufnahmen Salamander Grand Piano V3 von Alexander Holm, CC BY 3.0, gekürzt, siehe `vendor/salamander/LICENSE.txt`; Schriften Instrument Sans, Old Standard TT und Noto Music, SIL OFL 1.1, Lizenzen in `vendor/fonts/`).
 Die Fingersatz-Gewichte `src/score/fingering.weights.js` stehen unter CC BY-SA 4.0, weil sie aus Mutopia-Ausgaben gelernt sind (Quellen: `docs/FINGERSATZ-QUELLEN.md`).
-Dazu serverseitig `@anthropic-ai/sdk` (nur für die optionale KI-Prüfung; `start.bat` installiert es). Demo-Stücke in `samples/` sind eigene Kompositionen.
+Dazu serverseitig `@anthropic-ai/sdk` (nur für die optionale KI-Prüfung; `start.bat` installiert es). Demo-Stücke in `samples/` sind eigene Kompositionen, die freien Stücke in `samples/frei/` Public-Domain-Ausgaben vom Mutopia Project (Nummern und Quellen: `samples/frei/HERKUNFT.md`). Die Sätze des Klavierkurses (`src/learn/course.js`) sind eigens geschrieben und CC0.
 
 ## Bekannte Grenzen
 
