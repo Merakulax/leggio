@@ -202,6 +202,9 @@ function readPiece(root, systems) {
       }
       meters = [...(found.some((m) => m.t === start) ? [] : [meters[0]]), ...found.sort((a, b) => a.t - b.t)];
     }
+    // Am Zeilenanfang nennt capella die Taktart nur als Zahl: Aus „C“ wird „4/4“, ohne dass sich etwas ändert
+    const before = piece.meters.at(-1), [was, is] = [readTime(before?.time), readTime(meters[0].time)];
+    if (before && meters[0].time === parts[0]?.attrs.defaultTime && was.beats === is.beats && was.type === is.type) meters[0] = { ...before, t: start };
     piece.meters.push(...meters);
     piece.systems.push(start);
     if (tempoSaid) piece.tempos.push({ t: start, bpm: parseFloat(sys.attrs.tempo || '120') });

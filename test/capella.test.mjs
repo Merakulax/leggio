@@ -65,6 +65,11 @@ test('Wiederholung endet am Zeilenende, die nächste beginnt am Zeilenanfang; �
   assert.deepEqual(played(fine), [60, 62, 60]);
 });
 
+test('„C“ wird in der nächsten Zeile nicht zu einem Taktwechsel auf 4/4', () => {
+  const xml = capellaToMusicXML(capx('4/4', [[[`<timeSign time="C"/>${n('1/1', 'C5')}`]], [[n('1/1', 'D5')]]]));
+  assert.deepEqual(xml.match(/<time\b[^>]*>/g), ['<time symbol="common">']);
+});
+
 test('Zwei Zeilen, zwei Stimmen, Ganztaktpausen über mehrere Takte', () => {
   const s = read('3/4', [[[n('1/2', 'E5', { dur: ' dots="1"' }).repeat(3), n('1/4', 'C5').repeat(9)], [`<clefSign clef="bass"/>${r('2')}${n('1/2', 'C4', { dur: ' dots="1"' })}`]]]);
   assert.deepEqual(s.measures.map((m) => m.beats), [3, 3, 3]);
