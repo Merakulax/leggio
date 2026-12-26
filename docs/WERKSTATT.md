@@ -121,6 +121,11 @@ die nicht durchlaufen, sucht der Hals-Test zusätzlich Köpfe bis drei Linienabs
 Bleiben trotzdem mehr Kästen als Takte im System, wählt `chooseBoxes` (geometry.js) die Striche, deren
 Abstände am besten zu den Taktbreiten der Quelle (`<measure width>`) passen.
 
+**Farbe:** Gelesen wird ein Graubild, auch homr und Claude bekommen es so. Gezeigt wird die Seite in den
+Farben der PDF, damit eigene Eintragungen (Fingersätze, Pedal) erkennbar bleiben: auf dem Blatt, in den Bildern der
+Vorschläge und im Takt-Editor. `src/omr/pagecolor.js` hält dafür nur die Farbanteile in halber Auflösung, und nur
+für Seiten mit Farbe.
+
 ### 2. Noten beschaffen
 - **Audiveris** (Open Source, Java, aktuell 5.11) wird lokal im Stapelbetrieb aufgerufen:
   `Audiveris -batch -transcribe -export -output <ordner> -- noten.pdf`. Die Werkstatt findet es
@@ -561,6 +566,7 @@ mit. Wer sie weitergeben will, fragt AICoevolution vorher nach einer Lizenz (z. 
 | `einlesen.html`, `werkstatt.css`, `src/omr/studio.js` | Oberfläche und Ablauf |
 | `src/omr/steps.js` | die vier Schritte: was offen steht, was fertig ist, was die Haupttaste tut |
 | `src/omr/staffdetect.js` | Notenlinien, Systeme, Taktstriche, Tonhöhe↔Höhe, Kopf-Nachweis |
+| `src/omr/pagecolor.js` | Farbe der Seite neben dem Graubild, nur für die Anzeige |
 | `src/omr/notes.js` | MusicXML → Noten mit Lage, Beschriftungen, Textfassung für die KI |
 | `src/omr/geometry.js` | Takte ↔ Kästen, Noten platzieren, Pixelprüfung, Seitenzuordnung |
 | `src/omr/inkcheck.js`, `accnet.js` | Gegenprobe: übersehene Köpfe, Vorzeichen im Bild |
