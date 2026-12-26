@@ -1,0 +1,105 @@
+// Noten einlesen: von der PDF im Regal bis zum gespielten Stück, Takt-Editor, Einlesen nebenbei. Audiveris ist nachgestellt.
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { expect, sample, test } from './buehne.mjs';
+
+const main = (page) => page.locator('#btnMain');
+const studio = (page, fn, arg) => page.evaluate(fn, arg);
+/** „Noten einlesen“ aus dem Regal öffnen und erkennen lassen, bis Schritt 3. */
+async function recognize(page, leggio, name = 'Menüett') {
+  await leggio.put('demo-minuet.pdf', `${name}.pdf`);
+  await page.reload();
+  await page.locator('#library .row', { hasText: name }).getByRole('button', { name: 'Einlesen', exact: true }).click();
+  await expect(page.locator('body')).toHaveAttribute('data-step', '2', { timeout: 20_000 });
+  await expect(main(page)).toBeEnabled();
+  await main(page).click();
+  await expect.poll(() => studio(page, () => leggioWerkstatt.placed?.length || 0), { timeout: 30_000 }).toBeGreaterThan(0);
+  await expect(page.locator('#run')).toBeHidden();
+  if (await page.locator('body').getAttribute('data-step') === '2') await main(page).click();
+  await expect(page.locator('body')).toHaveAttribute('data-step', '3');
+}
+
+test('Von der PDF bis zum Spielen', async ({ page, leggio }) => {
+  await recognize(page, leggio);
+  // Haupttaste drücken, bis nichts mehr zu tun ist
+  for (let i = 0; i < 12 && await page.locator('body').getAttribute('data-step') === '3'; i++) {
+    const open = await studio(page, () => leggioWerkstatt.issues.filter((x) => x.state === 'open').length);
+    await main(page).click();
+    if (open) await page.locator('[data-edit="ok"]').click().catch(() => {});
+  }
+  await expect(page.locator('body')).toHaveAttribute('data-step', '4');
+  await page.locator('#orderAsk [data-sk="confirm"]').click().catch(() => {});
+  await main(page).click();
+  await expect(page).toHaveURL(/index\.html/);
+  await expect(page.locator('body')).toHaveClass(/has-score/, { timeout: 20_000 });
+  expect(readFileSync(join(leggio.dir, 'Menüett.musicxml'), 'utf8')).toContain('<score-partwise');
+  await page.keyboard.press('Enter');
+  await expect.poll(() => studio(page, () => leggio.state?.measureIndex ?? 0), { timeout: 20_000 }).toBeGreaterThan(0);
+});
+
+test('Takt-Editor: Note ändern, anhören, rückgängig, übernehmen', async ({ page, leggio }) => {
+  await recognize(page, leggio);
+  const pitches = (measure) => studio(page, (n) => leggioWerkstatt.extracted.measures[n - 1].notes.map((x) => `${x.midi}:${x.dur}`).join(' '), measure);
+  const editor = page.locator('#dlgEdit'), tool = (name) => editor.getByRole('button', { name, exact: true });
+  const right = await studio(page, async (path) => {
+    const { extractNotes } = await import('/src/omr/notes.js');
+    return extractNotes(await (await fetch(path)).text()).measures.slice(0, 2).map((m) => m.notes.map((x) => `${x.midi}:${x.dur}`).join(' '));
+  }, '/samples/demo-minuet.musicxml');
+  expect(await pitches(1)).not.toBe(right[0]);
+
+  /** Kopf anklicken: der wievielte von links, bei gleicher Lage der obere zuerst. Das Bild fängt den Klick, nicht der Kopf. */
+  const click = async (nth) => {
+    const heads = await page.locator('#edPage ellipse').evaluateAll((all) => all.map((e) => e.getBoundingClientRect()).map((r) => [r.x + r.width / 2, r.y + r.height / 2]).sort((a, b) => (Math.abs(a[0] - b[0]) > 20 ? a[0] - b[0] : a[1] - b[1])));
+    await page.mouse.click(...heads[nth]);
+  };
+
+  // Takt 1: Der erste Basston liegt eine Oktave zu tief
+  await main(page).click();
+  await page.keyboard.press('e');
+  await expect(editor).toBeVisible();
+  await click(1);
+  await tool('Eine Oktave höher').click();
+  await tool('Rückgängig').click();
+  await expect(page.locator('#edAccept')).toBeDisabled();
+  await tool('Wiederholen').click();
+  await tool('Anhören').click();
+  await expect(tool('Anhören').or(tool('Anhalten'))).toHaveAttribute('aria-pressed', 'true');
+  await page.locator('#edAccept').click();
+  await expect(editor).toBeHidden();
+  await expect.poll(() => pitches(1)).toBe(right[0]);
+
+  // Takt 2: Die erste Achtel ist als Viertel gelesen
+  await main(page).click();
+  await page.keyboard.press('e');
+  await expect(page.locator('#edTitle')).toHaveText('Takt 2 bearbeiten');
+  await click(0);
+  await tool('Achtel').click();
+  await page.locator('#edAccept').click();
+  await expect.poll(() => pitches(2)).toBe(right[1]);
+  await expect(page.locator('#todoNum')).toHaveText('0');
+});
+
+test('Abbrechen beendet Audiveris wirklich', async ({ page, leggio }) => {
+  writeFileSync(join(leggio.desk, 'langsam'), '');
+  await leggio.put('demo-minuet.pdf', 'Lang.pdf');
+  await page.reload();
+  await page.locator('#library .row', { hasText: 'Lang' }).getByRole('button', { name: 'Einlesen', exact: true }).click();
+  await expect(page.locator('body')).toHaveAttribute('data-step', '2', { timeout: 20_000 });
+  await main(page).click();
+  const pid = join(leggio.desk, 'pid');
+  await expect.poll(() => existsSync(pid) && readFileSync(pid, 'utf8')).toBeTruthy();
+  await page.locator('#btnOmrCancel').click();
+  await expect(page.locator('#run')).toBeHidden();
+  await expect.poll(() => { try { process.kill(Number(readFileSync(pid, 'utf8')), 0); return 'läuft noch'; } catch { return 'beendet'; } }).toBe('beendet');
+  await expect(main(page)).toBeEnabled();
+});
+
+test('Zwei Stücke nebenbei einlesen', async ({ page, leggio }) => {
+  test.setTimeout(90_000);
+  await leggio.put('demo-minuet.pdf', 'Eins.pdf');
+  await leggio.put('demo-rondo.pdf', 'Zwei.pdf');
+  await page.reload();
+  await page.getByRole('button', { name: /^2 Stücke einlesen/ }).click();
+  await page.locator('dialog').getByRole('button', { name: 'Einlesen', exact: true }).click();
+  for (const name of ['Eins', 'Zwei']) await expect(page.locator('#library .row', { hasText: name })).toContainText(/zu prüfen|Stellen? offen|mit Noten/, { timeout: 60_000 });
+});
