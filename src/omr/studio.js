@@ -39,7 +39,7 @@ import { describePage, suggestStarts } from './pieces.js';
 import { barsFromPrint, dropPictures } from './printbars.js';
 import { chordMarks, chordsIn, countChords, describeChords, readChordSigns, writeChords } from './chordsigns.js';
 import { applyPrint, comparePrint, dropProven, systemGlyphs } from './printcheck.js';
-import { readHeads, writeHeads } from './printhead.js';
+import { placeClefs, readHeads, writeHeads } from './printhead.js';
 import { inkText, readPrint } from './printread.js';
 import { placesDiffer, readPlaces, writePlaces } from './places.js';
 import { restoreTriplets } from './scanfix.js';
@@ -1893,6 +1893,21 @@ function alignToPrint(auto) {
   } catch (e) { console.warn('Takte nach der PDF ausrichten:', e); return 0; }
 }
 
+/**
+ * Mit neuen Zählzeiten steht ein Schlüsselwechsel mitten im Takt oft noch zwischen den falschen Noten. Neu gesetzt wird er nur,
+ * wenn danach mehr Noten auf ihren gedruckten Köpfen liegen.
+ */
+function clefsBetween(xml, changed) {
+  const now = extractNotes(xml), moves = (m) => m.notes.some((n) => m.notes.some((o) => o.staff === n.staff && !n.shift && !o.shift && o.clef && n.clef && o.clef.sign !== n.clef.sign));
+  if (!changed.some((mi) => now.measures[mi] && moves(now.measures[mi]))) return xml;
+  const images = S.pages.map((p) => p.gray), layout = (ex) => layoutNotes(ex, S.adjPages, images, S.assignment, glyphs());
+  const off = (ex) => layout(ex).reduce((a, m) => a + m.notes.filter((n) => n.check === 'nohead').length, 0);
+  try {
+    const next = placeClefs(xml, S.adjPages, glyphs(), layout);
+    return off(extractNotes(next)) < off(now) ? next : xml;
+  } catch (e) { console.warn('Schlüsselwechsel nach der PDF:', e); return xml; }
+}
+
 /** Eindeutige Abweichungen von der PDF eintragen, als ein Schritt zum Zurücknehmen. Liefert die Zahl der Takte. */
 function applyPrintFixes({ auto = false } = {}) {
   const how = auto ? 'von selbst' : 'gesammelt';
@@ -1912,7 +1927,7 @@ function applyPrintFixes({ auto = false } = {}) {
     let xml = fixes.length ? applyPrint(S.xmlText, old, S.print, fixes) : S.xmlText;
     const free = S.readDiff.map((_, mi) => mi).filter((mi) => S.readDiff[mi] && !S.reviewed.has(mi) && !byHand(mi) && !readRejected(mi));
     const written = reads.length ? applyPrintReadings(xml, S.reads, free, S.placed) : { xml, changed: new Map() };
-    xml = written.xml;
+    xml = clefsBetween(written.xml, [...written.changed.keys()]);
     const now = extractNotes(xml);
     count = Math.min(now.measures.length, moved + new Set([...heads, ...measures, ...reads, ...written.changed.keys()]).size);
     for (const mi of new Set([...reads, ...written.changed.keys()])) {
