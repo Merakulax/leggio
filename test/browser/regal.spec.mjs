@@ -131,3 +131,15 @@ test.describe('nur unter Windows', () => {
     });
   });
 });
+
+test('Baut sich das Regal mitten im Klick neu auf, zählt der Klick trotzdem', async ({ page, leggio }) => {
+  await leggio.put('demo-rondo.pdf', 'Rondo.pdf');
+  await page.reload();
+  await page.locator('#library .row', { hasText: 'Rondo' }).getByRole('button', { name: 'Einlesen', exact: true }).hover();
+  await page.mouse.down();
+  await leggio.put('demo-minuet.pdf', 'Menüett.pdf');
+  await page.evaluate(() => { window.dispatchEvent(new Event('focus')); }); // liest den Ordner neu
+  await page.waitForTimeout(1500);
+  await page.mouse.up();
+  await expect(page).toHaveURL(/einlesen\.html/);
+});

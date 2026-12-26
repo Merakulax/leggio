@@ -199,7 +199,14 @@ export function createShelf(els, h) {
     els.scroll.scrollTop = 0;
   }
 
+  // Neu gezeichnete Tasten sind andere: Geschähe das zwischen Drücken und Loslassen, ginge der Klick verloren
+  let pressed = false, late = false;
+  host.addEventListener('pointerdown', () => { pressed = true; });
+  for (const type of ['pointerup', 'pointercancel']) addEventListener(type, () => setTimeout(() => { pressed = false; if (late) draw(); }), true);
+
   function draw() {
+    late = pressed;
+    if (pressed) return;
     drawBar(els.aside);
     const folders = [...new Set(pieces.map((p) => p.folder).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'de', { numeric: true }));
     if (folder && !folders.includes(folder)) folder = null;
