@@ -205,7 +205,7 @@ export function createTabletShare({ root, cfgDir, port, serveStatic, readBody, a
    * GET  /api/tablet/reach?ip=             Erreicht der Laptop dieses Gerät?
    * GET  /api/tablet/stream?host=<id>      Nachrichten der Tablets an dieses Leggio-Fenster
    * POST /api/tablet/file?piece=&part=     Datei des Stücks hinterlegen (Rohbytes)
-   * POST /api/tablet/msg?host=<id>         { t:'piece'|'state'|'doc'|'note', … } an die Tablets
+   * POST /api/tablet/msg?host=<id>         { t:'piece'|'state'|'doc'|'note'|'notes', … } an die Tablets
    */
   async function handleLocal(req, res, url, sendJson) {
     await ready;
@@ -272,6 +272,7 @@ export function createTabletShare({ root, cfgDir, port, serveStatic, readBody, a
         lastState = m.state || null;
         toTablets(snapshot());
       } else if (m.t === 'state') { lastState = m; toTablets(m); }
+      else if (m.t === 'notes') toTablets(m); // Ton aus dem Tablet, src/remote/sound.js
       else if (m.t === 'note') toTablets({ t: 'note', text: String(m.text || '').slice(0, 500), error: !!m.error });
       else if (m.t === 'doc') { const out = applyDoc(m, HOST_FIELDS); if (out) { toTablets(out); toHost(out); } }
       else throw httpError(400, 'Unbekannte Nachricht');
@@ -373,6 +374,7 @@ export function createTabletShare({ root, cfgDir, port, serveStatic, readBody, a
   /** Nur diese Dinge darf ein Tablet auslösen. */
   function fromTablet(m) {
     if (m.t === 'listen') toHost({ t: 'listen', on: m.on === true });
+    else if (m.t === 'sound') toHost({ t: 'sound', on: m.on === true });
     else if (m.t === 'jump' && piece && m.piece === piece.id && Number.isInteger(m.perfIndex) && m.perfIndex >= 0) toHost({ t: 'jump', piece: piece.id, perfIndex: m.perfIndex, skip: m.skip === true });
     else if (m.t === 'follow' && piece && m.piece === piece.id) {
       const out = { t: 'follow', piece: piece.id };

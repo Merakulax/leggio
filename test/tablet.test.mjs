@@ -160,7 +160,7 @@ test('Laptop: Eintragung vom Tablet während des Stückwechsels kommt ins alte S
   const late = [];
   const host = createHost({
     getPiece: () => cur, getState: () => ({}), onDocChanged: nop, onOtherDoc: (hash, patch) => late.push([hash, patch.set[0].id]),
-    onListen: nop, onJump: (pi) => late.push(['sprung', pi]), onFollow: nop, onTabletView: nop, toast: nop,
+    onListen: nop, onJump: (pi) => late.push(['sprung', pi]), onFollow: nop, onTabletView: nop, onSound: nop, onTablets: nop, toast: nop,
   });
   last.push(() => say({ t: 'replaced' })); // beendet die Verbindung
   await tick();
@@ -359,6 +359,9 @@ test('Tablet-Server: Freigabe, Kopplung, Umfang, Nachrichten', { timeout: 20000 
   await send({ t: 'jump', piece: 'p1', perfIndex: -4 });
   await send({ t: 'listen', on: true });
   assert.equal((await host.next('listen')).on, true);
+  await send({ t: 'sound', on: 'ja', extra: 1 });
+  assert.deepEqual(await host.next('sound'), { t: 'sound', on: false });
+  await send({ t: 'notes', run: 'x', ev: [] }); // Töne kommen nur vom Laptop
   await send({ t: 'follow', piece: 'p1', mode: 'boese', range: [8, 3], extra: 1 });
   assert.deepEqual(await host.next('follow'), { t: 'follow', piece: 'p1', range: null }, 'nur bekannte Stufen, nur gültige Bereiche');
   await send({ t: 'follow', piece: 'p1', mode: 'hier', range: [3, 8] });

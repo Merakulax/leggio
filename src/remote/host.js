@@ -29,6 +29,8 @@ const api = async (path, opts = {}) => {
  * @param {(perfIndex:number, skip:boolean) => void} app.onJump
  * @param {(m:{mode?:string, range?:number[]|null, refuse?:boolean}) => void} app.onFollow  Mithören einstellen
  * @param {(range:number[]|null, byHand:boolean) => void} app.onTabletView  was das Tablet zeigt; null = kein Tablet mehr
+ * @param {(on:boolean) => void} app.onSound      Ton aus dem Tablet an/aus
+ * @param {(n:number) => void} app.onTablets      so viele Tablets sind jetzt verbunden
  * @param {(msg:string, o?:object) => void} app.toast
  */
 export function createHost(app) {
@@ -55,7 +57,7 @@ export function createHost(app) {
       get streamUrl() { return `/api/tablet/stream?host=${id}${published && pieceId ? `&piece=${pieceId}` : ''}`; },
       sendUrl: `/api/tablet/msg?host=${id}`,
       onMessage,
-      onDown: () => { if (tablets) app.onTabletView(null, false); tablets = 0; renderChip(); },
+      onDown: () => { if (tablets) app.onTabletView(null, false); count(0); renderChip(); },
     });
     link.open();
   }
@@ -63,7 +65,7 @@ export function createHost(app) {
   function disconnect() {
     link?.close(); link = null;
     if (tablets) app.onTabletView(null, false);
-    tablets = 0; published = false;
+    count(0); published = false;
     keepAwake(false, 'tablet');
     renderChip();
   }
@@ -82,6 +84,7 @@ export function createHost(app) {
     else if (m.t === 'paired') refresh();
     else if (m.t === 'replaced') { disconnect(); app.toast(tr('Das Tablet wird jetzt von einem anderen Leggio-Fenster versorgt.'), { ms: 5000 }); }
     else if (m.t === 'listen') app.onListen(m.on);
+    else if (m.t === 'sound') app.onSound(m.on);
     else if (m.t === 'jump') { if (pieceOf(m.piece)) app.onJump(m.perfIndex, m.skip); }
     else if (m.t === 'follow') { if (pieceOf(m.piece)) app.onFollow(m); }
     else if (m.t === 'view') { if (pieceOf(m.piece)) app.onTabletView(seen = m.range, m.byHand); }
@@ -103,10 +106,16 @@ export function createHost(app) {
     if (ch.items || ch.fields.length) { app.onDocChanged(ch); docChanged(); }
   }
 
+  function count(n) {
+    if (n === tablets) return;
+    tablets = n;
+    app.onTablets(n);
+  }
+
   function setTablets(n) {
     if (n > tablets) app.toast(tr('Tablet verbunden.'), { ms: 2500 });
     if (tablets && !n) app.onTabletView(null, false);
-    tablets = n || 0;
+    count(n || 0);
     if (!tablets) seen = null;
     keepAwake(tablets > 0, 'tablet'); // sonst geht der Laptop mitten im Stück schlafen
     renderChip(); renderPanel(); watch();
@@ -137,7 +146,7 @@ export function createHost(app) {
     }
   }
 
-  const stateMsg = () => ({ t: 'state', piece: pieceId, jump, ...app.getState() });
+  const stateMsg = () => ({ t: 'state', piece: pieceId, jump, at: performance.now(), ...app.getState() });
 
   function sendState() {
     clearTimeout(stateTimer); stateTimer = 0;
@@ -315,6 +324,9 @@ export function createHost(app) {
     stateChanged: sendState,
     jumped() { jump++; sendState(); },
     docChanged,
+    get tablets() { return tablets; },
+    /** Töne für den Klang am Tablet, siehe sound.js */
+    notes(m) { if (tablets) link?.send(m); },
     note(text, error = false) { if (tablets) link?.send({ t: 'note', text, error }); },
     /** Koppeln nur anbieten, solange das Panel wirklich zu sehen ist: jeder Code öffnet das Heimnetz für fünf Minuten. */
     async openPanel() {

@@ -6,6 +6,7 @@
 import { Link, randomId } from './link.js';
 import { DocSync, TABLET_FIELDS } from './docsync.js';
 import { keepAwake } from './awake.js';
+import { AHEAD_MS, SoundPlayer } from './sound.js';
 import { said, tr } from '../i18n.js';
 
 /** Hat der Server diese Seite fürs Tablet ausgeliefert (tools/tablet.mjs)? */
@@ -23,6 +24,7 @@ const boxKey = (hash) => `leggio.outbox.v1.${hash}`;
  * @param {() => object|null} app.getDoc
  * @param {(changed:object) => void} app.onDocChanged
  * @param {(state:object, jumped:boolean, late:boolean) => void} app.onState  late: erste Meldung nach einer Pause (Bildschirm war aus, WLAN weg)
+ * @param {object|null} app.synth                  src/input/synth.js
  * @param {(connected:boolean) => void} app.onConnection
  * @param {(msg:string, o?:object) => void} app.toast
  */
@@ -30,6 +32,8 @@ export function createTablet(app) {
   const sync = new DocSync(randomId(), TABLET_FIELDS);
   let piece = null, ready = false, jump = null, connected = false, lastState = null;
   let late = false, busyAt = Date.now();
+  const player = app.synth && new SoundPlayer(app.synth);
+  let sounding = false, hushTimer = 0;
 
   const link = new Link({
     streamUrl: '/tablet/stream', sendUrl: '/tablet/msg',
@@ -44,6 +48,9 @@ export function createTablet(app) {
     if (connected === on) return;
     connected = on;
     if (!on) late = true;
+    // Kurze Aussetzer überbrückt der Vorrat; kommt nichts nach, soll kein Ton hängen bleiben
+    clearTimeout(hushTimer);
+    if (!on) hushTimer = setTimeout(() => player?.silence(), AHEAD_MS);
     app.onConnection(on);
   }
 
@@ -61,6 +68,7 @@ export function createTablet(app) {
 
   async function onMessage(m) {
     if (m.t === 'hello') {
+      player?.resetClock();
       setConnected(m.host);
       if (!m.piece) { leave(); piece = null; ready = false; app.closePiece(); return; }
       if (piece?.id === m.piece.id) {
@@ -74,7 +82,8 @@ export function createTablet(app) {
         if (m.state) state(m.state);
       } else await open(m.piece, m.state);
     } else if (m.t === 'host') setConnected(m.online);
-    else if (m.t === 'state') state(m);
+    else if (m.t === 'state') { player?.heard(m.at); state(m); }
+    else if (m.t === 'notes') { if (sounding) player?.take(m); }
     else if (m.t === 'note') app.toast(m.text, { error: m.error, ms: 5000 });
     else if (m.t === 'doc' && piece && m.piece === piece.id) {
       if (!ready) { waiting.push(m.patch); return; }
@@ -129,6 +138,7 @@ export function createTablet(app) {
   function state(m) {
     if (!piece || m.piece !== piece.id) return;
     lastState = m;
+    setSounding(!!m.sound);
     if (!ready) return;
     const jumped = jump !== null ? m.jump !== jump : !!m.st;
     jump = m.jump;
@@ -138,11 +148,27 @@ export function createTablet(app) {
     app.onState(m, jumped, wasLate);
   }
 
+  /** Browser geben erst nach einer Berührung der Seite Ton aus, nach jedem Neuladen wieder. */
+  async function unlock() {
+    if (!sounding || !player) return;
+    try { await app.synth.resumeSynth(); } catch (e) { app.toast(tr`Kein Ton: ${said(e)}`, { error: true }); }
+  }
+  function setSounding(on) {
+    if (sounding === on) return;
+    sounding = on;
+    if (!on) { player?.silence(); return; }
+    unlock();
+    setTimeout(() => { if (sounding && player && !app.synth.canSound()) app.toast(tr('Einmal auf die Noten tippen, dann kommt der Ton aus diesem Tablet.'), { ms: 8000 }); }, 600);
+  }
+  const onTouch = () => { if (sounding && player && !app.synth.canSound()) unlock(); };
+
   function stayOn() { busyAt = Date.now(); keepAwake(true); }
   const onShow = () => { if (document.visibilityState === 'visible') { late = true; stayOn(); } };
   const restTimer = setInterval(() => { if (Date.now() - busyAt > REST_MS) keepAwake(false); }, 60e3);
   document.addEventListener('visibilitychange', onShow);
   for (const type of ['pointerdown', 'keydown']) document.addEventListener(type, stayOn, { passive: true, capture: true });
+
+  for (const type of ['pointerup', 'click', 'keydown']) document.addEventListener(type, onTouch, { passive: true, capture: true });
 
   stayOn();
   link.open();
@@ -156,6 +182,8 @@ export function createTablet(app) {
       storeOutbox();
       if (connected) link.send({ t: 'doc', piece: piece.id, patch });
     },
+    /** Ton aus dem Tablet an/aus; es gilt, was der Laptop danach meldet. */
+    sound(on) { return connected && link.send({ t: 'sound', on }); },
     listen(on) { return connected && link.send({ t: 'listen', on }); },
     /** perfIndex gilt nur für denselben Ablauf, daher `skip` (ohne Wiederholungen) dazu */
     jump(perfIndex, skip) { return !!piece && connected && link.send({ t: 'jump', piece: piece.id, perfIndex, skip: !!skip }); },
@@ -164,7 +192,8 @@ export function createTablet(app) {
     /** Welche Takte hier gerade zu sehen sind; der Laptop sucht dort zuerst. */
     view(range, byHand) { if (piece && connected) link.send({ t: 'view', piece: piece.id, range, byHand }); },
     close() {
-      link.close(); clearInterval(restTimer); keepAwake(false);
+      link.close(); clearInterval(restTimer); clearTimeout(hushTimer); player?.silence(); keepAwake(false);
+      for (const type of ['pointerup', 'click', 'keydown']) document.removeEventListener(type, onTouch, { capture: true });
       document.removeEventListener('visibilitychange', onShow);
       for (const type of ['pointerdown', 'keydown']) document.removeEventListener(type, stayOn, { capture: true });
     },

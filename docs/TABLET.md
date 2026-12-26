@@ -21,11 +21,18 @@ am Tablet die alte Seite (solange der Laptop dieselbe IP-Adresse hat, sonst neu 
 |---|---|---|
 | Stück öffnen, Noten einlesen, Eingabegerät wählen, Seitenanfänge | ✅ | – |
 | Zuhören starten/stoppen, Spielen/Üben, Übebereich, „Hier bin ich“, Tempo, ohne Wiederholungen | ✅ | ✅ |
+| „Ton aus dem Tablet“ an/aus (Klang und Lautstärke am Laptop) | ✅ | ✅ |
 | Annotationen setzen, ändern, löschen | ✅ | ✅ (gespeichert wird am Laptop) |
 | Blättern, Zoom, Darstellung | eigene | eigene |
 
 Das Leggio-Fenster auf dem Laptop sichtbar lassen (nicht minimieren): Chrome bremst verdeckte Fenster, dann hinkt auch das
 Tablet hinterher.
+
+## Ton aus dem Tablet
+
+Spielt Leggio die Noten vor (Vorspielen, Simulator), kann statt des Laptops das Tablet klingen: „Zuhören einstellen“ → **Ton aus
+dem Tablet**, an beiden Geräten derselbe Schalter. Er bleibt an; ist kein Tablet verbunden, klingt der Laptop. Sind mehrere
+verbunden, klingen alle. Nach dem Neuladen der Seite einmal aufs Tablet tippen, vorher geben Browser keinen Ton aus.
 
 ## Bildschirm und Akku
 
@@ -85,7 +92,7 @@ Der Hauptserver (Port 8765) bleibt nur über `localhost` erreichbar; dort liegen
 Noten-Ordner. Fürs Tablet lauscht erst nach Knopfdruck ein **zweiter Server** (Port 8766, `tools/tablet.mjs`):
 
 - Er kennt keine der `/api/`-Funktionen. Ausgeliefert werden die Tablet-Ansicht und das gerade geöffnete Stück.
-- Vom Tablet nimmt er nur an: Zuhören an/aus, „Hier bin ich“, Mithören einstellen (Stufe, Übebereich, Nachfrage), sichtbare Takte, Annotationen, Stückeinstellungen (Tempo, ohne Wiederholungen).
+- Vom Tablet nimmt er nur an: Zuhören an/aus, „Hier bin ich“, Mithören einstellen (Stufe, Übebereich, Nachfrage), sichtbare Takte, Ton aus dem Tablet an/aus, Annotationen, Stückeinstellungen (Tempo, ohne Wiederholungen).
 - Antworten nur an private Netzadressen und nur unter der eigenen IP (gegen DNS-Rebinding).
 - Kopplung per Einmal-Code oder Einmal-Link, zehn Minuten gültig, höchstens zehn Fehlversuche. Danach
   gilt ein Cookie; auf dem Laptop liegt davon nur der Hash (`tablets.json` neben `config.json`). Nach 180 Tagen nimmt ihn
@@ -110,6 +117,12 @@ Laptop-Browser ── localhost:8765 ──► Node ◄── 192.168.x.x:8766 �
 - Das Tablet bekommt den Zustand des Followers höchstens alle 60 ms und gibt ihn in dieselbe Funktion wie der Laptop
   (`onFollowerState`). Blättern, Mitscrollen und Markierung sind also derselbe Code, gerechnet mit den
   Seiten, die das Tablet zeigt.
+- Ton (`src/remote/sound.js`): Der Laptop schickt keine Klangdaten, sondern Töne mit Zeitpunkt, 2,2 s im Voraus; das Tablet rechnet den
+  Klang mit demselben `src/input/synth.js`. Schwankt das WLAN, hört man das nicht. Der Unterschied der beiden Uhren ist die kürzeste
+  Laufzeit der letzten 30 s (`src/core/lowest.js`). Der Ton wartet 60 ms, weil die Stelle etwa so lange braucht, und zieht ab, was
+  der Browser als Verzögerung bis zum Lautsprecher angibt (Bluetooth). Stopp, Sprung und Tempowechsel verwerfen den Vorrat (neues `run`).
+  Gemessen mit zwei Browsern auf einem Rechner: 80 % der Töne liegen binnen 1 ms gleich, die Stelle erscheint im Mittel rund 30 ms vor dem Ton. Bei bis zu
+  300 ms künstlicher Schwankung und viermal langsamerer CPU: 80 % binnen 4 ms, nur die Stelle hinkt dann im Mittel 75 ms nach. Echtes Tablet ungetestet.
 - Annotationen: je Eintrag (`id`) werden Änderungen verschickt. Der Server legt die Reihenfolge fest und schickt sie
   an alle zurück; es gilt die zuletzt angekommene. Neue Eintragsarten brauchen hier keine Anpassung.
 - `tools/netz.mjs` liest Adressen, Netztyp und Firewall-Regeln (nur lesend, über PowerShell, ohne Administratorrechte) und pingt auf Wunsch das

@@ -84,6 +84,7 @@ body[data-view="empty"] .piece-only, body:not([data-view="empty"]) .home-only,
 body:not([data-view="pdf"]) .pdf-only, body:not([data-view="xml"]) .xml-only,
 body:not(.has-score) .score-only, body.has-score .no-score, body:not(.has-song) .song-only,
 body:not([data-activity="play"]) .play-only, body:not([data-activity="practice"]) .practice-only,
+body:not(.tablet, .tablet-there) .with-tablet,
 body:not(.has-tablet) .host-only,                 /* nur mit Node-Server */
 body.tablet :is(.laptop-only, .host-side) { display: none !important; }  /* Dateien, Eingabe und Seitenanfänge gehören dem Laptop */
 
@@ -402,6 +403,9 @@ body.listening .meter { display: block; }
 .rest { display: none; position: fixed; z-index: 19; left: 0; bottom: 0; padding: 0; border: 0; background: transparent; cursor: pointer; }
 body.chrome-hidden .rest { display: block; top: 0; width: var(--pult-w); }
 body.chrome-hidden .pult { visibility: hidden; }
+/* Weich kommen und gehen; was stehen bleibt (Takt, Lautstärke, Nachfrage), blendet nicht mit */
+.pult > :not(.p-now, .ask-jump), .p-now > :not(#btnMeasure, .p-loud) { transition: opacity 0.2s ease, visibility 0.2s; }
+body.chrome-hidden :is(.pult > :not(.p-now, .ask-jump), .p-now > :not(#btnMeasure, .p-loud)) { opacity: 0; }
 body.chrome-hidden #btnMeasure { visibility: visible; pointer-events: none; }
 body.chrome-hidden #btnMeasure b { color: var(--text); }
 body.chrome-hidden #btnMeasure .lamp, body.chrome-hidden #nowRest { display: block; }

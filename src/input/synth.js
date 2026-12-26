@@ -7,6 +7,7 @@
  * Ausgabegerät: `AudioContext.setSinkId` (Chrome/Edge ab 110); sonst das Standardgerät von Windows.
  */
 import { marked } from '../i18n.js';
+import { Lowest } from '../core/lowest.js';
 
 let ctx = null;
 let master = null;
@@ -24,11 +25,14 @@ function ensureContext() {
   return ctx;
 }
 
-/** Muss aus einer Nutzeraktion heraus aufgerufen werden (Autoplay-Regel der Browser). */
+/**
+ * Braucht irgendwann vorher eine Berührung der Seite (Autoplay-Regel der Browser). Ohne sie käme `resume` nie zurück,
+ * deshalb das Zeitlimit; ob etwas zu hören ist, sagt danach `canSound`.
+ */
 export async function resumeSynth() {
   const c = ensureContext();
   const ready = soundReady();
-  if (c.state !== 'running') await c.resume();
+  if (c.state !== 'running') await Promise.race([c.resume(), new Promise((done) => { setTimeout(done, 1000); })]);
   // Kurz auf den Flügel warten; dauert es länger, klingt bis dahin der einfache Klang
   await Promise.race([ready, new Promise((done) => { setTimeout(done, 3000); })]);
   return c;
@@ -36,6 +40,9 @@ export async function resumeSynth() {
 
 /** Klang schon laden, bevor jemand auf Abspielen drückt. Zu hören ist erst nach `resumeSynth` etwas. */
 export async function prepareSynth() { ensureContext(); await soundReady(); }
+
+/** Gibt der Browser schon Ton aus? */
+export const canSound = () => ctx?.state === 'running';
 
 export function setVolume(v) { ensureContext(); master.gain.value = Math.max(0, Math.min(1, v)) * 0.8; }
 
@@ -211,10 +218,24 @@ function plainNote(c, out, pitch, velocity, t) {
 // ---------------------------------------------------------------------------------------------
 // Spielen
 
-export function noteOn(pitch, velocity = 80) {
+const behind = new Lowest(10e3); // Uhr der Seite minus Uhr des Klangs; die läuft in Stufen, der kleinste Abstand stimmt
+let delay = 0; // bis ein Ton aus dem Lautsprecher kommt
+
+/** Zeitpunkt für noteOn, noteOff und click, damit etwas zur Uhrzeit `ms` (performance.now) zu hören ist. */
+export function timeOf(ms) {
+  const c = ensureContext(), now = performance.now(), gap = now / 1000 - c.currentTime;
+  if (behind.value !== null && gap - behind.value > 0.2) behind.reset(); // der Klang stand still
+  const latency = c.outputLatency || c.baseLatency || 0;
+  if (Math.abs(latency - delay) > 0.02) delay = latency; // kleine Schwankungen kämen sonst in den Rhythmus
+  return Math.max(c.currentTime, ms / 1000 - behind.add(gap, now) - delay);
+}
+
+export function noteOn(pitch, velocity = 80, at = 0) {
   const c = ensureContext();
-  if (c.state !== 'running') c.resume().catch(() => {});
-  const v = strike(c, master, sound, pitch, velocity, c.currentTime);
+  // Solange der Klang steht, steht auch seine Uhr: Alles Angeschlagene käme danach auf einmal
+  if (c.state !== 'running') { c.resume().catch(() => {}); return; }
+  const v = strike(c, master, sound, pitch, velocity, Math.max(at, c.currentTime));
+  v.from = at;
   const list = voices.get(pitch) || [];
   list.push(v);
   voices.set(pitch, list);
@@ -230,8 +251,10 @@ export function noteOn(pitch, velocity = 80) {
 }
 
 /** Zählzeit: kurzer, trockener Klick, der erste im Takt höher */
-export function click(strong) {
-  const c = ensureContext(), t = c.currentTime, o = c.createOscillator(), g = c.createGain();
+export function click(strong, at = 0) {
+  const c = ensureContext();
+  if (c.state !== 'running') return;
+  const t = Math.max(at, c.currentTime), o = c.createOscillator(), g = c.createGain();
   o.frequency.value = strong ? 1600 : 1100;
   g.gain.setValueAtTime(strong ? 0.12 : 0.09, t);
   g.gain.exponentialRampToValueAtTime(0.0005, t + 0.05);
@@ -242,18 +265,21 @@ export function click(strong) {
 
 const ringing = new Set(); // losgelassen, klingt aber ohne Dämpfer weiter
 
-export function noteOff(pitch) {
+export function noteOff(pitch, at = 0) {
   if (!ctx) return;
   const list = voices.get(pitch);
   const v = list?.shift();
   if (!v) return;
   if (!list.length) voices.delete(pitch);
   ringing.add(v);
-  v.stop(ctx.currentTime);
+  v.stop(Math.max(at, ctx.currentTime));
 }
 
 export function allOff() {
   for (const p of [...voices.keys()]) while (voices.get(p)?.length) noteOff(p);
-  for (const v of ringing) v.stop(ctx.currentTime, true);
+  for (const v of ringing) {
+    if (v.from > ctx.currentTime) v.gain.disconnect(); // noch gar nicht angeschlagen
+    v.stop(ctx.currentTime, true);
+  }
   ringing.clear();
 }
