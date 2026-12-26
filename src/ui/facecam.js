@@ -1,5 +1,5 @@
 /**
- * Leggio – Oberfläche fürs Blättern mit der Kamera: Abschnitt „Mit der Kamera“ in der Schublade und Zeichen im Pult.
+ * Leggio – Oberfläche fürs Blättern mit der Kamera: Seite „Mit der Kamera umblättern“ in der Schublade (über „Umblättern“) und Zeichen im Pult.
  * Die Kamera selbst: src/turn/facecamera.js, die Bewegungen: src/turn/facegestures.js.
  */
 import { createFaceCamera } from '../turn/facecamera.js';

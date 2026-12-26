@@ -39,7 +39,7 @@ Follower kennt nur `NoteEvent`s und weiß über `source`/`confidence`, wie sehr 
 | `src/score/chords.js` | ein Akkord als Daten: lesen, transponieren, benennen (B oder H), Töne mit Rolle, Lage auf der Tastatur; ohne DOM | alle |
 | `src/score/harmony.js` | Akkorde aus den Noten rechnen, Notentext für Claude, dessen Antwort lesen und verbinden; ohne DOM | UI |
 | `src/ui/chords.js`, `src/view/chordband.js`, `src/ui/chordcard.js`, `griffkarte.css`, `tools/akkordfrage.mjs` | Akkorde in der Notenansicht: Ablauf und Deck, Namen auf dem Blatt, Griffkarte, Frage an Claude | UI |
-| `src/score/fingering.js`, `src/score/fingering.weights.js` | Fingersätze vorschlagen: Hände, Anschläge, beste Folge; Gewichte (Quellen: `docs/FINGERSATZ-QUELLEN.md`); ohne DOM | UI |
+| `src/score/fingering.js`, `fingerspots.js`, `fingering.weights.js` | Fingersätze vorschlagen: Hände, Anschläge, beste Folge; welche Stellen es wert sind; Gewichte (Quellen: `docs/FINGERSATZ-QUELLEN.md`); ohne DOM | UI |
 | `src/ui/fingers.js`, `src/view/fingerghosts.js` | Fingersätze vorschlagen: was schon dasteht, blasse Ziffern auf dem Blatt, übernehmen | UI |
 | `src/chords/*`, `akkorde.html`, `akkorde.css` | kopierter Liedtext mit Akkorden: Zeilen sortieren (`sheet.js`), Längen und Tonart (`song.js`), Klaviernoten daraus (`piano.js`), Begleitmuster (`grooves.js`), Ablage im Browser (`store.js`), Liedblatt (`page.js`) | UI |
 | `src/follow/follower.js` | `ScoreFollower` | Following |
@@ -50,10 +50,10 @@ Follower kennt nur `NoteEvent`s und weiß über `source`/`confidence`, wie sehr 
 | `src/view/*` | PDF-Ansicht (pdf.js), MusicXML-Ansicht (OSMD), Layout | UI |
 | `src/remote/*`, `tools/tablet.mjs` | Tablet im Heimnetz: Abgleich, Verbindung, eigener Server (Details: `docs/TABLET.md`) | Tablet |
 | `src/annot/*` | Fingersätze, Notizen, Stift-Striche, Rückgängig, Speicherung, Sicherung im Noten-Ordner | UI |
-| `src/ui/pult.js` | das Pult: was die eine Leiste gerade zeigt, Schublade „Zuhören“, Seiten hinter Stücktitel und Zahnrad | UI |
+| `src/ui/pult.js` | das Pult: was die eine Leiste gerade zeigt, Schublade (Mikrofon, Klang, Probelauf, Kamera), Seiten hinter Stücktitel und Zahnrad | UI |
 | `src/ui/ruhe.js` | wann das Pult beim Spielen zurücktritt (Maus: Zeit, Finger: Tippen) | UI |
 | `src/ui/hardplaces.js` | „Schwere Stellen“: Liste im Pult, eine Stelle wiederholen; markiert mit `src/view/hardmark.js` | UI |
-| `src/ui/wo.js` | „Wo ist was?“: Verzeichnis aller Funktionen mit Ort und Taste | UI |
+| `src/ui/wo.js` | „Aufbau“: Verzeichnis aller Funktionen mit Ort und Taste | UI |
 | `src/score/incoming.js` | MusicXML aus eingefügtem Text lösen, Takte finden, die nicht aufgehen | UI |
 | `src/library.js` | Regal, Daten: Dateien aus dem Noten-Ordner und Stücke im Browser zu einer Liste, Ablegen, Papierkorb | UI |
 | `src/ui/regal.js` | Regal, Oberfläche (Startseite): Suche, Mappen, Liste, Menü am Stück, Rückfragen | UI |
@@ -407,15 +407,34 @@ Eine Leiste für Laptop und Tablet. `pult.js` entscheidet nur, was zu sehen ist,
 | Attribut | Werte |
 |---|---|
 | `data-activity` | `play` · `practice` · `write`, abgeleitet aus Werkzeug und Mithören-Stufe (`activity()` in `app.js`) |
-| `data-deck` | `home` · `listen` · `write` · `jump` · `tempo` · `view` · `chords` · `here` · `range` · `hard` · `more`: Mitte des Pults |
+| `data-deck` | `home` · `listen` · `write` · `jump` · `tempo` · `turning` · `view` · `chords` · `song` · `range` · `hard` · `more`, dazu `setup` (nur hochkant): Mitte des Pults |
 | `data-main` | `listen` · `done` · `back` · `read`: die Haupttaste, immer an derselben Stelle |
 
 - **Eine Tätigkeit ist kein eigener Zustand.** Spielen ist die Stufe `hier`, Üben `ueben` oder `frei`, Eintragen ein
   Werkzeug, das schreibt. So bleiben Laptop und Tablet gleich, ohne dass etwas Neues übertragen wird. Ein Übebereich gilt
   nur beim Üben: „Spielen“ hebt ihn auf, ein neuer Bereich schaltet auf „Üben“.
 - **Gedrückt** heißt `aria-pressed="true"`, nicht `.active`.
-- **Neue Funktion?** Eine Zeile in `ORTE` (`src/ui/wo.js`), sonst ist sie nicht auffindbar. Seltenes gehört nicht
-  ins Pult, sondern in `#more`: hinter den Stücktitel, was zum Stück gehört, hinter das Zahnrad, was für Leggio gilt.
+- **Vorspielen, Zuhören, Probelauf** sind drei Tasten, keine Einstellung: Zuhören nimmt immer Mikrofon oder MIDI. Vorspielen
+  (`startListening('sim', true)`) und Probelauf (`'sim'`, mit Fehlern) laufen beide über den Simulator.
+- **Kein Menü rollt am Laptop**, solange das Fenster 780 px hoch ist. `test/browser/menues.spec.mjs` prüft das bei 1440×780 in beiden Sprachen. Passt etwas Neues
+  nicht mehr hin, gehört es an einen anderen Ort oder in ein `<details>`, nicht unten dran.
+
+**Wohin mit einer neuen Funktion?** Die erste Zeile, die passt:
+
+| Frage | Ort |
+|---|---|
+| Braucht man es mit den Händen am Klavier? | Pult, bei „Spielen“ oder „Üben“ |
+| Schreibt es etwas in die Noten? | „Eintragen“: als Werkzeug, oder als Zeile im Werkzeug, zu dem es gehört |
+| Wie sieht das Blatt aus? | Pult „Ansicht“ |
+| Wann und wodurch wird geblättert? | Pult „Umblättern“; was mehr Platz braucht (Kamera), öffnet von dort die Schublade |
+| Wie hört Leggio zu? | Schublade „Mikrofon“ |
+| Wie klingt es, wenn Leggio spielt? | Schublade „Klang“; wie schnell und mit welchem Swing: aufs Tempo tippen |
+| Gilt es nur für dieses Stück und ist selten? | hinter dem Stücktitel, „Dieses Stück“ |
+| Gilt es überall und ist selten? | Zahnrad, „Allgemein“ oder „Tablet“ |
+
+Dazu immer eine Zeile in `ORTE` (`src/ui/wo.js`), sonst findet „Aufbau“ sie nicht. Der Name sagt, was die Taste tut, nicht wie
+es heißt („Vorspielen“, nicht „Simulator“); wer ihn beim ersten Lesen nicht versteht, braucht eine zweite Zeile (`<small>`).
+
 - „Noten einlesen“ sieht gleich aus, ist aber eine eigene Seite: Aussehen in `werkstatt.css`, Schritte und Haupttaste in
   `src/omr/steps.js` (siehe [WERKSTATT.md](WERKSTATT.md), „Die Oberfläche“).
 
@@ -466,12 +485,12 @@ Ziel: Der Hauptthread bleibt frei, solange jemand wischt, schreibt oder spielt.
   Hand gerichtete Kästen bleiben (`pickLayout`).
 - **Gesten:** `gestures.js` regelt Stift gegen Finger gegen Handballen, Zwei-Finger-Zoom und Radierer.
 - **Setzen und Auswählen sind getrennt:** Bei Fingersatz und Notiz setzen Finger und Stift immer neu, eine Ziffer genau
-  auf einer Ziffer ersetzt sie. Vorhandenes greift nur das Werkzeug „Auswählen“ (`AnnotationManager.grab`, nimmt die
+  auf einer Ziffer ersetzt sie. Vorhandenes greift nur das Werkzeug „Ändern“ (`AnnotationManager.grab`, nimmt die
   nächstgelegene Annotation). Die Maus trifft genau und darf Vorhandenes in jedem Werkzeug anfassen. Bleibt der Finger
   beim Setzen liegen, zeigt `loupe.js` die Stelle vergrößert.
 - **Das Pult verdeckt und verschiebt keine Noten:** `#stage` steht fest neben (hochkant: über) `#pult`. In Ruhe werden
   seine Tasten unsichtbar, der Platz bleibt frei. Wann das geschieht, entscheidet `src/ui/ruhe.js`: mit der Maus nach 2,5 s,
-  aber nie unter dem Zeiger; mit Finger und Stift nur durch Tippen in die Noten. Nur die Schublade „Zuhören“ macht `#stage` schmaler, solange sie offen ist.
+  aber nie unter dem Zeiger; mit Finger und Stift nur durch Tippen in die Noten. Nur die Schublade macht `#stage` schmaler, solange sie offen ist.
 - **Kein secure context voraussetzen:** Das Tablet lädt die Seite über `http://192.168…`. Dort fehlen u. a.
   `getCoalescedEvents`, `crypto.randomUUID` und Wake Lock.
 
@@ -524,8 +543,8 @@ Gemessen im Dezember 2026, Anteil der Zeit mit richtigem Grundton:
 
 ## Fingersätze vorschlagen
 
-Pult „Eintragen → Fingersatz → Vorschlagen“ (`settings.hints`, `settings.hintsAll`), ab Werk aus. Blasse Ziffern stehen da, wo ein
-Verlag sie drucken würde. Antippen macht daraus eine gewöhnliche Eintragung (`kind: 'finger'`), die nächste Ziffer ändert sie.
+Pult „Eintragen → Fingersatz → Vorschlagen“, bei jedem Stück anfangs aus. Blasse Ziffern stehen nur an den Stellen, auf die es
+ankommt: wo die Hand umgreift oder schon an den nächsten Griff denken muss. Antippen macht daraus eine gewöhnliche Eintragung (`kind: 'finger'`), die nächste Ziffer ändert sie.
 
 - **Vorschläge werden nie gespeichert** und ändern nichts, was schon dasteht. Eigene Ziffern, `<fingering>` in der MusicXML und
   gedruckte Ziffern einer PDF (`printedFingers()`, Notenschriften mit SMuFL, LilyPond und gewöhnlicher Text) sind für die Rechnung
@@ -536,7 +555,12 @@ Verlag sie drucken würde. Antippen macht daraus eine gewöhnliche Eintragung (`
 - **`noteSpace(mi)`** ist der Vertrag mit den Ansichten: Notenlinien, Lage der Schläge, `hit()` für Gedrucktes, Umrechnung in Anker.
 - **Hände** (`hands`): obere Zeile rechts, untere links; wechselt eine Stimme mitten im Takt die Zeile, bleibt sie in ihrer Hand. Bei
   mehreren Instrumenten zählt das letzte mit zwei Zeilen. Vorschlagsnoten rechnen mit, bekommen aber keine Ziffer.
-- **„Wechsel“** (`turning`) zeigt nur Ziffern, die etwas sagen: Anfang, nach einer Pause, Lagenwechsel, neuer Griff.
+- **Welche Stellen** (`spots` in `src/score/fingerspots.js`): `suggest` nennt neben dem besten Griff (`fingers`) auch den, den die Hand
+  nähme, die nicht weiterliest (`obvious`), wie viel bequemer der zunächst wäre (`surprise`) und was er hinterher kostet (`loss`). Dazu
+  kommen Lagenwechsel, Unter- und Übersetzen, neuer Akkord und ob die Figur schon da war. Die Gewichte sind daran gelernt, zu welchen
+  Noten Herausgeber überhaupt eine Ziffer drucken. Feste Regeln: Liegt die Hand schon richtig, steht nichts da, und was mit denselben
+  Tönen und Fingern schon kam, steht kein zweites Mal da. Kostet der naheliegende Finger viel, nennt ihn das Pult nach dem Antippen
+  („statt 2 für den Anschluss“).
 
 **Rechnung** (`suggest`): ein lineares CRF je Hand. Zustand ist die Fingerlage eines Anschlags (aufsteigende Finger, liegende Töne
 eingeschlossen), bewertet werden die Lage selbst mit ihrer Umgebung, zwei aufeinander folgende und bei Einzeltönen die übernächste.
@@ -560,6 +584,11 @@ Oktavtabellen (`docs/FINGERSATZ-QUELLEN.md`). „Treffer“ heißt: derselbe Fin
 Leicht: Diabelli op. 149 (85 %), Hanon (78 %). Schwer: Chopin op. 10 (52 %), Schumann op. 15 (54 %). Eine Abweichung ist nicht
 immer ein Fehler, oft gehen mehrere Fingersätze. Der gedruckte ist hier trotzdem der einzige Maßstab.
 Nicht geholfen haben: Gewicht je Quelle, weiter entfernte Nachbarnoten, die Nachbartöne eines ganzen Laufs.
+
+**Messung der Auswahl** (26.12.2026, Stimmen mit Ziffern an 3 bis 35 % der Anschläge): Leggio zeigt etwa an jedem zehnten Anschlag eine
+Ziffer. In 198 Stimmen (Kreuzprobe) stehen dort 2,7-mal so oft gedruckte Ziffern wie im Schnitt, in 44 zurückgehaltenen 2,1-mal. Wo
+beide eine setzen, ist es zu 77 % derselbe Finger. An von Hand eingetragenen Ziffern einer Debussy-Arabesque (147 Stellen, ein Spieler):
+1,8-mal so oft, derselbe Finger in knapp der Hälfte der Fälle. Für Jazz und Arrangements gibt es keine freien Fingersätze zum Messen.
 
 ## Liedtext mit Akkorden
 

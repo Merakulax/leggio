@@ -154,6 +154,7 @@ export function createChords(app) {
     const S = app.state(), on = settings.chords, p = on && S.xmlText ? piece : null, saved = answer(), free = !!p && !p.failed && !p.printed;
     $('#chkChords').checked = on;
     $('#chordsText').textContent = on ? tr('an') : tr('aus');
+    if (S.score) $('#viewText').textContent = on ? tr('Akkorde an') : tr('Akkorde aus');
     $('#chordSet').hidden = !on;
     for (const b of document.querySelectorAll('[data-chord-place]')) press(b, b.dataset.chordPlace === settings[placeKey()]);
     for (const b of document.querySelectorAll('[data-chord-look]')) press(b, b.dataset.chordLook === settings.chordLook);
