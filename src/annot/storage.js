@@ -2,6 +2,7 @@
 
 import { sha256Hex } from '../core/sha256.js';
 import { normalizeSwing } from '../score/swing.js';
+import { normalizeVoices } from '../score/voices.js';
 
 const SETTINGS_KEY = 'leggio.settings.v1';
 const ANNOT_PREFIX = 'leggio.annot.v1.';
@@ -181,6 +182,8 @@ export function normalizeDoc(doc, file) {
   if (doc.words?.pages && typeof doc.words.pages === 'object') out.words = doc.words;
   const swing = normalizeSwing(doc.swing);
   if (swing) out.swing = swing;
+  const voices = normalizeVoices(doc.voices);
+  if (voices) out.voices = voices;
   // Takt-Layout (wo die Takte auf den Seiten stehen) – Inhalt prüft src/score/layout.js beim Benutzen
   if (doc.layout && typeof doc.layout === 'object' && Array.isArray(doc.layout.measures)) out.layout = doc.layout;
   return out;
