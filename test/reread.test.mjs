@@ -5,7 +5,7 @@ import { deflateSync } from 'node:zlib';
 import { mkdtemp, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { betterLine, doubtfulLines, replaceLine, rereadLines } from '../tools/reread.mjs';
+import { betterLine, doubtfulLines, joinStaves, replaceLine, rereadLines } from '../tools/reread.mjs';
 import { readGray, strip, writeGray } from '../tools/graypng.mjs';
 import { readLines } from '../tools/api.mjs';
 import { extractNotes } from '../src/omr/notes.js';
@@ -47,6 +47,18 @@ test('Die Zeile wird ersetzt; Taktart, Umbruch, Dauern und alles Folgende bleibe
   assert.ok(x.measures.every((m) => m.notes[0].dur === x.measures[0].notes[0].dur), 'andere divisions der neuen Lesart wirken nicht nach');
   // Was homr für die nächste Zeile nicht noch einmal sagt, gilt weiter wie zuvor gelesen
   assert.deepEqual(x.measures.map((m) => m.clefs[0].sign), ['G', 'G', 'G', 'G', 'G', 'F', 'F']);
+});
+
+test('Klavierzeilen ohne erkannte Klammer kommen wieder untereinander, jede mit ihrem Schlüssel', () => {
+  const page = score(att('<divisions>1</divisions>', key(4), time(4), clef('G', 2)) + note('C'), note('D'),
+    NEW + att(clef('F', 4)) + note('E'), note('F'), NEW + att(clef('G', 2)) + note('G'), NEW + att(clef('F', 4)) + note('A'));
+  const two = [{ staves: 2 }, { staves: 2 }], x = extractNotes(joinStaves(page, two));
+  assert.equal(x.staffCount, 2);
+  assert.deepEqual(x.measures.map((m) => m.notes.map((n) => `${n.staff}${n.step}`).join()), ['0C,1E', '0D,1F', '0G,1A']);
+  assert.ok(x.measures.every((m) => m.clefs.map((c) => c.sign).join() === 'G,F' && m.keyFifths === 4 && m.timeSig.join() === '4,4'));
+  assert.equal(joinStaves(page, [{ staves: 1 }, { staves: 1 }, { staves: 1 }, { staves: 1 }]), null, 'wirklich einzelne Zeilen');
+  assert.equal(joinStaves(PAGE, two), null, 'andere Zahl von Zeilen');
+  assert.equal(joinStaves(page.replace(note('D'), note('D') + '</measure><measure number="9">' + note('D')), two), null, 'ungleich viele Takte');
 });
 
 test('Nachlesen: erst 100 %, dann 90 %; ohne bessere Lesart bleibt die Seite, wie sie war', async () => {

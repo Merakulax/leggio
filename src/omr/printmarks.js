@@ -1,6 +1,6 @@
 /**
  * Leggio – Zeichen im gedruckten Takt, die inkcheck.js nicht liest, für Reparaturvorschläge im Takt-Editor:
- *  - Vorzeichen mit Doppel-b (`signAt`): das Netz in accnet.js kennt nur Kreuz, Auflöser und B
+ *  - Vorzeichen mit Doppel-b und Doppelkreuz (`signAt`): das Netz in accnet.js kennt nur Kreuz, Auflöser und B
  *  - gestrichelte 8va-Linien (`dashedLines`)
  *  - Schlüsselwechsel (`clefMarks`), verglichen mit dem Schlüssel am Zeilenanfang derselben Seite
  *  - hohle Köpfe (`hollowHeads`); printedHeads findet nur gefüllte
@@ -45,15 +45,41 @@ function flatStems(img, s, x, y) {
 }
 
 /**
+ * Doppelkreuz links vom Kopf: ein kleines liegendes Kreuz auf Höhe des Kopfes, darüber und darunter ist frei. Alle
+ * anderen Vorzeichen sind mindestens doppelt so hoch. Notenlinien zählen nicht mit.
+ */
+function doubleSharp(img, st, x, y) {
+  const s = st.spacing, m = staffAt(st, x), thick = (st.lineThickness || 2) / 2 + 1;
+  const onLine = (yy) => [0, 1, 2, 3, 4].some((i) => Math.abs(yy - (m.top + (i * (m.bottom - m.top)) / 4)) <= thick);
+  /** Anteil dunkler Pixel im Kasten um (cx, cy), Maße in Linienabständen. */
+  const ink = (cx, cy, a, b) => {
+    let n = 0, all = 0;
+    for (let yy = Math.round(cy - b * s); yy <= cy + b * s; yy++) if (!onLine(yy)) for (let xx = Math.round(cx - a * s); xx <= cx + a * s; xx++) { all++; if (dark(img, xx, yy)) n++; }
+    return all ? n / all : 0;
+  };
+  for (let cx = x - 2.6 * s; cx <= x - 1.05 * s; cx++) {
+    const middle = ink(cx, y, 0.18, 0.18);
+    if (middle < 0.55) continue;
+    const corners = Math.min(...[[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([a, b]) => ink(cx + a * 0.36 * s, y + b * 0.36 * s, 0.14, 0.14)));
+    if (corners < 0.35) continue;
+    const beyond = Math.max(ink(cx, y - 1.17 * s, 0.52, 0.42), ink(cx, y + 1.17 * s, 0.52, 0.42)), sides = Math.max(ink(cx - 0.42 * s, y, 0.08, 0.12), ink(cx + 0.42 * s, y, 0.08, 0.12));
+    if (beyond < 0.1 && middle + corners - 2 * beyond - 0.5 * sides > 0.85) return true;
+  }
+  return false;
+}
+
+/**
  * Gedrucktes Vorzeichen direkt links vom Kopf.
  * @param {Array<{x:number,y:number}>} others Lage der übrigen Köpfe
+ * @param {boolean} cross  auch nach einem Doppelkreuz sehen; ohne Anhalt dafür täuscht zu viel anderes
  * @returns {{alter:null|number, p:number}} alter null = keins; p = Sicherheit 0..1
  */
-export function signAt(img, st, x, y, others) {
+export function signAt(img, st, x, y, others, cross = false) {
   const p = readAccidental(accidentalPatch(img, st, x, y, others)), top = p.indexOf(Math.max(...p));
   const stems = flatStems(img, st.spacing, x, y);
   const pair = stems.some((a) => stems.some((b) => b - a > 0.55 && b - a < 1.15 && b < -1.5));
   if (pair && p[0] < 0.6 && p[1] < 0.5) return { alter: -2, p: Math.min(1, p[3] + p[2] + 0.4) };
+  if (cross && p[top] < 0.97 && doubleSharp(img, st, x, y)) return { alter: 2, p: 1 };
   // Halb sicher: Bleibt es dasselbe Zeichen, wenn der Ausschnitt ein wenig wandert, ist es eins
   if (top && p[top] > 0.4 && p[top] <= 0.8) {
     const d = 0.15 * st.spacing, moved = [[d, 0], [-d, 0], [0, d], [0, -d]].map(([a, b]) => readAccidental(accidentalPatch(img, st, x + a, y + b, others)));
@@ -123,6 +149,49 @@ export function dashedLines(img, x0, x1, y0, y1, s) {
   found.sort((a, b) => b.n - a.n);
   const out = [];
   for (const f of found) if (!out.some((o) => Math.abs(o.y - f.y) < 0.6 * s && f.x0 < o.x1 + s && f.x1 > o.x0 - s)) out.push(f);
+  return out;
+}
+
+/**
+ * Strichlinien auf Scans: Die Linie liegt schief, einzelne Striche sind zerfallen oder verschieden lang. Darum werden hier
+ * die kleinen, flachen Flecken der Reihe nach verbunden, statt eine Bildzeile abzulesen (dashedLines).
+ * @returns {Array<{x0:number, x1:number, y:number, n:number}>} Ketten ab drei Strichen, links nach rechts
+ */
+export function dashChains(img, x0, x1, y0, y1, s) {
+  const left = Math.max(0, Math.round(x0)), right = Math.min(img.width - 1, Math.round(x1)), top = Math.max(0, Math.round(y0)), bottom = Math.min(img.height - 1, Math.round(y1));
+  const w = right - left + 1, seen = new Uint8Array(Math.max(0, w * (bottom - top + 1))), spots = [], big = Math.ceil(1.9 * s) * Math.ceil(0.5 * s);
+  for (let y = top; y <= bottom; y++) for (let x = left; x <= right; x++) {
+    if (seen[(y - top) * w + x - left] || !dark(img, x, y)) continue;
+    const stack = [[x, y]];
+    seen[(y - top) * w + x - left] = 1;
+    let a = x, b = x, u = y, v = y, n = 0;
+    while (stack.length) {
+      const [p, q] = stack.pop();
+      n++; a = Math.min(a, p); b = Math.max(b, p); u = Math.min(u, q); v = Math.max(v, q);
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const i = p + dx, j = q + dy;
+        if (i < left || i > right || j < top || j > bottom || seen[(j - top) * w + i - left] || !dark(img, i, j)) continue;
+        seen[(j - top) * w + i - left] = 1; stack.push([i, j]);
+      }
+    }
+    const wide = b - a + 1, high = v - u + 1;
+    if (n <= big && wide >= 0.12 * s && wide <= 1.7 * s && high <= 0.42 * s && n >= 0.5 * wide * Math.min(high, 2)) spots.push({ x0: a, x1: b, y: (u + v) / 2, wide });
+  }
+  spots.sort((a, b) => a.x0 - b.x0);
+  const out = [], used = new Set();
+  for (const first of spots) {
+    if (used.has(first)) continue;
+    const chain = [first];
+    for (;;) {
+      const c = chain[chain.length - 1];
+      const next = spots.find((o) => !used.has(o) && o.x0 > c.x1 && o.x0 - c.x1 < 1.6 * s && Math.abs(o.y - c.y) < 0.22 * s && Math.max(o.wide, c.wide) < 2.2 * Math.min(o.wide, c.wide) + 2);
+      if (!next) break;
+      chain.push(next);
+    }
+    if (chain.length < 3) continue;
+    for (const c of chain) used.add(c);
+    out.push({ x0: first.x0, x1: chain[chain.length - 1].x1, y: first.y, n: chain.length });
+  }
   return out;
 }
 
@@ -391,6 +460,32 @@ export function tieArc(img, st, xa, xb, y, { open = false } = {}) {
       if (hit < (open ? 0.72 : 0.8) * runs.length || miss > 0.4 * s) continue;
       if (top - d0 > (open ? 0.08 : 0.14) && (open || top - end > 0.14) && d0 < 1.8 && (open || end < 1.8)) return true;
     }
+  }
+  return false;
+}
+
+/**
+ * Langer, flacher Haltebogen zwischen zwei gleichen Tönen. Er läuft oft ein ganzes Stück auf einer Notenlinie, dort
+ * verliert tieArc ihn. Hier wird umgekehrt eine Bogenform an das Bild gehalten; Stellen auf Notenlinien zählen nicht.
+ * Gesucht wird nur nahe an beiden Köpfen: Weiter weg liegen die Bögen der Nachbartöne im Akkord.
+ */
+export function longArc(img, st, xa, xb, y) {
+  const s = st.spacing, x0 = xa + 1.1 * s, x1 = xb - s, near = [0.2, 0.35, 0.5, 0.65, 0.8, 0.95], thick = (st.lineThickness || 2) / 2 + 1;
+  if (x1 - x0 < 1.2 * s) return false;
+  const cols = Array.from({ length: 41 }, (_, i) => x0 + ((x1 - x0) * i) / 40);
+  const lines = cols.map((x) => { const m = staffAt(st, x); return [0, 1, 2, 3, 4].map((i) => m.top + (i * (m.bottom - m.top)) / 4); });
+  const ink = (x, yy) => dark(img, Math.round(x), Math.round(yy)), onLine = (i, yy, more = 0) => lines[i].some((l) => Math.abs(l - yy) <= thick + more);
+  /** Darüber oder darunter dicht daneben weiß? Sonst ist es kein Strich, sondern ein Balken oder Kopf. */
+  const open = (i, yy, dir) => [0.3, 0.38].some((d) => !onLine(i, yy + dir * d * s) && !ink(cols[i], yy + dir * d * s));
+  for (const dir of [-1, 1]) for (const a of near) for (const b of near) for (let high = 0.2; high <= 2.6; high += 0.15) {
+    let seen = 0, hit = 0;
+    for (const [i, x] of cols.entries()) {
+      const t = (x - xa) / (xb - xa), yy = y + dir * s * (a + (b - a) * t + high * 4 * t * (1 - t));
+      if (onLine(i, yy, 0.12 * s)) continue;
+      seen++;
+      if ([0, -1, 1].some((d) => ink(x, yy + d)) && open(i, yy, -1) && open(i, yy, 1)) hit++;
+    }
+    if (seen >= 0.4 * cols.length && hit >= 0.8 * seen) return true;
   }
   return false;
 }

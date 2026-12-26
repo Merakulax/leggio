@@ -7,6 +7,7 @@
  *  - Leggio hat im Bild mehr Takte gezählt, als homr gelesen hat (staffdetect.js), oder
  *  - nur diese Zeile der Seite steht in einer anderen Tonart.
  * Übernommen wird die neue Lesart nur, wenn sie den Grund beseitigt. Sonst bleibt alles, wie es war.
+ * Vorher kommen Klavierzeilen zusammen, deren Klammer homr übersehen hat (joinStaves).
  */
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -121,11 +122,42 @@ export function replaceLine(xml, reading, line) {
 }
 
 /**
+ * Hat homr die Klammer übersehen, stehen rechte und linke Hand als eigene Zeilen hintereinander in einer einzigen Stimme.
+ * Stehen im Bild genau so viele Notenzeilen, kommen sie wieder untereinander.
+ * @param {string} xml
+ * @param {Array<{staves:number}>} systems
+ * @returns {string|null}  null: Das ist hier nicht der Fall
+ */
+export function joinStaves(xml, systems) {
+  const root = rootOf(xml), parts = kids(root, 'part'), count = systems[0]?.staves;
+  if (parts.length !== 1 || !(count > 1) || systems.some((s) => s.staves !== count) || stavesOf(parts[0]) > 1) return null;
+  const lines = linesOf(parts[0]);
+  if (lines.length !== systems.length * count || lines.some((line, i) => line.length !== lines[i - (i % count)].length)) return null;
+  // Vor jeder Zeile alles nennen, was dort gilt: Die Zeile davor gehört jetzt zu einer anderen Hand
+  const state = new Map();
+  for (const line of lines) {
+    const own = new Set(kids(line[0], 'attributes').flatMap((a) => a.children.map(keyOf)));
+    const held = [...state].filter(([k]) => !own.has(k)).map(([, c]) => copy(c));
+    follow(state, line);
+    if (held.length) line[0].children.splice(kids(line[0], 'print').length, 0, el('attributes', held));
+  }
+  const list = kid(root, 'part-list'), first = kids(list, 'score-part')[0];
+  for (let i = 0; i < count; i++) {
+    const measures = lines.filter((_, li) => li % count === i).flat();
+    measures.forEach((m, mi) => { m.attrs = { ...m.attrs, number: String(mi + 1) }; });
+    if (!i) { parts[0].children = measures; continue; }
+    list.children.push({ ...el('score-part', kids(first, 'part-name').map(copy)), attrs: { id: `P${i + 1}` } });
+    root.children.push({ ...el('part', measures), attrs: { id: `P${i + 1}` } });
+  }
+  return serializeXML(root);
+}
+
+/**
  * Eine gelesene Seite nachbessern.
  * @param {object} o
  * @param {string} o.xml
  * @param {Buffer} o.png  das Seitenbild, das homr gelesen hat
- * @param {Array<{top:number, bottom:number, spacing:number, measures:number}>} o.systems  Zeilen im Bild, in Pixeln
+ * @param {Array<{top:number, bottom:number, spacing:number, measures:number, staves?:number}>} o.systems  Zeilen im Bild, in Pixeln
  * @param {string} o.dir  Ordner für die Ausschnitte
  * @param {(imagePath:string, name:string) => Promise<string>} o.read  liest ein Bild mit homr
  * @param {() => boolean} [o.stop]  abgebrochen?
@@ -134,6 +166,7 @@ export function replaceLine(xml, reading, line) {
 export async function rereadLines({ xml, png, systems, dir, read, stop = () => false }) {
   const tried = new Set();
   let page = null, fixed = 0;
+  xml = joinStaves(xml, systems) || xml;
   // Nach jeder Zeile neu fragen: Neben einer berichtigten Zeile fällt die nächste mit falscher Tonart erst auf
   for (;;) {
     const d = doubtfulLines(xml, systems).find((x) => !tried.has(x.line));
