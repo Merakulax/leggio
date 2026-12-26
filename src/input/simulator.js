@@ -67,6 +67,9 @@ const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
  * @property {number} [wrongNoteRate=0] Anteil Töne, die um 1–2 Halbtöne verfehlt werden
  * @property {number} [dropRate=0]      Anteil ausgelassener Töne
  * @property {number} [extraNoteRate=0] Wahrscheinlichkeit pro Anschlag für einen Zusatzton
+ * @property {number} [rhythmErrorRate=0] Anteil Anschläge, die zu früh oder spät kommen, ebenso oft zu kurz oder lang sind (alles Weitere
+ *                                      verschiebt sich) und klingend zu kurz oder lang bleiben; ein Viertel so oft stockt es
+ * @property {number} [readPauseRate=0] Wahrscheinlichkeit je Takt, 5 bis 25 s anzuhalten (Noten lesen)
  * @property {number} [chordSpreadMs=0] max. Streuung der Akkordtöne (ungenau gegriffen; Wellenlinien der Noten klingen immer gebrochen)
  * @property {number} [timingJitterMs=0]
  * @property {number} [startPerfIndex=0]
@@ -131,15 +134,21 @@ export class ScoreSimulator {
     if (end <= start) return out;
 
     // Onset-Zeiten der Anschläge (Tempo integriert über Schläge)
-    const times = [];
+    const times = [], stops = []; // stops: Stille nach Anschlag i, in der nichts weiterklingt
     let t = startTimeMs;
     let drift = 1;
     const beat0 = perf[start].perfBeat;
     const warp = o.steady ? null : tempoWarp(sc);
     const swing = swingWarp(sc, o.swing);
     const heard = swing ? (beat) => swing.at(beat) : (beat) => beat;
+    const slip = makeRng((o.seed ?? 1) + 15485863), slips = o.rhythmErrorRate || 0; // eigene Zufallsfolge wie oben
+    const barLen = new Map(); // Anschläge je Takt
+    if (o.readPauseRate) for (const pe of perf) barLen.set(pe.measureIndex, (barLen.get(pe.measureIndex) || 0) + 1);
+    const visits = new Map(); // … und wie oft er gespielt wird
+    if (o.readPauseRate) for (const m of sc.performanceMeasures || []) visits.set(m.measureIndex, (visits.get(m.measureIndex) || 0) + 1);
     for (let i = start; i < end; i++) {
       times.push(t);
+      stops.push(0);
       if (i + 1 < end) {
         const from = heard(perf[i].perfBeat), to = Math.max(from, heard(perf[i + 1].perfBeat));
         const db = to - from;
@@ -147,9 +156,19 @@ export class ScoreSimulator {
         const phase = ((perf[i].perfBeat - beat0) / (o.rubatoPeriodBeats || 8)) * 2 * Math.PI;
         const rub = 1 + (o.rubato || 0) * Math.sin(phase);
         const bpm = baseBpm * drift * rub;
-        t += ((warp ? warp.at(to) - warp.at(from) : db) * 60000) / bpm;
+        let gap = ((warp ? warp.at(to) - warp.at(from) : db) * 60000) / bpm, stop = 0;
+        if (slips && slip() < slips) gap *= slip() < 0.5 ? 0.35 + 0.45 * slip() : 1.25 + 1.25 * slip();
+        if (slips && slip() < slips / 4) stop = 400 + 1400 * slip();
+        const m = perf[i].measureIndex;
+        if (o.readPauseRate && slip() < (o.readPauseRate * (visits.get(m) || 1)) / barLen.get(m)) stop = 5000 * 5 ** slip();
+        stops[i - start] = stop;
+        t += gap + stop;
       }
     }
+    // Einzelne Anschläge zu früh oder zu spät, ohne den Nachbarn zu erreichen; das Übrige bleibt
+    const strays = times.map((at, k) => (slips && k && k + 1 < times.length && slip() < slips
+      ? (slip() - 0.5) * 0.7 * Math.min(at - times[k - 1] - stops[k - 1], times[k + 1] - at - stops[k]) : 0));
+    strays.forEach((d, k) => { times[k] += d; });
     // Der letzte Anschlag klingt einen Schlag, mit Tempowechseln und Fermaten bis zum Taktende
     const lastBeat = perf[end - 1].perfBeat;
     const lastGap = (60000 / baseBpm) * (warp ? Math.max(1, warp.barEnd(lastBeat) - warp.at(heard(lastBeat))) : 1);
@@ -159,7 +178,7 @@ export class ScoreSimulator {
       let j = from;
       while (j + 1 < end && perf[j + 1].perfBeat <= beat) j++;
       const at = heard(perf[j].perfBeat), over = Math.max(0, heard(beat) - at), gap = j + 1 < end ? heard(perf[j + 1].perfBeat) - at : 0;
-      if (j + 1 < end) return times[j - start] + (gap > 0 ? ((times[j + 1 - start] - times[j - start]) * over) / gap : 0);
+      if (j + 1 < end) return times[j - start] + (gap > 0 ? ((times[j + 1 - start] - times[j - start] - stops[j - start]) * over) / gap : 0);
       return times[j - start] + (warp ? Math.min(lastGap, (60000 / baseBpm) * (warp.at(heard(beat)) - warp.at(at))) : (60000 / baseBpm) * over);
     };
 
@@ -169,13 +188,14 @@ export class ScoreSimulator {
       if (!ev || !ev.pitches || !ev.pitches.length) continue;
       const on = times[i - start];
       const nextT = i + 1 < end ? times[i + 1 - start] : on + lastGap;
-      const nextDur = Math.max(40, (nextT - on) * legato);
+      const nextDur = Math.max(40, (nextT - on - stops[i - start]) * legato);
+      const hold = slips && slip() < slips ? (slip() < 0.5 ? 0.3 + 0.4 * slip() : 1.3 + 0.7 * slip()) : 1; // zu kurz oder zu lang gehalten
       /** Gehaltene Töne klingen unter den anderen Stimmen weiter */
       const durOf = (p) => {
         const at = ev.pitches.indexOf(p), len = ev.lens?.[at];
         if (!(len > 0)) return nextDur;
         const share = touch ? touch.share(ev, at) : 1, sounding = len * share, held = touch ? touch.held(ev, at, sounding) : len;
-        const full = timeAt(pe.perfBeat + held, i) - on;
+        const full = timeAt(pe.perfBeat + held - (stops[i - start] ? 1e-6 : 0), i) - on; // vor einer Pause, nicht erst danach, loslassen
         if (share < 1 || held > sounding) return Math.max(40, full);
         return Math.max(40, full - (1 - legato) * Math.min(full, 60000 / baseBpm));
       };
@@ -195,7 +215,7 @@ export class ScoreSimulator {
       const sorted = [...ev.pitches].sort((a, b) => a - b);
       const spreadDir = rnd() < 0.8 ? 1 : -1;
       sorted.forEach((p0, j) => {
-        const dur = durOf(p0);
+        const dur = Math.max(40, durOf(p0) * hold);
         if (o.dropRate && rnd() < o.dropRate) return;
         // Audio: Akkordtöne (nicht der oberste) gehen leichter verloren
         if (audio && sorted.length > 1 && j < sorted.length - 1 && rnd() < 0.2) return;
@@ -341,8 +361,11 @@ export class ScoreSimulator {
     if (!!flat !== !!this.opts.flat || !!lively !== !!this.opts.lively) this._replan({ flat, lively }, 1);
   }
 
+  /** Fehler ändern (wrongNoteRate, dropRate, extraNoteRate, rhythmErrorRate, readPauseRate), auch mitten im Spiel. */
+  setMistakes(rates) { this._replan(rates, 1, rates.readPauseRate ? Infinity : 3000); } // eine laufende Lesepause endet mit dem Ausschalten
+
   /** Rest neu planen; der Weg bis zum nächsten Anschlag wird mit `stretch` gestreckt. */
-  _replan(opts, stretch) {
+  _replan(opts, stretch, longest = Infinity) {
     Object.assign(this.opts, opts);
     if (!this.playing) return;
     // Was schon klingt, wird nicht noch einmal angeschlagen
@@ -351,7 +374,7 @@ export class ScoreSimulator {
     if (!next) return; // der letzte Anschlag klingt nur noch aus
     const first = this._queue.find((e, i) => i >= this._qi && e.type === 'on' && (e === next || e.sim === 'grace'));
     this.opts.startPerfIndex = next.perfIndex;
-    this.start(Math.max(50, (first.time - this.now()) * stretch));
+    this.start(Math.max(50, Math.min(longest, (first.time - this.now()) * stretch)));
   }
 
   /** Laufende Wiedergabe an einer anderen Stelle fortsetzen. */
