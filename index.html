@@ -234,6 +234,15 @@
       </div>
       <div class="step"><button class="key mid" id="btnZoomOut" title="Verkleinern (−)" aria-label="Verkleinern"><svg class="i" aria-hidden="true"><use href="#i-minus"/></svg></button><span class="cell" id="zoomText">100 %</span><button class="key mid" id="btnZoomIn" title="Vergrößern (+, Strg + Mausrad)" aria-label="Vergrößern"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg></button></div>
       <button class="key score-only" id="btnHarmony" title="Akkordnamen zu den Noten (C schaltet sie ein und aus)"><span>Akkorde</span><small id="chordsText">aus</small></button>
+      <button class="key" id="btnTerms" title="Was die Wörter und Zeichen im Blatt heißen und wie man sie spielt (W)"><span>Begriffe</span></button>
+    </div>
+
+    <!-- Begriffe: Spielanweisungen im Stück und Wörterbuch, siehe src/ui/terms.js -->
+    <div class="deck" data-for="terms">
+      <button class="key quiet back" data-back><svg class="i s" aria-hidden="true"><use href="#i-back"/></svg>Begriffe</button>
+      <label class="search"><svg class="i" aria-hidden="true"><use href="#i-search"/></svg><input id="termSearch" type="search" placeholder="Wort suchen" autocomplete="off" spellcheck="false" enterkeyhint="search" aria-label="Wort suchen"></label>
+      <p class="say" id="termSay" role="status"></p>
+      <div class="stack" id="termList" role="group" aria-label="Begriffe"></div>
     </div>
 
     <!-- Akkorde -->

@@ -38,7 +38,7 @@ class Fetcher {
 
 let pages = null;
 self.onmessage = async (e) => {
-  const { open, id, page, scale, hide, marks, bytes } = e.data;
+  const { open, id, page, scale, hide, marks, terms, bytes } = e.data;
   try {
     if (open) {
       if (!self.fonts) throw new Error('keine Schriften im Worker');
@@ -47,6 +47,7 @@ self.onmessage = async (e) => {
       return;
     }
     if (marks) { self.postMessage({ id, result: await pages.marks(marks) }); return; }
+    if (terms) { self.postMessage({ id, result: await pages.terms(terms) }); return; }
     const result = bytes ? await pages.getData() : await pages.render(page, scale, hide);
     self.postMessage({ id, result }, [bytes ? result.buffer : result]);
   } catch (err) {

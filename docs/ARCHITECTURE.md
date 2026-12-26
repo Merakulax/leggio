@@ -49,6 +49,7 @@ Follower kennt nur `NoteEvent`s und weiß über `source`/`confidence`, wie sehr 
 | `src/annot/*` | Fingersätze, Notizen, Stift-Striche, Rückgängig, Speicherung, Sicherung im Noten-Ordner | UI |
 | `src/ui/pult.js` | das Pult: was die eine Leiste gerade zeigt, Schublade „Zuhören“, Seiten hinter Stücktitel und Zahnrad | UI |
 | `src/ui/ruhe.js` | wann das Pult beim Spielen zurücktritt (Maus: Zeit, Finger: Tippen) | UI |
+| `src/score/glossary.js`, `src/score/terms.js`, `src/omr/scanwords.js`, `src/view/scantext.js`, `src/ui/terms.js` | Begriffe: Wörterbuch, Anweisungen erkennen und suchen, Wörter im Scan finden, lesen, Deck und Karte | Noten/UI |
 | `src/ui/hardplaces.js` | „Schwere Stellen“: Liste im Pult, eine Stelle wiederholen; markiert mit `src/view/hardmark.js` | UI |
 | `src/ui/wo.js` | „Wo ist was?“: Verzeichnis aller Funktionen mit Ort und Taste | UI |
 | `src/score/incoming.js` | MusicXML aus eingefügtem Text lösen, Takte finden, die nicht aufgehen | UI |
@@ -501,6 +502,27 @@ Oktavtabellen (`docs/FINGERSATZ-QUELLEN.md`). „Treffer“ heißt: derselbe Fin
 Leicht: Diabelli op. 149 (85 %), Hanon (78 %). Schwer: Chopin op. 10 (52 %), Schumann op. 15 (54 %). Eine Abweichung ist nicht
 immer ein Fehler, oft gehen mehrere Fingersätze. Der gedruckte ist hier trotzdem der einzige Maßstab.
 Nicht geholfen haben: Gewicht je Quelle, weiter entfernte Nachbarnoten, die Nachbartöne eines ganzen Laufs.
+
+## Begriffe
+
+Pult „Ansicht → Begriffe“ (Taste W): Welche Spielanweisungen stehen im Stück, was heißen sie, wie spielt man sie? Solange das
+Deck offen ist, sind sie im Blatt markiert und antippbar. Alles läuft auf dem Gerät: kein Netz, keine KI.
+
+- **Wörterbuch** (`src/score/glossary.js`): eigene Texte, deutsch und englisch nebeneinander in einer Zeile. Deshalb gehen sie
+  nicht durch `tr`. Ein neues Wort ist eine neue Zeile; `test/begriffe.test.mjs` prüft beide Sprachen und doppelte Schreibweisen.
+- **`readTerm`** erklärt eine Wendung aus ihren Teilen, der längste Name zuerst. Wörter mit der Kennung „w“ kommen auch in Titeln
+  und Liedtexten vor und zählen nur, wenn der ganze Text eine Anweisung ist. „Piano“ allein ist das Instrument.
+- **Woher die Fundstellen kommen:** Schrift und Notenzeichen der PDF (`PdfPages.terms`), bei Seiten ohne Notenschrift das Bild,
+  dazu die eigenen Notizen und Stiftstriche. Die MusicXML ergänzt nur, was sonst fehlt, etwa Gabeln; ohne PDF ist sie die Quelle.
+- **Scans:** `textSpots` sucht Flecken, die nach einer Zeile Schrift aussehen, `textSheet` legt sie auf ein weißes Blatt, Tesseract
+  (`vendor/tesseract`, italienische Daten) liest es, und `readScanned` berichtigt mit dem Wörterbuch. Was es nicht kennt, fällt weg.
+  Die ganze Seite auf einmal dauerte 6 bis 18 Sekunden und brachte vor allem Unsinn aus den Noten. Farbiges wird getrennt gelesen
+  und gilt als Handschrift. Gedruckte p und f meldet die Texterkennung nicht, dafür verliest sie sich zu oft.
+- **Gespeichert** wird nur aus Bildern Gelesenes (`doc.words`, geht auch ans Tablet). Ändert sich die Suche, `WORDS_VERSION` erhöhen.
+
+Gemessen im Dezember 2026 an 7 PDFs aus Notensatzprogrammen und 8 Stücken von Mutopia: praktisch jede gedruckte Anweisung erkannt.
+Eine gescannte, von Hand beschriftete Arabesque (5 Seiten, etwa 8 Sekunden im Browser): fast alle der rund 29 gedruckten Wörter,
+von rund 14 handschriftlichen etwa die Hälfte. Druckbuchstaben gehen, Schreibschrift nicht. Echte Stiftstriche vom Tablet sind ungetestet.
 
 ## Liedtext mit Akkorden
 

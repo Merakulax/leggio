@@ -1,7 +1,8 @@
 // Der rechnende Teil der Takt-Suche: läuft im Worker, notfalls im Hauptthread.
 import { describePage } from '../omr/pieces.js';
 import { barsFromPrint, dropPictures } from '../omr/printbars.js';
-import { analyzePage, toGray } from '../omr/staffdetect.js';
+import { analyzePage, toGray, withoutColor } from '../omr/staffdetect.js';
+import { textSheet, textSpots } from '../omr/scanwords.js';
 import { assignMeasures } from '../omr/geometry.js';
 import { createSpotter } from '../omr/beatspots.js';
 import { extractNotes } from '../omr/notes.js';
@@ -38,6 +39,22 @@ export function createAnalysis() {
       spotter.page(num, { data: toGray(pixels(bitmap), width, height), width, height }, marks);
     },
     spotEnd() { return spotter.finish(); },
+    /** Was auf einer gescannten Seite nach Wörtern aussieht, zum Lesen auf weiße Blätter gelegt: Gedrucktes und farbig Eingetragenes getrennt */
+    words(bitmap) {
+      const { width, height } = bitmap, rgba = pixels(bitmap), all = toGray(rgba, width, height), black = withoutColor(rgba, all);
+      const { staves } = analyzePage({ data: all, width, height }), s = staves[0]?.spacing;
+      if (!s) return [];
+      const color = all.map((v, i) => (black[i] === 255 ? v : 255));
+      return [[black, false], [color, true]].flatMap(([data, hand]) => {
+        const img = { data, width, height }, spots = textSpots(img, s, staves, { hand });
+        return spots.length ? [{ ...textSheet(img, spots, s), hand }] : [];
+      });
+    },
+    /** Dasselbe für die eigenen Stiftstriche, die schon allein auf dem Bild stehen; s: Linienabstand der Noten darunter */
+    ownWords(bitmap, s) {
+      const { width, height } = bitmap, img = { data: toGray(pixels(bitmap), width, height), width, height }, spots = textSpots(img, s, [], { hand: true });
+      return spots.length ? [{ ...textSheet(img, spots, s), hand: true }] : [];
+    },
     /** Takte der MusicXML auf die gefundenen Kästen verteilen */
     layout(xmlText, scoreKey) {
       const extracted = extractNotes(xmlText);

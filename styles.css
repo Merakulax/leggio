@@ -217,7 +217,7 @@ body:is([data-follow="lost"], [data-follow="offline"]) :is(#stateText, #nowState
 .deck { display: none; flex: none; flex-direction: column; gap: 2px; }
 body[data-deck="home"] .deck[data-for="home"], body[data-deck="listen"] .deck[data-for="listen"], body[data-deck="write"] .deck[data-for="write"],
 body[data-deck="jump"] .deck[data-for="jump"], body[data-deck="tempo"] .deck[data-for="tempo"], body[data-deck="view"] .deck[data-for="view"],
-body[data-deck="chords"] .deck[data-for="chords"], body[data-deck="song"] .deck[data-for="song"], body[data-deck="here"] .deck[data-for="here"], body[data-deck="range"] .deck[data-for="range"], body[data-deck="hard"] .deck[data-for="hard"] { display: flex; }
+body[data-deck="chords"] .deck[data-for="chords"], body[data-deck="terms"] .deck[data-for="terms"], body[data-deck="song"] .deck[data-for="song"], body[data-deck="here"] .deck[data-for="here"], body[data-deck="range"] .deck[data-for="range"], body[data-deck="hard"] .deck[data-for="hard"] { display: flex; }
 .back { padding: 4px 4px; font-weight: 600; gap: 6px; }
 .big { display: block; width: 100%; padding: 2px 0 8px; border: 0; background: transparent; text-align: center; font: 400 44px/1.1 var(--serif); font-variant-numeric: lining-nums; }
 .pad .key { font-size: 19px; }
@@ -226,6 +226,17 @@ body[data-deck="chords"] .deck[data-for="chords"], body[data-deck="song"] .deck[
 .steps .key { font-size: 18px; }
 .deck[data-for="view"] { gap: 8px; }
 .deck[data-for="chords"] { gap: 6px; }
+.deck[data-for="terms"] { flex: 0 1 auto; min-height: 0; gap: 6px; }
+.deck .search { margin: 0; flex: none; }
+.deck .search input { width: 100%; }
+#termList { min-height: 0; overflow-y: auto; scrollbar-width: thin; }
+#termList .key { flex: none; }
+#termList .key > span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--serif); font-size: 17px; }
+#termSay:empty { display: none; }
+@media (min-aspect-ratio: 1/1) { /* die Liste braucht die Höhe, und das Suchfeld bleibt beim Tippen stehen */
+  body[data-deck="terms"] :is(.p-acts, .p-gap) { display: none; }
+  body[data-deck="terms"] .deck[data-for="terms"] { flex: 1 1 0; }
+}
 #btnHarmony small { margin-left: auto; color: var(--muted); }
 .slower .cell { background: transparent; color: var(--muted); font-size: 14px; }
 
@@ -374,8 +385,12 @@ body.listening .meter { display: block; }
   .deck .back { flex: none; padding: 4px 12px 4px 4px; white-space: nowrap; }
   .step { flex: none; grid-template-columns: 46px 66px 46px; }
   .big { flex: none; width: 96px; padding: 0; align-self: center; font-size: 34px; }
-  .deck:is([data-for="chords"], [data-for="hard"]) { overflow-x: auto; scrollbar-width: none; }
-  .deck:is([data-for="chords"], [data-for="hard"]) > * { flex: none; }
+  .deck:is([data-for="view"], [data-for="chords"], [data-for="hard"], [data-for="terms"]) { overflow-x: auto; scrollbar-width: none; }
+  .deck:is([data-for="view"], [data-for="chords"], [data-for="hard"], [data-for="terms"]) > * { flex: none; }
+  .deck .search { width: 170px; align-self: center; }
+  #termSay { width: 190px; font-size: 13px; line-height: 1.25; }
+  #termList { overflow: visible; }
+  #termList .key { width: auto; max-width: 180px; }
   .deck[data-for="hard"] > .say { flex: 1 0 200px; }
   .deck[data-for="chords"] .g3 { width: 190px; }
   .deck[data-for="chords"] .g2 { width: 136px; }
@@ -532,6 +547,11 @@ body.no-highlight .hl-layer { display: none; }
 /* Akkordnamen (src/view/chordband.js); die Griffkarte dazu steht in griffkarte.css */
 .grip-card .say { margin: 0; padding: 0; }
 .osmd-chord-symbol.replaced { display: none; }
+/* Begriffe (src/ui/terms.js): im Blatt markiert, solange das Deck offen ist; Gezeichnetes erst, wenn es gewählt ist */
+.term-mark { position: absolute; border-radius: 3px; pointer-events: none; background: color-mix(in srgb, var(--light) 26%, transparent); box-shadow: 0 1.5px 0 var(--light-2); }
+.term-mark.sign { background: none; box-shadow: none; }
+.term-mark.on { background: color-mix(in srgb, var(--light) 48%, transparent); box-shadow: 0 0 0 2px var(--light-2); }
+
 .chord-layer { position: absolute; inset: 0; pointer-events: none; font-family: var(--font); }
 .chord { position: absolute; padding: 0; border: 0; background: none; color: var(--annot); font: 600 1em/1.2 var(--font); white-space: nowrap; border-radius: 3px; cursor: pointer; pointer-events: auto; text-shadow: 0 0 2px var(--paper), 0 0 3px var(--paper), 0 0 4px var(--paper); }
 .chord::after { content: ""; position: absolute; inset: -9px -5px; }

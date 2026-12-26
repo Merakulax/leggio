@@ -28,6 +28,7 @@ import { createWhere } from './ui/wo.js';
 import { createHardPlaces } from './ui/hardplaces.js';
 import { createChords } from './ui/chords.js';
 import { createFingers } from './ui/fingers.js';
+import { createTerms } from './ui/terms.js';
 import { countsIn, patternOf } from './chords/grooves.js';
 import { backingOf } from './score/backing.js';
 import { printedChords } from './score/harmony.js';
@@ -129,7 +130,7 @@ window.leggio = S; // für Fehlersuche in der Konsole
 const inkLayer = new InkLayer(stage);
 const annots = new AnnotationManager({
   getView: () => S.view,
-  onChange: () => { scheduleSave(); fingers.changed(); },
+  onChange: () => { scheduleSave(); fingers.changed(); terms.changed(); },
   onHistory: () => updateUndoUi(),
   onSize: (size) => { settings.annotSize = size; persistSettings(); },
 });
@@ -434,6 +435,7 @@ async function attachScoreToPdf(xml) {
     renderPageMap();
     resolveLayout(S.pending, null);
     host?.publish();
+    terms.refresh();
     toast(tr`Noten „${score.title || xml.name}“ mit der PDF verbunden.`);
   } catch (e) {
     toast(tr`MusicXML konnte nicht geladen werden: ${said(e)}`, { error: true });
@@ -465,7 +467,7 @@ async function loadDemo(withPdf = false) {
 
 function destroyView() {
   flushSave(); // solange S.doc noch zu dieser Ansicht gehört
-  if (S.view) { S.view.destroy(); S.view = null; chords.refresh(); fingers.refresh(); }
+  if (S.view) { S.view.destroy(); S.view = null; chords.refresh(); fingers.refresh(); terms.reload(); }
   stage.textContent = '';
 }
 
@@ -2108,6 +2110,7 @@ function onPageChanged() {
   reportView(false);
   annots.select(null);
   chords.moved();
+  terms.refresh();
   updatePageIndicator();
 }
 
@@ -2115,6 +2118,7 @@ function onViewRendered() {
   annots.render();
   if (S.kind === 'xml' || S.layout) chords.refresh();
   fingers.refresh();
+  terms.refresh();
   rebuildTurner();
   updateStatus();
   updateViewUi(); // nach dem Drehen passen mehr oder weniger Seiten nebeneinander
@@ -2397,7 +2401,7 @@ function tapStage(ev) {
   const tool = body.dataset.annotMode;
   if (/jump|tempo|view/.test(pult.deck)) pult.show(null);
   if (passDismissed && tool === 'none') return;
-  if (tool === 'none' && chords.tap(ev)) return;
+  if (tool === 'none' && (terms.tap(ev) || chords.tap(ev))) return;
   if (tool === 'finger' && fingers.tap(ev)) return;
   if (tool === 'finger' || tool === 'text') { annots.handleScoreClick(ev); return; }
   if (tool === 'select') { annots.select(null); return; } // daneben getippt
@@ -2534,6 +2538,7 @@ const pult = createPult({
     updateJumpTitle();
     if (before === 'here' && body.dataset.annotMode === 'position') setTool('none');
     if (before === 'range' && body.dataset.annotMode === 'range') setTool('none');
+    terms.show(name === 'terms');
   },
   onDrawer(open) {
     showChrome();
@@ -2563,7 +2568,7 @@ const where = createWhere({ list: $('#whereList'), search: $('#whereSearch') }, 
     ({
       listen: toggleListening, play: () => askLaptop(true, true), pieces: () => tabShelf.toggle(), here: () => setTool('position'), range: () => setTool('range'), hard: () => pult.show('hard'), tool: () => setTool(a),
       jump: () => pult.show('jump'), tempo: () => pult.show('tempo'), view: () => pult.show('view'), listenSetup: () => pult.openDrawer(true),
-      open: () => openDialog(), close: showEmpty, read: openStudio, chords: () => { location.href = 'akkorde.html'; }, harmony: () => pult.show('chords'), song: () => pult.show('song'), search: () => { if (S.kind !== 'empty') showEmpty(); shelf?.focusSearch(); },
+      open: () => openDialog(), close: showEmpty, read: openStudio, chords: () => { location.href = 'akkorde.html'; }, harmony: () => pult.show('chords'), terms: () => pult.show('terms'), song: () => pult.show('song'), search: () => { if (S.kind !== 'empty') showEmpty(); shelf?.focusSearch(); },
     })[what]();
   },
 });
@@ -2575,6 +2580,10 @@ const chords = createChords({
 
 const fingers = createFingers({
   state: () => S, settings, persist: persistSettings, annots, active: () => body.dataset.annotMode === 'finger', stage: () => stage.getBoundingClientRect(), toast,
+});
+
+const terms = createTerms({ list: $('#termList'), search: $('#termSearch'), say: $('#termSay') }, {
+  state: () => S, saveDoc: scheduleSave, labelFor: (mi) => measureLabel(mi), showBar: showPosition, showPage: manualShow,
 });
 
 // Sprache: Was im HTML steht, übersetzt i18n.js; hier kommt alles neu, was app.js selbst schreibt.
@@ -2599,6 +2608,7 @@ onLang(() => {
   updateViewUi();
   chords.refresh();
   fingers.updateUi();
+  terms.changed();
   updateInkUi();
   updateAutoTurnUi();
   pickStamp();
@@ -2821,7 +2831,7 @@ window.addEventListener('keydown', (e) => {
   const k = e.key;
   const has = !!S.view;
   if (!$('#passMenu').hidden && /^[1-9]$/.test(k)) { $('#passRow').children[k - 1]?.click(); return; }
-  if (pult.jumpKey(k) || chords.key(k)) { e.preventDefault(); return; }
+  if (pult.jumpKey(k) || terms.key(k) || chords.key(k)) { e.preventDefault(); return; }
   if (pult.more && /^(Arrow|Page|Home|End|Enter| )/.test(k)) return; // blättert und scrollt auf der Seite „Mehr“
   if (/^(ArrowRight|ArrowDown|PageDown| )$/.test(k)) {
     if (!has) return;
@@ -2846,6 +2856,7 @@ window.addEventListener('keydown', (e) => {
   if (lower === 'e') { if (pult.more === 'app') pult.close(); else pult.openMore('app'); return; }
   if (!has) return;
   if (lower === 't') { pult.show(pult.deck === 'jump' ? null : 'jump'); return; }
+  if (lower === 'w') { pult.show(pult.deck === 'terms' ? null : 'terms'); return; }
   if (lower === 'b' && S.score) { toggleTool('range'); return; }
   if (lower === 'g') toggleTool('finger');
   else if (lower === 'n') toggleTool('text');
@@ -2973,7 +2984,7 @@ $('#btnLibDir').onclick = async () => {
 
 /** Fremde Änderungen am Dokument (Annotationen, Tempo, Layout, Seitenzuordnung) anzeigen. */
 function onDocChanged({ items, fields }) {
-  if (items) { annots.render(); fingers.changed(); }
+  if (items) { annots.render(); fingers.changed(); terms.changed(); }
   if (['tempo', 'steadyTempo', 'swing'].some((f) => fields.includes(f))) initTempo();
   if (fields.includes('skipRepeats')) playOrderChanged();
   if (fields.includes('chords')) chords.refresh();

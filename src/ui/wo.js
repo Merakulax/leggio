@@ -27,6 +27,7 @@ export const ORTE = [
     ['Ganze Höhe, ganze Breite, Zeilen', 'Ansicht', '', 'view', 'pdf', 'größe einpassen umbrechen'],
     ['Größer und kleiner', 'Ansicht, Strg + Mausrad, zwei Finger', '+ −', 'view', 'piece', 'zoom'],
     ['Akkorde anzeigen, Griffe', 'Ansicht: Akkorde, dann einen Namen antippen', 'C', 'harmony', 'score', 'akkord akkordnamen harmonie umkehrung griff klaviatur chords band'],
+    ['Was Wörter und Zeichen heißen', 'Ansicht: Begriffe, dann im Blatt antippen', 'W', 'terms', 'piece', 'begriffe wörterbuch glossar bedeutung italienisch übersetzen spielanweisung ritardando dolce legato erklären lexikon suchen handschrift'],
     ['Ohne Wiederholungen spielen', 'Stücktitel', '', 'topic:piece:repeats', 'score', 'klammer da capo'],
     ['Mikrofon, MIDI oder Simulator', 'Zuhören einstellen', '', 'listenSetup', 'score host', 'eingabe klavier gerät pegel test empfindlichkeit lautstärke ausgabe lautsprecher spielfehler klang flügel e-piano forte crescendo pedal begleitung akkorde leadsheet dynamik lautstärkezeichen'],
   ]],

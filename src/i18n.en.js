@@ -2214,6 +2214,22 @@ export const EN = {
   'Regal, über der Liste: „Stücke einlesen“': 'Shelf, above the list: “Recognize pieces”',
   'nebenbei hintergrund warteschlange mehrere stapel erkennen parallel': 'background queue several batch recognize parallel',
 
+  // ---- Begriffe (src/ui/terms.js) ----
+  'Was die Wörter und Zeichen im Blatt heißen und wie man sie spielt (W)': 'What the words and signs in the score mean and how to play them (W)',
+  'Begriffe': 'Terms',
+  'Wort suchen': 'Find a word',
+  'Leggio sucht im Blatt.': 'Leggio is searching the score.',
+  'Leggio liest die Seiten: {0} von {1}': 'Leggio is reading the pages: {0} of {1}',
+  'Die Schrift im Bild ließ sich nicht lesen: {0}': 'The writing in the image could not be read: {0}',
+  'Nicht im Stück': 'Not in this piece',
+  'Im Blatt markiert. Antippen erklärt, was es heißt.': 'Marked in the score. Tap one to see what it means.',
+  'Das kennt Leggio nicht.': 'Leggio does not know this word.',
+  'Hier steht keine Anweisung, die Leggio kennt. Suchen geht trotzdem.': 'There is no marking here that Leggio knows. You can still search.',
+  'Erklärung': 'Explanation',
+  'Was Wörter und Zeichen heißen': 'What words and signs mean',
+  'Ansicht: Begriffe, dann im Blatt antippen': 'View: Terms, then tap one in the score',
+  'begriffe wörterbuch glossar bedeutung italienisch übersetzen spielanweisung ritardando dolce legato erklären lexikon suchen handschrift': 'terms dictionary glossary meaning italian translate marking ritardando dolce legato explain search handwriting',
+
   // ---- Noten von außen ----
   'Neu im Regal: „{0}“': 'New on the shelf: “{0}”',
   '{0} neue Stücke im Regal.': '{0} new pieces on the shelf.',
