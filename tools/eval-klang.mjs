@@ -4,7 +4,7 @@
  * Hörfehler erfindet, misst das auch Änderungen am Detektor.
  * Aufruf: node tools/eval-klang.mjs --toene <datei.json> [--korpus <ordner> --split holdout] [--detektor <datei.js>]
  *         [--profile anfang,mittel,sicher] [--minuten 3] [--seeds 1] [--start 1] [--jobs 4]
- * toene: [{ "wav": "<16 bit mono>", "toene": [{ "p": 60, "t": 1.23, "e": 3.4 }] }], t/e = Anfang/Ende in Sekunden.
+ * toene (aus dem Flügel in vendor/salamander: tools/fluegeltoene.mjs): [{ "wav": "<16 bit mono>", "toene": [{ "p": 60, "t": 1.23, "e": 3.4 }] }], t/e = Anfang/Ende in Sekunden.
  * Grenzen: keine Akkorde vom Klavier (Einzeltöne werden addiert), kein Pedal, Lautstärke nur als Pegel, erfundenes Üben.
  */
 import { readFileSync } from 'node:fs';
@@ -41,7 +41,7 @@ function leseWav(datei) {
 }
 
 /** Einzeltöne einer Aufnahme: Tonhöhe → Ausschnitt, dazu der mittlere Spitzenpegel. */
-function proben({ wav, toene }) {
+export function proben({ wav, toene }) {
   const { x, sr } = leseWav(wav);
   const ton = new Map(toene.map((n) => [n.p, x.subarray(Math.round((n.t - 0.005) * sr), Math.round(n.e * sr))]));
   const spitzen = [...ton.values()].map((s) => s.reduce((m, v) => Math.max(m, Math.abs(v)), 0)).sort((a, b) => a - b);
@@ -86,6 +86,28 @@ function treffer(wahr, evs) {
   return r;
 }
 
+/** Eine Sitzung mit echtem Klang durch den Detektor schicken: Gehörtes statt Gespieltes in den Ablauf setzen. */
+export function hoere(P, sess, seed, AudioNoteDetector) {
+  const gespielt = sess.schritte.filter((s) => s.ev);
+  const { audio, wahr } = klang(P, gespielt, makeRng(seed));
+  const evs = [];
+  const d = new AudioNoteDetector({ sampleRate: P.sr, timeOffsetMs: -LEAD * 1000, onEvent: (e) => { if (e.type === 'on') evs.push(e); } });
+  for (let i = 0; i < audio.length; i += 1024) d.process(audio.subarray(i, Math.min(audio.length, i + 1024)));
+  d.flush();
+  evs.sort((x, y) => x.time - y.time);
+  const schritte = sess.schritte.filter((s) => s.blaettern);
+  let k = 0;
+  let truth = 0;
+  let sprung = null; // die Uhr eines Neuansatzes läuft ab dem gespielten Ton
+  for (const ev of evs) {
+    for (; k < gespielt.length && gespielt[k].time <= ev.time + 40; k++) { truth = gespielt[k].truth; sprung = gespielt[k].sprung || sprung; }
+    schritte.push({ ev, time: ev.time, truth, ...(sprung ? { sprung } : {}) });
+    sprung = null;
+  }
+  schritte.sort((x, y) => x.time - y.time);
+  return { schritte, wahr, evs };
+}
+
 async function rechne({ detektor, toene, aufgaben }) {
   const { AudioNoteDetector } = await import(pathToFileURL(detektor).href);
   const aufnahmen = JSON.parse(readFileSync(toene, 'utf8'));
@@ -97,31 +119,14 @@ async function rechne({ detektor, toene, aufgaben }) {
     const P = cache.get(nr);
     const score = parseMusicXML(readFileSync(a.datei, 'utf8'));
     const sess = uebe(score, { seed: a.seed, profil: PROFILE[a.profil], quelle: 'midi', minuten: a.minuten });
-    const gespielt = sess.schritte.filter((s) => s.ev);
-    const { audio, wahr } = klang(P, gespielt, makeRng(a.seed * 101 + a.nr));
-    const evs = [];
-    const d = new AudioNoteDetector({ sampleRate: P.sr, timeOffsetMs: -LEAD * 1000, onEvent: (e) => { if (e.type === 'on') evs.push(e); } });
-    for (let i = 0; i < audio.length; i += 1024) d.process(audio.subarray(i, Math.min(audio.length, i + 1024)));
-    d.flush();
-    evs.sort((x, y) => x.time - y.time);
-    // Gehörtes statt Gespieltes in den Ablauf setzen; die Uhr eines Neuansatzes läuft ab dem gespielten Ton
-    const schritte = sess.schritte.filter((s) => s.blaettern);
-    let k = 0;
-    let truth = 0;
-    let sprung = null;
-    for (const ev of evs) {
-      for (; k < gespielt.length && gespielt[k].time <= ev.time + 40; k++) { truth = gespielt[k].truth; sprung = gespielt[k].sprung || sprung; }
-      schritte.push({ ev, time: ev.time, truth, ...(sprung ? { sprung } : {}) });
-      sprung = null;
-    }
-    schritte.sort((x, y) => x.time - y.time);
+    const { schritte, wahr, evs } = hoere(P, sess, a.seed * 101 + a.nr, AudioNoteDetector);
     out.push({ profil: a.profil, t: treffer(wahr, evs), r: miss(score, { ...sess, schritte }, new ScoreFollower(score, {})) });
   }
   return out;
 }
 
-if (!isMainThread) parentPort.postMessage(await rechne(workerData));
-else if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (!isMainThread && workerData?.detektor) parentPort.postMessage(await rechne(workerData));
+else if (isMainThread && process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const arg = (n, d) => { const i = process.argv.indexOf(`--${n}`); return i < 0 ? d : process.argv[i + 1]; };
   if (!arg('toene')) throw new Error('--toene <datei.json> fehlt');
   const profile = arg('profile', 'anfang,mittel,sicher').split(',');

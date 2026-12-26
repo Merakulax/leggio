@@ -367,6 +367,10 @@ test('Tablet-Server: Freigabe, Kopplung, Umfang, Nachrichten', { timeout: 20000 
   assert.deepEqual(await host.next('follow'), { t: 'follow', piece: 'p1', range: null }, 'nur bekannte Stufen, nur gültige Bereiche');
   await send({ t: 'follow', piece: 'p1', mode: 'hier', range: [3, 8] });
   assert.deepEqual(await host.next('follow'), { t: 'follow', piece: 'p1', mode: 'hier', range: [3, 8] });
+  await send({ t: 'follow', piece: 'p1', drill: [4, 5], recount: 1 });
+  assert.deepEqual(await host.next('follow'), { t: 'follow', piece: 'p1', drill: [4, 5] });
+  await send({ t: 'follow', piece: 'p1', drill: ['4', 5], recount: true });
+  assert.deepEqual(await host.next('follow'), { t: 'follow', piece: 'p1', drill: null, recount: true });
   await send({ t: 'view', piece: 'p1', range: [0, 11], byHand: true });
   assert.deepEqual(await host.next('view'), { t: 'view', piece: 'p1', range: [0, 11], byHand: true });
   await send({ t: 'ear', piece: 'p1', on: true, perfIndex: 'x' });

@@ -121,6 +121,8 @@ Simulator ─────────────────────┘    
   fortschreibt; toleriert falsche, fehlende und zusätzliche Töne sowie Oktavfehler. Die Stelle springt erst, wenn das Ziel
   klar wahrscheinlicher ist, je weiter weg, desto klarer. Einstellbar („Spielen“, „Üben“, „Spring mit“, Übebereich),
   Messwerte: [docs/MITHOEREN.md](docs/MITHOEREN.md). Tempo wird laufend geschätzt.
+- **Schwere Stellen** (`src/follow/practice.js`): zählt beim Üben je Takt mit, wo du neu ansetzt oder zögerst, markiert die
+  Stellen im Blatt und wiederholt sie mit dir, bis sie dreimal ohne Stocken gehen.
 - **Blätterlogik** (`src/turn/pageturner.js`): blättert, wenn die nächste gespielte Stelle auf einer anderen
   Seite liegt und weniger als *Vorlauf* Schläge fehlen; nie bei geringer Sicherheit; nach manuellem
   Blättern 4 s Sperre.
@@ -163,6 +165,7 @@ node tools/omr-batch.mjs <ordner> [--jazz]  # PDFs stapelweise mit Audiveris erk
 node tools/pruefstand.mjs holen|regeln|selbsttest|vergleich  # Noten-Einlesen an geprüften Referenznoten messen
 node tools/eval-follower.mjs  # Follower-Metriken
 node tools/eval-uebung.mjs    # wie oft die Verfolgung beim Üben falsch springt
+node tools/eval-schwer.mjs    # ob beim Üben die richtigen schweren Stellen gefunden werden
 node tools/eval-detector.mjs  # Detektor-Metriken
 node tools/make-samples.mjs   # Demo-Stücke neu erzeugen
 node tools/texte.mjs          # Texte ohne englische Übersetzung finden
