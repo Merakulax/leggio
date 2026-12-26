@@ -42,7 +42,7 @@ const withShift = (clef, shift) => ({ ...clef, octaveChange: (clef.octaveChange 
  * @returns {{
  *   staffCount:number, parts:Array<{id:string, name:string, staves:number, firstStaff:number}>,
  *   measures:Array<{index:number, number:string, widthTenths:number|null, lenBeats:number,
- *     newSystem:boolean, newPage:boolean, timeSig:[number,number], free?:boolean, keyFifths:number, staffFifths:number[],
+ *     newSystem:boolean, newPage:boolean, movement?:boolean, timeSig:[number,number], free?:boolean, keyFifths:number, staffFifths:number[],
  *     clefs:Array<{sign:string,line:number,octaveChange:number}>,
  *     notes:Array<{id:string, staff:number, voice:string, rest:boolean, step?:string, alter?:number, octave?:number,
  *       midi?:number, onset:number, dur:number, type:string, dots:number, chord:boolean, grace:boolean,
@@ -204,7 +204,7 @@ export function extractNotes(text) {
     const nominal = (st0.time[0] * 4) / st0.time[1];
     measures.push({
       index: mi, number, widthTenths, lenBeats: lenBeats > 1e-9 ? lenBeats : nominal, nominalBeats: nominal,
-      newSystem, newPage, timeSig: st0.time.slice(), ...(st0.free ? { free: true } : {}), keyFifths: st0.fifths, staffFifths: partInfo.flatMap((p, k) => Array(p.staves).fill(state[k].fifths)), clefs: clefsAtStart, notes, harmonies,
+      newSystem, newPage, ...(partMeasures[0][mi]?.attrs.id?.startsWith('satz-') ? { movement: true } : {}), timeSig: st0.time.slice(), ...(st0.free ? { free: true } : {}), keyFifths: st0.fifths, staffFifths: partInfo.flatMap((p, k) => Array(p.staves).fill(state[k].fifths)), clefs: clefsAtStart, notes, harmonies,
       changes: {
         key: mi === 0 || st0.fifths !== prevKey,
         time: mi === 0 || st0.time.join('/') !== prevTime,

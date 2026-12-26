@@ -12,7 +12,8 @@ Prototyp, entstanden in einer Nacht. Läuft komplett offline im Browser. Nur fü
 
 1. Ordner herunterladen/entpacken.
 2. `start.bat` doppelklicken. Braucht **Node.js** *oder* **Python** (eins von beiden reicht).
-3. Der Browser öffnet `http://localhost:8765/`. **Chrome oder Edge** verwenden (Web MIDI gibt es nur dort).
+3. Der Browser öffnet `http://localhost:8765/`. Automatisch getestet werden Firefox und Edge. In Firefox lässt
+   sich das Ausgabegerät für den Ton nicht wählen, und MIDI ist dort unerprobt.
 
 Ausführlicher Testplan (Installation, Klavier, MIDI, Noten einlesen): [docs/TESTEN.md](docs/TESTEN.md)
 
@@ -32,7 +33,9 @@ Tablet die des Tablets.
 
 **Regal:** Die Startseite zeigt alle PDFs/MusicXML/MIDI aus dem Noten-Ordner `Dokumente\Leggio` (änderbar hinter dem
 Zahnrad): oben die zuletzt geöffneten, darunter alle, mit Suche. Eine Datei auf die Startseite ziehen legt eine Kopie in
-diesen Ordner; beim ersten Mal erklärt Leggio das und fragt. Eine **Mappe** ist ein Unterordner. Hinter den drei Punkten
+diesen Ordner; beim ersten Mal erklärt Leggio das und fragt. Kopierte MusicXML, etwa aus einem KI-Chat, nimmt Strg+V.
+Was ein anderes Programm in den Ordner speichert, erscheint nach ein paar Sekunden von selbst. Gehen in einer MusicXML
+Takte nicht auf, sind sie im Blatt markiert, die Liste steht hinter dem Stücktitel. Eine **Mappe** ist ein Unterordner. Hinter den drei Punkten
 am Stück stehen Umbenennen, In Mappe legen, Im Ordner zeigen und Löschen. Das ändert die echten Dateien, MusicXML neben
 der PDF inbegriffen. Vor dem Löschen fragt Leggio immer; Gelöschtes bleibt 30 Tage im Papierkorb. Eingelesene Noten
 landen als `.musicxml` neben der PDF. Fingersätze und Notizen sichert Leggio dort mit, im versteckten Unterordner
@@ -159,6 +162,7 @@ Test entscheidet, wo nachgeschärft werden muss. Regler „Empfindlichkeit“ un
 ```sh
 node tools/serve.mjs          # Server auf :8765
 npm test                      # Tests (node --test)
+npm run test:browser -- --project=firefox  # Browser-Tests (oder edge), siehe docs/ARCHITECTURE.md
 node tools/omr-batch.mjs <ordner> [--jazz]  # PDFs stapelweise mit Audiveris erkennen
 node tools/pruefstand.mjs holen|regeln|selbsttest|vergleich  # Noten-Einlesen an geprüften Referenznoten messen
 node tools/eval-follower.mjs  # Follower-Metriken

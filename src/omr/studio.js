@@ -47,6 +47,7 @@ import { readPrint } from './printread.js';
 import { placesDiffer, readPlaces, writePlaces } from './places.js';
 import { restoreTriplets } from './scanfix.js';
 import { applyPrintReadings, comparePrintReadings } from './printapply.js';
+import { joinMovements } from './movements.js';
 import { countGaps, uncovered } from './printcover.js';
 import { alignMeasures, evenParts, matchMeasures, moveReview } from './printmeasures.js';
 import { pickPages, planBands, limitBands, effectiveSwitches } from './prescan.js';
@@ -888,7 +889,7 @@ async function recognize() {
       log.scrollTop = log.scrollHeight;
       const n = Math.max(S.pages.length, st.sheet || 1);
       if (st.sheet) runPart(tr`Seite ${st.sheet} von ${n}`, (st.sheet - 1) / n, 1 / n);
-      if (st.state === 'done') { setXml(st.results[0].musicxml, by, by === 'homr' ? '' : st.results[0].name); $('#btnOmrCancel').hidden = true; await fixScan((done) => runPart(tr('Leggio prüft den Rhythmus am Bild'), 0.5 * done, 0.5)); break; }
+      if (st.state === 'done') { setXml(joinMovements(st.results.map((r) => r.musicxml)), by, by === 'homr' || st.results.length > 1 ? '' : st.results[0].name); $('#btnOmrCancel').hidden = true; await fixScan((done) => runPart(tr('Leggio prüft den Rhythmus am Bild'), 0.5 * done, 0.5)); break; }
       if (st.state === 'error') throw new Error(st.error);
     }
   } catch (e) {
@@ -1610,7 +1611,7 @@ function addCoverIssues(list) {
       description: [what && tr`Gedruckt, aber nicht verstanden: ${what}.`, ...why, tr('Bitte mit dem Druck vergleichen.')].filter(Boolean).join(' '),
     });
   });
-  for (const g of countGaps(S.pages.map((p, i) => ({ analysis: S.adjPages[i], texts: p.texts })), S.placed, S.rhythm)) {
+  for (const g of countGaps(S.pages.map((p, i) => ({ analysis: S.adjPages[i], texts: p.texts })), S.placed, S.rhythm, S.extracted.measures.flatMap((m, i) => (m.movement ? [i] : [])))) {
     add(`count:${g.measureIndex}`, g.measureIndex, { severity: 'high', kind: tr('Taktzählung'), title: tr`Takt ${S.extracted.measures[g.measureIndex].number}: Im Druck steht hier Takt ${g.printed}`,
       description: g.off > 0 ? tr('Seit der letzten Zeile zählt die Partitur Takte zu viel.') : tr('Seit der letzten Zeile fehlen in der Partitur Takte.') });
   }
@@ -3200,7 +3201,7 @@ async function readAside({ item, free }) {
   const st = await api(`/api/omr/${item.job}`);
   if (st.state !== 'done') return { state: 'error', say: st.error };
   await free(true);
-  setXml(st.results[0].musicxml, item.by, item.by === 'homr' ? '' : st.results[0].name);
+  setXml(joinMovements(st.results.map((r) => r.musicxml)), item.by, item.by === 'homr' || st.results.length > 1 ? '' : st.results[0].name);
   await fixScan(() => {}, free);
   await saving;
   return S.xmlText && S.savedXml === S.xmlText ? { state: 'done' } : { state: 'error', say: marked('Die gelesenen Noten ließen sich nicht speichern.') };

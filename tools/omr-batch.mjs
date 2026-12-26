@@ -19,6 +19,7 @@ import { join, extname } from 'node:path';
 import { findAudiveris, runAudiveris, collectOutput } from './audiveris.mjs';
 import { configDir, loadConfig } from './config.mjs';
 import { SWITCHES } from './prescan.mjs';
+import { joinMovements } from '../src/omr/movements.js';
 
 const args = process.argv.slice(2);
 const flags = new Set(args.filter((a) => a.startsWith('--')));
@@ -65,9 +66,9 @@ for (const [k, pdf] of pdfs.entries()) {
     await runAudiveris({ pdfPath: input, outDir, exe, font: flags.has('--jazz') ? 'FinaleJazz' : null, switches, log });
     const res = await collectOutput(outDir);
     if (!res.length) throw new Error('keine MusicXML exportiert');
-    await writeFile(target, res[0].musicxml);
+    await writeFile(target, joinMovements(res.map((r) => r.musicxml)));
     ok++;
-    console.log(`[${k + 1}/${pdfs.length}] ✓ ${pdf} (${Math.round((Date.now() - t0) / 1000)} s${res.length > 1 ? `, ${res.length} Sätze – nur der erste gespeichert` : ''})`);
+    console.log(`[${k + 1}/${pdfs.length}] ✓ ${pdf} (${Math.round((Date.now() - t0) / 1000)} s${res.length > 1 ? `, ${res.length} Sätze` : ''})`);
   } catch (e) {
     failed++;
     console.log(`[${k + 1}/${pdfs.length}] ✗ ${pdf}: ${e.message}`);

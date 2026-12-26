@@ -2,7 +2,7 @@
 
 Reine Browser-App (ES-Module, kein Build-Schritt), lokal ausgeliefert über einen Mini-Server
 (`start.bat` / `start.sh`). Mikrofon und Web MIDI brauchen einen *secure context*; `http://localhost`
-zählt dazu. Läuft in Chrome und Edge unter Windows (Web MIDI ist dort verfügbar).
+zählt dazu. Läuft in Firefox, Chrome und Edge unter Windows.
 
 ```
  Mikrofon ──► AudioNoteDetector ─┐
@@ -47,12 +47,14 @@ Follower kennt nur `NoteEvent`s und weiß über `source`/`confidence`, wie sehr 
 | `src/ui/pult.js` | das Pult: was die eine Leiste gerade zeigt, Schublade „Zuhören“, Seiten hinter Stücktitel und Zahnrad | UI |
 | `src/ui/ruhe.js` | wann das Pult beim Spielen zurücktritt (Maus: Zeit, Finger: Tippen) | UI |
 | `src/ui/wo.js` | „Wo ist was?“: Verzeichnis aller Funktionen mit Ort und Taste | UI |
+| `src/score/incoming.js` | MusicXML aus eingefügtem Text lösen, Takte finden, die nicht aufgehen | UI |
 | `src/library.js` | Regal, Daten: Dateien aus dem Noten-Ordner und Stücke im Browser zu einer Liste, Ablegen, Papierkorb | UI |
 | `src/ui/regal.js` | Regal, Oberfläche (Startseite): Suche, Mappen, Liste, Menü am Stück, Rückfragen | UI |
 | `tools/library.mjs` | Noten-Ordner auf der Platte: auflisten, neue Dateien, verschieben, `.leggio/papierkorb/` | Server |
 | `src/i18n.js`, `src/i18n.en.js`, `tools/texte.mjs` | Sprache: Deutsch im Code, englisches Wörterbuch, Prüfung auf Lücken | alle |
 | `src/app.js`, `index.html`, `styles.css` | Verdrahtung, Oberfläche | UI |
 | `test/*.test.mjs` | `node --test` | alle |
+| `test/browser/`, `playwright.config.mjs`, `.github/workflows/test.yml` | Browser-Tests, siehe unten | alle |
 
 Rechenmodule (`detector`, `musicxml`, `follower`, `pageturner`, `simulator`) dürfen **keine** DOM-APIs
 außer `DOMParser`-Ersatz nutzen: `musicxml.js` bekommt einen eigenen kleinen XML-Parser oder nimmt einen
@@ -71,6 +73,12 @@ Gelöschtes liegt in `<Noten-Ordner>/.leggio/papierkorb/<id>/` mit `info.json`; 
 weg. Eintragungen gehen erst beim endgültigen Löschen, und nur, wenn dieselbe PDF nirgends mehr steht. Stücke, die
 nur im Browser liegen, merkt sich der Papierkorb in `leggio.trash`. Das Tablet kann keine Dateien ändern.
 
+Solange das Regal zu sehen ist, liest es alle 3 s die Dateiliste und meldet, was von außen dazugekommen ist (`arrivals`);
+was Leggio selbst ablegt, läuft über `shelf.store` und wird nicht gemeldet. Strg+V im Regal nimmt Dateien und MusicXML,
+auch mit Chat-Text drumherum (`src/score/incoming.js`), und geht dann denselben Weg wie Hineingezogenes. Beim Öffnen einer
+MusicXML ohne PDF rechnet `offBars` die Taktlängen nach. Ob schon gemeldet oder ausgeschaltet, steht je Notendatei in
+`leggio.taktlaengen`.
+
 ### Eintragungen sichern (`src/annot/backup.js`)
 
 Gearbeitet wird auf dem Stand im Browser. Eine Kopie je Stück liegt unter
@@ -86,6 +94,24 @@ hält je Stück fest, bei welchem Stand beide zuletzt gleich waren:
 Der Server schreibt nur, wenn im Ordner noch der erwartete Stand liegt (sonst 409, dann noch einmal von vorn). Beim
 endgültigen Löschen eines Stücks verschwindet auch die Kopie. Das Tablet sichert nicht selbst, seine Änderungen
 laufen über den Laptop. Eingelesene Noten, die noch nicht neben der PDF liegen, sind nicht dabei.
+
+## Browser-Tests
+
+GitHub Actions startet bei jedem Pull Request und auf `main`: `npm test` unter Windows und Linux, `start.bat` auf einem
+frischen Windows und `test/browser/` in Firefox und Edge unter Windows. Benutzt wird das installierte Firefox (Playwright
+steuert es über WebDriver BiDi, `channel: 'moz-firefox'`), bei 1440×780 und 200 %.
+
+- Jeder Test bekommt seinen eigenen Server mit eigenem Noten-Ordner, Pfad mit Umlaut und Leerzeichen (`buehne.mjs`).
+- Audiveris ist nachgestellt (`audiveris-attrappe.mjs`): Es kennt nur die PDFs aus `samples/` und liefert deren Noten mit
+  zwei eingebauten Fehlern. Unter Windows läuft es als `.cmd`, also über denselben Weg wie `Audiveris.bat`.
+- Ein Test scheitert auch, wenn die Seite unterwegs etwas in die Konsole warnt.
+- Die Windows-Rechner haben keine Tonausgabe, Firefox bleibt dort stumm (`LEGGIO_STUMM=1` erwartet den Hinweis darauf).
+  Deshalb läuft Firefox zusätzlich unter Linux mit einer Tonausgabe, die niemand hört.
+- Scheitert etwas, hängen Bilder der Seite drei Tage am Lauf.
+- Gelesen und gespielt werden nur die eigenen Demo-Stücke. Geschützte Noten gehören nie in einen Test.
+
+Am eigenen Rechner: `npm ci`, dann `npm run test:browser -- --project=firefox`. Liegt Firefox woanders, zeigt
+`LEGGIO_FIREFOX` auf das Programm (für Chromium statt Edge `LEGGIO_CHROMIUM`).
 
 ## Verträge
 
