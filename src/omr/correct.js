@@ -13,7 +13,7 @@
  * Läuft ohne DOM (Node und Browser).
  */
 
-import { applyReadings, readingFromMeasure, tupletRests, validateReading } from '../score/takt.js';
+import { applyManyReadings, applyReadings, readingFromMeasure, tupletRests, validateReading } from '../score/takt.js';
 import { checkRhythm } from '../score/rhythmcheck.js';
 import { marked, num, tr } from '../i18n.js';
 import { joinTies } from './bows.js';
@@ -99,6 +99,19 @@ export function applyCorrection(xmlText, extracted, mi, reading, { rewrite = fal
     list.push({ reading: next, partIndex: pi, missingStaves: 'keep' });
   });
   return { xml: list.length ? joinTies(applyReadings(xmlText, mi, list), extracted, mi) : xmlText, mode: 'measure' };
+}
+
+/**
+ * Lesungen in eine leere Partitur schreiben (skeletonFromPrint). Takt für Takt mit applyCorrection dauerte das bei langen
+ * Partituren Minuten, weil jeder Takt die ganze Datei neu zerlegt.
+ * @param {Map<number, object>} readings  Taktindex → Lesung
+ */
+export function fillEmpty(xmlText, extracted, readings) {
+  const jobs = [...readings].map(([mi, reading]) => {
+    const after = validateReading(reading);
+    return { measureIndex: mi, list: extracted.parts.map((part, pi) => ({ reading: partReading(after, part), partIndex: pi, missingStaves: 'keep' })).filter((x) => x.reading.staves.some((s) => s.voices.some((v) => v.length))) };
+  });
+  return applyManyReadings(xmlText, jobs).xml;
 }
 
 // ---------------------------------------------------------------------------------------------

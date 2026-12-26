@@ -37,8 +37,6 @@ export const EN = {
   'Schwere Stellen': 'Hard spots',
   'Alles Gezählte zu diesem Stück vergessen': 'Forget everything counted for this piece',
   'Neu zählen': 'Start counting again',
-  'Fünf Schläge langsamer': 'Slower by 5 beats per minute',
-  'Fünf Schläge schneller': 'Faster by 5 beats per minute',
   'Ansicht': 'View',
   'Hier bin ich': 'I’m here',
   'Eintragen': 'Annotate',
@@ -307,7 +305,9 @@ export const EN = {
   'Im Probelauf gezählt, das wird nicht gespeichert.': 'Counted during a test run, this is not saved.',
 
   // ---- Seite zum Stück ----
-  'Wo ist was?': 'What’s where?',
+  'Aufbau': 'Overview',
+  'Funktion suchen': 'Find a feature',
+  'Alles, was Leggio kann, und wo es steht. Ein Klick führt hin.': 'Everything Leggio can do, and where it is. A click takes you there.',
   'Ohne Wiederholungen': 'Skip repeats',
   'Swing': 'Swing',
   'Noten gleichmäßig spielen, wie notiert': 'Play the notes evenly, as written',
@@ -451,6 +451,7 @@ export const EN = {
   'Takt {0} (Index {1}) · Schlag {2} · perf {3}': 'Bar {0} (index {1}) · beat {2} · perf {3}',
   'Verfolgung': 'Following',
   ' · verloren': ' · lost',
+  ' · nur Notenzeile {0} (Stimme/Zeile)': ' · only staff {0} (part/staff)',
   'Stücktempo': 'Piece tempo',
   'Letzter Klick': 'Last click',
   'Seite {0} · x {1} · y {2} → Takt {3}, Schlag {4}<br><small>{5}{6}</small>': 'Page {0} · x {1} · y {2} → bar {3}, beat {4}<br><small>{5}{6}</small>',
@@ -461,7 +462,7 @@ export const EN = {
   'Tempo: {0} = {1}. Tippen zum Ändern.': 'Tempo: {0} = {1}. Tap to change.',
   '{0} pro Minute{1}. Ungefähr dieses Tempo erwartet Leggio beim Zuhören.': 'Counted in {0} notes per minute{1}. Leggio expects roughly this tempo when listening.',
   ', in den Noten steht {0}': ', the score says {0}',
-  'Mitverfolgen nicht verfügbar (follower.js fehlt).': 'Following is not available (follower.js is missing).',
+  'Mitverfolgen nicht verfügbar (hands.js fehlt).': 'Following is not available (hands.js is missing).',
   'Mitverfolgen konnte nicht gestartet werden: {0}': 'Following could not be started: {0}',
   'Übebereich aufgehoben, gespielt wird das ganze Stück.': 'Practice section cleared, the whole piece will be played.',
   'Übebereich aufgehoben.': 'Practice section cleared.',
@@ -685,7 +686,7 @@ export const EN = {
   'Nach D.S.': 'After D.S.',
   '{0}. Durchgang': 'Pass {0}',
 
-  // ---- „Wo ist was?“ (src/ui/wo.js); die klein geschriebenen Reihen sind Suchwörter ----
+  // ---- „Aufbau“ (src/ui/wo.js); die klein geschriebenen Reihen sind Suchwörter ----
   'Nichts gefunden.': 'Nothing found.',
   'Spielen und Üben': 'Play and practice',
   'Zuhören starten und stoppen': 'Start and stop listening',
@@ -743,7 +744,7 @@ export const EN = {
   'Taktrahmen und Fehlersuche': 'Bar boxes and debug view',
   'debug kasten': 'debugging frames',
   'Diese Liste': 'This list',
-  'hilfe tasten kürzel': 'help keys shortcuts',
+  'hilfe tasten kürzel wo ist was': 'help keys shortcuts',
 
   'gelbe Taste': 'yellow key',
   'gelbe Taste, wenn nur das Bild da ist': 'yellow key, when there is only the picture',
@@ -802,7 +803,7 @@ export const EN = {
   'oben links, wenn der Laptop es erlaubt': 'top left, if the laptop allows it',
   'Zahnrad: Tablet': 'Gear: Tablet',
   'Zahnrad: Allgemein': 'Gear: General',
-  'Zahnrad: Wo ist was?': 'Gear: Where is what?',
+  'Zahnrad: Aufbau': 'Gear: Overview',
   'Sprache, Akkordnamen mit H oder B': 'Language, chord names with H or B',
 
   // ---- „Noten einlesen“: Seite ----
@@ -2049,7 +2050,6 @@ export const EN = {
   'akkorde songtext lied chords tabs transponieren kapo kapodaster mitlaufen kopieren gitarre': 'chords lyrics song tabs transpose capo scroll copy guitar akkorde',
   // homr
   'Wer liest die Noten?': 'Who reads the notes?',
-  'automatisch: Scans homr, sonst Audiveris': 'automatic: homr for scans, otherwise Audiveris',
   'homr': 'homr',
   'Audiveris': 'Audiveris',
   'homr liest ohne Häkchen. Die Liste unten gilt nur für Audiveris.': 'homr has no switches. The list below applies only to Audiveris.',
@@ -2455,4 +2455,19 @@ export const EN = {
   'Mit der Kamera blättern': 'Turn pages by camera',
   'per Kamera': 'by camera',
   'gesicht auge kopf drehen nicken zwinkern geste konzert freihändig': 'face eye head turn nod gesture concert hands-free wink',
+  'nur direkt aus der PDF': 'only directly from the PDF',
+  'Leggio liest die Noten direkt aus der PDF': 'Leggio reads the notes directly from the PDF',
+  'Die Noten stehen lesbar in dieser PDF. Leggio liest sie direkt daraus, meist in wenigen Sekunden.': 'This PDF contains the notes in readable form. Leggio reads them directly from it, usually within a few seconds.',
+  'Leggio liest diese PDF selbst. Die Liste unten gilt nur, wenn Audiveris liest.': 'Leggio reads this PDF itself. The list below only applies when Audiveris reads.',
+  'direkt aus der PDF': 'directly from the PDF',
+  'Leggio liest die Noten aus der PDF': 'Leggio is reading the notes from the PDF',
+  'Aus dieser PDF lassen sich die Noten nicht direkt lesen, und es ist kein Leseprogramm eingerichtet (siehe Einstellungen).': 'The notes cannot be read directly from this PDF, and no recognition program is set up (see Settings).',
+  '1 Takt steht nicht eindeutig in der PDF, {0} liest mit': '1 measure is not clear from the PDF, {0} is reading along',
+  '{0} Takte stehen nicht eindeutig in der PDF, {1} liest mit': '{0} measures are not clear from the PDF, {1} is reading along',
+  '{0} hat besser gelesen: Es gilt diese Lesung, berichtigt nach der PDF.': '{0} read better: its reading is used, corrected against the PDF.',
+  '1 Takt ist von {0}, die übrigen stehen so in der PDF.': '1 measure comes from {0}, the others are as printed in the PDF.',
+  '{0} Takte sind von {1}, die übrigen stehen so in der PDF.': '{0} measures come from {1}, the others are as printed in the PDF.',
+  'direkt aus der PDF gelesen': 'read directly from the PDF',
+  'Die gedruckten Noten sind zusammen länger, als die Taktart erlaubt.': 'The printed notes together are longer than the time signature allows.',
+  'Zwei Stimmen überschneiden sich. Vermutlich fehlt im Druck eine Angabe zum Rhythmus.': 'Two voices overlap. The print probably leaves out something about the rhythm.',
 };

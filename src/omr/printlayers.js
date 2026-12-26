@@ -80,8 +80,9 @@ function settle(systems, glyphs, home, loose, far) {
     }
   }
   // 8va steht über ihrer Zeile, 8vb darunter; die gestrichelte Linie gehört zu ihrem Zeichen, auch wenn sie der Zeile davor näher ist
+  const lines = of((g) => g.type === 'line');
   for (const g of loose) if (g.type === 'ottava') {
-    const k = g.value > 0 ? systems.findIndex((y) => y.top > g.y) : systems.findLastIndex((y) => y.bottom < g.y);
+    const k = (ottavaLine(lines, g, s).side || g.value) > 0 ? systems.findIndex((y) => y.top > g.y) : systems.findLastIndex((y) => y.bottom < g.y);
     if (k >= 0 && far(systems[k], g.y) < 14 * s) move(g, k);
   }
   for (const g of loose) if (g.type === 'line' && g.dashed && Math.abs(g.y1 - g.y) < 0.2 * s) {
@@ -93,6 +94,30 @@ function settle(systems, glyphs, home, loose, far) {
     const away = (b) => Math.min(Math.abs(beamY(b, mid(g)) - g.y), Math.abs(beamY(b, mid(g)) - (g.y - s)));
     move(g, home.get(beams.filter((b) => onBeam(b, mid(g), s) && away(b) < 2 * s).sort((a, b) => away(a) - away(b))[0]));
   }
+}
+
+/**
+ * Die gestrichelte Linie eines Oktavzeichens. Der Haken an ihrem Ende zeigt zu den Noten: nach unten (side 1) heißt eine Oktave
+ * höher, nach oben (-1) eine tiefer. Ohne Haken, etwa vor einem Zeilenwechsel, ist side 0.
+ */
+function ottavaLine(lines, g, s) {
+  const line = lines.filter((l) => l.dashed && Math.abs(l.y1 - l.y) < 0.2 * s && Math.abs(l.y - g.y) < 2.5 * s && l.x > g.x - s && l.x - g.x < 5 * s).sort((a, b) => b.x1 - a.x1)[0];
+  const hook = line && lines.find((l) => Math.abs(l.x - line.x1) < 0.3 * s && Math.abs(l.x1 - l.x) < 0.1 * s && Math.abs(l.y1 - l.y) > 0.4 * s && Math.abs(l.y1 - l.y) < 2 * s && Math.min(Math.abs(l.y - line.y), Math.abs(l.y1 - line.y)) < 0.3 * s);
+  return { line, side: hook ? Math.sign((hook.y + hook.y1) / 2 - line.y) : 0 };
+}
+
+/**
+ * Oktavzeichen eines Systems: für welche Zeile sie gelten, von wo bis wo und um wie viele Oktaven. Viele Ausgaben drucken über und
+ * unter den Noten dieselbe „8“; dann entscheidet der Haken der Linie, und ohne Haken gilt sie unter der letzten Zeile nach unten.
+ * @returns {Array<{x0:number, x1:number, staff:number, value:number, g:object}>}
+ */
+export function ottavasOf(marks, staves, s) {
+  const lines = marks.filter((g) => g.type === 'line');
+  return marks.filter((g) => g.type === 'ottava').map((g) => {
+    const { line, side } = ottavaLine(lines, g, s), down = side ? side < 0 : g.value < 0 || g.y > staves.at(-1).bottom;
+    const staff = down ? staves.findLastIndex((st) => st.bottom < g.y) : staves.findIndex((st) => g.y < st.top);
+    return { x0: g.x - 0.5 * s, x1: line ? line.x1 + 0.5 * s : g.x + 2 * s, staff: staff >= 0 ? staff : down ? 0 : staves.length - 1, value: down ? -Math.abs(g.value) : Math.abs(g.value), g };
+  });
 }
 
 /** Mitte eines Rhythmusstrichs; die Lage im Druck ist sein unteres Ende. */

@@ -972,6 +972,20 @@ export function applyReadings(xmlText, measureIndex, list) {
   return serializeXML(root);
 }
 
+/**
+ * Viele Takte auf einmal, etwa eine ganze gelesene Partitur. Ein Takt, der sich nicht schreiben lässt, bleibt, wie er war.
+ * @param {Array<{measureIndex:number, list:Array}>} jobs  list wie bei applyReadings
+ * @returns {{xml:string, failed:number[]}}
+ */
+export function applyManyReadings(xmlText, jobs) {
+  const root = scoreRoot(xmlText), beamed = xmlText.includes('<beam'), failed = [];
+  for (const { measureIndex, list } of jobs) {
+    const own = kids(root, 'part').map((p) => kids(p, 'measure')[measureIndex]).filter(Boolean), was = own.map((m) => structuredClone(m.children));
+    try { for (const { reading, ...opts } of list) writeReading(root, beamed, measureIndex, reading, opts); } catch { failed.push(measureIndex); own.forEach((m, i) => { m.children = was[i]; }); }
+  }
+  return { xml: serializeXML(root), failed };
+}
+
 function writeReading(root, beamed, measureIndex, reading, { partIndex = 0, missingStaves = 'empty', keepNotations = true }) {
   if (!['empty', 'keep', 'rest'].includes(missingStaves)) throw new Error(`missingStaves „${missingStaves}“ unbekannt (erlaubt: empty, keep, rest).`);
   const norm = normalizeReading(reading);

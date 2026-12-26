@@ -1,6 +1,6 @@
 /**
  * Leggio – Tests für die Verdrahtung der Oberfläche: Der Code greift nur auf Elemente zu, die es gibt, und jede Zeile
- * in „Wo ist was?“ führt irgendwohin. Fehlt ein Element, bricht app.js beim Laden ab und die Seite bleibt leer.
+ * in „Aufbau“ führt irgendwohin. Fehlt ein Element, bricht app.js beim Laden ab und die Seite bleibt leer.
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -20,7 +20,7 @@ test('Jedes angesprochene Element steht genau einmal in index.html', () => {
   }
 });
 
-test('„Wo ist was?“: jede Zeile ist vollständig, Themen und Werkzeuge gibt es', () => {
+test('„Aufbau“: jede Zeile ist vollständig, Themen und Werkzeuge gibt es', () => {
   const app = read('src/app.js');
   for (const [group, rows] of ORTE) {
     for (const row of rows) {

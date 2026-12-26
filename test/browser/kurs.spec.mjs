@@ -16,7 +16,9 @@ test('Kurs: Erklärung, durchspielen, weiter zum nächsten Schritt', async ({ pa
   await expect(page.locator('#lessonAsk')).toBeHidden();
 
   // Ein Probelauf spielt das Stück einmal durch; das Ende wird erkannt, im Kurs zählt es nicht
-  for (let i = 0; i < 12; i++) await page.locator('#btnFaster').click();
+  await page.locator('#btnTempo').click();
+  for (let i = 0; i < 12; i++) await page.locator('[data-bpm="5"]').click();
+  await page.keyboard.press('Escape');
   await page.locator('#btnMic').click();
   await page.locator('#listenPanel .tabs [data-tab="trial"]').click();
   await page.locator('#btnTrial').click();

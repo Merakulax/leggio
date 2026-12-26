@@ -86,7 +86,7 @@ Die Leiste mit allen Tasten, neu gegliedert Ende Dezember 2026. Bitte einmal ohn
 - Auf die **Taktzahl** tippen und eine Zahl eingeben, auf das **Tempo** tippen und es ändern.
 - Hinter dem **Stücktitel** steht, was zum Stück gehört, hinter dem **Zahnrad**, was für Leggio gilt. Suchst du etwas auf
   der falschen Seite?
-- **Wo ist was?** (Taste ?): Findet die Suche, was du suchst, mit deinem Wort dafür?
+- **Aufbau** (Taste ?): Findet die Suche, was du suchst, mit deinem Wort dafür?
 - **Englisch** (Zahnrad, „Sprache“): Klingt etwas hölzern, passt ein Wort nicht auf seine Taste, bleibt irgendwo Deutsch
   stehen? „Noten einlesen“ und das Tablet haben ihre englische Fassung auch.
 
@@ -205,7 +205,7 @@ Bitte **drei Sorten** PDF testen, je eins:
 2. Scan (IMSLP oder Kopie); mit homr steht über der gelben Taste „homr liest die Noten …“,
 3. Real-Book- bzw. Handschrift-Stil („Was für Noten sind das?“ auf „Handschrift, Real Book“ stellen, dann bietet die gelbe Taste „Von Claude abschreiben lassen“ an).
 
-Ablauf: immer der gelben Taste nach. „Noten erkennen“ (10–60 s pro Seite) → „… Takte nach der PDF korrigieren“, wenn
+Ablauf: immer der gelben Taste nach. „Noten erkennen“ (sauberer Druck: Sekunden für das ganze Stück, sonst 10–60 s pro Seite) → „… Takte nach der PDF korrigieren“, wenn
 Leggio das anbietet → Prüfliste mit **N** durchgehen (Blinken mit **B**, Zoom mit −/+ bzw. Tasten W und 0) →
 freiwillig „Claude prüfen lassen“, „Diese Seite“ → „Weiter: Übernehmen“ → Spielreihenfolge mit dem Druck vergleichen (falsch? „Nein, ändern“) → Tempo ansehen →
 „In Leggio öffnen“ → spielen. Danach liegt `<name>.musicxml` neben der PDF im
@@ -229,6 +229,14 @@ Darauf achten:
 
 Zurückmelden: pro PDF Seitenzahl, Audiveris-Laufzeit, Prüfliste (offen, echt, falsch), was
 nicht erkannt wurde, gern den Prüfbericht (Knopf „Prüfbericht ↓“) und das Audiveris-Protokoll bei Fehlern.
+
+### F0. Leseprobe (optional, Kommandozeile)
+Hält fest, wie Leggio deine Noten liest, und zeigt nach einem Update, ob sich etwas geändert hat. Im Leggio-Ordner:
+```
+npm run leseprobe -- --ordner D:\Noten --merken
+npm run leseprobe
+```
+Zurückmelden: alles, was als „SCHLECHTER“ oder „andere Noten“ erscheint. Die Noten selbst bleiben auf deinem Rechner.
 
 ### F. Prüfstand (optional, Kommandozeile)
 Misst Audiveris an 137 geprüften Klavierstücken (Details in `docs/WERKSTATT.md`). In einem Terminal

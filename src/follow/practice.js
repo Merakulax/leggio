@@ -40,6 +40,9 @@ export class PracticeLog {
     this.perf = score.performance;
     const byId = new Map(score.events.map((e) => [e.id, e]));
     this.pitches = this.perf.map((p) => byId.get(p.eventId)?.pitches || []);
+    this.lines = this.perf.map((p) => byId.get(p.eventId)?.lines || []);
+    this.who = null;       // Notenzeilen, die gerade gespielt werden, null = alle (`lines` des Followers)
+    this.counts = new Map();
     const warp = tempoWarp(score);
     this.beat = this.perf.map((p) => (warp ? warp.at(p.perfBeat) : p.perfBeat));
     const bars = score.performanceMeasures;
@@ -75,21 +78,37 @@ export class PracticeLog {
     this.at = -1; this.cur = null;
   }
 
+  /** Anschläge von a bis b, die der Spieler zu spielen hat: Wer nur eine Hand übt, überspringt die der anderen nicht. */
+  _steps(a, b) {
+    if (!this.who) return b - a;
+    const key = String(this.who);
+    if (!this.counts.has(key)) { let n = 0; this.counts.set(key, this.lines.map((ls) => (ls.some((l) => this.who.includes(l)) ? ++n : n))); }
+    const n = this.counts.get(key);
+    return n[b] - n[a] || Math.sign(b - a);
+  }
+
+  /** Der nächste (dir = 1) oder vorige (-1) Anschlag, den der Spieler zu spielen hat. */
+  _next(i, dir = 1) {
+    do i += dir; while (this.who && this.lines[i] && !this.lines[i].some((l) => this.who.includes(l)));
+    return i;
+  }
+
   /** Ist nach diesem Anschlag das Stück oder der Übebereich zu Ende? */
   _isEnd(i) {
-    const here = this.perf[i].measureIndex, next = this.perf[i + 1]?.measureIndex;
+    const here = this.perf[i].measureIndex, next = this.perf[this._next(i)]?.measureIndex;
     return next === undefined || (!!this.range && here === this.range[1] && next !== here);
   }
 
-  /** Nach `follower.onNote(ev)` aufrufen. @param {{perfIndex:number, lost:boolean}} st */
+  /** Nach `follower.onNote(ev)` aufrufen. @param {{perfIndex:number, lost:boolean, lines?:string[]|null}} st */
   note(ev, st) {
     if (ev.type !== 'on') return;
     const r = st.perfIndex;
+    this.who = st.lines || null;
     this.last = ev.time;
     if (this.at < 0) { if (r !== this.ended) this._start(r, ev.time); return; } // `ended`: der Follower steht noch am Ende
-    const d = r - this.at;
+    const d = this._steps(this.at, r);
     // Kurz nach einem Sprung wieder dort, wo es vorher weiterging: Neu angesetzt hat niemand
-    if (this.held && d && r >= this.held.at && r <= this.held.at + this.o.step) { this._resume(r, ev.time); return; }
+    if (this.held && d && r >= this.held.at && this._steps(this.held.at, r) <= this.o.step) { this._resume(r, ev.time); return; }
     if (d > 0 && d <= this.o.step) this._on(r, ev);
     else if (d < -this.o.back || d > 0) this._jump(r, ev);
     else if (ev.source !== 'audio' && !this._fits(ev.pitch)) this.pending.push(ev.pitch);
@@ -102,23 +121,21 @@ export class PracticeLog {
 
   /** Passt der Ton hierher, wenn auch etwas zu früh, zu spät oder in der falschen Oktave? */
   _fits(p) {
-    for (let i = Math.max(0, this.at - 2); i <= this.at + 2 && i < this.perf.length; i++) {
-      if (this.pitches[i].some((q) => (q - p) % 12 === 0)) return true;
-    }
-    return false;
+    const near = [this.at, 1, -1].flatMap((x, k, [at]) => (k ? [this._next(at, x), this._next(this._next(at, x), x)] : at));
+    return near.some((i) => this.pitches[i]?.some((q) => (q - p) % 12 === 0));
   }
 
   /** Weiter im Stück. Die Zeit seit dem weitesten Anschlag zählt, Stottern dazwischen eingeschlossen. */
   _on(r, ev) {
-    const beats = this.beat[r] - this.beat[this.at], gap = ev.time - this.time, due = beats * this.msPerBeat;
-    if (this.held && (this.held.left -= r - this.at) <= 0) this._settle();
+    const beats = this.beat[r] - this.beat[this.at], gap = ev.time - this.time, due = beats * this.msPerBeat, steps = this._steps(this.at, r);
+    if (this.held && (this.held.left -= steps) <= 0) this._settle();
     this.cur.wrong.push(...this.pending); // jetzt ist klar, dass sie noch hierher gehörten
     this.pending = [];
     if (this.bar[r] !== this.cur.bar) {
       this._finish(this.cur, 0);
       this.cur = { bar: this.bar[r], late: 0, beats: 0, wrong: [], groups: 0 };
     }
-    this.cur.groups += r - this.at;
+    this.cur.groups += steps;
     this.cur.beats += beats;
     // Vor einem Anschlag gezögert: Schwer ist der Takt, in den man nicht hineinkommt
     if (gap < this.o.restMs) this.cur.late = Math.max(this.cur.late, gap - due);

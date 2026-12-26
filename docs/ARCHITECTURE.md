@@ -30,7 +30,8 @@ Follower kennt nur `NoteEvent`s und weiß über `source`/`confidence`, wie sehr 
 | `src/score/swing.js` | Swing: Angaben lesen, Zeitachse für den Simulator | Following |
 | `src/score/tempomap.js` | Tempowechsel und Fermaten → Zeitachse für den Simulator | Following |
 | `src/score/passes.js` | Durchgänge eines Takts, Ablauf ohne Wiederholungen | Following |
-| `src/score/musicxml.js` | MusicXML-Text → Score-Modell (inkl. Wiederholungen auffalten) | Following |
+| `src/score/musicxml.js` | MusicXML-Text → Score-Modell | Following |
+| `src/score/playorder.js` | Spielreihenfolge: Klammern und gedruckte Sprünge deuten, Wiederholungen auffalten | Following |
 | `src/score/midifile.js`, `src/score/writer.js` | MIDI-Datei → neutrale Noten → MusicXML | Import |
 | `src/omr/*` | Werkstatt: Notenlinien-/Taktstrich-Erkennung, Takt↔Seite, Overlay, Pixel-Abgleich, Edits, IndexedDB | Import |
 | `einlesen.html`, `werkstatt.css` | Werkstatt-Oberfläche (Details: `docs/WERKSTATT.md`) | Import |
@@ -42,6 +43,7 @@ Follower kennt nur `NoteEvent`s und weiß über `source`/`confidence`, wie sehr 
 | `src/ui/fingers.js`, `src/view/fingerghosts.js` | Fingersätze vorschlagen: was schon dasteht, blasse Ziffern auf dem Blatt, übernehmen | UI |
 | `src/chords/*`, `akkorde.html`, `akkorde.css` | kopierter Liedtext mit Akkorden: Zeilen sortieren (`sheet.js`), Längen und Tonart (`song.js`), Klaviernoten daraus (`piano.js`), Begleitmuster (`grooves.js`), Ablage im Browser (`store.js`), Liedblatt (`page.js`) | UI |
 | `src/follow/follower.js` | `ScoreFollower` | Following |
+| `src/follow/hands.js` | `HandFollower`: ein `ScoreFollower` je Hand und Stimme, gemeldet wird, wer am besten passt (docs/MITHOEREN.md, „Eine Hand, eine Stimme“) | Following |
 | `src/follow/practice.js` | `PracticeLog`, `hardPlaces`, `Drill`: mitzählen, wo es beim Üben hakt (docs/MITHOEREN.md, „Schwere Stellen“) | Following |
 | `src/turn/pageturner.js` | Blätterlogik (Seiten-Mapping, Vorlauf, Halten bei Unsicherheit) | Following |
 | `src/turn/face*.js`, `src/ui/facecam.js` | Blättern mit der Kamera: Kopf schnellen, zwinkern | UI |
@@ -52,7 +54,7 @@ Follower kennt nur `NoteEvent`s und weiß über `source`/`confidence`, wie sehr 
 | `src/score/voices.js`, `src/ui/voicepanel.js`, `src/view/voiceveil.js` | einzelne Stimmen stumm oder hervorgehoben: Namen und Klang, Reiter „Stimmen“, Schleier im Blatt | UI |
 | `src/ui/ruhe.js` | wann das Pult beim Spielen zurücktritt (Maus: Zeit, Finger: Tippen) | UI |
 | `src/ui/hardplaces.js` | „Schwere Stellen“: Liste im Pult, eine Stelle wiederholen; markiert mit `src/view/hardmark.js` | UI |
-| `src/ui/wo.js` | „Wo ist was?“: Verzeichnis aller Funktionen mit Ort und Taste | UI |
+| `src/ui/wo.js` | „Aufbau“: Verzeichnis aller Funktionen mit Ort und Taste | UI |
 | `src/score/incoming.js` | MusicXML aus eingefügtem Text lösen, Takte finden, die nicht aufgehen | UI |
 | `src/library.js` | Regal, Daten: Dateien aus dem Noten-Ordner und Stücke im Browser zu einer Liste, Ablegen, Papierkorb | UI |
 | `src/ui/regal.js` | Regal, Oberfläche (Startseite): Suche, Mappen, Liste, Menü am Stück, Rückfragen | UI |
@@ -62,6 +64,7 @@ Follower kennt nur `NoteEvent`s und weiß über `source`/`confidence`, wie sehr 
 | `src/i18n.js`, `src/i18n.en.js`, `tools/texte.mjs` | Sprache: Deutsch im Code, englisches Wörterbuch, Prüfung auf Lücken | alle |
 | `src/app.js`, `index.html`, `styles.css` | Verdrahtung, Oberfläche | UI |
 | `test/*.test.mjs` | `node --test` | alle |
+| `tools/kernprobe.mjs`, `test/kernprobe.json` | Kern-Probe, siehe unten | Test |
 | `test/browser/`, `playwright.config.mjs`, `.github/workflows/test.yml` | Browser-Tests, siehe unten | alle |
 
 Rechenmodule (`detector`, `musicxml`, `follower`, `pageturner`, `simulator`) dürfen **keine** DOM-APIs
@@ -133,6 +136,26 @@ steuert es über WebDriver BiDi, `channel: 'moz-firefox'`), bei 1440×780 und 20
 
 Am eigenen Rechner: `npm ci`, dann `npm run test:browser -- --project=firefox`. Liegt Firefox woanders, zeigt
 `LEGGIO_FIREFOX` auf das Programm (für Chromium statt Edge `LEGGIO_CHROMIUM`).
+
+## Kern-Probe
+
+`npm run kernprobe` beantwortet nach jeder Änderung am Kern zwei Fragen: Liest Leggio noch dieselben Noten, und folgt es noch
+genauso gut?
+
+- **Lesen:** je Stück ein Abdruck jedes Takts (Töne, Zeiten, Dauern, Notenzeile) und der Ablauf mit Wiederholungen. Jede
+  Abweichung wird mit Stück und Takt genannt.
+- **Folgen:** simuliertes Üben (`tools/uebung.mjs`) in mehreren Spielweisen: alles, nur rechts, nur links, nur die erste
+  Stimme, nur die Begleitung, wechselnd. Je Spielweise steht da, wie viel Prozent der Zeit Leggio mehr als einen Takt daneben
+  steht. 1,5 Punkte schlechter im Mittel gelten als Rückschritt, einzelne Stücke ab 15 Punkten werden genannt.
+
+Die Stücke aus `samples/` liest auch `npm test`, verfolgt werden dort nur die drei Demo-Stücke. Ihr Stand liegt in
+`test/kernprobe.json`; neue nimmt `-- --merken` auf. Eigene Noten kommen mit `-- --ordner <ordner>[,<ordner>…]` dazu; der
+Ordner wird gemerkt, der Stand bleibt in `.leggio/` auf dem Rechner. Gelesen werden alle Dateien, verfolgt jedes dritte freie
+Stück und 16 gleichmäßig verteilte eigene (`--stuecke`). Rund 900 Dateien dauern so eine halbe Minute.
+
+Ist eine Änderung gewollt, macht `-- --merken` das heutige Ergebnis zum neuen Stand. In `test/kernprobe.json` steht je Stück
+eine Zeile, git zeigt also, was sich geändert hat. Der Vergleich sagt nur „anders als vorher“, nicht „richtig“: Fälle mit
+bekannter Lösung stehen in `test/musicxml.test.mjs`.
 
 ## Verträge
 
@@ -323,6 +346,9 @@ f.suggestion, f.refuseSuggestion()    // zurückgehaltener weiter Sprung (perfIn
 f.distribution()                      // Wahrscheinlichkeit je notiertem Takt
 ```
 
+Die App benutzt `HandFollower` (`src/follow/hands.js`) mit denselben Methoden. Sein `state` hat dazu `lines`: die Notenzeilen,
+die gerade gespielt werden (`['0/2']`), oder null für alle. Alle Stellen darin sind Stellen im ganzen Stück.
+
 Anforderungen: robust gegen falsche/fehlende/zusätzliche Töne, Tempoänderungen, Pausen, Neuanfang an
 anderer Stelle (Üben!), Wiederholungen. Bei Unsicherheit lieber stehen bleiben als springen.
 Audio-Events (niedrigere confidence, Oktavfehler, Obertöne) müssen ebenfalls funktionieren.
@@ -422,7 +448,7 @@ Eine Leiste für Laptop und Tablet. `pult.js` entscheidet nur, was zu sehen ist,
 | Gilt es nur für dieses Stück und ist selten? | hinter dem Stücktitel, „Dieses Stück“ |
 | Gilt es überall und ist selten? | Zahnrad, „Allgemein“ oder „Tablet“ |
 
-Dazu immer eine Zeile in `ORTE` (`src/ui/wo.js`), sonst findet „Wo ist was?“ sie nicht. Der Name sagt, was die Taste tut, nicht wie
+Dazu immer eine Zeile in `ORTE` (`src/ui/wo.js`), sonst findet „Aufbau“ sie nicht. Der Name sagt, was die Taste tut, nicht wie
 es heißt („Vorspielen“, nicht „Simulator“); wer ihn beim ersten Lesen nicht versteht, braucht eine zweite Zeile (`<small>`).
 
 - „Noten einlesen“ sieht gleich aus, ist aber eine eigene Seite: Aussehen in `werkstatt.css`, Schritte und Haupttaste in

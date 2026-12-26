@@ -114,7 +114,6 @@
       <div class="practice-only score-only stack">
         <div class="split"><button class="key two" id="btnRange" title="Einen Übebereich festlegen (B)" aria-pressed="false"><span>Nur hier üben</span><small class="follow-text">ganzes Stück</small></button><button class="key mid" id="btnRangeOff" hidden title="Übebereich aufheben" aria-label="Übebereich aufheben"><svg class="i" aria-hidden="true"><use href="#i-close"/></svg></button></div>
         <button class="key two" id="btnHard" title="Takte, an denen du öfter hängen bleibst" aria-pressed="false"><span>Schwere Stellen</span><small class="hard-text"></small></button>
-        <div class="g3 slower"><button class="key mid" id="btnSlower" title="Fünf Schläge langsamer">−5</button><span class="cell">Tempo</span><button class="key mid" id="btnFaster" title="Fünf Schläge schneller">+5</button></div>
       </div>
       <div class="g2 set" role="group" aria-label="Einstellen">
         <button class="key two" id="btnView" title="Seiten nebeneinander, Größe, Papier, Akkordnamen" aria-pressed="false"><span>Ansicht</span><small id="viewText"></small></button>
@@ -522,10 +521,10 @@
     </div>
   </aside>
 
-  <!-- Alles Seltene auf einer Seite mit Reitern: hinter dem Titel „Dieses Stück“, hinter dem Zahnrad „Allgemein“, „Tablet“ und „Wo ist was?“ -->
+  <!-- Alles Seltene auf einer Seite mit Reitern: hinter dem Titel „Dieses Stück“, hinter dem Zahnrad „Allgemein“, „Tablet“ und „Aufbau“ -->
   <section id="more" class="more" hidden>
     <header>
-      <div class="tabs" role="group" aria-label="Einstellungen"><button class="key mid piece-only" data-part="piece">Dieses Stück</button><button class="key mid" data-part="app">Allgemein</button><button class="key mid host-only" data-part="tablet">Tablet</button><button class="key mid" data-part="where">Wo ist was?</button></div>
+      <div class="tabs" role="group" aria-label="Einstellungen"><button class="key mid piece-only" data-part="piece">Dieses Stück</button><button class="key mid" data-part="app">Allgemein</button><button class="key mid host-only" data-part="tablet">Tablet</button><button class="key mid" data-part="where">Aufbau</button></div>
       <button class="key quiet icon" id="btnMoreClose" title="Schließen (Esc)" aria-label="Schließen"><svg class="i" aria-hidden="true"><use href="#i-close"/></svg></button>
     </header>
     <div class="more-in">
@@ -640,7 +639,8 @@
       </div>
 
       <div class="col where" data-part="where">
-        <div class="search"><svg class="i" aria-hidden="true"><use href="#i-search"/></svg><input type="search" id="whereSearch" placeholder="Suchen: Tempo, Fingersatz, Tablet …" aria-label="Wo ist was?" autocomplete="off"></div>
+        <div class="search"><svg class="i" aria-hidden="true"><use href="#i-search"/></svg><input type="search" id="whereSearch" placeholder="Suchen: Tempo, Fingersatz, Tablet …" aria-label="Funktion suchen" autocomplete="off"></div>
+        <p class="say">Alles, was Leggio kann, und wo es steht. Ein Klick führt hin.</p>
         <div id="whereList"></div>
       </div>
     </div>

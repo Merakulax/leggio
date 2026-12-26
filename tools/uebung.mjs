@@ -86,7 +86,9 @@ export function seiten(score, takte = 18) {
 /**
  * @param {object} score
  * @param {{seed?:number, profil?:object, quelle?:'midi'|'audio'|'zimmer', minuten?:number, pageMap?:object[], selbstBlaettern?:number,
- *   schwer?:{von:(measureIndex:number)=>object}}} o  schwer: siehe `schwereTakte`
+ *   schwer?:{von:(measureIndex:number)=>object}, zeilen?:Array<string[]|null>, wechsel?:number}} o  schwer: siehe `schwereTakte`;
+ *   zeilen: gespielt werden nur diese Zeilen (`events[].lines`), null = alles. Sind es mehrere, wechselt der Spieler je Takt mit
+ *   der Wahrscheinlichkeit `wechsel` zu einer davon
  * @returns {{schritte:Array<{ev?:object, blaettern?:number, time:number, truth:number, fremd?:boolean, geist?:boolean, sprung?:object}>, spruenge:object[], endTime:number}}
  */
 export function uebe(score, o = {}) {
@@ -114,6 +116,7 @@ export function uebe(score, o = {}) {
   let t = 1000;
   let drift = 1;
   let hand = 0; // 0 beide, 1 rechts, -1 links
+  let zeilen = o.zeilen?.[0] || null;
   let sprung = null;
   let pause = null;
   const anzahl = new Array(M).fill(0);
@@ -176,6 +179,7 @@ export function uebe(score, o = {}) {
     if (taktStart && i === first[ord[i]]) {
       const k = ord[i];
       if (rand() < 0.12) hand = rand() < P.haende ? (rand() < 0.5 ? 1 : -1) : 0;
+      if (o.wechsel && rand2() < o.wechsel) zeilen = o.zeilen[Math.floor(rand2() * o.zeilen.length)];
       if (!schleife && k + 3 < M && rand() < P.schleife) schleife = { von: k, bis: Math.min(M - 1, k + int(1, 4)), rest: int(2, 5) };
       if (schleife && k > schleife.bis) {
         if (schleife.rest-- > 0) { t += between(300, 1500); i = springe(i, first[schleife.von], 'nah'); } else schleife = null;
@@ -204,8 +208,9 @@ export function uebe(score, o = {}) {
     }
     // ein Anschlag
     const pe = perf[i];
-    let ps = evs.get(pe.eventId).pitches;
-    if (hand) ps = ps.filter((p) => (hand > 0 ? p >= 60 : p < 60));
+    const e = evs.get(pe.eventId);
+    let ps = e.pitches;
+    if (o.zeilen) { if (zeilen) ps = ps.filter((_, k) => zeilen.includes(e.lines[k])); } else if (hand) ps = ps.filter((p) => (hand > 0 ? p >= 60 : p < 60));
     if (ps.length && rand() < P.stocken) t += between(...P.stockenMs);
     const spread = ps.length > 1 ? (rand() < 0.15 ? 250 : 50) : 0;
     const weiter = i + 1 < perf.length ? Math.min(6000, (perf[i + 1].perfBeat - pe.perfBeat) * 60000 / ((score.tempoBpm || 100) * P.tempo * drift)) : 0;
