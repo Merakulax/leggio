@@ -445,6 +445,7 @@ body.chrome-hidden #btnMeasure .lamp, body.chrome-hidden #nowRest { display: blo
 body.chrome-hidden :is(#nowLabel, #nowState) { display: none !important; }
 body.chrome-hidden :is(.p-loud, .p-drill) { visibility: visible; pointer-events: none; }
 body.chrome-hidden .ask-jump { visibility: visible; }
+body.chrome-hidden #camChip.alarm { visibility: visible; opacity: 1; pointer-events: none; } /* ohne Gesicht blättert nichts: das muss man beim Spielen sehen */
 body.chrome-hidden { cursor: none; }
 @media (max-aspect-ratio: 1/1) { body.chrome-hidden .rest { top: auto; width: 100%; height: var(--pult-h); } }
 
@@ -695,6 +696,20 @@ body.drawer-open { --drawer: 424px; }
 /* in Kästchen geteilt, damit man den Ausschlag aus dem Augenwinkel sieht */
 .meter-row { -webkit-mask: repeating-linear-gradient(90deg, #000 0 5px, transparent 5px 7px); mask: repeating-linear-gradient(90deg, #000 0 5px, transparent 5px 7px); }
 .meter-row i { background: var(--text); }
+/* Blättern mit der Kamera: kleines Spiegelbild, darunter der Ausschlag des Kopfs */
+.cam { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+.cam[hidden] { display: none; }
+.cam-row { display: flex; align-items: center; gap: 12px; }
+.cam-seen { position: relative; flex: none; width: 144px; aspect-ratio: 4 / 3; overflow: hidden; border-radius: 2px 6px 6px 2px; background: var(--key); box-shadow: inset 0 0 0 2px var(--line); }
+.cam-seen video { display: block; width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); }
+.cam-seen::after { content: ""; position: absolute; inset: 0; border: 2px solid var(--line); border-radius: inherit; }
+.cam-seen[data-state="seen"]::after { border-color: var(--light); }
+.cam-seen[data-state="lost"]::after { border-color: var(--bad); }
+.cam-seen[data-hit="right"]::after { border-right-width: 14px; }
+.cam-seen[data-hit="left"]::after { border-left-width: 14px; }
+.cam-bar { position: absolute; z-index: 1; inset: auto 8px 8px; height: 4px; background: rgba(0, 0, 0, 0.55); overflow: hidden; }
+.cam-bar i { display: block; width: 100%; height: 100%; background: linear-gradient(90deg, transparent 47%, var(--light) 47% 53%, transparent 53%); }
+.cam-seen[data-kind="wink"] .cam-bar { display: none; }
 .mic-notes { min-height: 2.8em; font-size: 14px; color: var(--muted); }
 .mic-notes.live { color: var(--text); font-weight: 600; }
 @media (max-aspect-ratio: 1/1) {
@@ -899,12 +914,16 @@ body.tablet.offline .tablet-wait { display: none; }
 .chip-dot { position: absolute; right: 6px; top: 8px; width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid var(--muted); background: var(--bg); }
 .chip[data-on="true"] { color: var(--text); }
 .chip[data-on="true"] .chip-dot { border-color: var(--light); background: var(--light); }
-@media (max-aspect-ratio: 1/1) { #awakeChip .chip-dot { top: 14px; } }
+@media (max-aspect-ratio: 1/1) { :is(#awakeChip, #camChip) .chip-dot { top: 14px; } }
 /* Sonne: hält Leggio den Bildschirm an? Quer rechts neben dem Zustand, hochkant neben dem Tempo */
 .p-now { position: relative; }
 @media (min-aspect-ratio: 1/1) {
   #awakeChip:not([hidden]) { position: absolute; right: 0; bottom: 0; min-height: 0; height: 40px; }
   .p-now:has(> #awakeChip:not([hidden])) .p-state { min-height: 42px; padding-right: 36px; }
+  #camChip:not([hidden]) { position: absolute; right: 0; bottom: 0; min-height: 0; height: 40px; }
+  .p-now:has(> #camChip:not([hidden])) .p-state { min-height: 42px; padding-right: 36px; }
+  #camChip:not([hidden]):has(+ #awakeChip:not([hidden])) { right: 34px; }
+  .p-now:has(> #camChip:not([hidden]) + #awakeChip:not([hidden])) .p-state { padding-right: 70px; }
 }
 .chip.alarm { color: var(--bad); }
 .chip.alarm .chip-dot { border-color: var(--bad); background: var(--bad); }
