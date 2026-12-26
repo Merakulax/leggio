@@ -74,7 +74,7 @@ und Verfolgung bleiben am Laptop. Braucht Node.js und dasselbe WLAN. Details: [d
 | PDF: Seite ↔ Takt-Zuordnung von Hand oder per **Lernmodus** (einmal spielen und selbst blättern) | ✅ |
 | Blatt hell / sepia / dunkel, das Pult tritt beim Spielen zurück | ✅ |
 | **MIDI-Dateien** (.mid) laden: werden in MusicXML umgewandelt (Tonart geschätzt, 16tel-Raster) | ✅ |
-| **Noten einlesen** (`einlesen.html`, früher „Werkstatt“): PDF → MusicXML per Audiveris, Scans per homr, durchsichtiges Overlay über der PDF-Seite, Pixel-Abgleich, optional Prüfung durch Claude (eigener API-Key), Korrektur per Tastatur | ✅ gebaut, Audiveris und Claude-API live ungetestet, siehe [docs/WERKSTATT.md](docs/WERKSTATT.md) |
+| **Noten einlesen** (`einlesen.html`, früher „Werkstatt“): PDF → MusicXML, bei sauberem Druck direkt aus der PDF in Sekunden, sonst per Audiveris, Scans per homr, durchsichtiges Overlay über der PDF-Seite, Pixel-Abgleich, optional Prüfung durch Claude (eigener API-Key), Korrektur per Tastatur | ✅ gebaut, Audiveris und Claude-API live ungetestet, siehe [docs/WERKSTATT.md](docs/WERKSTATT.md) |
 | **Akkorde zu den Noten** (ab Werk aus, Taste C): Namen über, zwischen oder unter den Zeilen, antippen zeigt den Griff mit Umkehrungen; sofort gerechnet, auf Wunsch genauer per Claude mit Kosten vorab (eigener API-Key) | ✅ erste Fassung, Claude-Weg nur mit nachgestellter Antwort getestet |
 | **Liedtext mit Akkorden** (`akkorde.html`): kopierte Songseite einfügen, daraus Klaviernoten (Bass, Griff, Text) im Notenpult mit allem, was dort geht, oder ein schlichtes Liedblatt mit jedem Griff einmal; transponieren, mitlaufen; unklare Zeilen auf Wunsch per Claude (eigener API-Key) | ✅ erste Fassung, Claude-Weg nur mit nachgestellter Antwort getestet |
 | **Tablet im Heimnetz**: gleiche Noten, eigene Ansicht, Zuhören / „Hier bin ich“ / Annotationen / Tempo auch vom Tablet | ✅ gebaut, auf echtem Tablet ungetestet |
@@ -186,7 +186,7 @@ Dazu serverseitig `@anthropic-ai/sdk` (nur für die optionale KI-Prüfung; `star
 
 ## Bekannte Grenzen
 
-- Ohne MusicXML/MIDI keine Verfolgung. Aus PDFs kommt MusicXML über „Noten einlesen“ (Audiveris lokal installiert nötig, für Scans besser homr).
+- Ohne MusicXML/MIDI keine Verfolgung. Aus PDFs kommt MusicXML über „Noten einlesen“ (sauberer Druck ohne weiteres Programm, sonst Audiveris lokal, für Scans besser homr).
 - Im PDF-Modus keine Takt-Markierung auf der Seite, nur ein Balken; Takt-Positionen im PDF sind unbekannt.
 - Notengleiche Passagen sind nicht unterscheidbar, bis die Musik abweicht.
 - Verzierungen, Triller, Vorschläge werden nicht ausgeschrieben (gelten als Zusatztöne).
