@@ -8,6 +8,7 @@
 
 import { parseXML } from '../score/musicxml.js';
 import { replaceClefs, serializeXML } from './edit.js';
+import { extractNotes } from './notes.js';
 import { clefsOf } from './printcheck.js';
 import { bySystem } from './printlayers.js';
 import { yToPitch } from './staffdetect.js';
@@ -236,4 +237,17 @@ export function writeHeads(xmlText, extracted, { times, keys, clefs }) {
     for (const k of keys) if ((k.part ?? pi) === pi && measures[k.measureIndex]) setAttribute(measures[k.measureIndex], el('key', '', [el('fifths', k.fifths)], k.row === undefined ? {} : { number: String(k.row + 1) }));
   }
   return serializeXML(root);
+}
+
+/**
+ * Jeden Schlüsselwechsel dort eintragen, wo er zwischen den gelesenen Noten gedruckt ist. Zweimal: Unter dem falschen Schlüssel
+ * liegt eine Note im Bild daneben, und der Wechsel geriete hinter sie.
+ * @param {(extracted) => Array} layout  legt die Noten auf die Seiten (layoutNotes)
+ */
+export function placeClefs(xml, pages, glyphs, layout) {
+  for (let i = 0; i < 2; i++) {
+    const extracted = extractNotes(xml), heads = readHeads(extracted, pages, layout(extracted), glyphs, { allClefs: true });
+    if (heads) xml = writeHeads(xml, extracted, heads);
+  }
+  return xml;
 }

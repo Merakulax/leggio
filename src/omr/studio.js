@@ -40,8 +40,8 @@ import { describePage, suggestStarts } from './pieces.js';
 import { barsFromPrint, dropPictures } from './printbars.js';
 import { chordMarks, chordsIn, countChords, describeChords, readChordSigns, writeChords } from './chordsigns.js';
 import { applyPrint, comparePrint, dropProven, systemGlyphs } from './printcheck.js';
-import { readHeads, writeHeads } from './printhead.js';
-import { readPrint } from './printread.js';
+import { placeClefs, readHeads, writeHeads } from './printhead.js';
+import { inkText, readPrint } from './printread.js';
 import { placesDiffer, readPlaces, writePlaces } from './places.js';
 import { restoreTriplets } from './scanfix.js';
 import { applyPrintReadings, comparePrintReadings } from './printapply.js';
@@ -1780,6 +1780,9 @@ function printOfMeasure(extracted, pm, mi) {
   return { wrong: n(p.diffs.filter((d) => d.sure || d.clef)), extra: n(p.noHead), missing: n(p.noNote), confirmed: p.confirmed };
 }
 
+/** Wie viele Noten eines Takts nicht zum Druck passen; 0 auch ohne Notenzeichen in der PDF. */
+const offPrint = (p) => (p ? p.wrong + p.extra + p.missing : 0);
+
 const printKey = (d) => { const n = S.extracted.measures[d.measureIndex].notes.find((x) => x.id === d.noteId); return `pdf:${d.measureIndex}:${d.noteId}:${n.step}${n.alter}${n.octave}`; };
 /** Eindeutige Abweichungen, ohne das, was von Hand als richtig markiert ist. Schlüssel gelten für alle Noten dahinter und bleiben ganz. */
 const printFixes = () => (S.print ? S.print.diffs.filter((d) => d.sure && (d.clef || !(S.reviewed.has(d.measureIndex) || byHand(d.measureIndex) || (readDiffers(d.measureIndex) && readRejected(d.measureIndex)) || ['done', 'ignored'].includes(S.issueState.get(printKey(d)))))) : []);
@@ -1892,6 +1895,21 @@ function alignToPrint(auto) {
   } catch (e) { console.warn('Takte nach der PDF ausrichten:', e); return 0; }
 }
 
+/**
+ * Mit neuen Zählzeiten steht ein Schlüsselwechsel mitten im Takt oft noch zwischen den falschen Noten. Neu gesetzt wird er nur,
+ * wenn danach mehr Noten auf ihren gedruckten Köpfen liegen.
+ */
+function clefsBetween(xml, changed) {
+  const now = extractNotes(xml), moves = (m) => m.notes.some((n) => m.notes.some((o) => o.staff === n.staff && !n.shift && !o.shift && o.clef && n.clef && o.clef.sign !== n.clef.sign));
+  if (!changed.some((mi) => now.measures[mi] && moves(now.measures[mi]))) return xml;
+  const images = S.pages.map((p) => p.gray), layout = (ex) => layoutNotes(ex, S.adjPages, images, S.assignment, glyphs());
+  const off = (ex) => layout(ex).reduce((a, m) => a + m.notes.filter((n) => n.check === 'nohead').length, 0);
+  try {
+    const next = placeClefs(xml, S.adjPages, glyphs(), layout);
+    return off(extractNotes(next)) < off(now) ? next : xml;
+  } catch (e) { console.warn('Schlüsselwechsel nach der PDF:', e); return xml; }
+}
+
 /** Eindeutige Abweichungen von der PDF eintragen, als ein Schritt zum Zurücknehmen. Liefert die Zahl der Takte. */
 function applyPrintFixes({ auto = false } = {}) {
   const how = auto ? 'von selbst' : 'gesammelt';
@@ -1911,7 +1929,7 @@ function applyPrintFixes({ auto = false } = {}) {
     let xml = fixes.length ? applyPrint(S.xmlText, old, S.print, fixes) : S.xmlText;
     const free = S.readDiff.map((_, mi) => mi).filter((mi) => S.readDiff[mi] && !S.reviewed.has(mi) && !byHand(mi) && !readRejected(mi));
     const written = reads.length ? applyPrintReadings(xml, S.reads, free, S.placed) : { xml, changed: new Map() };
-    xml = written.xml;
+    xml = clefsBetween(written.xml, [...written.changed.keys()]);
     const now = extractNotes(xml);
     count = Math.min(now.measures.length, moved + new Set([...heads, ...measures, ...reads, ...written.changed.keys()]).size);
     for (const mi of new Set([...reads, ...written.changed.keys()])) {
@@ -2792,7 +2810,7 @@ async function requestProposal(mi, model, effort) {
   const r = await api('/api/correct', { method: 'POST', json: {
     image: image.dataUrl, header: image.header, overlay: cropMeasure(pm, { header: true, overlay: pm }).dataUrl, style: $('#selStyle').value, model, effort,
     number: m.number, timeSig: m.timeSig, keyFifths: m.keyFifths, clefs: m.clefs,
-    current: readingToText(currentReading(S.xmlText, S.extracted, mi)), findings: befunde, prev: near(mi - 1), next: near(mi + 1),
+    current: readingToText(currentReading(S.xmlText, S.extracted, mi)), findings: befunde, prev: near(mi - 1), next: near(mi + 1), printed: S.print && S.reads[mi]?.ink?.length ? inkText(S.reads[mi].ink) : undefined,
   } });
   addUsage(r);
   if (S.pdf?.hash !== hash || !S.extracted?.measures[mi] || measurePrint(mi) !== print) return; // inzwischen von Hand geändert
@@ -2808,6 +2826,13 @@ async function requestProposal(mi, model, effort) {
   if (!v.lines.length) {
     S.proposals.delete(mi);
     say(`${d.measure_match === 'other' ? tr('Claude meint, der Bildausschnitt zeigt einen anderen Takt. Bitte den Taktkasten prüfen.') : tr('Claude hat den Takt neu gelesen und würde nichts ändern.')} ${d.note}${lengthBad(S.rhythm?.measures[mi]) ? ` ${tr('Das stimmt so nicht: Die Taktlänge geht nicht auf.')}` : ''}`);
+    return;
+  }
+  // Passt der Vorschlag schlechter zu den Zeichen der PDF als das, was schon dasteht, hilft er niemandem
+  const now = offPrint(printOfMeasure(S.extracted, pm, mi)), then = offPrint(v.print);
+  if (then > now) {
+    S.proposals.delete(mi);
+    say(tr`Claudes Vorschlag passt schlechter zum Druck als der jetzige Stand (${then} statt ${now} Abweichungen) und ist verworfen.`);
     return;
   }
   S.proposals.set(mi, base);
@@ -2854,7 +2879,7 @@ function evaluateProposal(mi, p) {
   // Bögen im Vergleich: „Jetzt“ zeigt fehlende und überzählige, „Nach der Korrektur“ die neuen
   const bows = pm?.box && placedBefore?.box ? compareBows(placedBefore, pm) : null;
   const v = {
-    lines, spots: spotsOf(changes, extracted.measures[mi], pm, m, placedBefore), ids, before, ...verdict, trust: safe,
+    lines, print, spots: spotsOf(changes, extracted.measures[mi], pm, m, placedBefore), ids, before, ...verdict, trust: safe,
     strips: { now: rhythmStrip(before, sigOf(m, before), { bad: lengthBad(S.rhythm?.measures[mi]) }), then: rhythmStrip(p.reading, sigOf(m, p.reading), { bad: verdict.checks.some((c) => c.kind === 'length' && !c.ok) }) }, suspicion: [S.suspicion[mi]?.p, suspicion?.p],
     rect: pm?.box ? cropMeasure(pm, { width: 90 }).rect : null,
     images: pm?.box ? { orig: cropMeasure(pm, { width: 900, color: true }).dataUrl, now: cropMeasure(pm, { width: 900, color: true, overlay: placedBefore, bows: bows ? { absent: bows.absent, extra: bows.extra } : undefined }).dataUrl, then: cropMeasure(pm, { width: 900, color: true, overlay: pm, edited: ids, bows: bows ? { fresh: bows.fresh } : undefined }).dataUrl } : null,

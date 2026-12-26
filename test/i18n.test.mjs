@@ -74,3 +74,9 @@ test('Claude antwortet in der Sprache der Oberfläche', () => {
     assert.doesNotMatch(JSON.stringify(inLanguage('en', x)), /\b(in )?German\b(?! H)/, JSON.stringify(x).slice(0, 80));
   }
 });
+
+test('Was in der PDF steht, bekommt Claude als feste Vorgabe; bei Scans steht davon nichts im Auftrag', () => {
+  const args = { style: 'engraved', number: '1', current: 'Zeile 1, Stimme 1: C4/4', timeSig: [4, 4] }, printed = 'Staff 1: 20% C#5 eighth stem up';
+  assert.ok(correctPrompt({ ...args, printed }).includes(printed));
+  assert.doesNotMatch(correctPrompt(args), /printed notehead|PDF file|undefined/);
+});

@@ -196,10 +196,14 @@ export function extractNotes(text) {
         }
       }
       takeClefs();
-      for (const c of clefMoves) {
-        if (!(c.onset > 0)) continue;
-        // in der Datei dahinter, aber früher im Takt: noch der alte Schlüssel
-        for (const n of notes.slice(from)) if (n.staff === c.staff && +n.id.split(':')[2] >= c.seq && n.onset < c.onset - 1e-9) n.clef = withShift(c.was, n.shift);
+      // Ein Wechsel mitten im Takt gilt ab seiner Zählzeit für alle Stimmen der Zeile, gleich, in welcher Reihenfolge sie in der Datei stehen
+      for (const staff of new Set(clefMoves.filter((c) => c.onset > 0).map((c) => c.staff))) {
+        const moves = clefMoves.filter((c) => c.staff === staff), inTime = [...moves].sort((a, b) => a.onset - b.onset);
+        for (const n of notes.slice(from)) {
+          if (n.staff !== staff) continue;
+          const seq = +n.id.split(':')[2], c = inTime.findLast((o) => (n.grace && Math.abs(o.onset - n.onset) < 1e-9 ? seq >= o.seq : o.onset < n.onset + 1e-9));
+          n.clef = withShift(c ? c.now : moves[0].was, n.shift);
+        }
       }
       for (const k of untilBar) st.shift[k] = 0;
       lenBeats = Math.max(lenBeats, max);

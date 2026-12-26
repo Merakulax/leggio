@@ -99,6 +99,12 @@ test('Schlüsselwechsel mitten im Takt gilt nicht für frühere Noten der zweite
   assert.deepEqual(extractNotes(two).measures[0].notes.map((o) => o.clef.sign), ['F', 'G', 'F', 'G']);
 });
 
+test('Steht der Schlüsselwechsel erst in der zweiten Stimme, gilt er ab seiner Zählzeit auch für die erste', () => {
+  // Mondscheinsonate, 3. Satz, Takt 164: Die gehaltenen Töne standen sonst noch im alten Schlüssel, weit neben dem Druck
+  const two = `<score-partwise><part-list><score-part id="P1"><part-name/></score-part></part-list><part id="P1"><measure number="1"><attributes><divisions>1</divisions><clef><sign>F</sign><line>4</line></clef></attributes>${n('C', 3)}${n('C', 5)}<backup><duration>2</duration></backup>${n('E', 3)}<attributes><clef><sign>G</sign><line>2</line></clef></attributes>${n('E', 5)}</measure></part></score-partwise>`;
+  assert.deepEqual(extractNotes(two).measures[0].notes.map((o) => o.clef.sign), ['F', 'G', 'F', 'G']);
+});
+
 test('Ein Vorzeichen gilt nach einem Schlüsselwechsel für den Ton, nicht für die Höhe in der Zeile', () => {
   // „Pokémon League“, Takt 24: As im untersten Zwischenraum, nach dem Wechsel liegt dort F. Danach As im Violinschlüssel ohne Zeichen.
   const mk = (alterF, alterA) => `<score-partwise><part-list><score-part id="P1"><part-name/></score-part></part-list><part id="P1"><measure number="1"><attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>F</sign><line>4</line></clef></attributes>${n('A', 2, -1)}${n('A', 3, -1)}<attributes><clef><sign>G</sign><line>2</line></clef></attributes>${n('F', 4, alterF)}${n('A', 3, alterA)}</measure></part></score-partwise>`;
