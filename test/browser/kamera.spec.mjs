@@ -32,7 +32,7 @@ test('Mit der Kamera: Kopf schnellen und zwinkern blättern, die Kamera geht wie
   await expect.poll(at).toBe(1);
   await fakeCamera(page);
 
-  await page.locator('#btnCamera').click();
+  await page.locator('#btnTurning').click(); // ohne Noten gleich zur Kamera
   await page.locator('#camSection .switch').click();
   // Rechner ohne Grafikkarte: Firefox hat dann kein WebGL, und Leggio muss es sagen
   if (!await page.evaluate(() => !!new OffscreenCanvas(1, 1).getContext('webgl2'))) {

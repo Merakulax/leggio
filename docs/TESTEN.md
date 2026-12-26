@@ -34,37 +34,39 @@ PDFs (und .mid) auf die Startseite ziehen oder dort hineinkopieren.
 Bitte bei jedem Teil notieren: **was gemacht, was erwartet, was passiert**, plus Screenshot und
 bei Fehlern die Browser-Konsole (F12 → Konsole) bzw. das Fenster von `start.bat`.
 
-### A. Blattwender mit Demo und Simulator (5 Min, ohne Klavier)
-Im Regal die Karte „Demo mit PDF“ öffnen → „Zuhören einstellen“ → **Simulator** → Enter. Erwartung: Der Simulator spielt hörbar, die Markierung
+### A. Blattwender mit Demo und Vorspielen (5 Min, ohne Klavier)
+Im Regal die Karte „Demo mit PDF“ öffnen → **Vorspielen** (P). Erwartung: Leggio spielt hörbar, die Markierung
 läuft mit und blättert kurz vor Seitenende. Darauf achten:
-- **Ton:** „Hörbar abspielen“, Klang (Konzertflügel, E-Piano, Einfach), Lautstärke und Ausgabegerät (z. B. Kopfhörer) stehen unter „Zuhören einstellen“ →
-  Simulator und wirken ohne Neustart. Knackt oder stottert es?
+- **Ton:** Klang (Flügel, E-Piano, Einfach), Lautstärke und Lautsprecher (z. B. Kopfhörer) stehen hinter der Taste „Klang“
+  und wirken ohne Neustart. Knackt oder stottert es?
 - **Tempo:** auf das Tempo im Pult tippen und ändern. Folgt die Markierung, blättert sie trotzdem rechtzeitig?
 - **Laut und leise:** ein Stück mit p, f und Gabeln abspielen. Ist der Unterschied zu groß, zu klein? Klingt Staccato zu kurz, das Pedal
   verwaschen? Stimmt das Zeichen im Pult mit den Noten überein? Schon eingelesene Stücke dafür einmal neu bis „Übernehmen“ durchgehen.
-  Abschalten: „Zuhören einstellen“ → „Laut und leise“.
+  Abschalten: „Klang“ → „Laut und leise“.
 - **Gebrochene Akkorde:** Stück mit Wellenlinien neu bis „Übernehmen“ durchgehen und abspielen. Zu schnell, zu langsam, fehlt eine?
 - **Sprünge:** Stück mit D.S. al Coda einlesen. Stimmt in Schritt 4 die Reihenfolge? Ab dem Takt vor dem Sprung abspielen: springt die Markierung und blättert Leggio?
 - **Gedruckte Akkorde:** Leadsheet-PDF einlesen. Steht jeder Akkord auf der richtigen Zählzeit? Im Takt-Editor (**E**) einen ändern, einen
   dazusetzen, danach im Notenpult **C** drücken.
-- **Akkorde mitspielen:** ein Leadsheet mit Akkordnamen abspielen und unter „Zuhören einstellen“ → „Akkorde mitspielen“ die drei Arten
+- **Akkorde mitspielen:** ein Leadsheet mit Akkordnamen abspielen und unter „Klang“ → „Begleitung, wenn nur Akkordnamen dastehen“ die drei Arten
   vergleichen. Zu laut, zu leise, passt der Rhythmus?
 - **Begleitung für eingefügte Lieder:** Lied öffnen → „Tonart“ → die Begleitungen durchprobieren, mit und ohne „Zählzeit mitklingen“.
   Ist der Klick zu laut, passt ein Muster nicht zum Lied?
-- **Lebendig spielen:** dasselbe Stück mit und ohne abspielen („Zuhören einstellen“ → „Lebendig spielen“). Ist die Melodie zu deutlich, zu
+- **Lebendig spielen:** dasselbe Stück mit und ohne abspielen („Klang“ → „Lebendig“). Ist die Melodie zu deutlich, zu
   schwach, an einer Stelle die falsche Stimme betont?
-- **Swing:** aufs Tempo tippen → „Swing ♪“, dazu „Leicht“, „Triole“ oder „Hart“, dann mit dem Simulator abspielen. Klingt es richtig?
+- **Swing:** aufs Tempo tippen → Swing „Achtel“, dazu „Leicht“, „Triole“ oder „Hart“, dann vorspielen lassen. Klingt es richtig?
   Steht „Swing“ in den Noten, ist es schon gewählt.
-- **Tempowechsel:** ein Stück mit „rit.“ oder Fermate mit dem Simulator abspielen. Klingt das Bremsen natürlich, zu stark, zu
+- **Tempowechsel:** ein Stück mit „rit.“ oder Fermate vorspielen lassen. Klingt das Bremsen natürlich, zu stark, zu
   schwach, hört es an der richtigen Stelle auf? Aufs Tempo tippen → „Tempowechsel mitspielen“ aus: gleichmäßig.
-- **Durchgang:** „Hier bin ich“ (H) → einen Takt der Wiederholung antippen → „2. Durchgang“, auch während der
-  Simulator läuft: Er spielt dort weiter. Stücktitel → „Ohne Wiederholungen“: jeder Abschnitt nur einmal.
+- **Durchgang:** „Hier bin ich“ (H) → einen Takt der Wiederholung antippen → „2. Durchgang“, auch während
+  Leggio vorspielt: Es spielt dort weiter. „Klang“ → „Ohne Wiederholungen“: jeder Abschnitt nur einmal.
 Wenn das nicht geht, liegt es nicht am Klavier.
 
-- **Üben:** „Üben“ → „Nur hier üben“ (B), dann Takt 5 und Takt 8 antippen: der Simulator wiederholt die Stelle, die
+- **Üben:** „Üben“ → „Nur hier üben“ (B), dann Takt 5 und Takt 8 antippen, dann „Vorspielen“: Leggio wiederholt die Stelle, die
   Markierung bleibt darin. „Spielen“ wählen, am Klavier weit weg weiterspielen: es kommt eine Nachfrage statt eines Sprungs.
 
-- **Mit der Kamera blättern:** „Zuhören einstellen“ → „Mit der Kamera umblättern“ (ohne eingelesene Noten: Taste „Mit der Kamera“).
+- **Probelauf:** „Klang“ → „Probelauf“ → falsche Töne und falschen Rhythmus einstellen → „Probelauf starten“. Findet Leggio trotzdem die
+  richtige Stelle?
+- **Mit der Kamera blättern:** „Umblättern“ → „Mit der Kamera“ (ohne eingelesene Noten öffnet „Umblättern“ sie gleich).
   Blättert das Schnellen nach rechts und links zuverlässig? Dann ein Stück spielen, ohne blättern zu wollen: Wie oft blättert es
   von selbst, und was hast du da gemacht? Beides auch bei wenig Licht, mit Brille und mit „Zwinkern“.
 
@@ -75,15 +77,16 @@ Wenn das nicht geht, liegt es nicht am Klavier.
 - **Freie Stücke:** ein Stück öffnen und abspielen. Läuft die Markierung richtig, stimmt die Stufe (leicht, mittelschwer, schwer)?
 
 ### A1. Das Pult
-Die Leiste mit allen Tasten, neu seit Dezember 2026. Bitte einmal ohne Anleitung versuchen und notieren, wo du suchst:
+Die Leiste mit allen Tasten, neu gegliedert Ende Dezember 2026. Bitte einmal ohne Anleitung versuchen und notieren, wo du suchst:
 - Ein Stück aus dem Regal öffnen, zuhören lassen, einen Fingersatz schreiben, zurück ins Regal. Ist immer klar, was als
   Nächstes dran ist?
 - **Ruhe:** Am Laptop bleibt beim Zuhören nach ein paar Sekunden nur die Stelle stehen, aber nie, solange die Maus über dem
   Pult steht. Am Tablet bleibt das Pult, bis du in die Noten tippst. Kommt es zurück, wenn du die Maus bewegst oder in die Mitte tippst? Die Noten dürfen dabei nicht rücken.
+- **Ansicht, Umblättern, Mikrofon, Klang:** Weißt du vor dem Drücken, was dahinter steht? Musst du irgendwo rollen?
 - Auf die **Taktzahl** tippen und eine Zahl eingeben, auf das **Tempo** tippen und es ändern.
 - Hinter dem **Stücktitel** steht, was zum Stück gehört, hinter dem **Zahnrad**, was für Leggio gilt. Suchst du etwas auf
   der falschen Seite?
-- **Wo ist was?** (Taste ?): Findet die Suche, was du suchst, mit deinem Wort dafür?
+- **Aufbau** (Taste ?): Findet die Suche, was du suchst, mit deinem Wort dafür?
 - **Englisch** (Zahnrad, „Sprache“): Klingt etwas hölzern, passt ein Wort nicht auf seine Taste, bleibt irgendwo Deutsch
   stehen? „Noten einlesen“ und das Tablet haben ihre englische Fassung auch.
 
@@ -115,32 +118,31 @@ Takte im Notenbild gesucht (dauert pro Seite etwa eine Sekunde, danach gespeiche
 - **D** drückt die Fehlersuche ein: rote Taktrahmen mit Nummern, blaue Systembänder, grüner Kopf
   (Schlüssel + Tonart), unten links eine Infotafel. Stimmen die Nummern mit dem Druck überein?
 - **H** und auf einen Takt klicken: wird genau dieser Takt markiert? Die Infotafel zeigt, was getroffen wurde.
-- **Ansicht** im Pult: **Ganze Höhe** (auf breiten Bildschirmen bis zu drei Seiten
-  nebeneinander), **Ganze Breite** (scrollt beim Spielen mit), **Zeilen** (Takte neu
-  umbrochen, so viele wie in die Breite passen; Notengröße mit + und −). Mit dem Simulator abspielen
+- **Ansicht** im Pult: **Höhe** (die ganze Seite, auf breiten Bildschirmen bis zu drei Seiten
+  nebeneinander), **Breite** (scrollt beim Spielen mit), **Zeilen** (Takte neu
+  umbrochen, so viele wie in die Breite passen; Notengröße mit + und −). Vorspielen lassen
   und schauen, ob die Ansicht rechtzeitig mitkommt.
 - **Zeilen**, vergrößert, bis zwei oder drei Takte in eine Zeile passen (am besten am Handy): Schlüssel stehen nur am
   Zeilenanfang, außer wo sie wirklich wechseln. Haltebögen enden am Zeilenende und beginnen in der nächsten Zeile neu.
   Bei Scans können alte Schlüssel stehen bleiben.
 - Tempo im Pult: Bezugsnote wählen (♪, ♪., ♩, ♩. …) und Zahl eintippen (Pfeiltasten ±1, Umschalt ±5).
   Wird pro Stück gespeichert.
-- **Notiz** (unter „Eintragen“): die Art wählen (Text, p/mf/f…, Ped./✱, ’, Kreis, ♯♭♮,
-  r.H./l.H., Zählhilfe), dann in die Noten klicken. Fingersätze (**G**, Ziffern 1–5) sind so groß wie gedruckte.
-- **Fingersätze vorschlagen:** unter „Eintragen → Fingersatz“ auf „Vorschlagen“. Sind die blassen Ziffern spielbar, stehen sie an der
-  richtigen Note und nie auf Gedrucktem? Eine antippen, dann eine andere Ziffer wählen: Ändern sich die Nachbarn sinnvoll?
-  „Übernehmen“ trägt alles Sichtbare ein, ein Rückgängig nimmt es wieder weg. Auch mit einem Stück, in dem schon Fingersätze gedruckt sind.
+- **Dynamik, Pedal, Zeichen, Text** (unter „Eintragen“): das Zeichen wählen (jedes trägt seinen Namen), dann in die Noten klicken. Fingersätze (**G**, Ziffern 1–5) sind so groß wie gedruckte.
+- **Fingersätze vorschlagen:** unter „Eintragen → Fingersatz“ auf „Vorschlagen“. Stehen die blassen Ziffern dort, wo man sich selbst eine
+  hinschreiben würde, gerade bei Jazz und Arrangements? Sind sie spielbar, an der richtigen Note und nie auf Gedrucktem? Eine antippen, dann eine andere Ziffer wählen: Ändern sich die Nachbarn sinnvoll?
+  „Alle übernehmen“ trägt alles Sichtbare ein, ein Rückgängig nimmt es wieder weg. Auch mit einem Stück, in dem schon Fingersätze gedruckt sind.
 - **Seitenanfänge** (Stücktitel antippen) zeigt, ob die Takte gefunden wurden; nur wenn nicht, muss man dort etwas eintragen.
 
 ### A4. Tablet als Notenpult
-Laptop und Tablet ins selbe WLAN. Am Laptop im Regal „Tablet verbinden“ → „Fürs Tablet freigeben“; fragt die
+Laptop und Tablet ins selbe WLAN. Am Laptop im Regal „Tablet verbinden“: Der QR-Code soll sofort dastehen. Fragt die
 Windows-Firewall, **private Netzwerke** zulassen. QR-Code mit der Tablet-Kamera scannen (oder Adresse und
 Code von Hand eingeben), am Laptop ein Stück öffnen. Darauf achten:
 - Läuft die Markierung auf dem Tablet gleichmäßig mit, blättert es rechtzeitig (hoch und quer halten)?
 - **Bleibt der Bildschirm an?** Bildschirm-Timeout kurz stellen (30 Sekunden), Tablet vom Ladegerät nehmen, fünf Minuten nichts
-  berühren, der Punkt an der Sonne im Pult bleibt gelb. Falls er ausgeht: Sonne antippen, die Uhrzeit dort, Modell, Browser und Version notieren.
+  berühren, die Sonne im Pult bleibt ohne roten Punkt. Falls er ausgeht: Sonne antippen, die Uhrzeit dort, Modell, Browser und Version notieren.
 - Tablet mit der Seitentaste ausschalten, am Laptop ein paar Seiten weiterspielen, wieder einschalten: Steht sofort die richtige Seite da?
 - Fingersatz auf dem Tablet setzen: erscheint er am Laptop? „Hier bin ich“ und Zuhören/Stopp vom Tablet aus.
-- **Ton aus dem Tablet:** „Zuhören einstellen“ → „Ton aus dem Tablet“, dann als Eingabe „Simulator“ starten. Ist der Rhythmus sauber, passt die
+- **Ton aus dem Tablet:** „Klang“ → „Ton aus dem Tablet“, dann „Vorspielen“. Ist der Rhythmus sauber, passt die
   Markierung zum Ton? Auch mit Bluetooth-Kopfhörer oder -Box am Tablet. Knackt es oder fehlen Töne?
 - **Vom Tablet aus steuern:** „Vorspielen“, „Von vorn“ und „Zuhören“ am Tablet. Dann am Laptop das Mikrofon abziehen: Steht es am Tablet, und
   hört Leggio nach dem Anstecken und „Zuhören“ wieder zu?
@@ -162,29 +164,29 @@ Bisher nur mit nachgebildetem Touchscreen geprüft, nicht auf einem echten Gerä
 - **Pult:** Ist bei jedem Werkzeug die ganze Seite zu sehen, hoch und quer? Sind die Tasten groß genug für den Finger?
 - **Fingersatz, Notiz:** kurz tippen setzt, auch dicht neben Vorhandenem. Finger kurz liegen lassen: Eine Lupe zeigt die
   Stelle, schieben zielt, loslassen setzt. Kommt die Lupe zu früh (beim Tippen) oder zu spät?
-- **Auswählen** (unter „Eintragen“): Nur hier fasst man Vorhandenes an. Antippen zeigt A−, A+ und Löschen, ziehen
+- **Ändern** (unter „Eintragen“): Nur hier fasst man Vorhandenes an. Antippen zeigt A−, A+ und Löschen, ziehen
   verschiebt. Trifft man die richtige, wenn zwei dicht beieinander liegen?
 - **Radierer, Rückgängig:** unter „Eintragen“.
 Zurückmelden: Tablet-Modell, Browser, Stück (Scan oder Druck).
 
 ### B. Blattwender mit Mikrofon am Klavier
-Im Pult „Zuhören einstellen“ → **Mikrofon** → ggf. **Mikrofon erlauben** → Gerät wählen →
+Im Pult **„Mikrofon“** → ggf. **Mikrofon erlauben** → Gerät wählen →
 **Testen** und ein paar Töne spielen (Pegel und erkannte Töne erscheinen). Dann Demo-Stück (oder
 eigenes Stück mit MusicXML) laden, Enter, spielen. Darauf achten:
 - Bewegt sich der Pegel? Folgt die Markierung? Ab wann verliert sie dich (schnelle Läufe, Pedal, leise Stellen)?
-- Blättert sie zu früh, zu spät oder gar nicht? „Zuhören einstellen“: **Vorlauf** und **Empfindlichkeit** ausprobieren.
+- Blättert sie zu früh, zu spät oder gar nicht? „Umblättern“ → **Wie früh** und „Mikrofon“ → **Empfindlichkeit** ausprobieren.
 - Fängt sie sich nach einem Verspieler oder wenn du mittendrin neu anfängst? Wenn nicht: **H** und den Takt anklicken.
 - Stört Sprechen oder ein Metronom im Raum?
 Zurückmelden: Instrument (E-Piano über Lautsprecher oder Flügel), Mikro (Laptop oder extern),
 Stück, und wo es hakt (Taktnummer).
 
 ### C. Blattwender mit MIDI (E-Piano per USB)
-E-Piano per USB anschließen, **vor** dem Browser einschalten, dann „Zuhören einstellen“ → **MIDI**. Darauf achten:
+E-Piano per USB anschließen, **vor** dem Browser einschalten, dann „Mikrofon“ → **E-Piano (MIDI)**. Die Taste heißt danach „E-Piano“. Darauf achten:
 Wird das Gerät erkannt? Kommen Töne an? Funktioniert das Haltepedal? Was passiert beim Aus- und
 Einstecken während der Sitzung? Sollte deutlich stabiler folgen als das Mikrofon.
 
 ### Das Tablet hört selbst zu
-Am Tablet in Chrome „Zuhören einstellen“ → „Wer hört zu?“ → „Dieses Tablet“, den Schritten folgen, dann „Zuhören“ und spielen.
+Am Tablet in Chrome „Mikrofon“ → „Wer hört dir zu?“ → „Dieses Tablet“, den Schritten folgen, dann „Zuhören“ und spielen.
 Darauf achten: Folgt die Anzeige so gut wie mit dem Laptop, auch bei leisen Stellen und im Bass? Steht unter „Empfindlichkeit“ ein
 Hinweis, dass Android den Ton filtert? Laptop in ein anderes Zimmer stellen oder das WLAN kurz ausschalten: Läuft es weiter?
 

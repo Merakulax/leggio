@@ -49,3 +49,24 @@ test('Augen: Ein lange zugekniffenes Auge blättert nur einmal', () => {
   const shut = Array(30).fill([0, 0, 0.12, 0.29]);
   assert.deepEqual(play([...still(20), ...shut, ...still(5)], { kind: 'wink' }), [1]);
 });
+
+const wink = (right, left, n = 6) => Array(n).fill([0, 0, 0.3 * right, 0.3 * left]);
+const eyes = (frames, sensitivity) => play([...still(20), ...frames, ...still(15)], { kind: 'wink', sensitivity });
+
+test('Augen: Das andere Auge darf mitkneifen', () => {
+  assert.deepEqual(eyes(wink(0.65, 0.35)), [-1]);
+  assert.deepEqual(eyes(wink(0.35, 0.65)), [1]);
+  assert.deepEqual(eyes([...wink(0.65, 0.35, 2), ...wink(0.9, 0.8, 1), ...wink(0.65, 0.35, 3)]), [-1], 'ein Ausreißer dazwischen');
+});
+
+test('Augen: Zusammenkneifen, schiefes Blinzeln und kurzes Zucken blättern nicht', () => {
+  assert.deepEqual(eyes(wink(0.6, 0.55, 30)), []);
+  assert.deepEqual(eyes([...wink(0.5, 0.8, 1), ...wink(0.2, 0.3, 3), ...wink(0.6, 0.8, 1)]), []);
+  assert.deepEqual(eyes(wink(0.4, 0.9, 2)), []);
+});
+
+test('Augen: Der Balken zeigt, wie deutlich ein Auge zu ist', () => {
+  const g = new FaceGestures({ kind: 'wink' });
+  play([...still(20), ...wink(0.9, 0.78, 1)], null, g);
+  assert.ok(g.share < -0.3 && g.share > -0.8, String(g.share));
+});

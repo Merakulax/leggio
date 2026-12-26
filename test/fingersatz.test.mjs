@@ -4,10 +4,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { extractNotes } from '../src/omr/notes.js';
-import { diatonic } from '../src/omr/staffdetect.js';
 import { classifyGlyph } from '../src/omr/pdfglyphs.js';
 import { lilyKind, lilyMarks } from '../src/omr/lilypond.js';
-import { hands, strokes, suggest, turning } from '../src/score/fingering.js';
+import { hands, strokes, suggest } from '../src/score/fingering.js';
+import { spots } from '../src/score/fingerspots.js';
 import { matchDigits, placeDigits } from '../src/view/fingerghosts.js';
 
 const line = (midis, dur = 0.5) => midis.map((midi, i) => ({ id: `0:0:${i}`, mi: 0, beat: i * dur, t: i * dur, dur, midi, grace: 0, staff: 0 }));
@@ -63,10 +63,27 @@ test('Aus der MusicXML: Hände, gedruckte Fingersätze, Haltebögen, Vorschläge
   assert.deepEqual(strokes(h.right, false).map((s) => s.notes.map((n) => n.midi)), [[72], [74], [76], [77], [79]]);
 });
 
-test('Nur die Wechsel: Lage, Untersatz und neuer Griff, sonst nichts', () => {
-  const height = (n) => diatonic({ 0: 'C', 2: 'D', 4: 'E', 5: 'F', 7: 'G', 9: 'A', 11: 'B' }[n.midi % 12], Math.floor(n.midi / 12) - 1);
-  const s = strokes(line(UP.slice(0, 8)), false), found = [1, 2, 3, 1, 2, 3, 4, 5].map((f) => ({ fingers: [f] }));
-  assert.deepEqual(turning(s, found, false, height).map(Number), [1, 0, 0, 1, 0, 0, 0, 0]);
+test('Wichtige Stellen: Untersatz und Vorausgreifen ja, Fünftonlage und Wiederholtes nein', () => {
+  const show = (midis, left = false) => { const s = strokes(line(midis), left), f = suggest(s, left); return [f, spots(s, f, left)]; };
+  // Tonleiter über zwei Oktaven: jeder Daumen nach dem Untersetzen, höchstens noch der Finger davor
+  const [f, on] = show(UP), told = UP.map((_, i) => i).filter((i) => on[i]);
+  for (const i of [3, 7, 10]) assert.ok(on[i], `Daumen ${i}`);
+  assert.ok(told.every((i) => i === 0 || f[i].fingers[0] === 1 || f[i + 1]?.fingers[0] === 1), String(told));
+  // Fünf Töne in einer Lage, hin und her: höchstens der Anfang
+  assert.ok(show([60, 62, 64, 65, 67, 65, 64, 62, 60])[1].slice(1).every((v) => !v));
+  // Dieselbe Figur zum zweiten Mal: Die Ziffern stehen schon beim ersten Mal da
+  const fig = [48, 55, 64, 72, 76, 72, 64, 55], twice = show([...fig, ...fig, ...fig], true)[1];
+  assert.ok(twice.slice(0, 8).some(Boolean));
+  assert.ok(twice.slice(10, 20).every((v) => !v));
+});
+
+test('Naheliegend und richtig sind zweierlei: Der Griff richtet sich nach der Note danach', () => {
+  // e f g a h c: Mit 3 auf dem f ginge der Hand der Platz aus
+  const s = strokes(line([64, 65, 67, 69, 71, 72]), false), f = suggest(s, false);
+  assert.deepEqual(f.map((x) => x.fingers[0]), [2, 1, 2, 3, 4, 5]);
+  assert.deepEqual(f[1].obvious, [3]);
+  assert.ok(f[1].loss > 1);
+  assert.ok(spots(s, f, false)[1]);
 });
 
 const space = { sp: 10, hit: (x0, y0, x1, y1) => y1 > 100 && y0 < 140 }; // fünf Linien von 100 bis 140

@@ -5,18 +5,18 @@ bleiben, echten Neuansätzen aber folgen.
 
 ## Bedienung (im Pult, auch am Tablet)
 
-„Spielen“ und „Üben“ im Pult schalten die Stufe um. „Spring mit“ steht unter „Zuhören einstellen“; „Üben“ merkt sich, ob
+„Spielen“ und „Üben“ im Pult schalten die Stufe um. „Schneller mitspringen“ steht unter „Mikrofon“; „Üben“ merkt sich, ob
 es zuletzt `ueben` oder `frei` war (`settings.practiceMode`).
 
 | Stufe | im Code | Verhalten |
 |---|---|---|
 | Spielen | `hier` | springt nur auf der sichtbaren Seite oder höchstens 4 Takte weit; weiter weg fragt Leggio „Weiter bei Takt …?“ |
 | **Üben** (Standard) | `ueben` | springt überallhin, aber je weiter weg, desto klarer muss die neue Stelle sein |
-| Spring mit | `frei` | findet am schnellsten, springt öfter falsch |
+| Schneller mitspringen | `frei` | findet am schnellsten, springt öfter falsch |
 
-**Nur hier üben** (Taste B, dann ersten und letzten Takt antippen, oder Zahlen eintragen): Die Verfolgung bleibt darin, am Ende wird nicht weitergeblättert, der Simulator
-wiederholt den Bereich. „Hier bin ich“ außerhalb hebt ihn auf, ebenso „Spielen“ und ein neues Stück.
-Die Karte zeigt auf dem Laptop live, wo Leggio die Stelle vermutet.
+**Nur hier üben** (Taste B, dann ersten und letzten Takt antippen, oder Zahlen eintragen): Die Verfolgung bleibt darin, am Ende wird nicht weitergeblättert, das
+Vorspielen wiederholt den Bereich. „Hier bin ich“ außerhalb hebt ihn auf, ebenso „Spielen“ und ein neues Stück.
+Die Karte unter „Mikrofon“ zeigt auf dem Laptop live, wo Leggio die Stelle vermutet.
 
 Einstellung: `settings.followMode`, Bereich `S.range` (notierte Takte), Nachfrage `S.ask`. Oberfläche:
 `src/view/followpanel.js`, bekommt seine Elemente übergeben.
@@ -83,7 +83,7 @@ bei unbekanntem Fehlerbild, und sie lässt sich anzeigen.
 |---|---|---|---|---|
 | Spielen (Nachfrage nach 1,5 s bejaht) | 0,4 | 0,2 | 1,3 s | 2,4 s |
 | Üben | 0,5 | 0,2 | 1,4 s | 2,1 s |
-| Spring mit | 1,2 | 0,2 | 1,0 s | 1,7 s |
+| Schneller mitspringen | 1,2 | 0,2 | 1,0 s | 1,7 s |
 
 ## Rhythmusfehler und lange Pausen
 
@@ -111,7 +111,7 @@ weniger gespielt wird.) Am empfindlichsten ist das schlechte Mikrofon bei Anfän
 Ohne die leichte Bevorzugung eines Neuansatzes nach einer Pause (`pauseBoost`) wurde nichts besser, auch nicht, wenn sie nur
 in der Nähe gilt oder der erste Ton nach der Pause weniger zählt. Die Verfolgung selbst ist deshalb unverändert.
 
-Dieselben Fehler macht der Simulator der App („Rhythmusfehler“, „Pausen zum Notenlesen“). Er spielt immer in der Reihenfolge
+Dieselben Fehler macht der Probelauf in der App („Falscher Rhythmus“, „Pausen zum Notenlesen“). Er spielt immer in der Reihenfolge
 der Noten weiter; Neuansätze gibt es nur im Messstand.
 
 ## Mit echtem Klavierklang
