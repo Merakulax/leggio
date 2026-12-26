@@ -19,8 +19,8 @@ const read = (path) => readFileSync(new URL(path, ROOT), 'utf8');
 export const PAGES = ['index.html', 'einlesen.html', 'akkorde.html'];
 /** Server-Teile, deren Meldungen in der Oberfläche landen. */
 const SERVER = ['tools/api.mjs', 'tools/audiveris.mjs', 'tools/homr.mjs', 'tools/library.mjs', 'tools/tablet.mjs', 'tools/netz.mjs', 'tools/prescan.mjs', 'tools/prompts.mjs'];
-/** Hier wird nichts angezeigt: Wörterbuch, Kurzschrift für Noten, Fehler für Entwickler, deutsche Wörter zum Erkennen (Tempo, Spielweise, Lautstärke). */
-const SILENT = ['src/i18n.js', 'src/i18n.en.js', 'src/ui/wo.js', 'src/input/detector.js', 'src/view/pdfhost.worker.js', 'src/score/tempomap.js', 'src/score/swing.js', 'src/score/dynamics.js', 'src/learn/notation.js'];
+/** Hier wird nichts angezeigt: Wörterbuch, Kurzschrift für Noten, Fehler für Entwickler, deutsche Wörter zum Erkennen (Tempo, Spielweise, Lautstärke), Begriffe mit beiden Sprachen in der Datei selbst. */
+const SILENT = ['src/i18n.js', 'src/i18n.en.js', 'src/ui/wo.js', 'src/input/detector.js', 'src/view/pdfhost.worker.js', 'src/score/tempomap.js', 'src/score/swing.js', 'src/score/dynamics.js', 'src/score/glossary.js', 'src/score/termsound.js', 'src/learn/notation.js'];
 export const FILES = [...readdirSync(new URL('src/', ROOT), { recursive: true }).map((f) => `src/${String(f).replaceAll('\\', '/')}`).filter((f) => f.endsWith('.js') && !SILENT.includes(f)), ...SERVER];
 
 /**
