@@ -172,11 +172,11 @@ test('Sprünge als Wort im Druck: nächstes System, darin der nächste Takt; Tit
   const texts = (...list) => list.map(([text, x, y]) => ({ text, x, y }));
   const pages = [
     { num: 1, texts: texts(['Outro', 900, 200], ['(to Outro)', 1667, 1912], ['dolce', 400, 1900], ['da', 300, 1900]) },
-    { num: 2, texts: texts(['(Outro)', 1349, 534], ['rit.', 1258, 934], ['Fine', 1600, 860], ['D.C. al Fine', 1690, 850]) },
+    { num: 2, texts: texts(['(Outro)', 1349, 534], ['rit.', 1258, 934], ['Fine.', 1600, 860], ['D.C. al Fine', 1690, 850]) },
   ];
   assert.deepEqual(printedJumps(pages, placed), [
     { kind: 'tocoda', measureIndex: 11, text: 'to Outro' }, { kind: 'coda', measureIndex: 20, text: 'Outro' },
-    { kind: 'fine', measureIndex: 20, text: 'Fine' }, { kind: 'dacapo', measureIndex: 20, text: 'D.C. al Fine' },
+    { kind: 'fine', measureIndex: 20, text: 'Fine.' }, { kind: 'dacapo', measureIndex: 20, text: 'D.C. al Fine' },
   ]);
   assert.deepEqual(printedJumps([{ num: 1 }], placed), []);
 });

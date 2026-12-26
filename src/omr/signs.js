@@ -14,7 +14,7 @@ import { serializeXML } from './edit.js';
 export const JUMPS = ['segno', 'coda', 'tocoda', 'fine', 'dacapo', 'dalsegno'];
 const WORDS = { tocoda: 'To Coda', fine: 'Fine', dacapo: 'D.C.', dalsegno: 'D.S.' };
 /** Woran ein gedrucktes Wort zu erkennen ist („D.C. al Fine“ gehört zum Da capo). */
-const IS_WORD = { tocoda: /\bto\s+coda\b|zur\s+coda/i, fine: /^\s*fine\s*$/i, dacapo: /\bd\.?\s*c\b|da\s+capo/i, dalsegno: /\bd\.?\s*s\b|dal\s+segno/i };
+const IS_WORD = { tocoda: /\bto\s+coda\b|zur\s+coda/i, fine: /^\s*fine\.?\s*$/i, dacapo: /\bd\.?\s*c\b|da\s+capo/i, dalsegno: /\bd\.?\s*s\b|dal\s+segno/i };
 
 const el = (name, attrs = {}, children = [], text = '') => ({ name, attrs, children, text: String(text) });
 const kids = (n, name) => (n ? n.children.filter((c) => c.name === name) : []);
@@ -196,7 +196,7 @@ export function looseSigns(signs) {
 
 const PRINTED = [
   ['tocoda', /^(?:(?:go )?to(?: the)?|zu[rm]) (?:coda|outro|ending|schluss)$/i], ['coda', /^(?:coda|outro|ending|schluss)$/i],
-  ['dacapo', /^(?:d\. ?c\.|da capo\b)/i], ['dalsegno', /^(?:d\. ?s\.|dal segno\b)/i], ['fine', /^fine$/i],
+  ['dacapo', /^(?:d\. ?c\.|da capo\b)/i], ['dalsegno', /^(?:d\. ?s\.|dal segno\b)/i], ['fine', /^fine\.?$/i],
 ];
 
 /** Der Takt, zu dem etwas auf der Seite gehört: erst das nächste System, darin der Takt. */

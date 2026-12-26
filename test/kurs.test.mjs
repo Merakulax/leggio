@@ -56,12 +56,18 @@ test('Freie Stücke: Druck, Noten und Herkunft liegen bei', async () => {
   assert.ok(FREE.length >= 20);
   for (const f of FREE) {
     assert.ok(LEVELS[f.level], f.id);
-    assert.match(about, new RegExp(`\\| ${f.id} \\|.*\\| ${f.mutopia} \\|.*Public Domain`), f.id);
+    assert.match(about, new RegExp(f.mutopia ? `\\| ${f.id} \\|.*\\| ${f.mutopia} \\|.*Public Domain` : `\\| ${f.id} \\|.*\\| CC0 \\|`), f.id);
     assert.equal(readFileSync(new URL(`${f.id}.pdf`, dir)).subarray(0, 5).toString(), '%PDF-', f.id);
     const score = await loadScoreFile(readFileSync(new URL(`${f.id}.mxl`, dir)));
     assert.ok(score.performance.length > 40, f.id);
   }
   assert.deepEqual(readdirSync(dir).sort(), ['HERKUNFT.md', ...FREE.flatMap((f) => [`${f.id}.mxl`, `${f.id}.pdf`])].sort());
+});
+
+test('Türkischer Marsch: jeder Abschnitt wird für sich wiederholt', async () => {
+  const score = await loadScoreFile(readFileSync(new URL('../samples/frei/mozart-rondo-alla-turca.mxl', import.meta.url)));
+  const bars = [...score.performance].map((e) => e.measureIndex).filter((m, i, all) => m !== all[i - 1]);
+  assert.deepEqual(bars.slice(0, 20), [0, 1, 2, 3, 4, 5, 6, 7, 8, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
 });
 
 test('Freie Stücke stehen erst im Regal, wenn man sie offen hatte', () => {
