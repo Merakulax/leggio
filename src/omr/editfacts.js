@@ -81,13 +81,13 @@ export function gatherFacts({ reading, timeSig, fifths, pm, measure, img, marks 
   for (const st of reading.staves) st.voices.forEach((v, voice) => v.forEach((n, i) => {
     const p = at.get(ids.get(`${st.staff}:${voice}:${i}`));
     if (!p) return;
-    pos.set(n.u, { x: p.x, y: p.y, check: p.check || 'none', staff: st.staff, ...(marks.exact && !p.rest && !p.grace ? exactPos(p) : {}), ...(p.grace ? { small: !marks.exact && smallHead(img, marks.s, p.x - 5 * marks.s, mainX(v, i, st.staff, voice, p) - 0.6 * marks.s, p.y, printed) } : {}) });
+    pos.set(n.u, { x: p.x, y: p.y, check: p.check || 'none', staff: st.staff, ...(marks.exact && !p.rest && !p.grace && !p.byHand ? exactPos(p) : {}), ...(p.grace ? { small: !marks.exact && smallHead(img, marks.s, p.x - 5 * marks.s, mainX(v, i, st.staff, voice, p) - 0.6 * marks.s, p.y, printed) } : {}) });
     if (!p.rest && !p.grace && marks.staves[p.staff]) signs.set(n.u, sign(p.staff, pos.get(n.u).x, pos.get(n.u).y, [...heads, ...printed.filter((h) => h.score >= 0.95 && h.clear)]));
   }));
   // Vorschlagsnoten legt die Seitenlage nur ungefähr vor die Hauptnote: Steht dort ein kleiner Kopf auf ihrer Stufe, ist er es
   const smalls = new Set(marks.small || []);
   for (const { n, staff } of allNotes(reading)) {
-    const p = n.grace && pos.get(n.u);
+    const p = n.grace && n.x === undefined && pos.get(n.u);
     if (!p) continue;
     const h = [...smalls].filter((o) => o.staff === staff - 1 && o.k === stepOf(n.pitch, n.clef) && Math.abs(o.x - p.x) < 6 * marks.s).sort((a, b) => Math.abs(a.x - p.x) - Math.abs(b.x - p.x))[0];
     if (h) { smalls.delete(h); pos.set(n.u, { ...p, x: h.x, y: h.y, small: true }); }

@@ -150,6 +150,7 @@ export function extractNotes(text) {
             defaultX: Number.isFinite(dx) ? dx : null,
             clef: withShift(st.clefs[staffNo - 1], st.shift[staffNo - 1]), shift: st.shift[staffNo - 1], fifths: st.fifths,
           };
+          if (n.defaultX !== null && el.attrs['relative-x'] === '0') n.placed = true; // von Hand gesetzt (places.js)
           if (tieStart) n.tieStart = true;
           if (slurs.length) n.slurs = slurs;
           if (p) {

@@ -43,6 +43,7 @@ import { readLoudness, writeLoudness } from './loudsigns.js';
 import { applyPrint, comparePrint, systemGlyphs } from './printcheck.js';
 import { readHeads, writeHeads } from './printhead.js';
 import { readPrint } from './printread.js';
+import { placesDiffer, readPlaces, writePlaces } from './places.js';
 import { applyPrintReadings, comparePrintReadings } from './printapply.js';
 import { countGaps, uncovered } from './printcover.js';
 import { alignMeasures, matchMeasures, moveReview } from './printmeasures.js';
@@ -1007,6 +1008,9 @@ function adjustedPages() {
   });
 }
 
+/** Notenzeichen der PDF je Seite; bei Scans leer. */
+const glyphs = () => S.pages.map((p) => p.glyphs);
+
 function recompute() {
   if (!S.xmlText) return;
   const t0 = performance.now();
@@ -1014,7 +1018,7 @@ function recompute() {
   S.adjPages = adjustedPages();
   const images = S.pages.map((p) => p.gray);
   S.assignment = refineAssignment(S.extracted, S.adjPages, images, assignMeasures(S.adjPages, S.extracted));
-  S.placed = layoutNotes(S.extracted, S.adjPages, images, S.assignment);
+  S.placed = layoutNotes(S.extracted, S.adjPages, images, S.assignment, glyphs());
   S.print = printOf(S.extracted, S.placed);
   S.heads = headsOf();
   takeChords();
@@ -1078,7 +1082,7 @@ function readFromPrint() {
 
 const readKey = (mi) => `pdf:${mi}:read`;
 /** Zuletzt von Hand geändert? Einzelne Noten standen in älteren Ständen nur in S.edited. */
-const lastChange = (mi) => S.corrections.findLast((c) => c.measureIndex === mi && c.how !== 'abgelehnt' && c.only !== 'chords');
+const lastChange = (mi) => S.corrections.findLast((c) => c.measureIndex === mi && c.how !== 'abgelehnt' && !c.only); // only: bloß Akkorde oder bloß die Lage im Bild, die Noten sind dieselben
 const byHand = (mi) => {
   const last = lastChange(mi);
   return last ? last.source === 'hand' : [...S.edited].some((id) => +id.split(':')[0] === mi);
@@ -2517,7 +2521,7 @@ const measurePrint = (mi) => fingerprint(S.extracted.measures[mi], S.assignment.
 function placeMeasure(xmlText, mi) {
   const extracted = extractNotes(xmlText);
   const boxes = S.assignment.boxes.map((b, i) => (i === mi ? b : null));
-  const images = S.pages.map((p) => p.gray), placed = layoutNotes(extracted, S.adjPages, images, { ...S.assignment, boxes });
+  const images = S.pages.map((p) => p.gray), placed = layoutNotes(extracted, S.adjPages, images, { ...S.assignment, boxes }, glyphs());
   let suspicion = null;
   try { suspicion = assessMeasures(extracted, checkRhythm(xmlText), S.adjPages, images, placed)[mi]; } catch (e) { console.warn('Fehlerverdacht:', e); }
   return { extracted, pm: placed[mi], suspicion };
@@ -2920,10 +2924,12 @@ function rejectProposal(it) {
 function layReading(mi, reading) {
   let xml = writeSlurs(writeClefs(applyCorrection(S.xmlText, S.extracted, mi, reading).xml, mi, reading), mi, reading);
   if (reading.chords) ({ xml } = writeChords(xml, new Map([[mi, reading.chords]])));
+  xml = writePlaces(xml, mi, reading, S.assignment.boxes[mi], spacingOf(mi));
   const extracted = extractNotes(xml);
   const boxes = S.assignment.boxes.map((b, i) => (i === mi ? b : null));
-  return { xml, extracted, measure: extracted.measures[mi], pm: layoutNotes(extracted, S.adjPages, S.pages.map((p) => p.gray), { ...S.assignment, boxes })[mi] };
+  return { xml, extracted, measure: extracted.measures[mi], pm: layoutNotes(extracted, S.adjPages, S.pages.map((p) => p.gray), { ...S.assignment, boxes }, glyphs())[mi] };
 }
+const spacingOf = (mi) => { const b = S.assignment.boxes[mi]; return b ? S.adjPages[b.page - 1].systems[b.system].spacing : 0; };
 /** Erster Takt jedes Systems: Dort steht der Schlüssel jeder Zeile gedruckt (Muster für printmarks.js). */
 function systemClefs(page) {
   const pg = S.adjPages[page - 1];
@@ -2946,6 +2952,7 @@ const editor = createEditor({
       const o = here.find((q) => q.id === id) || here.filter((q) => q.onset <= on[i] + 1e-6).sort((p, q) => q.onset - p.onset)[0] || here[0];
       if (o?.clef) n.clef = { ...o.clef };
     }); });
+    readPlaces(reading, now, S.assignment.boxes[mi], spacingOf(mi));
     const { pm, measure } = layReading(mi, reading);
     reading.slurs = slursOf(reading, measure);
     reading.chords = chordsIn(now);
@@ -2974,10 +2981,11 @@ const editor = createEditor({
       const before = currentReading(S.xmlText, S.extracted, mi), diff = diffReadings(before, reading), m = S.extracted.measures[mi];
       const { xml, extracted } = layReading(mi, reading), p = S.proposals.get(mi), where = { timeSig: m.timeSig, staffCount: S.extracted.staffCount }, old = tag(structuredClone(before));
       old.slurs = slursOf(old, m);
-      const notes = [...describeDiff(diff, where), ...describeSlurs(old, reading, where)], chords = describeChords(chordsIn(m), reading.chords || chordsIn(m)), lines = [...notes, ...chords];
+      const placed = placesDiffer(readPlaces(old, m, S.assignment.boxes[mi], spacingOf(mi)), reading) ? [tr('Lage einer Note im Bild geändert')] : [];
+      const notes = [...describeDiff(diff, where), ...describeSlurs(old, reading, where)], chords = describeChords(chordsIn(m), reading.chords || chordsIn(m)), lines = [...notes, ...placed, ...chords];
       pushUndo();
       writeMeasure(mi, reading, { before, lines: lines.length ? lines : [tr('Schlüssel, 8va oder Sichtbarkeit einer Pause geändert')], ids: changedNoteIds(diff, extracted, mi) },
-        { source: 'hand', how: fromProposal ? 'Vorschlag bearbeitet' : 'von Hand', ...(chords.length ? { chords: true } : {}), ...(chords.length && !notes.length ? { only: 'chords' } : {}), ...(fromProposal ? { model: p?.model, effort: p?.effort } : {}) });
+        { source: 'hand', how: fromProposal ? 'Vorschlag bearbeitet' : 'von Hand', ...(chords.length ? { chords: true } : {}), ...((chords.length || placed.length) && !notes.length ? { only: chords.length ? 'chords' : 'place' } : {}), ...(fromProposal ? { model: p?.model, effort: p?.effort } : {}) });
       S.xmlText = xml;
       S.issueState.set(`sus:${mi}`, 'done'); // eben selbst mit dem Druck verglichen; handfeste Befunde bleiben offen
       if (p && !p.applied) { S.proposals.set(mi, { ...p, applied: true }); S.issueState.set(`fix:${mi}`, 'done'); }
