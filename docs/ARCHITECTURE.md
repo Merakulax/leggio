@@ -358,7 +358,8 @@ macht daraus −1, 0 oder 1, und die App ruft `manualTurn`. Danach hält sich da
 
 - **Kopf:** Ausschlag ab 18° (Mitte der Empfindlichkeit) gegen die gelernte Ruhehaltung und zurück in höchstens 1 s. Ausgelöst wird bei der
   halben Rückkehr: Ein ruhiger Blick zur Seite zählt so nicht. Geht es dabei stark nach unten, war es ein Blick auf die Tasten.
-- **Zwinkern:** eine Lidspalte deutlich kleiner als sonst, die andere offen, 230 ms lang. Die Lidspalten kommen aus den Landmarken: Die
+- **Zwinkern:** eine Lidspalte deutlich kleiner als die andere, jede gegen die eigenen offenen Augen gemessen, 180 ms lang. Das andere Auge
+  darf bis auf 45 % mitkneifen; am echten Gesicht ging Zwinkern vorher oft unter, links mehr als rechts. Die Lidspalten kommen aus den Landmarken: Die
   fertigen Werte `eyeBlinkLeft/Right` des Modells zeigen ein einzelnes geschlossenes Auge zu schwach (0,2 statt 0,5 bei beiden).
 - Die Kamera geht nie von selbst an, auch nicht nach einem Neustart. Verliert sie das Gesicht, wird das Zeichen im Pult rot, auch in Ruhe.
 - **`vendor/mediapipe/`:** Programm und Modell liegen gepackt (`.gz`) bei, der Worker packt sie aus. Zum Erneuern aus `@mediapipe/tasks-vision`

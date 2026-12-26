@@ -52,7 +52,6 @@ export function createFaceCam({ settings, persist, tablet, toast, turn, awake, o
     $('#chkCamera').checked = on || wanted;
     $('#camOn').hidden = !on;
     $('#camSeen').dataset.state = s;
-    $('#camSeen').dataset.kind = wink ? 'wink' : 'head';
     $('#camState').textContent = stateText(s);
     $('#camState').classList.toggle('bad', s === 'lost');
     for (const b of document.querySelectorAll('#camKind [data-gesture]')) press(b, (b.dataset.gesture === 'wink') === wink);
