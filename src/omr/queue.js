@@ -9,6 +9,7 @@
  * heraus wie von Hand. Das lange Lesen dazwischen läuft im Server (tools/api.mjs, `auftrag`), auch wenn Leggio zu ist.
  *
  * Eintrag: { key, name, path?, stored?, state, job?, sheet?, say? }
+ *   by: wer liest; first: Bewertung der gespeicherten ersten Lesung, während homr dasselbe Stück liest (secondreader.js)
  *   key: Hash der PDF; path: Ort im Noten-Ordner; stored: Hash, wenn sie nur im Browser liegt
  *   state: new → wait → read → ready → done, oder look (braucht einen Menschen) oder error; say: warum, auf Deutsch
  */
@@ -119,6 +120,8 @@ export function runQueue({ idle, onDone, onChange }) {
       if (r.status !== 200) return false;
       const { state, sheet, error } = r.data;
       if (state === 'done') put(i.key, { state: 'ready', sheet: undefined });
+      else if (state === 'error' && i.first) settle(i, { state: 'done' }); // die erste Lesung ist gespeichert
+      else if (state === 'error' && i.by === 'audiveris') put(i.key, { state: 'ready', sheet: undefined }); // vielleicht liest homr es (studio.js, readAside)
       else if (state === 'error') settle(i, { state: 'error', say: error });
       else if (state === 'running' && (i.state !== 'read' || i.sheet !== sheet)) put(i.key, { state: 'read', sheet });
     }

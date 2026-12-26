@@ -162,6 +162,14 @@ für Seiten mit Farbe.
   ab Werk und 29 % mit angepassten Einstellungen. Ein Teil dieser Stücke stammt aus den Liedern, mit denen homr
   trainiert wurde, bei neuen Noten kann der Abstand also kleiner sein. homr liest keine Oktavierungslinien (8va) und keine
   Metronomangaben.
+- **Audiveris und homr zusammen** (`src/omr/secondreader.js`): Stehen nach Audiveris weniger als 80 % der gedruckten Takte genau so
+  in der Partitur, wie Leggio sie aus der PDF liest, liest auch homr, und Leggio behält die Lesung mit dem größeren Anteil. Scheitert
+  Audiveris ganz, liest homr allein. Immer beide laufen zu lassen lohnt nicht, denn homr braucht je Seite rund eine halbe Minute
+  auf allen Kernen. Das gilt nur für PDFs mit lesbaren Notenzeichen, denn bei Scans fehlt der Maßstab, und nur, wenn unter
+  „Erkennung einstellen“ kein Leser gewählt ist. Abbrechen behält die erste Lesung. Beim Einlesen nebenbei gilt dasselbe; wer das Stück
+  inzwischen bearbeitet hat, behält seinen Stand. Gemessen: Brahms op. 51/1 1 → 51 von 51 Takten ganz richtig, bei Schubert D 810 bleibt
+  Audiveris (homr erfand dort rund 100 Takte). Alle anderen Teststücke, auch 8 für Klavier, liegen über der Schwelle und werden so schnell gelesen wie
+  bisher. homr kennt keine Sätze: Gewinnt es bei einer PDF mit mehreren, gelten sie als ein Stück.
 - **Erkennungs-Schalter (Vorabscan):** Audiveris sucht manche Zeichen nur, wenn ein „Processing
   switch“ an ist; ab Werk aus sind u. a. *Small heads* und *Small beams* (Vorschlags- und
   Stichnoten), *Fingerings*, *Tremolos*, *Cross heads*, *Chord names*. Darum fehlten z. B.
