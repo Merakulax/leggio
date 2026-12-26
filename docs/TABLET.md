@@ -8,8 +8,8 @@ Zoom, Hell/Dunkel), Blättern ohne Umweg über den Laptop.
 ## Benutzen
 
 1. Leggio auf dem Laptop mit **Node.js** starten (`start.bat`). Mit dem Python-Notbehelf gibt es die Funktion nicht.
-2. „Tablet verbinden“ (im Regal oder hinter dem Zahnrad) → **Fürs Tablet freigeben**. Fragt Windows nach der
-   Firewall, „Private Netzwerke“ zulassen.
+2. Im Regal **„Tablet verbinden“** drücken: Das gibt frei und zeigt sofort den QR-Code. Dasselbe steht hinter dem Zahnrad unter
+   „Tablet“. Von selbst gibt Leggio nie frei. Fragt Windows nach der Firewall, „Private Netzwerke“ zulassen.
 3. QR-Code mit der Tablet-Kamera scannen, oder im Tablet-Browser die angezeigte Adresse öffnen und den
    sechsstelligen Code eingeben.
 4. Stück am Laptop öffnen. Es erscheint auf dem Tablet. Oder am Tablet auswählen, siehe „Vom Tablet aus steuern“.
@@ -32,7 +32,7 @@ Tablet hinterher.
 
 ## Das Tablet hört selbst zu (Probe)
 
-Am Tablet „Zuhören einstellen“ → **Wer hört zu?** → „Dieses Tablet“. Mikrofon, Erkennung und Verfolgung laufen dann auf dem
+Am Tablet „Mikrofon“ → **Wer hört dir zu?** → „Dieses Tablet“. Mikrofon, Erkennung und Verfolgung laufen dann auf dem
 Tablet. Der Laptop liefert nur Stück und Annotationen, darf in einem anderen Raum stehen und verdeckt sein; er zeigt die Stelle
 einmal je Takt mit. Fällt das WLAN aus, läuft das Mitverfolgen weiter. Startet jemand am Laptop Zuhören oder Vorspielen, hört
 das Tablet auf: Das zuletzt Gestartete gilt.
@@ -54,8 +54,8 @@ Am echten Tablet ungetestet: ob das Mikrofon das Klavier gut genug hört und ob 
 
 Damit der Laptop auch in einem anderen Raum stehen kann:
 
-- **Vorspielen** und **Zuhören** sind am Tablet zwei Tasten, egal welche Eingabe am Laptop gewählt ist. Zuhören nimmt das Mikrofon,
-  oder MIDI, wenn das am Laptop eingestellt ist. **Von vorn** springt an den Anfang des Stücks oder des Übebereichs.
+- **Vorspielen** und **Zuhören** sind zwei Tasten, wie am Laptop. Zuhören nimmt das Mikrofon, oder MIDI, wenn das am Laptop
+  eingestellt ist. **Von vorn** springt an den Anfang des Stücks oder des Übebereichs.
 - Klappt etwas am Laptop nicht (Mikrofon getrennt, belegt, nicht erlaubt), steht es im Pult, bis es wieder läuft.
 - **Stücke öffnen:** Am Laptop hinter dem Zahnrad unter „Tablet“ den Schalter **„Tablet darf Stücke öffnen“** einschalten, ab Werk ist
   er aus. Am Tablet steht dann oben links „Stücke“, mit Suche, Mappen und den zuletzt geöffneten. Das Stück geht auch am Laptop auf.
@@ -64,16 +64,15 @@ Leggio muss am Laptop auf der Seite mit den Noten oder dem Regal stehen. Auf „
 
 ## Ton aus dem Tablet
 
-Spielt Leggio die Noten vor (Vorspielen, Simulator), kann statt des Laptops das Tablet klingen: „Zuhören einstellen“ → **Ton aus
-dem Tablet**, an beiden Geräten derselbe Schalter. Er bleibt an; ist kein Tablet verbunden, klingt der Laptop. Sind mehrere
+Spielt Leggio die Noten vor, kann statt des Laptops das Tablet klingen: „Klang“ → **Ton aus dem Tablet**, an beiden Geräten derselbe Schalter. Er bleibt an; ist kein Tablet verbunden, klingt der Laptop. Sind mehrere
 verbunden, klingen alle. Nach dem Neuladen der Seite einmal aufs Tablet tippen, vorher geben Browser keinen Ton aus.
 
 ## Bildschirm und Akku
 
 Leggio hält den Bildschirm an: am Tablet, solange der Laptop zuhört oder in den letzten 30 Minuten jemand getippt hat; am
-Laptop, solange er zuhört oder ein Tablet verbunden ist. Die **Sonne** im Pult zeigt es: Punkt gelb = läuft,
-rot = klappt gerade nicht (einmal tippen). Ein Tipp auf die Sonne erklärt mehr, auch wann Leggio zuletzt ohne Zutun vom
-Bildschirm verschwand. Der Punkt heißt nur, dass Leggio das Anhalten verlangt; ob Android sich daran hält, sieht eine Webseite erst hinterher.
+Laptop, solange er zuhört oder ein Tablet verbunden ist. Die **Sonne** im Pult heißt: läuft. Mit rotem Punkt klappt es gerade
+nicht (einmal tippen). Ein Tipp auf die Sonne erklärt mehr, auch wann Leggio zuletzt ohne Zutun vom
+Bildschirm verschwand. Die Sonne heißt nur, dass Leggio das Anhalten verlangt; ob Android sich daran hält, sieht eine Webseite erst hinterher.
 
 Damit es sicher klappt:
 

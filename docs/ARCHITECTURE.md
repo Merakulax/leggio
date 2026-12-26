@@ -47,7 +47,7 @@ Follower kennt nur `NoteEvent`s und weiß über `source`/`confidence`, wie sehr 
 | `src/view/*` | PDF-Ansicht (pdf.js), MusicXML-Ansicht (OSMD), Layout | UI |
 | `src/remote/*`, `tools/tablet.mjs` | Tablet im Heimnetz: Abgleich, Verbindung, eigener Server (Details: `docs/TABLET.md`) | Tablet |
 | `src/annot/*` | Fingersätze, Notizen, Stift-Striche, Rückgängig, Speicherung, Sicherung im Noten-Ordner | UI |
-| `src/ui/pult.js` | das Pult: was die eine Leiste gerade zeigt, Schublade „Zuhören“, Seiten hinter Stücktitel und Zahnrad | UI |
+| `src/ui/pult.js` | das Pult: was die eine Leiste gerade zeigt, Schublade (Mikrofon, Klang, Probelauf), Seiten hinter Stücktitel und Zahnrad | UI |
 | `src/ui/ruhe.js` | wann das Pult beim Spielen zurücktritt (Maus: Zeit, Finger: Tippen) | UI |
 | `src/ui/hardplaces.js` | „Schwere Stellen“: Liste im Pult, eine Stelle wiederholen; markiert mit `src/view/hardmark.js` | UI |
 | `src/ui/wo.js` | „Wo ist was?“: Verzeichnis aller Funktionen mit Ort und Taste | UI |
@@ -348,15 +348,34 @@ Eine Leiste für Laptop und Tablet. `pult.js` entscheidet nur, was zu sehen ist,
 | Attribut | Werte |
 |---|---|
 | `data-activity` | `play` · `practice` · `write`, abgeleitet aus Werkzeug und Mithören-Stufe (`activity()` in `app.js`) |
-| `data-deck` | `home` · `listen` · `write` · `jump` · `tempo` · `view` · `chords` · `here` · `range` · `hard` · `more`: Mitte des Pults |
+| `data-deck` | `home` · `listen` · `write` · `jump` · `tempo` · `turning` · `view` · `chords` · `here` · `range` · `hard` · `more`, dazu `setup` (nur hochkant): Mitte des Pults |
 | `data-main` | `listen` · `done` · `back` · `read`: die Haupttaste, immer an derselben Stelle |
 
 - **Eine Tätigkeit ist kein eigener Zustand.** Spielen ist die Stufe `hier`, Üben `ueben` oder `frei`, Eintragen ein
   Werkzeug, das schreibt. So bleiben Laptop und Tablet gleich, ohne dass etwas Neues übertragen wird. Ein Übebereich gilt
   nur beim Üben: „Spielen“ hebt ihn auf, ein neuer Bereich schaltet auf „Üben“.
 - **Gedrückt** heißt `aria-pressed="true"`, nicht `.active`.
-- **Neue Funktion?** Eine Zeile in `ORTE` (`src/ui/wo.js`), sonst ist sie nicht auffindbar. Seltenes gehört nicht
-  ins Pult, sondern in `#more`: hinter den Stücktitel, was zum Stück gehört, hinter das Zahnrad, was für Leggio gilt.
+- **Vorspielen, Zuhören, Probelauf** sind drei Tasten, keine Einstellung: Zuhören nimmt immer Mikrofon oder MIDI. Vorspielen
+  (`startListening('sim', true)`) und Probelauf (`'sim'`, mit Fehlern) laufen beide über den Simulator.
+- **Kein Menü rollt am Laptop.** `test/browser/menues.spec.mjs` prüft das bei 1440×780 in beiden Sprachen. Passt etwas Neues
+  nicht mehr hin, gehört es an einen anderen Ort oder in ein `<details>`, nicht unten dran.
+
+**Wohin mit einer neuen Funktion?** Die erste Zeile, die passt:
+
+| Frage | Ort |
+|---|---|
+| Braucht man es mit den Händen am Klavier? | Pult, bei „Spielen“ oder „Üben“ |
+| Schreibt es etwas in die Noten? | „Eintragen“: als Werkzeug, oder als Zeile im Werkzeug, zu dem es gehört |
+| Wie sieht das Blatt aus? | Pult „Ansicht“ |
+| Wann wird geblättert? | Pult „Umblättern“ |
+| Wie hört Leggio zu? | Schublade „Mikrofon“ |
+| Wie klingt es, wenn Leggio spielt? | Schublade „Klang“; wie schnell und mit welchem Swing: aufs Tempo tippen |
+| Gilt es nur für dieses Stück und ist selten? | hinter dem Stücktitel, „Dieses Stück“ |
+| Gilt es überall und ist selten? | Zahnrad, „Allgemein“ oder „Tablet“ |
+
+Dazu immer eine Zeile in `ORTE` (`src/ui/wo.js`), sonst findet „Wo ist was?“ sie nicht. Der Name sagt, was die Taste tut, nicht wie
+es heißt („Vorspielen“, nicht „Simulator“); wer ihn beim ersten Lesen nicht versteht, braucht eine zweite Zeile (`<small>`).
+
 - „Noten einlesen“ sieht gleich aus, ist aber eine eigene Seite: Aussehen in `werkstatt.css`, Schritte und Haupttaste in
   `src/omr/steps.js` (siehe [WERKSTATT.md](WERKSTATT.md), „Die Oberfläche“).
 
@@ -407,12 +426,12 @@ Ziel: Der Hauptthread bleibt frei, solange jemand wischt, schreibt oder spielt.
   Hand gerichtete Kästen bleiben (`pickLayout`).
 - **Gesten:** `gestures.js` regelt Stift gegen Finger gegen Handballen, Zwei-Finger-Zoom und Radierer.
 - **Setzen und Auswählen sind getrennt:** Bei Fingersatz und Notiz setzen Finger und Stift immer neu, eine Ziffer genau
-  auf einer Ziffer ersetzt sie. Vorhandenes greift nur das Werkzeug „Auswählen“ (`AnnotationManager.grab`, nimmt die
+  auf einer Ziffer ersetzt sie. Vorhandenes greift nur das Werkzeug „Ändern“ (`AnnotationManager.grab`, nimmt die
   nächstgelegene Annotation). Die Maus trifft genau und darf Vorhandenes in jedem Werkzeug anfassen. Bleibt der Finger
   beim Setzen liegen, zeigt `loupe.js` die Stelle vergrößert.
 - **Das Pult verdeckt und verschiebt keine Noten:** `#stage` steht fest neben (hochkant: über) `#pult`. In Ruhe werden
   seine Tasten unsichtbar, der Platz bleibt frei. Wann das geschieht, entscheidet `src/ui/ruhe.js`: mit der Maus nach 2,5 s,
-  aber nie unter dem Zeiger; mit Finger und Stift nur durch Tippen in die Noten. Nur die Schublade „Zuhören“ macht `#stage` schmaler, solange sie offen ist.
+  aber nie unter dem Zeiger; mit Finger und Stift nur durch Tippen in die Noten. Nur die Schublade macht `#stage` schmaler, solange sie offen ist.
 - **Kein secure context voraussetzen:** Das Tablet lädt die Seite über `http://192.168…`. Dort fehlen u. a.
   `getCoalescedEvents`, `crypto.randomUUID` und Wake Lock.
 

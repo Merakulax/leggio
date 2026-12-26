@@ -17,12 +17,12 @@ Prototyp, entstanden in einer Nacht. Läuft komplett offline im Browser. Nur fü
 
 Ausführlicher Testplan (Installation, Klavier, MIDI, Noten einlesen): [docs/TESTEN.md](docs/TESTEN.md)
 
-Ohne Klavier ausprobieren: im Regal die Karte „Demo mit PDF“ öffnen → „Zuhören einstellen“ → Eingabe **Simulator** →
-**Zuhören** (Enter). Der Simulator spielt hörbar; Klang (Konzertflügel, E-Piano, einfach), Lautstärke und Ausgabegerät stehen gleich darunter.
+Ohne Klavier ausprobieren: im Regal die Karte „Demo mit PDF“ öffnen → **Vorspielen** (P). Leggio spielt die Noten hörbar, zeigt
+die Stelle und blättert um. Klang, Lautstärke und Lautsprecher stehen hinter der Taste „Klang“.
 
 **Das Pult:** Alle Tasten stehen in einer Leiste, am Laptop und quer gehaltenen Tablet links, hochkant unten. Darin wählst
 du, was du gerade tust: **Spielen**, **Üben**, **Eintragen** oder **Prüfen** (eingelesene Noten nachbessern). Die Mitte
-zeigt nur die Tasten dafür. Tippe auf die Taktzahl, um zu einem Takt zu springen, und auf das Tempo, um es zu ändern.
+zeigt nur die Tasten dafür, darunter vier zum Einstellen: **Ansicht**, **Umblättern**, **Mikrofon** und **Klang**. Tippe auf die Taktzahl, um zu einem Takt zu springen, und auf das Tempo, um es zu ändern.
 Beim Zuhören bleibt nach ein paar Sekunden nur die Stelle stehen; Maus bewegen oder in die Mitte tippen holt das Pult
 zurück. Die Noten verdeckt und verschiebt es dabei nie. Seltenes steht hinter dem Stücktitel (gilt für das Stück) und
 dem Zahnrad (gilt für Leggio). Dort findet **„Wo ist was?“** (Taste ?) jede Funktion. Oben links geht es immer zurück ins
@@ -43,8 +43,7 @@ landen als `.musicxml` neben der PDF. Fingersätze und Notizen sichert Leggio do
 
 ![Regal: links Suche und Mappen, oben das Feld zum Hineinziehen und die zuletzt gespielten, darunter alle Stücke](docs/screenshots/13-regal.png)
 
-**Tablet als Notenpult:** Auf dem Laptop „Tablet verbinden“ (im Regal oder hinter dem Zahnrad) → *Fürs Tablet freigeben* →
-QR-Code mit der Tablet-Kamera scannen. Das Tablet zeigt die Noten im Browser, markiert die Stelle und blättert mit; Mikrofon
+**Tablet als Notenpult:** Auf dem Laptop im Regal „Tablet verbinden“ drücken und den QR-Code mit der Tablet-Kamera scannen. Das Tablet zeigt die Noten im Browser, markiert die Stelle und blättert mit; Mikrofon
 und Verfolgung bleiben am Laptop. Braucht Node.js und dasselbe WLAN. Details: [docs/TABLET.md](docs/TABLET.md)
 
 ## Was geht
@@ -58,12 +57,12 @@ und Verfolgung bleiben am Laptop. Braucht Node.js und dasselbe WLAN. Details: [d
 | Eingang **Mikrofon** → eigene polyphone Noten-Erkennung → MIDI-artige Note-Events | ✅ (nur mit synthetischem Klang getestet) |
 | Eingang **MIDI** (Web MIDI, Hot-Plug, Sustain-Pedal) | ✅ (gebaut, mangels Gerät nicht live getestet) |
 | Score Following: Tempo, Verspieler, Pausen, Wiederholungen/Volten/D.C., Neuanfang an beliebiger Stelle | ✅ |
-| **Tempowechsel im Simulator**: neue Metronomzahlen, rit., accel., a tempo, Fermaten; abschaltbar beim Tempo | ✅ |
-| **Laut und leise im Simulator**: p, f, Gabeln, cresc./dim., Akzente, Staccato und Pedal, wie sie in den Noten stehen; das Pult zeigt, welches Zeichen gerade gilt. Ohne Zeichen klingt alles gleich laut. Abschaltbar unter „Zuhören einstellen“ | ✅ |
+| **Vorspielen mit Tempowechseln**: neue Metronomzahlen, rit., accel., a tempo, Fermaten; abschaltbar beim Tempo | ✅ |
+| **Vorspielen, laut und leise**: p, f, Gabeln, cresc./dim., Akzente, Staccato und Pedal, wie sie in den Noten stehen; das Pult zeigt, welches Zeichen gerade gilt. Ohne Zeichen klingt alles gleich laut. Abschaltbar unter „Klang“ | ✅ |
 | **Lebendig spielen** (ab Werk aus): Oberstimme tritt etwas hervor, Anschläge nicht maschinengenau, auch wo keine Zeichen stehen | ✅ |
-| **Akkorde mitspielen**: Stehen über der Melodie nur Akkordnamen (Leadsheet), spielt der Simulator Bass und Griff dazu, leiser und abschaltbar | ✅ |
-| **Gebrochene Akkorde** (Wellenlinie) im Simulator von unten nach oben; fehlende Wellenlinien kommen aus der PDF | ✅ |
-| **Swing im Simulator**: Achtel oder Sechzehntel, leicht, triolisch oder hart; aus den Noten oder je Stück gewählt (aufs Tempo tippen) | ✅ |
+| **Akkorde mitspielen**: Stehen über der Melodie nur Akkordnamen (Leadsheet), spielt Leggio Bass und Griff dazu, leiser und abschaltbar | ✅ |
+| **Gebrochene Akkorde** (Wellenlinie) beim Vorspielen von unten nach oben; fehlende Wellenlinien kommen aus der PDF | ✅ |
+| **Swing beim Vorspielen**: Achtel oder Sechzehntel, leicht, triolisch oder hart; aus den Noten oder je Stück gewählt (aufs Tempo tippen) | ✅ |
 | Blättern ~2 Schläge vor Seitenende (einstellbar), hält bei Unsicherheit, auch Rückwärts-Blättern bei Wiederholungen | ✅ |
 | Manuell blättern: Pfeiltasten, Bild↑↓, Leertaste, Klick, **Bluetooth-Pedal** | ✅ |
 | Fingersätze 1–5 und Textnotizen setzen, ziehen, bearbeiten, löschen; Autosave + JSON-Export | ✅ |
@@ -92,19 +91,20 @@ selbst umblättern. Die Zuordnung wird mit den Annotationen gespeichert.
 | → Bild↓ Leertaste | weiterblättern (auch Bluetooth-Pedal) |
 | ← Bild↑ | zurückblättern |
 | Enter | Zuhören starten/stoppen |
-| H | „Hier bin ich“: Takt anklicken, Verfolgung und Simulator springen dorthin; kommt der Takt mehrfach vor, den Durchgang wählen |
+| P | vorspielen lassen/anhalten |
+| H | „Hier bin ich“: Takt anklicken, Zuhören und Vorspielen springen dorthin; kommt der Takt mehrfach vor, den Durchgang wählen |
 | T, dann die Zahl | zu einem Takt springen |
 | B | Nur hier üben: ersten und letzten Takt antippen |
 | C | Akkorde zeigen oder ausblenden; ist einer offen, blättern ← → zum Nachbarn |
 | G oder 1–5 | Fingersatz setzen |
-| N | Notiz setzen |
+| N | Dynamik, Pedal, Zeichen oder Text setzen |
 | S / R | Stift / Radierer |
-| A | Auswählen: vorhandene Annotationen verschieben, ändern, löschen |
+| A | Ändern: vorhandene Annotationen verschieben, ändern, löschen |
 | Strg+Z / Strg+Y | Annotation rückgängig / wiederholen |
 | Entf / Rechtsklick | Annotation löschen |
 | + / − | größer / kleiner |
 | Esc | zurück: Taste, Schublade oder Seite schließen, Eintragen beenden |
-| V / E / O / ? | Vollbild / Leggio einstellen / Datei öffnen / Wo ist was? |
+| V / E / O / ? | Vollbild / Einstellungen / Datei öffnen / Wo ist was? |
 
 ## Wie es funktioniert
 
@@ -123,7 +123,7 @@ Simulator ─────────────────────┘    
   Latenz ~110 ms (Bass ~200 ms), CPU ~2–3 % eines Kerns.
 - **Score Following** (`src/follow/follower.js`): Wahrscheinlichkeitsverteilung über alle Stellen, die jeder Ton
   fortschreibt; toleriert falsche, fehlende und zusätzliche Töne sowie Oktavfehler. Die Stelle springt erst, wenn das Ziel
-  klar wahrscheinlicher ist, je weiter weg, desto klarer. Einstellbar („Spielen“, „Üben“, „Spring mit“, Übebereich),
+  klar wahrscheinlicher ist, je weiter weg, desto klarer. Einstellbar („Spielen“, „Üben“, „Schneller mitspringen“, Übebereich),
   Messwerte: [docs/MITHOEREN.md](docs/MITHOEREN.md). Tempo wird laufend geschätzt.
 - **Schwere Stellen** (`src/follow/practice.js`): zählt beim Üben je Takt mit, wo du neu ansetzt oder zögerst, markiert die
   Stellen im Blatt und wiederholt sie mit dir, bis sie dreimal ohne Stocken gehen.
@@ -158,7 +158,7 @@ blättert korrekt um.
 
 **Ehrlich:** Alles Audio ist bisher synthetisch. Ein echtes E-Piano über ein Laptop-Mikrofon im Zimmer
 wird schlechter abschneiden (Raum, Lautsprecher, Lüfter, Sprache erzeugt falsche Töne). Der erste echte
-Test entscheidet, wo nachgeschärft werden muss. Regler „Empfindlichkeit“ unter „Zuhören einstellen“.
+Test entscheidet, wo nachgeschärft werden muss. Regler „Empfindlichkeit“ unter „Mikrofon“.
 
 ## Entwicklung
 
@@ -186,9 +186,9 @@ Dazu serverseitig `@anthropic-ai/sdk` (nur für die optionale KI-Prüfung; `star
 - Im PDF-Modus keine Takt-Markierung auf der Seite, nur ein Balken; Takt-Positionen im PDF sind unbekannt.
 - Notengleiche Passagen sind nicht unterscheidbar, bis die Musik abweicht.
 - Verzierungen, Triller, Vorschläge werden nicht ausgeschrieben (gelten als Zusatztöne).
-- Swing spielt nur der Simulator, nicht das Anhören einzelner Takte beim Korrigieren. Andere Rhythmusmuster (Bossa, Reggae …) gibt es nicht.
+- Swing gibt es nur beim Vorspielen, nicht beim Anhören einzelner Takte im Takt-Editor. Andere Rhythmusmuster (Bossa, Reggae …) gibt es nicht.
 - Wellenlinien liest Leggio nur aus PDFs mit Sibelius- oder SMuFL-Schrift sicher, sonst zählt, was Audiveris erkennt. Beim Anhören einzelner Takte im Takt-Editor klingen die Akkorde weiter zugleich.
-- Tempowechsel spielt nur der Simulator. Wie stark ein „rit.“ bremst, ist ein Richtwert (`src/score/tempomap.js`). Wie laut ein f ist, ist ebenso ein Richtwert (`src/score/dynamics.js`). „Lebendig spielen“ hält die oberste Zeile für die Melodie; liegt sie links und oben bewegt sich trotzdem etwas, stimmt die Betonung nicht. Lautstärkezeichen kommen aus der MusicXML und werden bei PDFs aus Notensatzprogrammen mit dem Druck abgeglichen; auf Scans fehlt, was die Notenerkennung überliest. Bögen spielt er nicht, Tempowörter ohne Zahl („Andante“) ändern nichts.
-- „Ohne Wiederholungen“ (hinter dem Stücktitel, gilt pro Stück) lässt Wiederholungszeichen aus und nimmt die letzte Klammer; D.C./D.S. wird weiter gespielt.
+- Tempowechsel gibt es nur beim Vorspielen. Wie stark ein „rit.“ bremst, ist ein Richtwert (`src/score/tempomap.js`). Wie laut ein f ist, ist ebenso ein Richtwert (`src/score/dynamics.js`). „Lebendig spielen“ hält die oberste Zeile für die Melodie; liegt sie links und oben bewegt sich trotzdem etwas, stimmt die Betonung nicht. Lautstärkezeichen kommen aus der MusicXML und werden bei PDFs aus Notensatzprogrammen mit dem Druck abgeglichen; auf Scans fehlt, was die Notenerkennung überliest. Bögen spielt er nicht, Tempowörter ohne Zahl („Andante“) ändern nichts.
+- „Ohne Wiederholungen“ (hinter dem Stücktitel und unter „Klang“, gilt pro Stück) lässt Wiederholungszeichen aus und nimmt die letzte Klammer; D.C./D.S. wird weiter gespielt.
 - Verschachtelte Wiederholungen nicht unterstützt; D.C./D.S. nur an Taktgrenzen.
 - Sprache im Raum erzeugt falsche Töne.

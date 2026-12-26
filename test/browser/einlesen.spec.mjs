@@ -33,7 +33,7 @@ test('Von der PDF bis zum Spielen', async ({ page, leggio }) => {
   await expect(page).toHaveURL(/index\.html/);
   await expect(page.locator('body')).toHaveClass(/has-score/, { timeout: 20_000 });
   expect(readFileSync(join(leggio.dir, 'Menüett.musicxml'), 'utf8')).toContain('<score-partwise');
-  await page.keyboard.press('Enter');
+  await page.keyboard.press('p');
   await expect.poll(() => studio(page, () => leggio.state?.measureIndex ?? 0), { timeout: 20_000 }).toBeGreaterThan(0);
 });
 

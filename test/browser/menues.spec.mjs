@@ -1,0 +1,55 @@
+// Menüs: Alles Wichtige passt ohne Rollen auf einen kleinen Laptop, in beiden Sprachen, und tut, was darauf steht.
+import { expect, test } from './buehne.mjs';
+
+const open = async (page, leggio, button) => {
+  await leggio.put('demo-rondo.pdf', 'Rondo.pdf');
+  await leggio.put('demo-rondo.musicxml', 'Rondo.musicxml');
+  await page.reload();
+  await page.locator('#library .row', { hasText: 'Rondo' }).first().getByRole('button', { name: button, exact: true }).click();
+  await expect.poll(() => page.evaluate(() => leggio.layoutStatus), { timeout: 20_000 }).toBe('ready');
+};
+/** Was rollen müsste oder über den Rand der Leiste ragt */
+const over = (page) => page.evaluate(() => {
+  const list = [], pult = document.querySelector('#pult'), edge = pult.getBoundingClientRect().right;
+  for (const id of ['#pult', '#listenPanel', '#more']) { const e = document.querySelector(id); if (!e.hidden && e.scrollHeight > e.clientHeight + 1) list.push(`${id} ${e.scrollHeight}/${e.clientHeight}`); }
+  for (const key of pult.querySelectorAll('.key')) if (key.getClientRects().length && (key.scrollWidth > key.clientWidth + 1 || key.getBoundingClientRect().right > edge + 1)) list.push(key.textContent.trim());
+  return list;
+});
+
+for (const [locale, button] of [['de-DE', 'Öffnen'], ['en-US', 'Open']]) {
+  test.describe(locale, () => {
+    test.use({ locale });
+    test('Kein Menü muss auf dem Laptop gerollt werden', async ({ page, leggio }) => {
+      await open(page, leggio, button);
+      const fits = async (name) => expect.soft(await over(page), name).toEqual([]);
+      const click = (id) => page.locator(id).click();
+      for (const activity of ['play', 'practice']) { await click(`.act[data-activity="${activity}"]`); await fits(activity); }
+      for (const id of ['#btnView', '#btnTempo', '#btnTurning', '#btnRange', '#btnHard', '#btnHere']) { await click(id); await fits(id); await page.keyboard.press('Escape'); }
+      await click('#btnMic');
+      for (const tab of ['mic', 'sound', 'trial']) { await click(`#listenPanel .tabs [data-tab="${tab}"]`); await fits(tab); }
+      await page.keyboard.press('Escape');
+      await click('.act[data-activity="write"]');
+      for (const group of ['dyn', 'pedal', 'sign', 'word']) { await click(`.tools [data-group="${group}"]`); await fits(group); }
+      await click('#btnErase'); await fits('erase');
+      await click('#btnDone');
+      await click('#btnTitle');
+      for (const tab of ['piece', 'app', 'tablet', 'where']) { await click(`#more .tabs [data-part="${tab}"]`); await fits(tab); }
+    });
+  });
+}
+
+test('„Tablet verbinden“ zeigt den QR-Code sofort, von selbst startet nichts', async ({ page, leggio }) => {
+  // Test-Rechner haben oft kein Heimnetz: eine Adresse nachreichen
+  await page.route(/\/api\/tablet(\/\w+)?$/, async (route) => {
+    const answer = await route.fetch(), said = await answer.json();
+    if (Array.isArray(said.urls)) said.urls = [{ url: 'http://192.168.0.2:8766/', address: '192.168.0.2', name: 'WLAN', kind: 'wlan' }];
+    await route.fulfill({ response: answer, json: said });
+  });
+  const sharing = () => page.evaluate(() => fetch('/api/tablet', { headers: { 'X-Leggio': '1' } }).then((r) => r.json()).then((s) => !!s.running));
+  expect(await sharing()).toBe(false);
+  await page.locator('#btnTabletEmpty').click();
+  await expect(page.locator('#tabQr svg')).toBeVisible();
+  expect(await sharing()).toBe(true);
+  await page.locator('#tabStop').click();
+  await expect.poll(sharing).toBe(false);
+});

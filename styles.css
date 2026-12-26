@@ -245,6 +245,7 @@ body[data-deck="chords"] .deck[data-for="chords"], body[data-deck="song"] .deck[
 #playIcon { fill: currentColor; }
 .play-row + #btnHere { margin-top: -6px; }
 body:not(.has-score) .set { --n: 1; } /* ohne eingelesene Noten gibt es nur die Ansicht */
+.set .key { padding-inline: 11px 4px; font-stretch: 94%; }
 .deck[data-for="song"] { gap: 4px; }
 .deck[data-for="chords"] { gap: 6px; }
 #btnHarmony small { margin-left: auto; color: var(--muted); }
@@ -302,7 +303,7 @@ body.listening .meter { display: block; }
 .p-acts { flex: none; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px; }
 .act { font-size: 16px; font-weight: 600; }
 .act .slim { display: none; }
-.act .wide { font-stretch: 80%; white-space: nowrap; }
+.act .wide { font-stretch: 76%; white-space: nowrap; }
 /* Ohne „Prüfen“ bleibt keine Lücke */
 body:is(.tablet, :not([data-view="pdf"]), :not(.has-score)) .act[data-activity="write"] { grid-column: 1 / -1; }
 
@@ -332,7 +333,8 @@ body:is(.tablet, :not([data-view="pdf"]), :not(.has-score)) .act[data-activity="
   .tools .key { padding: 4px 2px 4px 7px; font-stretch: 78%; font-size: 14.5px; }
   .act { padding: 4px 2px 4px 8px; font-size: 15px; font-stretch: 82%; }
   .act .wide { display: none; } .act .slim { display: inline; }
-  .set .key.two > span { font-stretch: 78%; font-size: 14.5px; }
+  .set .key.two > span { font-stretch: 78%; font-size: 14.5px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+  .play-row .key { gap: 2px; font-stretch: 78%; }
   .set .key.two { padding-inline: 7px 2px !important; }
   .step { grid-template-columns: 38px minmax(0, 1fr) 38px; }
   .step .cell { padding: 0; font-stretch: 78%; font-size: 14.5px; }
