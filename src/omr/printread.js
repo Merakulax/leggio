@@ -50,7 +50,9 @@ function gapRests(from, to, tuplets) {
 
 /** Die zwei Punkte eines Wiederholungszeichens: am Rand des Takts, untereinander um die mittlere Linie. */
 export function repeatDots(marks, pm, s) {
-  const dots = marks.filter((g) => g.type === 'dot' && Math.min(Math.abs(g.x - pm.box.x0), Math.abs(g.x - pm.box.x1)) < 2.5 * s), out = new Set();
+  // Hinter Schlüssel, Vorzeichen oder einem Doppelstrich steht eine Wiederholung weiter innen, aber immer vor der ersten Note
+  const edge = (g) => Math.min(Math.abs(g.x - pm.box.x0), Math.abs(g.x - pm.box.x1)) < 2.5 * s, first = Math.min(Infinity, ...marks.filter((g) => (g.type === 'head' || g.type === 'rest') && g.x > pm.box.x0).map((g) => g.x));
+  const dots = marks.filter((g) => g.type === 'dot' && (edge(g) || (g.x < first && g.x > pm.box.x0))), out = new Set();
   for (const st of pm.staves) for (const a of dots) for (const b of dots) {
     const middle = (st.top + st.bottom) / 2;
     if (Math.abs(a.x - b.x) < 0.1 * s && Math.abs(b.y - a.y - s) < 0.2 * s && Math.abs((a.y + b.y) / 2 - middle) < 0.35 * s) out.add(a).add(b);
@@ -185,6 +187,11 @@ function chordsOf(marks, pm, s, headSize, headWidth) {
     if (count(mine) < c.dots) { c.sharedDots = Math.max(c.dots, c.sharedDots || 0); c.dots = count(mine); }
     // Teilen sich zwei Stimmen den Kopf, gehört der Punkt zuerst zum längeren Wert
     if (c.dots && c.heads.every((h) => chords.some((o) => o !== c && o.stem && o.heads.includes(h) && QUARTERS[o.duration] > QUARTERS[c.duration]))) { c.sharedDots = Math.max(c.dots, c.sharedDots || 0); c.dots = 0; }
+  }
+  // Stehen zwei Stimmen auf derselben Stufe nebeneinander, ist für den Punkt der ersten kein Platz: Der hinter der zweiten kann beiden gelten
+  for (const c of chords) if (!c.small && !c.dots && !c.sharedDots) {
+    const next = chords.find((o) => o.dots && !o.small && o.x - c.x > 0.7 * s && o.x - c.x < 1.9 * s && o.heads.some((h) => c.heads.some((k) => Math.abs(h.y - k.y) < 0.15 * s)));
+    if (next) c.sharedDots = next.dots;
   }
   const rests = marks.filter((g) => g.type === 'rest' && inBox(mid(g))).map((g) => {
     const dotMarks = dotted.filter((d) => d.x > g.x + g.w - 0.2 * s && d.x < g.x + g.w + 1.5 * s && Math.abs(d.y - g.y) < 1.2 * s), dots = dotMarks.length;
@@ -540,13 +547,20 @@ export function readPrint(extracted, pages, placed, glyphs, { partial = null } =
       if (fits(wide) && wide.cost <= SURE) sol = wide;
     }
     /** Teiltakt: Alles Gedruckte folgt lückenlos aufeinander, der Takt ist nur kürzer als die Taktart. */
-    const shorter = () => { const other = partial && !problems.length && events.length && !fits(sol) ? solveOnsets(events, total, s, true) : null; return other && other.cost <= 2 ? other : null; };
+    const shorter = () => { const other = partial && !problems.length && events.length && !(fits(sol) && sol.cost < EPS) ? solveOnsets(events, total, s, true) : null; return other && other.cost <= 2 && !(fits(sol) && other.cost >= sol.cost) ? other : null; };
     const sharing = run ? [] : c.main.filter((k) => k.sharedDots);
     if (sharing.length) {
-      const was = sharing.map((k) => k.dots);
-      for (const k of sharing) k.dots = k.sharedDots;
-      const other = attempt(events);
-      if (fits(other) && (!fits(sol) || other.cost < sol.cost)) { sol = other; for (const k of sharing) if (k.farDot) c.used.add(k.farDot); } else { sharing.forEach((k, i) => { k.dots = was[i]; }); sol = attempt(events); }
+      // Alle, die infrage kommen, oder nur einzelne: Es gilt, womit der Takt am besten aufgeht
+      const was = sharing.map((k) => k.dots), set = (mine) => sharing.forEach((k, i) => { k.dots = mine.includes(k) ? k.sharedDots : was[i]; });
+      let best = { cost: fits(sol) ? sol.cost : Infinity, mine: [] };
+      for (const mine of [sharing, ...(sharing.length > 1 ? sharing.map((k) => [k]) : []), ...(sharing.length === 3 ? sharing.map((k) => sharing.filter((o) => o !== k)) : [])]) {
+        set(mine);
+        const other = attempt(events);
+        if (fits(other) && other.cost < best.cost) best = { cost: other.cost, mine };
+      }
+      set(best.mine);
+      sol = attempt(events);
+      for (const k of best.mine) if (k.farDot) c.used.add(k.farDot);
     }
     if (!fits(sol) && beats.length) { const other = attempt(notesAndRests); if (fits(other)) { events = notesAndRests; sol = other; } }
     // Quartole: vier Noten füllen einen Dreiertakt, jede dauert wie punktiert. Eine 4 kann auch ein Fingersatz sein, darum nur, wenn der Takt anders nicht aufgeht

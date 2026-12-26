@@ -285,7 +285,7 @@ function headFinder(pages, images, glyphs) {
   return (box, graces) => {
     const pi = box.page - 1, sys = pages[pi].systems[box.system], s = sys.spacing;
     sorted[pi] ||= bySystem(pages[pi], glyphs[pi] || []);
-    const place = headPlace(images[pi], sys.staffIdx.map((k) => pages[pi].staves[k]));
+    const place = headPlace(images?.[pi], sys.staffIdx.map((k) => pages[pi].staves[k]));
     return sorted[pi][box.system].filter((g) => g.type === 'head' && !(graces && g.size < 0.8 * size))
       .map((g) => ({ x: g.x + g.w / 2, y: g.y })).filter((h) => h.x > box.x0 - 0.3 * s && h.x < box.x1 - 0.3 * s).map((h) => ({ ...h, ...place(h.x, h.y) }));
   };
@@ -368,13 +368,12 @@ export function layoutNotes(xml, pages, images, assignment, glyphs = null) {
     let printed = null, exact = null;
     const anchored = new Set();
     const echo = (staff) => !!repeats.get(mi)?.has(staff) && !exact?.some((h) => h.staff === staff); // nur ein Wiederholungszeichen, kein Kopf
-    if (img && !staffMismatch) {
+    if (!staffMismatch) exact = exactHeads(box, m.notes.some((n) => n.grace));
+    if (!staffMismatch && (img || exact)) {
       const from = firstInSystem ? left - 1.2 * s : box.x0 + 0.5 * s;
-      exact = exactHeads(box, m.notes.some((n) => n.grace));
-      printed = sys.staffIdx.flatMap((k, staff) => print.pages[box.page - 1][k].filter((h) => h.x > from && h.x < box.x1 - 0.3 * s).map((h) => ({ ...h, staff })));
+      printed = img && sys.staffIdx.flatMap((k, staff) => print.pages[box.page - 1][k].filter((h) => h.x > from && h.x < box.x1 - 0.3 * s).map((h) => ({ ...h, staff })));
       const guess = cols.map((c) => colX.get(c) + 0.6 * s);
       const want = cols.map((c) => ({ onset: c, heads: m.notes.filter((n) => !n.grace && !n.rest && Math.round(n.onset * 960) / 960 === c)
-        
         .filter((n) => staves[toStaff(n.staff)] && !echo(toStaff(n.staff))).map((n) => ({ staff: toStaff(n.staff), k: stepBelowTop(n, n.clef || m.clefs[n.staff]), hollow: !exact && isHollow(n) })) }));
       const { x } = alignColumns(want, exact || printed, guess, s);
       cols.forEach((c, i) => {
@@ -415,7 +414,7 @@ export function layoutNotes(xml, pages, images, assignment, glyphs = null) {
     // 2. Pixelprüfung, je Notenzeile in Einsatzreihenfolge: das Suchfenster einer Anschlagsgruppe
     //    reicht nicht bis zur Nachbargruppe und beginnt hinter dem zuletzt gefundenen Kopf –
     //    so wird ein gedruckter Kopf nicht zweimal „gefunden“.
-    if (img) {
+    if (img || exact) {
       const byStaff = new Map();
       for (const o of notes) if (!o.rest && !o.byHand && o.check !== 'repeat') { if (!byStaff.has(o.staff)) byStaff.set(o.staff, []); byStaff.get(o.staff).push(o); }
       for (const [stIdx, list] of byStaff) {
@@ -444,6 +443,7 @@ export function layoutNotes(xml, pages, images, assignment, glyphs = null) {
               if (snapScore < 1) { snap = own.x; snapScore = 1; }
               continue;
             }
+            if (!img) continue;
             const hollow = isHollow(n);
             const cx = (lo + hi) / 2;
             let here = noteheadEvidence(img, st, cx, o.y + staffDrift(st, o.x, cx), (hi - lo) / 2, { hollow });

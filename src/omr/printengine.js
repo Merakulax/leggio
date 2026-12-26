@@ -18,6 +18,12 @@ import { readHeads, writeHeads } from './printhead.js';
 import { readPrint } from './printread.js';
 import { skeletonFromPrint } from './printskeleton.js';
 
+/** Ein Teiltakt hat im Druck einen Anlass: Auftakt, Schluss, Wiederholung oder Doppelstrich. Je gedrucktem Takt (readPrint, `partial`). */
+export function partialBars(pages, glyphs) {
+  const signs = barSigns(pages, glyphs);
+  return signs.map((b, mi) => !mi || mi === signs.length - 1 || b.start || b.end || b.double || signs[mi - 1].end || signs[mi - 1].double || signs[mi + 1].start);
+}
+
 /**
  * @param {Array} pages   Seitenanalysen mit sicheren Taktstrichen (pageFromPrint, barsFromPrint)
  * @param {Array<Array>} glyphs  readPageGlyphs je Seite
@@ -31,8 +37,7 @@ export function readAlone(pages, glyphs) {
   let { extracted, placed } = place();
   const heads = readHeads(extracted, pages, placed, glyphs);
   if (heads) { xml = writeHeads(xml, extracted, heads); ({ extracted, placed } = place()); }
-  // Ein Teiltakt hat im Druck einen Anlass: Auftakt, Schluss, Wiederholung oder Doppelstrich
-  const signs = barSigns(pages, glyphs), partial = signs.map((b, mi) => !mi || mi === signs.length - 1 || b.start || b.end || b.double || signs[mi - 1].end || signs[mi - 1].double || signs[mi + 1].start);
+  const partial = partialBars(pages, glyphs);
   let reads = readPrint(extracted, pages, placed, glyphs, { partial });
   // Erst alles auf einmal; danach gleicht applyPrintReadings nur noch ab, was sich erst neben den Nachbarn zeigt
   xml = fillEmpty(xml, extracted, new Map(reads.flatMap((r, mi) => (r?.reading && !r.problems.length ? [[mi, r.reading]] : []))));

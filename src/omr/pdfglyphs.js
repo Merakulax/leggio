@@ -23,7 +23,9 @@ const SMUFL = new Map([
   [0xe062, 'F'], [0xe064, 'F-8'], [0xe065, 'F+8'], [0xe07c, 'F'], [0xe05c, 'C'], [0xe07b, 'C'],
 ]);
 for (const [code, text] of [[0xe520, 'p'], [0xe521, 'm'], [0xe522, 'f'], [0xe523, 'r'], [0xe524, 's'], [0xe525, 'z'], ...['pppppp', 'ppppp', 'pppp', 'ppp', 'pp', 'mp', 'mf', 'pf', 'ff', 'fff', 'ffff', 'fffff', 'ffffff', 'fp', 'fz', 'sf', 'sfp', 'sfpp', 'sfz', 'sfzp', 'sffz', 'rf', 'rfz'].map((t, i) => [0xe527 + i, t])]) SMUFL.set(code, `dynamic:${text}`);
-for (const [code, kind] of [[0xe4a0, 'accent'], [0xe4a1, 'accent'], [0xe4a2, 'staccato'], [0xe4a3, 'staccato'], [0xe4ac, 'strong-accent'], [0xe4ad, 'strong-accent']]) SMUFL.set(code, kind);
+for (const [code, kind] of [[0xe4a0, 'accent'], [0xe4a1, 'accent'], [0xe4a2, 'staccato'], [0xe4a3, 'staccato'], [0xe4ac, 'strong-accent'], [0xe4ad, 'strong-accent'], [0xe044, 'dot'],
+  [0xe4a4, 'sign:tenuto'], [0xe4a5, 'sign:tenuto'], [0xe4b2, 'sign:portato'], [0xe4b3, 'sign:portato'], [0xe4a6, 'sign:staccatissimo'], [0xe4a7, 'sign:staccatissimo'], [0xe4a8, 'sign:staccatissimo'], [0xe4a9, 'sign:staccatissimo'], [0xe4aa, 'sign:staccatissimo'], [0xe4ab, 'sign:staccatissimo'],
+  [0xe650, 'sign:pedal'], [0xe655, 'sign:pedal-up']]) SMUFL.set(code, kind);
 /**
  * Viele Zeichen von SMuFL haben eine zweite Nummer im Unicode-Block der Notenzeichen. Welche der beiden in der PDF steht,
  * hängt vom Programm und von der Schrift ab (Bravura aus MuseScore: Köpfe unter 1D158 statt E0A4). Paare aus glyphnames.json von SMuFL.

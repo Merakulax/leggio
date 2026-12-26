@@ -40,13 +40,14 @@ export function clefsOf(page, sys, glyphs) {
  * @param {Array} pages   Seiten wie für layoutNotes
  * @param {Array} placed  layoutNotes(...)
  * @param {Array<Array>} glyphs  readPageGlyphs je Seite
+ * @param {{own?:boolean}} [options]  own: Die Partitur stammt aus dieser PDF (printengine.js), sie passt also zu ihr, auch wenn viele Takte leer blieben
  * @returns {null|{ok:boolean, heads:number, notes:number, matched:number,
  *   diffs:Array<{noteId:string, measureIndex:number, staff:number, x:number, y:number, clef:boolean, sure:boolean, to:{step,alter,octave}}>,
  *   octaves:Array<{noteId, measureIndex, staff, x, y, to}>, noHead:Array<{noteId, measureIndex, staff, x, y}>, noNote:Array<{measureIndex, staff, x, y, small:boolean}>,
  *   clefs:Array<{staff:number, from:number, list:Array}>, confirmed:Set<string>}}
  *   null = keine Notenzeichen in der PDF (Scan); ok = false: Zeichen und Partitur passen nicht zusammen
  */
-export function comparePrint(extracted, pages, placed, glyphs) {
+export function comparePrint(extracted, pages, placed, glyphs, { own = false } = {}) {
   const all = glyphs.flatMap((g) => g || []).filter((g) => g.type === 'head');
   if (all.length < 4) return null;
   const size = median(all.map((g) => g.size));
@@ -151,8 +152,18 @@ export function comparePrint(extracted, pages, placed, glyphs) {
   });
   // Eine leere Partitur aus den Taktstrichen der PDF (printskeleton.js) passt immer, ihr fehlen nur alle Noten
   const blank = pages.every((p) => p.systems.every((sys) => sys.exact)) && !extracted.measures.some((m) => m.notes.some((n) => !n.rest));
-  res.ok = blank || (res.notes > 0 && res.matched >= 0.6 * res.notes && res.matched >= 0.6 * res.heads);
+  res.ok = own || blank || (res.notes > 0 && res.matched >= 0.6 * res.notes && res.matched >= 0.6 * res.heads);
   return res;
+}
+
+/**
+ * Der Vergleich Note für Note paart Köpfe nach Lage und Höhe und verwechselt dabei dichte Noten. Wo der ganze Takt Zeichen
+ * für Zeichen gelesen ist und so in der Partitur steht (printread.js, printcover.js), weiß das mehr: Dort entfallen seine Befunde.
+ * @param {(measureIndex:number) => boolean} proven
+ */
+export function dropProven(print, proven) {
+  const left = (list) => list.filter((d) => !proven(d.measureIndex)), diffs = left(print.diffs), noNote = left(print.noNote);
+  return { ...print, diffs, noNote, noHead: left(print.noHead), octaves: left(print.octaves), clefs: print.clefs.filter((c) => diffs.some((d) => d.clef && d.staff === c.staff)), matched: print.matched + print.noNote.length - noNote.length };
 }
 
 /** Abweichungen in die Partitur schreiben: erst die Schlüssel, dann die Tonhöhen aus `diffs`. */
