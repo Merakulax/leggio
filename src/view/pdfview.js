@@ -14,7 +14,7 @@
 // Annotationen bleiben in Seitenkoordinaten (Seite, x, y in 0..1) gespeichert und werden in beiden
 // Darstellungen an die richtige Stelle gerechnet.
 
-import { nextStop } from './stops.js';
+import { followStop, nextStop } from './stops.js';
 import { beatX, cellV, cellY, flowRows, measureRect, measuresBySystem } from '../score/layout.js';
 import { arcPath, pageBows, rowBows, scaleMarks } from '../score/rowbows.js';
 import { validCut } from '../score/rowcut.js';
@@ -839,7 +839,7 @@ export class PdfView {
    * Beim Spielen mitscrollen: Takt `mi` (aktuell) und `aheadMi` (ein paar Schläge voraus) sollen
    * sichtbar sein. Scrollt nur, wenn nötig, und nicht direkt nachdem man selbst gescrollt hat.
    */
-  followMeasure(mi, aheadMi = mi) {
+  followMeasure(mi, aheadMi = mi, path = [mi]) {
     if (mi == null || !this.layoutData) return;
     if (this.busy || performance.now() - this._userScrollAt < USER_SCROLL_HOLD_MS) return;
     if (!this.continuous && !this._tall) return;
@@ -854,8 +854,9 @@ export class PdfView {
     let need = cur.top < viewTop || cur.bottom > viewBottom - margin;
     if (!need && ahead && ahead.bottom > viewBottom && ahead.top > cur.top) need = true;
     if (!need) return;
-    // aktuelle Zeile oben, damit möglichst viel Kommendes sichtbar ist
-    const top = Math.max(0, cur.top);
+    // aktuelle Zeile oben, damit möglichst viel Kommendes sichtbar ist; eine kurze Wiederholung bleibt ganz im Bild
+    const bands = function* (view) { for (const m of path) yield view._measureBand(m); };
+    const top = Math.max(0, followStop(bands(this), H) ?? cur.top);
     st.scrollTo({ top, behavior: 'smooth' });
   }
 

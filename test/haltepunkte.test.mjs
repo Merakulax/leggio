@@ -1,7 +1,7 @@
 // Blättern hält an Zeilenanfängen (src/view/stops.js)
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { nextStop } from '../src/view/stops.js';
+import { followStop, nextStop } from '../src/view/stops.js';
 
 const stack = (...heights) => { let y = 0; return heights.map((h) => ({ top: y, bottom: y += h })); };
 
@@ -41,4 +41,32 @@ test('eine Zeile höher als der Bildschirm wird in sich geblättert', () => {
   const back = [1400];
   for (let t; (t = nextStop(bands, back.at(-1), 600, -1)) !== null;) back.push(t);
   assert.ok(back.length < 8 && back.at(-1) === 0, back.join());
+});
+
+/** Spielt Zeilen der Reihe nach durch und blättert wie PdfView.followMeasure, sobald die nächste nicht zu sehen ist. */
+function play(bands, order, height) {
+  const tops = [0];
+  order.forEach((r, k) => {
+    const at = tops.at(-1), seen = (b) => b.top >= at && b.bottom <= at + height, next = bands[order[k + 1] ?? r];
+    if (seen(bands[r]) && (seen(next) || next.top < bands[r].top)) return;
+    const to = followStop(order.slice(k).map((i) => bands[i]), height);
+    if (to !== at) tops.push(to);
+  });
+  return tops;
+}
+
+test('Mitlaufen: eine Wiederholung, die ganz aufs Bild passt, bleibt stehen', () => {
+  const bands = stack(200, 200, 200, 200, 200, 200, 200);
+  // Zeilen 2 bis 4 zweimal: eine Zeile weiter statt zwei, und kein Zurückspringen
+  assert.deepEqual(play(bands, [0, 1, 2, 3, 1, 2, 3, 4, 5], 600), [0, 200, 600]);
+  // Zeilen 2 und 3 zweimal, beide schon zu sehen: nichts bewegt sich bis zur Zeile 4
+  assert.deepEqual(play(bands, [0, 1, 2, 1, 2, 3, 4], 600), [0, 400]);
+});
+
+test('Mitlaufen: passt die Wiederholung nicht, steht wie sonst die gespielte Zeile oben', () => {
+  const bands = stack(200, 200, 200, 200, 200, 200, 200);
+  assert.equal(followStop([2, 3, 4, 1, 2].map((i) => bands[i]), 600), 400);
+  assert.equal(followStop([2, 3, 4, 5].map((i) => bands[i]), 600), 400);
+  assert.equal(followStop([bands[2], null, bands[0]], 600), 400); // weiter geht es auf einem anderen Blatt
+  assert.equal(followStop([], 600), null);
 });
