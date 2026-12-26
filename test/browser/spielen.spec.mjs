@@ -46,6 +46,36 @@ test('Vorspielen: es klingt, die Markierung läuft mit und Leggio blättert um',
   await expect(page.locator('body')).not.toHaveClass(/listening/);
 });
 
+test('Zeilen: Eine Wiederholung, die aufs Bild passt, bleibt beim Vorspielen stehen', async ({ page, leggio }) => {
+  test.setTimeout(90_000);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await leggio.put('frei/mozart-rondo-alla-turca.pdf', 'Marsch.pdf');
+  await leggio.put('frei/mozart-rondo-alla-turca.mxl', 'Marsch.mxl');
+  await page.reload();
+  await page.locator('#library .row', { hasText: 'Marsch' }).first().getByRole('button', { name: 'Öffnen', exact: true }).click();
+  await expect.poll(() => app(page, () => leggio.layoutStatus), { timeout: 20_000 }).toBe('ready');
+  await app(page, () => leggio.view.setLayout({ fit: 'rows', zoom: 1.5 }));
+  await expect.poll(() => app(page, () => !!leggio.view._cut), { timeout: 20_000 }).toBe(true); // danach bricht nichts mehr neu um
+  await app(page, () => leggioApi.jumpToMeasure(50)); // kurz vor dem Sprung zurück zu Takt 45, eine Zeile darüber
+  await page.waitForTimeout(1200); // bis der Sprung ausgerollt ist
+  await app(page, () => {
+    const { view } = leggio;
+    view.scroller.scrollTop = view._rowOfMeasure(32).el.offsetTop; // so steht es, wenn man von vorn hierher gespielt hat
+  });
+  await page.waitForTimeout(500);
+  await app(page, () => {
+    window.seen = { tops: [], bars: [] };
+    setInterval(() => { seen.tops.push(leggio.view.scroller.scrollTop); if (seen.bars.at(-1) !== leggio.state?.measureIndex) seen.bars.push(leggio.state?.measureIndex); }, 50);
+  });
+  await page.locator('#btnPlay').click();
+  const back = () => app(page, () => seen.bars.findIndex((m, i) => i && m < seen.bars[i - 1] && m < 49));
+  await expect.poll(back, { timeout: 40_000 }).toBeGreaterThan(0);
+  await expect.poll(() => app(page, () => leggio.state.measureIndex), { timeout: 20_000 }).toBeGreaterThan(46);
+  const { tops, bars } = await app(page, () => seen);
+  expect(tops.every((t, i) => !i || t >= tops[i - 1] - 2), `Takte ${bars}; Stände ${[...new Set(tops)]}`).toBe(true);
+  await page.locator('#btnPlay').click();
+});
+
 test('Blättern und Ansichten: Die Noten sind immer zu sehen', async ({ page, leggio }) => {
   await open(page, leggio);
   await expect.poll(() => ink(page)).toBeGreaterThan(0.005);
