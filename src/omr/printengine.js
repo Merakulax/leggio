@@ -35,14 +35,15 @@ export function readAlone(pages, glyphs) {
   if (!xml) return null;
   const place = () => { const extracted = extractNotes(xml); return { extracted, placed: layoutNotes(extracted, pages, null, assignMeasures(pages, extracted), glyphs) }; };
   let { extracted, placed } = place();
-  const heads = readHeads(extracted, pages, placed, glyphs);
-  if (heads) { xml = writeHeads(xml, extracted, heads); ({ extracted, placed } = place()); }
+  const takeHeads = (o) => { const heads = readHeads(extracted, pages, placed, glyphs, o); if (heads) { xml = writeHeads(xml, extracted, heads); ({ extracted, placed } = place()); } };
+  takeHeads();
   const partial = partialBars(pages, glyphs);
   let reads = readPrint(extracted, pages, placed, glyphs, { partial });
   // Erst alles auf einmal; danach gleicht applyPrintReadings nur noch ab, was sich erst neben den Nachbarn zeigt
   xml = fillEmpty(xml, extracted, new Map(reads.flatMap((r, mi) => (r?.reading && !r.problems.length ? [[mi, r.reading]] : []))));
   xml = applyPrintReadings(xml, reads, extracted.measures.map((m) => m.index), placed).xml;
   ({ extracted, placed } = place());
+  takeHeads({ allClefs: true }); // Schlüsselwechsel hinter der letzten Note oder mitten im Takt finden ihre Stelle erst zwischen den Noten
   reads = readPrint(extracted, pages, placed, glyphs, { partial });
   const diff = comparePrintReadings(xml, extracted, reads, checkRhythm(xml)), open = uncovered(extracted, pages, placed, glyphs, reads);
   return { xml, extracted, placed, reads, left: open, covered: diff.map((d, mi) => !!d?.same && !open[mi].length && !reads[mi]?.long) };

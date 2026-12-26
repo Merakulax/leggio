@@ -664,7 +664,7 @@ export function readPrint(extracted, pages, placed, glyphs, { partial = null } =
         const hs = e.heads.filter((h) => h.staff === k);
         if (!hs.length) continue;
         // Vorschläge direkt vor diesem Akkord
-        const before = c.grace.filter((g) => g.heads[0].staff === k && g.x < e.x && !events.some((o) => !o.rest && o !== e && o.x > g.x && o.x < e.x && o.heads.some((h) => h.staff === k))).sort((a, b) => a.x - b.x);
+        const before = c.grace.filter((g) => g.heads[0].staff === k && g.x < e.x && !events.some((o) => !o.rest && !eq(o.t, e.t) && o.x > g.x && o.x < e.x && o.heads.some((h) => h.staff === k))).sort((a, b) => a.x - b.x);
         const upper = events.filter((o) => !o.rest && eq(o.t, e.t) && o.heads.some((h) => h.staff === k))[0] === e;
         const pre = upper ? before.flatMap((g) => g.heads.map((h, i) => ({ pitch: name(h), duration: g.duration, dots: 0, chord: i > 0, grace: true, tuplet: 0, tie: 'none' }))) : [];
         list.push({ t: e.t, q: e.q, up: e.up, src: e, notes: [...pre, ...hs.map((h, i) => ({ pitch: name(h), ...base, chord: i > 0, tie: tieOf(h, e.t, mi) }))] });

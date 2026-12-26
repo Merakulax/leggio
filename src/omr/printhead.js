@@ -84,10 +84,11 @@ function newKey(marks, st, clef, from, to) {
  * @param {Array} pages   Seiten wie für layoutNotes
  * @param {Array} placed  layoutNotes(...)
  * @param {Array<Array>} glyphs  readPageGlyphs je Seite
+ * @param {{allClefs?:boolean}} [o]  allClefs: auch Zeilen, in denen kein Schlüssel falsch ist (printengine.js: Wechsel mitten im Takt)
  * @returns {null|{times:Array<{measureIndex:number, beats:number, type:number, symbol?:string}>|null, keys:Array<{measureIndex:number, fifths:number, part?:number, row?:number}>,
  *   clefs:Array<{staff:number, from:number, list:Array}>, measures:number[]}} null: nichts zu berichtigen; keys ohne part gelten für alle Stimmen, mit row nur für diese Zeile der Stimme; times ersetzt alle Taktarten; measures = Takte, an denen etwas falsch steht
  */
-export function readHeads(extracted, pages, placed, glyphs) {
+export function readHeads(extracted, pages, placed, glyphs, { allClefs = false } = {}) {
   if (glyphs.flatMap((g) => g || []).filter((g) => g.type === 'head').length < 4) return null;
   const boxes = placed.filter((m) => m.box && m.status !== 'staves');
   if (!boxes.length || boxes.length < placed.length) return null; // ohne feste Zuordnung wäre der Takt geraten
@@ -193,7 +194,7 @@ export function readHeads(extracted, pages, placed, glyphs) {
   let now = (timesClear || blank) && times[0]?.measureIndex === 0 ? times[0] : null, k = 0;
   const off = now ? extracted.measures.filter((m, mi) => { while (times[k + 1]?.measureIndex <= mi) k++; now = times[k]; return now.beats !== m.timeSig[0] || now.type !== m.timeSig[1]; }).map((m) => m.index) : [];
   off.forEach((mi) => wrong.add(mi));
-  const clefs = complete ? wrongFrom.flatMap((from, staff) => (from === null ? [] : [{ staff, from: 0, list: printed[staff] }])) : [];
+  const clefs = complete ? wrongFrom.flatMap((from, staff) => (from === null && !allClefs ? [] : [{ staff, from: 0, list: printed[staff] }])) : [];
   return off.length || keys.length || clefs.length ? { times: off.length ? times : null, keys, clefs, measures: [...wrong].sort((a, b) => a - b) } : null;
 }
 
