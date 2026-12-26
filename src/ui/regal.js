@@ -536,7 +536,7 @@ function preview(cover, p, size, store) {
     const file = p.path ? await fetchLibraryFile(p.path) : p.demo ? await fetch(p.file) : (await store.getEntry(p.stored)).pdf;
     const bytes = new Uint8Array(await file.arrayBuffer());
     const c = p.kind === 'pdf' ? await drawPdfCover(bytes, w)
-      : await (await import('../view/xmlcover.js')).drawScoreCover(bytes, { midi: p.kind === 'midi', title: p.name, width: w, edited: async (hash) => (await store?.getEntry(hash))?.xml });
+      : await (await import('../view/xmlcover.js')).drawScoreCover(bytes, { midi: p.kind === 'midi', capx: /\.capx$/i.test(p.path), title: p.name, width: w, edited: async (hash) => (await store?.getEntry(hash))?.xml });
     previews.set(id, { canvas: c, w });
     put(c);
   };

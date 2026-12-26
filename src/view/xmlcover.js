@@ -1,5 +1,5 @@
 /**
- * Leggio – Vorschaubild einer Notendatei ohne PDF (MusicXML, MXL, MIDI): der Anfang, gesetzt wie auf einer gedruckten Seite.
+ * Leggio – Vorschaubild einer Notendatei ohne PDF (MusicXML, MXL, capella, MIDI): der Anfang, gesetzt wie auf einer gedruckten Seite.
  */
 
 import { hashBytes } from '../annot/storage.js';
@@ -14,14 +14,14 @@ const MEASURES = 32; // füllen eine Seite; das ganze Stück zu setzen, hielte d
 
 /**
  * @param {Uint8Array} bytes
- * @param {{midi?:boolean, title:string, width:number, edited?:(hash:string) => Promise<string|undefined>}} o
+ * @param {{midi?:boolean, capx?:boolean, title:string, width:number, edited?:(hash:string) => Promise<string|undefined>}} o
  *   width: Breite in Bildpunkten, edited: die in Leggio bearbeitete Fassung zu einer Datei
  * @returns {Promise<HTMLCanvasElement>}
  */
-export async function drawScoreCover(bytes, { midi, title, width, edited }) {
+export async function drawScoreCover(bytes, { midi, capx, title, width, edited }) {
   let xml;
   if (midi) xml = (await import('../score/writer.js')).midiToMusicXML(bytes, { title });
-  else xml = (await edited?.(await hashBytes(bytes))) || await readScoreText(bytes);
+  else xml = (await edited?.(await hashBytes(bytes))) || await (capx ? (await import('../score/capella.js')).capxToMusicXML(bytes) : readScoreText(bytes));
   xml = firstMeasures(xml, MEASURES);
   try { xml = dropHiddenRows(xml); } catch { /* dann mit den leeren Zeilen */ }
 
