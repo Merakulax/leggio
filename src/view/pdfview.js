@@ -604,6 +604,14 @@ export class PdfView {
     this._sharpest = { scale: Math.max(1, ...rows.map((r) => r.scale)) }; // ein Bild je Seite, scharf genug für die größte Zeile
     const inner = document.createElement('div');
     inner.className = 'pdf-rows';
+    // Die gedruckte Überschrift fällt beim Ausschneiden weg
+    const { title, by } = this.heading?.() || {};
+    if (rows.length && title) {
+      const head = document.createElement('div'), name = document.createElement('b'), who = document.createElement('span');
+      head.className = 'rows-title'; name.textContent = title; who.textContent = by || '';
+      head.append(name, who);
+      inner.appendChild(head);
+    }
     this.rows = rows.map((r, i) => {
       const el = document.createElement('div');
       el.className = 'pdf-row';
@@ -875,7 +883,7 @@ export class PdfView {
   _measureBand(mi) {
     if (this.continuous) {
       const row = this._rowOfMeasure(mi);
-      return row ? { top: row.el.offsetTop, bottom: row.el.offsetTop + row.height } : null;
+      return row ? { top: row.index ? row.el.offsetTop : 0, bottom: row.el.offsetTop + row.height } : null;
     }
     const r = measureRect(this.layoutData, mi);
     if (!r) return null;

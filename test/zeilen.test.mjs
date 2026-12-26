@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { cellV, cellY, flowRows } from '../src/score/layout.js';
 import { createCutter, validCut } from '../src/score/rowcut.js';
+import { ownInk } from '../src/score/rowink.js';
 import { pageBows, rowBows, scaleMarks } from '../src/score/rowbows.js';
 
 // Eine Seite, 1000 × 1000 px: zwei Systeme mit je zwei Notenzeilen (Linienabstand 10) und zwei Takten zu 400 px.
@@ -73,6 +74,36 @@ test('Zeilen: Notenlinien laufen durch, auch wenn die alten Systeme verschieden 
   }
   assert.ok(row.cells[0].gaps && !row.cells[2].gaps, 'gestreckt wird nur das engere System');
   for (const c of row.cells) for (const v of [0.02, 0.3, 0.9].map((f) => c.sy0 + f * (c.sy1 - c.sy0))) assert.ok(Math.abs(cellV(c, cellY(c, v)) - v) < 1e-9);
+});
+
+test('Zeilen: Ein Bogen, durch den gestreckt wird, bleibt ganz und bei seiner Notenzeile', () => {
+  const L = cutOf(), at = L.cut.splits[0][0] * H, inside = (y, op) => ({ ...curve(200, y, 260, op), path: [[0, 200, y], [2, 210, y - 12, 250, y - 12, 260, y], [2, 250, y - 10, 210, y - 10, 200, y], [4]] });
+  const bows = pageBows(L, 1, [inside(at + 5, 7), inside(at + 40, 8)], W, H);
+  assert.deepEqual(bows.map((b) => b.ops), [[7]], 'nur der Bogen an der Naht wird neu gezogen');
+  const [row] = flowRows(L, size, 2000, L.cut), cell = row.cells[0], [b, ...more] = rowBows(L, row, new Map([[1, bows]]), size);
+  assert.ok(cell.gaps[0].add > 15 && !more.length && b.paths);
+  assert.ok(Math.abs(b.dy - (cellY(cell, 0.3) - 300)) < 1.01, `mit der unteren Zeile verschoben: ${b.dy}`);
+});
+
+test('Zeilen: Am alten Zeilenende bleibt das Wiederholungszeichen ganz, auch mitten in der neuen Zeile', () => {
+  const L = layout(), { gray, marks } = page();
+  for (let y = TOPS[0][0]; y <= TOPS[0][1] + 40; y++) gray.data.fill(0, y * W + 905, y * W + 910); // dünner Strich bei 899, dicker dahinter
+  const cutter = createCutter(L, { measures: L.measures.map(() => ({ keyFifths: 1, clefs: [] })) });
+  cutter.page(1, gray, marks);
+  L.cut = cutter.finish();
+  assert.ok(validCut(L));
+  assert.deepEqual(L.cut.ends.map((v) => v !== null), [false, true, false, false]);
+  for (const width of [2000, 900]) {
+    const c = flowRows(L, size, width, L.cut).flatMap((r) => r.cells).find((x) => x.mi === 1);
+    assert.ok(c.sx1 * W >= 910 && c.sx1 * W < 914, `Breite ${width}: ${c.sx1 * W}`);
+  }
+});
+
+test('Zeilen: Eine Tempoangabe über dem ersten System fällt ganz weg oder gar nicht', () => {
+  const dark = (x, y) => (x >= 100 && x < 108 && y >= 45 && y < 75) || (x >= 115 && x < 125 && (y === 60 || y === 64)) || (x >= 132 && x < 150 && y >= 48 && y < 74) || (x >= 60 && x < 300 && y >= 5 && y < 20);
+  const [o] = ownInk(dark, 400, 200, [{ top: 100, bottom: 140, sp: 10, bandTop: 50, bandBottom: 180 }]);
+  assert.ok(o.top <= 45, `oben ${o.top}`);
+  assert.ok(o.wipe.every(([, y0]) => y0 < 21), 'nur der Titel wird gelöscht');
 });
 
 test('Zeilen: Haltebogen über den alten Zeilenumbruch wird ein Bogen, am neuen Umbruch zwei halbe', () => {

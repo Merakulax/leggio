@@ -1122,9 +1122,12 @@ html[lang="en"] .loading::after { content: "Loading …"; }
 /* ---------- PDF: Zeilen (Takte neu umbrochen) ---------- */
 .pdf-rows-box { position: absolute; inset: 0; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
 /* ein durchgehendes Blatt: Zeilen ohne Fugen; mit dem Finger rastet es an einem Zeilenanfang ein */
-@media (pointer: coarse) { .pdf-rows-box { scroll-snap-type: y proximity; } .pdf-row { scroll-snap-align: start; } .pdf-row:first-child { scroll-margin-top: 8px; } }
+@media (pointer: coarse) { .pdf-rows-box { scroll-snap-type: y proximity; } .pdf-row { scroll-snap-align: start; } .rows-title { scroll-snap-align: start; scroll-margin-top: 8px; } .pdf-row:first-child { scroll-margin-top: 8px; } .rows-title + .pdf-row { scroll-snap-align: none; } }
 .pdf-rows { position: relative; display: flex; flex-direction: column; align-items: flex-start; min-height: 100%; padding: 8px; background: var(--paper); box-shadow: var(--sheet-shadow, none); isolation: isolate; }
 .pdf-row { box-shadow: none; }
+.rows-title { position: relative; align-self: stretch; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: center; gap: 0 16px; padding: 4px 8px 10px; color: #1b1916; }
+.rows-title b { font: 400 26px/1.25 var(--serif); }
+.rows-title span { font: 400 15px/1.3 var(--serif); }
 
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 

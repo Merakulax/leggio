@@ -4,12 +4,12 @@
  * Ein Bogen über einen Taktstrich wird beim Umbrechen zerschnitten oder steht, wo früher eine Zeile endete, in zwei
  * Hälften da. In PDFs aus Notensatzprogrammen ist jeder Bogen eine eigene Form: Die Seite wird dann ohne diese Bögen
  * gezeichnet und jede neue Zeile bekommt sie passend zurück: im Ganzen, zu einem verbunden oder als zwei
- * auslaufende Hälften. Scans haben keine solchen Formen, dort bleibt das Bild, wie es ist. Läuft ohne DOM.
+ * auslaufende Hälften. Ebenso Bögen, durch die in ihrem Takt die Stelle läuft, an der gestreckt wird (`cut.splits`). Scans haben keine solchen Formen, dort bleibt das Bild, wie es ist. Läuft ohne DOM.
  *
  * @typedef {{ops:number[], paths:Array<{path:Array<number[]>, stroke:number}>, x:number, y:number, x1:number, y1:number, h:number, up:boolean,
- *   sys:number, staff:number, kind:'over'|'out'|'in', into:number[], sp:number}} Bow
- *   over = über einen Taktstrich im selben System, out = läuft am Zeilenende aus, in = kommt am Zeilenanfang herein;
- *   into = Takte, in die er von links hineinreicht
+ *   sys:number, staff:number, kind:'over'|'out'|'in', into:number[], seam:number, sp:number}} Bow
+ *   over = ganz im selben System, out = läuft am Zeilenende aus, in = kommt am Zeilenanfang herein;
+ *   into = Takte, in die er von links hineinreicht; seam = seine Notenzeile, wenn die Naht aus `cut.splits` durch ihn läuft, sonst -1
  */
 
 import { cellY, measuresBySystem } from './layout.js';
@@ -37,7 +37,7 @@ export const scaleMarks = (marks, f) => marks.map((g) => {
 export function pageBows(layout, num, marks, W, H) {
   const curves = new Map();
   for (const c of marks) {
-    if (c.type !== 'curve' || !c.path || c.x1 - c.x < Math.abs(c.y1 - c.y)) continue; // Klammern stehen senkrecht
+    if (c.type !== 'curve' || !c.path) continue;
     // Sibelius zeichnet jeden Bogen zweimal übereinander
     const key = [c.x, c.y, c.x1, c.y1].map((v) => v.toFixed(1)).join('|'), same = curves.get(key);
     if (same) { same.ops.push(c.op); same.paths.push({ path: c.path, stroke: c.stroke }); } else curves.set(key, { ...c, ops: [c.op], paths: [{ path: c.path, stroke: c.stroke }] });
@@ -53,12 +53,15 @@ export function pageBows(layout, num, marks, W, H) {
     const { sp, staves } = o.s, mis = bySys[o.k], xs = mis.map((mi) => layout.measures[mi].x1 * W), staff = near((c.y + c.y1) / 2, staves);
     const hs = heads.get(o.k).filter((g) => g.staff === staff), hx = layout.systems[o.k].headerX1 * W;
     const ends = xs[xs.length - 1], known = heads.get(o.k).length > 0;
-    const comes = c.x < hx + 8 * sp && (known ? !hs.some((g) => g.x < c.x + 0.6 * sp) : c.x < hx + 0.8 * sp);
-    const goes = c.x1 > ends - 6 * sp && (known ? !hs.some((g) => g.x + g.w > c.x1 - 0.6 * sp) : c.x1 > ends - 0.8 * sp);
+    const steep = c.x1 - c.x < Math.abs(c.y1 - c.y); // Klammern stehen senkrecht
+    const comes = !steep && c.x < hx + 8 * sp && (known ? !hs.some((g) => g.x < c.x + 0.6 * sp) : c.x < hx + 0.8 * sp);
+    const goes = !steep && c.x1 > ends - 6 * sp && (known ? !hs.some((g) => g.x + g.w > c.x1 - 0.6 * sp) : c.x1 > ends - 0.8 * sp);
     const into = mis.filter((mi, i) => i > 0 && c.x < xs[i - 1] - 0.2 * sp && c.x1 > xs[i - 1] + 0.2 * sp);
-    if (!comes && !goes && !into.length) continue;
-    const ys = c.path.flatMap((p) => p.slice(1).filter((_, i) => i % 2)), h = c.up ? Math.min(c.y, c.y1) - Math.min(...ys) : Math.max(...ys) - Math.max(c.y, c.y1);
-    out.push({ ops: c.ops, paths: c.paths, x: c.x, y: c.y, x1: c.x1, y1: c.y1, h: 0.75 * h, up: c.up, sys: o.k, staff, sp, kind: comes ? 'in' : goes ? 'out' : 'over', into, off: c[goes ? 'y1' : 'y'] - staves[staff].top });
+    const ys = c.path.flatMap((p) => p.slice(1).filter((_, i) => i % 2)), low = Math.min(...ys), deep = Math.max(...ys);
+    const seam = mis.some((mi) => c.x < layout.measures[mi].x1 * W && c.x1 > layout.measures[mi].x0 * W && layout.cut?.splits?.[mi]?.some((v) => v * H > low - 0.1 * sp && v * H < deep + 0.1 * sp));
+    if (steep ? !seam || into.length || c.x < o.s.x0 + sp : !comes && !goes && !into.length && !seam) continue;
+    const h = c.up ? Math.min(c.y, c.y1) - low : deep - Math.max(c.y, c.y1);
+    out.push({ ops: c.ops, paths: c.paths, x: c.x, y: c.y, x1: c.x1, y1: c.y1, h: 0.75 * h, up: c.up, sys: o.k, staff, sp, kind: comes ? 'in' : goes ? 'out' : 'over', into, seam: seam ? staves.findIndex((st, i) => (c.up ? st.bottom > (c.y + c.y1) / 2 : !staves[i + 1] || staves[i + 1].top > (c.y + c.y1) / 2)) : -1, off: c[goes ? 'y1' : 'y'] - staves[staff].top });
   }
   return out;
 }
@@ -101,7 +104,12 @@ export function rowBows(layout, row, pages, size) {
         }
       }
       const cutLeft = !left || (b.kind === 'in' && first.sx0 * size(first.page).w > b.x);
-      if (!cutLeft && right) { out.push({ paths: b.paths, dx: first.x - first.sx0 * size(first.page).w * wide, wide, dy: py(first, b.y) - b.y }); continue; }
+      if (!cutLeft && right) {
+        // Läuft die Naht durch den Bogen, richtet er sich nach seiner Notenzeile
+        const line = b.seam < 0 ? b.y : layout.systems[b.sys].staves[b.seam].top * size(first.page).h;
+        out.push({ paths: b.paths, dx: first.x - first.sx0 * size(first.page).w * wide, wide, dy: py(first, line) - line });
+        continue;
+      }
       // Reicht der Bogen in die Nachbarzeile, läuft er hier flach aus
       const lean = Math.abs(b.y1 - b.y) < 0.6 * b.sp ? 0 : (b.up ? -0.5 : 0.5) * b.h, mid = (b.y + b.y1) / 2 + lean;
       const x = cutLeft ? first.x + (first === cells[0] ? -(row.pad || 0) : 0) + 0.25 * b.sp : px(first, b.x), x1 = right ? px(last, b.x1) : last.x + last.w - 0.5 * b.sp;

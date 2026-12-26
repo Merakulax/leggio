@@ -24,7 +24,7 @@ import { headerSpaces, measuresBySystem } from './layout.js';
 import { pageBows, sheetOf } from './rowbows.js';
 import { ownInk } from './rowink.js';
 
-export const CUT_VERSION = 2;
+export const CUT_VERSION = 3;
 const DARK = 150;
 const r5 = (v) => Math.round(v * 1e5) / 1e5;
 const clefName = (c) => `${c.sign}${c.line}${c.octaveChange || ''}`;
@@ -168,6 +168,17 @@ function movedTexts(sheet, s, box, hx) {
   return move;
 }
 
+/** Rechter Rand eines Taktendes, an dem mehr als ein einfacher Strich steht (Wiederholung, Schluss, Doppelstrich), sonst null. */
+function endOf(sheet, x) {
+  const { sp } = sheet;
+  let end = null, n = 0;
+  for (const [a, b] of sheet.runs(x - 0.6 * sp, x + 2 * sp, (c) => sheet.bar(c))) {
+    if (end !== null && a - end > 0.8 * sp) break;
+    end = b; n += b - a > 0.33 * sp ? 2 : 1;
+  }
+  return n > 1 ? end + 1 + 0.12 * sp : null;
+}
+
 /** Taktanfang hinter dem Taktstrich; Wiederholungszeichen und dicke Striche bleiben stehen. */
 function startOf(sheet, x) {
   const { sp } = sheet, bars = sheet.runs(x - 0.5 * sp, x + 1.4 * sp, (c) => sheet.bar(c));
@@ -214,7 +225,7 @@ function splitsOf(sheet, x0, x1) {
 /** Schneidet Seite für Seite; `finish` setzt zusammen, was nur über Zeilen hinweg zu entscheiden ist. */
 export function createCutter(layout, extracted) {
   const S = layout.systems, M = layout.measures, bySys = measuresBySystem(layout);
-  const cut = { version: CUT_VERSION, heads: S.map(() => null), bands: S.map(() => null), splits: M.map(() => []), starts: M.map(() => null), lead: M.map(() => null), nums: M.map(() => null), words: M.map(() => null), from: {} };
+  const cut = { version: CUT_VERSION, heads: S.map(() => null), bands: S.map(() => null), splits: M.map(() => []), starts: M.map(() => null), ends: M.map(() => null), lead: M.map(() => null), nums: M.map(() => null), words: M.map(() => null), from: {} };
   const printed = S.map(() => null); // je Zeile die gedruckten Schlüssel [{x, name}]
   const keys = S.map(() => null);    // gedruckte Tonart am Anfang des Systems
   const inScore = (mi) => extracted?.measures?.[mi]?.keyFifths || 0;
@@ -274,6 +285,7 @@ export function createCutter(layout, extracted) {
           const x = M[mi].x0 * gray.width, over = o.words.filter((w) => w[0] < x + 0.5 * sp && w[2] > x + 0.1 * sp).map((w) => withNext(w, o.words, x - w[0] + sp));
           if (over.length) cut.words[mi] = over.map(([x0, y0, x1, y1]) => [(x0 - 0.1 * sp) / gray.width, (y0 - 0.15 * sp) / gray.height, (x1 + 0.1 * sp) / gray.width, (y1 + 0.25 * sp) / gray.height].map(r5));
         }
+        for (const mi of mis) { const end = endOf(sheet, M[mi].x1 * gray.width); if (end !== null) cut.ends[mi] = r5(end / gray.width); }
         for (const mi of mis.slice(1)) cut.starts[mi] = r5(startOf(sheet, M[mi].x0 * gray.width) / gray.width);
       }
       for (const b of bows) {
@@ -325,5 +337,5 @@ export function validCut(layout) {
     && Array.isArray(c.splits) && c.splits.length === c.starts?.length && c.splits.every((a) => Array.isArray(a) && a.every(Number.isFinite))
     && Array.isArray(c.nums) && c.nums.length === c.starts.length && c.nums.every((n) => n === null || (Array.isArray(n) && n.length === 4 && n.every(Number.isFinite)))
     && Array.isArray(c.words) && c.words.length === c.starts.length && c.words.every((l) => l === null || (Array.isArray(l) && l.every((n) => Array.isArray(n) && n.length === 4 && n.every(Number.isFinite))))
-    && [c.starts, c.lead].every((l) => Array.isArray(l) && l.length === layout.measures.length && l.every(num)) && !!c.from && typeof c.from === 'object';
+    && [c.starts, c.ends, c.lead].every((l) => Array.isArray(l) && l.length === layout.measures.length && l.every(num)) && !!c.from && typeof c.from === 'object';
 }

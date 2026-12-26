@@ -56,6 +56,7 @@ test('Zeilen: Eine Wiederholung, die aufs Bild passt, bleibt beim Vorspielen ste
   await expect.poll(() => app(page, () => leggio.layoutStatus), { timeout: 20_000 }).toBe('ready');
   await app(page, () => leggio.view.setLayout({ fit: 'rows', zoom: 1.5 }));
   await expect.poll(() => app(page, () => !!leggio.view._cut), { timeout: 20_000 }).toBe(true); // danach bricht nichts mehr neu um
+  await expect(page.locator('.rows-title')).toHaveText(/Türkischer Marsch.*Wolfgang Amadeus Mozart/); // die gedruckte Überschrift fällt beim Schneiden weg
   await app(page, () => leggioApi.jumpToMeasure(50)); // kurz vor dem Sprung zurück zu Takt 45, eine Zeile darüber
   await page.waitForTimeout(1200); // bis der Sprung ausgerollt ist
   await app(page, () => {
