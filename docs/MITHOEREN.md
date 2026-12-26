@@ -58,6 +58,35 @@ bei unbekanntem Fehlerbild, und sie lässt sich anzeigen.
 | Üben | 0,5 | 0,2 | 1,4 s | 2,1 s |
 | Spring mit | 1,2 | 0,2 | 1,0 s | 1,7 s |
 
+## Rhythmusfehler und lange Pausen
+
+    node tools/eval-uebung.mjs --korpus <ordner> --profile anfang+pausen,mittel+pausen,sicher+pausen
+
+Die Stelle bleibt nach jeder Stille gemerkt, ohne Zeitgrenze. Der Zustand heißt dann `waiting` („wartet …“); `lost`
+(„verloren“) gibt es nur noch, wenn die gehörten Töne nirgends passen. Früher galt die Stelle nach 10 s Stille als verloren,
+ohne dass sie vergessen war.
+
+Zusätze zu jedem Profil (`ZUSATZ` in `tools/uebung.mjs`): `+rhythmus` (35 % der Anschläge zu früh oder spät, ebenso viele zu
+kurz oder lang), `+rhythmusstark` (80 %), `+pausen` (6 bis 60 s Noten lesen, danach meist an Ort und Stelle weiter, sonst bis
+zu zwei Takte davor), `+atem` (dieselbe Regel mit 0,3 s, zum Vergleich), `+geraeusche` (das Mikrofon erfindet in der Pause
+Töne). 37 Trainingsstücke, 2 Startwerte, je Sitzung 8 min:
+
+| | falsch gesprungen je 10 min | Ärger | nach der Pause binnen 16 Tönen mehr als 2 Takte daneben |
+|---|---|---|---|
+| ohne Zusatz | 0,5 | 6,8 | |
+| `+rhythmus` / `+rhythmusstark` | 0,5 / 0,5 | 6,9 / 6,8 | |
+| `+atem` (0,3 s) | 0,5 | 6,7 | 5,6 % |
+| `+pausen` (6 bis 60 s) | 0,3 | 6,0 | 4,7 % |
+| `+pausen+geraeusche` | 0,4 | 6,4 | 5,4 % |
+
+Lange zu warten schadet also nicht mehr als kurz zu atmen. (Je 10 min sind es mit Pausen weniger Sprünge, weil in der Zeit
+weniger gespielt wird.) Am empfindlichsten ist das schlechte Mikrofon bei Anfängern mit Geräuschen in der Pause: 12,1 %.
+Ohne die leichte Bevorzugung eines Neuansatzes nach einer Pause (`pauseBoost`) wurde nichts besser, auch nicht, wenn sie nur
+in der Nähe gilt oder der erste Ton nach der Pause weniger zählt. Die Verfolgung selbst ist deshalb unverändert.
+
+Dieselben Fehler macht der Simulator der App („Rhythmusfehler“, „Pausen zum Notenlesen“). Er spielt immer in der Reihenfolge
+der Noten weiter; Neuansätze gibt es nur im Messstand.
+
 ## Mit echtem Klavierklang
 
     node tools/eval-klang.mjs --toene <datei.json> --korpus <ordner> [--detektor <datei.js>]

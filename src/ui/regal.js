@@ -401,7 +401,7 @@ export function createShelf(els, h) {
 
 // ---- Vorschau der ersten Seite: erst wenn sie zu sehen ist, eine nach der anderen ----
 
-const previews = new Map(); // Stück und Größe → canvas
+const previews = new Map(); // Stück und Größe → { canvas, w: für diese Breite gezeichnet }
 const todo = [];
 let drawing = false;
 const watch = typeof IntersectionObserver === 'undefined' ? null : new IntersectionObserver((entries) => {
@@ -412,27 +412,37 @@ const watch = typeof IntersectionObserver === 'undefined' ? null : new Intersect
   }
   next();
 }, { rootMargin: '200px' });
+// Größeres Fenster oder Browser-Zoom: Was dafür zu klein gezeichnet ist, kommt noch einmal dran
+let resized = 0;
+if (watch) window.addEventListener('resize', () => {
+  clearTimeout(resized);
+  resized = setTimeout(() => { for (const c of document.querySelectorAll('.shelf .cover')) if (c._draw) watch.observe(c); }, 300);
+});
 
 function preview(cover, p, size, store) {
   const put = (c) => { cover.classList.remove('none'); cover.replaceChildren(c); };
-  const id = `${p.key}|${size}`, have = previews.get(id);
-  if (have) { put(have); return; }
+  const id = `${p.key}|${size}`;
+  if (previews.has(id)) put(previews.get(id).canvas); // gleich etwas zeigen, auch wenn es noch zu klein ist
   cover._draw = async () => {
     if (!cover.isConnected) return;
+    // Ist inzwischen ein Stück offen, hat das Regal keine Breite: warten, bis es wieder zu sehen ist
+    if (!cover.clientWidth) { watch.observe(cover); return; }
+    const w = Math.max(200, cover.clientWidth * Math.min(2, devicePixelRatio || 1)); // sehr klein gezeichnet laufen die Notenlinien zu
+    const have = previews.get(id);
+    if (have?.w >= w) { if (!cover.contains(have.canvas)) put(have.canvas); return; } // für eine frühere Karte fertig geworden
     const { openPdf } = await import('../view/pdfhost.js');
     const file = p.path ? await fetchLibraryFile(p.path) : p.demo ? await fetch(p.file) : (await store.getEntry(p.stored)).pdf;
     const doc = await openPdf(new Uint8Array(await file.arrayBuffer()));
     try {
-      const w = Math.max(200, cover.clientWidth * Math.min(2, devicePixelRatio || 1)); // sehr klein gezeichnet laufen die Notenlinien zu
       const bmp = await doc.render(1, Math.min(4, w / doc.sizes[0].w));
       const c = Object.assign(el('canvas'), { width: bmp.width, height: bmp.height });
       c.getContext('2d').drawImage(bmp, 0, 0);
       bmp.close();
-      previews.set(id, c);
+      previews.set(id, { canvas: c, w });
       put(c);
     } finally { doc.destroy(); }
   };
-  watch.observe(cover);
+  watch?.observe(cover);
 }
 async function next() {
   if (drawing) return;

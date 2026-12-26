@@ -37,7 +37,9 @@ export const DEFAULT_SETTINGS = Object.freeze({
   audioDeviceLabel: '',    // Name des Mikrofons (findet es wieder, falls sich die ID ändert)
   midiInputId: '',
   simTempo: 1,             // Faktor auf das Partiturtempo
-  simErrors: 0,            // 0..1 Fehlerrate im Simulator
+  simErrors: 0,            // 0..1 Anteil falscher Töne im Simulator
+  simRhythm: 0,            // 0..1 Anteil Rhythmusfehler: zu früh, zu spät, zu kurz, zu lang, Stocken
+  simPauses: false,        // Simulator macht ab und zu lange Pausen, wie beim Notenlesen
   simSound: true,          // Simulator hörbar abspielen
   simVolume: 0.6,
   tabletShelf: false,      // Tablet sieht die Titel im Regal und darf Stücke öffnen

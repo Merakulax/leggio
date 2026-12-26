@@ -382,6 +382,10 @@
         <label class="field"><span>Klang</span><select id="selSound"><option value="grand">Konzertflügel</option><option value="epiano">E-Piano</option><option value="plain">Einfach</option></select></label>
         <label class="slide"><span>Lautstärke</span><input type="range" id="rngSimVol" min="0" max="1" step="0.05"><output id="valSimVol"></output></label>
         <label class="slide"><span>Spielfehler</span><input type="range" id="rngSimErr" min="0" max="1" step="0.01"><output id="valSimErr"></output></label>
+        <label class="slide"><span>Rhythmusfehler</span><input type="range" id="rngSimRhythm" min="0" max="1" step="0.01"><output id="valSimRhythm"></output></label>
+        <p class="say">Zu früh, zu spät, zu kurz, zu lang, und manchmal stockt es.</p>
+        <label class="key switch"><span>Pausen zum Notenlesen</span><input type="checkbox" id="chkSimPauses"></label>
+        <p class="say">Hält ab und zu 5 bis 25 Sekunden an und spielt dann weiter. So siehst du, ob Leggio die Stelle behält.</p>
         <label class="field"><span>Ausgabe</span><select id="selOutput" title="Lautsprecher oder Kopfhörer für den Simulator"><option value="">Standard (Windows)</option></select></label>
         <p class="say" id="outputHint"></p>
       </div>
