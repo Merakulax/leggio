@@ -1,0 +1,97 @@
+/**
+ * Leggio – nach dem Einlesen eines Scans die Triolen ohne gedruckte 3 ergänzen, Takt für Takt (Rechnung: scanrhythm.js).
+ *
+ * Angefasst werden nur Takte, die nicht aufgehen oder in denen Untereinanderstehendes nicht zugleich klingt. Übernommen
+ * wird eine Lesung nur, wenn sie danach überall zum Bild passt, mit wenigen Eingriffen auskommt und keine zweite fast
+ * genauso gut ist. Außerdem muss das Stück mehrere solche Triolen haben: Eine einzelne ist meist ein anderer Lesefehler.
+ * Läuft ohne DOM.
+ */
+
+import { applyCorrection, currentReading, diffReadings } from './correct.js';
+import { writeClefs } from './clefmarks.js';
+import { gatherFacts, readMarks } from './editfacts.js';
+import { extractNotes } from './notes.js';
+import { writeHeads } from './printhead.js';
+import { idsOf, tag } from './readingedit.js';
+import { conflicts, makeContext } from './repairs.js';
+import { solveRhythm } from './scanrhythm.js';
+
+export const ACCEPT = { cost: 4, margin: 0.25, measures: 3 };
+const LENGTH = new Set(['over', 'short', 'voice']), FAIL = 8, LOOK = 6;
+
+const quartersOf = ([beats, type]) => (beats * 4) / type;
+/** In 3/8, 6/8, 9/8, 12/8 ist die Dreierteilung der Normalfall und steht ohne Triolen da. */
+const binary = ([beats, type]) => type <= 4 || beats % 3 !== 0;
+
+/** Lesung mit dem Schlüssel je Note, wie im Takt-Editor. */
+function readingOf(xmlText, extracted, mi) {
+  const m = extracted.measures[mi], reading = tag(currentReading(xmlText, extracted, mi), m.clefs), ids = idsOf(reading, m), byId = new Map(m.notes.map((n) => [n.id, n]));
+  for (const s of reading.staves) s.voices.forEach((v, voice) => v.forEach((n, i) => { const o = byId.get(ids.get(`${s.staff}:${voice}:${i}`)); if (o?.clef) n.clef = { ...o.clef }; }));
+  return reading;
+}
+
+/**
+ * Taktarten, die homr nur aus zu langen Takten geschlossen hat (4/4 mit Triolen wird 5/4 oder 11/8): Sind mehr
+ * Takte so lang wie nach der vorigen Taktart, oder geht mit ihr alles deutlich leichter auf, gilt sie weiter.
+ * @returns {Array<{measureIndex:number, beats:number, type:number}>|null} alle gültigen Taktarten, null = nichts zu ändern
+ */
+function trueTimes(measures, rhythm, look) {
+  /** Wie viele Takte sind so, wie sie gelesen sind, in jeder Zeile genau so lang? */
+  const fits = (from, to, q) => rhythm.measures.slice(from, to).filter((m) => { const ends = new Map(); for (const v of m.voices) ends.set(v.staff, Math.max(ends.get(v.staff) || 0, v.end)); return ends.size && [...ends.values()].every((e) => Math.abs(e - q) < 1e-3); }).length;
+  const times = measures.flatMap((m, mi) => (mi && m.timeSig.join() === measures[mi - 1].timeSig.join() ? [] : [{ measureIndex: mi, beats: m.timeSig[0], type: m.timeSig[1] }]));
+  const out = times.slice(0, 1);
+  for (const [i, t] of times.entries()) {
+    if (!i) continue;
+    const was = out.at(-1), a = [was.beats, was.type], b = [t.beats, t.type], end = times[i + 1]?.measureIndex ?? measures.length;
+    if (quartersOf(a) !== quartersOf(b) && binary(a)) {
+      const asOld = fits(t.measureIndex, end, quartersOf(a)), asNow = fits(t.measureIndex, end, quartersOf(b));
+      let old = 0, now = 0;
+      if (asOld === asNow) for (let mi = t.measureIndex; mi < Math.min(end, t.measureIndex + LOOK); mi++) { old += Math.min(FAIL, look(mi, a)?.cost ?? FAIL); now += Math.min(FAIL, look(mi, b)?.cost ?? FAIL); }
+      if (asOld > asNow || old < 0.75 * now) continue;
+    }
+    if (a.join() !== b.join()) out.push(t);
+  }
+  return out.length < times.length ? out : null;
+}
+
+/**
+ * @param {{xmlText:string, extracted:object, placed:Array, pages:Array, images:Array, assignment:object, rhythm:object, skip?:(mi:number)=>boolean}} o
+ *   placed = layoutNotes, pages = Seitenanalysen, rhythm = checkRhythm; skip: Takte, an denen jemand gearbeitet hat
+ * @returns {{xml:string, changed:Map<number, {before:object, reading:object, diff:Array}>, times:Array<number>}} times: Takte mit entfernter Taktart
+ */
+export function restoreTriplets({ xmlText, extracted, placed, pages, images, assignment, rhythm, skip = () => false, log = null }) {
+  const cache = new Map();
+  const starts = (page) => () => pages[page - 1].systems.flatMap((sys, si) => {
+    const first = assignment.boxes.findIndex((b) => b && b.page === page && b.system === si);
+    return first < 0 ? [] : sys.staffIdx.map((k, i) => ({ sign: extracted.measures[first].clefs[i]?.sign, st: pages[page - 1].staves[k], x0: sys.x0 })).filter((q) => q.sign);
+  });
+  const factsOf = (mi) => {
+    if (!cache.has(mi)) {
+      const pm = placed[mi], m = extracted.measures[mi], img = pm?.box && images[pm.page - 1];
+      const ok = img && pm.staves.length === extracted.staffCount && pm.status !== 'staves';
+      const reading = ok && readingOf(xmlText, extracted, mi);
+      cache.set(mi, ok ? gatherFacts({ reading, timeSig: m.timeSig, fifths: m.keyFifths || 0, pm, measure: m, img, marks: readMarks({ pm, img, pg: pages[pm.page - 1], starts: starts(pm.page) }) }) : null);
+    }
+    return cache.get(mi);
+  };
+  const look = (mi, timeSig) => { const f = factsOf(mi); return f && solveRhythm(makeContext({ ...f, timeSig })); };
+
+  const times = trueTimes(extracted.measures, rhythm, look), found = new Map();
+  let k = 0;
+  extracted.measures.forEach((m, mi) => {
+    while (times?.[k + 1]?.measureIndex <= mi) k++;
+    const timeSig = times ? [times[k].beats, times[k].type] : m.timeSig, moved = timeSig.join() !== m.timeSig.join();
+    if (skip(mi) || !binary(timeSig) || m.implicit) return;
+    const wrong = moved || LENGTH.has(rhythm.measures[mi]?.status), f = placed[mi]?.box ? factsOf(mi) : null;
+    if (!f || (!wrong && !conflicts(f.reading, makeContext({ ...f, timeSig })))) return;
+    const r = look(mi, timeSig);
+    log?.(mi, r, f, timeSig);
+    if (!r || r.clashes || r.cost > ACCEPT.cost || r.margin < ACCEPT.margin) return;
+    const diff = diffReadings(f.reading, r.reading);
+    if (diff.some((d) => (d.from || d.to).pitch !== 'rest' || (d.to && d.to.pitch !== 'rest'))) found.set(mi, { before: f.reading, reading: r.reading, diff, triplets: r.triplets });
+  });
+  if ([...found.values()].filter((r) => r.triplets).length < ACCEPT.measures) return { xml: xmlText, changed: new Map(), times: [] };
+  let xml = times ? writeHeads(xmlText, extracted, { times, keys: [], clefs: [] }) : xmlText;
+  for (const [mi, { reading }] of found) xml = writeClefs(applyCorrection(xml, extracted, mi, reading).xml, mi, reading);
+  return { xml, changed: found, times: times ? extracted.measures.filter((m, mi) => mi && m.timeSig.join() !== extracted.measures[mi - 1].timeSig.join() && !times.some((t) => t.measureIndex === mi)).map((m) => m.index) : [] };
+}
