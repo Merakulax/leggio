@@ -1632,7 +1632,7 @@ export const EN = {
   'ant auth login (vermutlich)': 'ant auth login (probably)',
   'Abgebrochen': 'Canceled',
   'Audiveris hat keine MusicXML exportiert (Seite nicht erkannt? Auflösung zu gering?). Details im Protokoll.': 'Audiveris did not export any MusicXML (page not recognized? resolution too low?). See the log for details.',
-  'Hinweis: {0} Sätze/Teile exportiert, der erste wird verwendet.': 'Note: exported {0} movements or parts, using the first one.',
+  'Hinweis: {0} Sätze gefunden, sie werden zu einer Partitur zusammengefügt.': 'Note: found {0} movements, joining them into one score.',
   'Zeitlimit ({0} min) überschritten': 'Time limit ({0} min) exceeded',
   'API-Schlüssel ungültig oder fehlt. Unter „Noten einlesen“ → Einstellungen eintragen (console.anthropic.com → API Keys).': 'The API key is invalid or missing. Enter it under “Recognize notes” → Settings (console.anthropic.com → API Keys).',
   'Zu viele Anfragen – kurz warten und erneut versuchen.': 'Too many requests. Wait a moment and try again.',

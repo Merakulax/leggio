@@ -96,9 +96,10 @@ export function uncovered(extracted, pages, placed, glyphs, reads) {
  * Auch ein Takt, den ein Wiederholungszeichen oder Doppelstrich teilt (2 + 1 Viertel), zählt im Druck nur einmal.
  * @param {Array<{analysis:object, texts:Array}>} pages
  * @param {{measures:Array}|null} [rhythm]  checkRhythm(xml), für geteilte Takte
+ * @param {number[]} [starts]  Takte, mit denen ein weiterer Satz beginnt
  * @returns {Array<{measureIndex:number, printed:number, off:number}>} off = so viele Takte hat die Partitur seit der letzten stimmigen Zeile zu viel
  */
-export function countGaps(pages, placed, rhythm = null) {
+export function countGaps(pages, placed, rhythm = null, starts = []) {
   const found = [], bars = rhythm?.measures || [], part = (m) => m?.capacity > 0 && m.filled > 1e-6 && m.filled < m.capacity - 1e-6;
   const split = [];
   bars.forEach((b, i) => {
@@ -112,13 +113,18 @@ export function countGaps(pages, placed, rhythm = null) {
     const label = texts.filter((t) => /^\s*\d{1,4}\s*$/.test(t.text) && t.y < st.top && t.y > st.top - 6 * s && t.x0 < st.x0 + 4 * s && t.x0 > st.x0 - 6 * s);
     if (first && label.length === 1) found.push({ measureIndex: first.measureIndex, printed: Number(label[0].text) });
   }));
-  const rising = found.every((f, i) => !i || f.printed > found[i - 1].printed);
-  if (found.length < 2 || !rising) return []; // keine Taktzahlen, etwa Übungsnummern
-  const lead = count(found[0].measureIndex) - found[0].printed;
-  let shift = [0, 1].includes(lead) ? lead : 0;
-  return found.flatMap((f) => {
-    const now = count(f.measureIndex) - f.printed, off = now - shift;
-    shift = now;
-    return off ? [{ ...f, off }] : [];
+  // Jeder Satz zählt für sich, meist fängt er wieder bei 1 an
+  return [0, ...starts].flatMap((from, k, all) => {
+    const mine = found.filter((f) => f.measureIndex >= from && !(f.measureIndex >= all[k + 1]));
+    const rising = mine.every((f, i) => !i || f.printed > mine[i - 1].printed);
+    if (mine.length < 2 || !rising) return []; // keine Taktzahlen, etwa Übungsnummern
+    const leads = [0, from].map((before) => count(mine[0].measureIndex) - (before && count(before - 1)) - mine[0].printed), own = leads[0] === 0 || leads[0] === 1 || !from ? 0 : 1;
+    const base = own ? count(from - 1) : 0;
+    let shift = [0, 1].includes(leads[own]) ? leads[own] : 0;
+    return mine.flatMap((f) => {
+      const now = count(f.measureIndex) - base - f.printed, off = now - shift;
+      shift = now;
+      return off ? [{ ...f, off }] : [];
+    });
   });
 }
