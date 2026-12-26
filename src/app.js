@@ -33,6 +33,7 @@ import { extractNotes } from './omr/notes.js';
 import { askStore, createShelf } from './ui/regal.js';
 import { createHost } from './remote/host.js';
 import { createTablet, isTablet } from './remote/tablet.js';
+import { applyPatch } from './remote/docsync.js';
 import { SoundFeed } from './remote/sound.js';
 import { keepAwake } from './remote/awake.js';
 import { createScreenUi } from './ui/wach.js';
@@ -1307,6 +1308,7 @@ function followState(st) {
   if (!S.listening) return S.away ? 'away' : 'idle';
   if (!st || !S.heardNote) return 'wait';
   if (st.lost) return 'lost';
+  if (st.waiting) return 'wait'; // Pause: Die Stelle bleibt gemerkt
   if ((st.confidence ?? 0) < 0.6) return 'unsure';
   return 'follow';
 }
@@ -1578,13 +1580,20 @@ function setTabletSound(on) {
   host?.stateChanged();
 }
 
+/** Was der Simulator falsch macht, je nach Einstellung */
+function simMistakes() {
+  const e = settings.simErrors || 0;
+  return { wrongNoteRate: e, dropRate: e / 2, extraNoteRate: e / 2, rhythmErrorRate: settings.simRhythm || 0, readPauseRate: settings.simPauses ? 0.12 : 0 };
+}
+/** Geänderte Fehler gelten sofort, auch mitten im Spiel; Vorspielen bleibt fehlerfrei. */
+function applySimMistakes() { if (S.input?.sim && !S.input.aloud) S.input.sim.setMistakes(simMistakes()); }
+
 /** Erzeugt die gewählte Eingabe; gibt { kind, stop() } zurück. aloud: Vorspielen, der Simulator klingt auf jeden Fall und ohne Fehler. */
 async function createInput(kind, aloud = false) {
   const bus = S.bus;
   if (kind === 'sim') {
     const Sim = simMod?.ScoreSimulator;
     if (!Sim) throw new Error(marked('Simulator nicht verfügbar'));
-    const err = aloud ? 0 : settings.simErrors || 0;
     const startPerfIndex = S.state?.perfIndex ?? S.follower?.state?.perfIndex ?? 0;
     // Klang: muss in der Klick-Geste gestartet werden, sonst bleibt Chrome stumm
     // Klang immer verbinden; ob er erklingt, entscheidet der Ton-Knopf (ohne Neustart des Simulators)
@@ -1615,7 +1624,7 @@ async function createInput(kind, aloud = false) {
     }
     const sim = new Sim(S.score, bus, {
       tempoBpm: S.tempo ? quarterBpm(S.tempo) : (S.score.tempoBpm || 100),
-      wrongNoteRate: err, dropRate: err / 2, extraNoteRate: err / 2,
+      ...(aloud ? {} : simMistakes()),
       steady: !!S.doc?.steadyTempo,
       swing: S.doc?.swing,
       flat: !settings.simDynamics,
@@ -2583,14 +2592,17 @@ $('#selOutput').onchange = async (e) => {
 refreshOutputs();
 onLang(refreshOutputs);
 navigator.mediaDevices?.addEventListener?.('devicechange', refreshOutputs);
-{ // beim Ziehen rastet der Regler ein, mit den Pfeiltasten geht jeder Wert
-  const el = $('#rngSimErr');
+for (const el of [$('#rngSimErr'), $('#rngSimRhythm')]) { // beim Ziehen rasten die Regler ein, mit den Pfeiltasten geht jeder Wert
   let dragging = false;
   el.addEventListener('pointerdown', () => { dragging = true; });
   for (const end of ['pointerup', 'pointercancel', 'blur']) el.addEventListener(end, () => { dragging = false; });
-  el.addEventListener('input', () => { if (dragging && Math.abs(el.value - 0.69) < 0.035) el.value = 0.69; });
+  el.addEventListener('input', () => { const snap = dragging && [0.42, 0.69].find((v) => Math.abs(el.value - v) < 0.035); if (snap) el.value = snap; });
+  el.addEventListener('change', applySimMistakes);
 }
 bindRange('#rngSimErr', '#valSimErr', 'simErrors', (v) => `${Math.round(v * 100)} %`);
+bindRange('#rngSimRhythm', '#valSimRhythm', 'simRhythm', (v) => `${Math.round(v * 100)} %`);
+$('#chkSimPauses').checked = settings.simPauses;
+$('#chkSimPauses').onchange = (e) => { settings.simPauses = e.target.checked; persistSettings(); e.target.blur(); applySimMistakes(); };
 function setAutoTurn(on) {
   settings.autoTurn = on; persistSettings();
   updateAutoTurnUi();
@@ -2779,6 +2791,13 @@ function onDocChanged({ items, fields }) {
   if (!TABLET) { saveAnnotationDoc(S.doc); backup.soon(S.doc.file.hash); }
 }
 
+/** Eintragung vom Tablet, die erst ankam, als hier schon ein anderes Stück geladen wurde: in ihr eigenes Stück speichern. */
+function onOtherDoc(hash, patch) {
+  const doc = loadAnnotationDoc(hash);
+  const ch = applyPatch(doc, patch);
+  if (ch.items || ch.fields.length) { saveAnnotationDoc(doc); backup.soon(hash); }
+}
+
 function startHost() {
   host = createHost({
     getPiece: () => (shownDoc() ? {
@@ -2790,10 +2809,11 @@ function startHost() {
         listening: S.listening, heard: S.heardNote, skip: !!S.score?.skipRepeats, layout: S.layoutStatus,
         mode: settings.followMode, range: S.range, sound: settings.tabletSound,
         ask: S.listening ? S.follower?.suggestion ?? -1 : -1, // S.ask zieht erst mit dem nächsten Bild nach
-        st: st ? { perfIndex: st.perfIndex, eventId: st.eventId, measureIndex: st.measureIndex, perfBeat: st.perfBeat, confidence: st.confidence, tempoBpm: st.tempoBpm, lost: st.lost } : null,
+        st: st ? { perfIndex: st.perfIndex, eventId: st.eventId, measureIndex: st.measureIndex, perfBeat: st.perfBeat, confidence: st.confidence, tempoBpm: st.tempoBpm, lost: st.lost, waiting: st.waiting } : null,
       };
     },
     onDocChanged,
+    onOtherDoc,
     onListen: (on) => { if (on) startListening(); else stopListening(); },
     onJump: jumpToPerf,
     onFollow: (m) => { if (m.mode) setFollowMode(m.mode); if (m.range !== undefined) setPracticeRange(m.range); if (m.refuse) answerJump(-1, false); },

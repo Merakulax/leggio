@@ -5,7 +5,7 @@
  */
 
 import { Link, randomId } from './link.js';
-import { DocSync, HOST_FIELDS } from './docsync.js';
+import { DocSync, HOST_FIELDS, applyPatch } from './docsync.js';
 import { keepAwake } from './awake.js';
 import { addressHint, addressLabel, choices, firewallText, knockText, reachText } from './netzhilfe.js';
 import { onLang, said, tr } from '../i18n.js';
@@ -24,6 +24,7 @@ const api = async (path, opts = {}) => {
  * @param {() => {kind:string, title:string, files:object, doc:object, pdf:()=>Promise<Uint8Array>, xmlText:string|null}|null} app.getPiece
  * @param {() => object} app.getState             Position für das Tablet (ohne t/jump)
  * @param {(changed:{items:boolean, fields:string[]}) => void} app.onDocChanged
+ * @param {(hash:string, patch:object) => void} app.onOtherDoc  Eintragung zu einem Stück, das hier nicht mehr offen ist
  * @param {(on:boolean) => void} app.onListen
  * @param {(perfIndex:number, skip:boolean) => void} app.onJump
  * @param {(m:{mode?:string, range?:number[]|null, refuse?:boolean}) => void} app.onFollow  Mithören einstellen
@@ -40,10 +41,17 @@ export function createHost(app) {
   let link = null, status = null, tablets = 0;
   let pieceId = null, published = false, jump = 0;
   let publishing = 0, stateTimer = 0, lastSent = 0;
+  const hashOf = new Map(); // Kennung → Datei-Hash der zuletzt gemeldeten Stücke; beim Wechsel ist app.getPiece() dem Tablet voraus
   let seen = null; // was das Tablet zuletzt gezeigt hat; es meldet das nach einer Unterbrechung hier nicht von selbst neu
 
   /** Kein Tablet mehr da */
   const gone = () => { app.onTabletView(null, false); app.onEar({ on: false }); };
+
+  /** Das offene Stück, falls es das ist, das unter `pid` gemeldet wurde. */
+  function pieceOf(pid) {
+    const p = pid && pid === pieceId ? app.getPiece() : null;
+    return p && p.doc.file.hash === hashOf.get(pid) ? p : null;
+  }
 
   // ---- Verbindung ---------------------------------------------------------
 
@@ -71,7 +79,7 @@ export function createHost(app) {
       if (!m.running) { disconnect(); refresh(); return; } // Server neu gestartet: Freigabe ist wieder aus
       setTablets(m.tablets);
       if (published && pieceId && m.piece?.id === pieceId) {
-        const p = app.getPiece();
+        const p = pieceOf(pieceId);
         if (p) { app.onDocChanged(sync.resync(p.doc, m.piece.doc)); for (const patch of sync.outbox) sendPatch(patch); }
         if (tablets && seen) app.onTabletView(seen, false);
         sendState();
@@ -81,16 +89,26 @@ export function createHost(app) {
     else if (m.t === 'replaced') { disconnect(); app.toast(tr('Das Tablet wird jetzt von einem anderen Leggio-Fenster versorgt.'), { ms: 5000 }); }
     else if (m.t === 'listen') app.onListen(m.on);
     else if (m.t === 'sound') app.onSound(m.on);
-    else if (m.t === 'jump') { if (m.piece === pieceId) app.onJump(m.perfIndex, m.skip); }
-    else if (m.t === 'follow') { if (m.piece === pieceId) app.onFollow(m); }
-    else if (m.t === 'view') { if (m.piece === pieceId) app.onTabletView(seen = m.range, m.byHand); }
-    else if (m.t === 'ear') { if (published && m.piece === pieceId) app.onEar(m); }
-    else if (m.t === 'doc' && m.piece === pieceId) {
-      const p = app.getPiece();
-      if (!p) return;
+    else if (m.t === 'jump') { if (pieceOf(m.piece)) app.onJump(m.perfIndex, m.skip); }
+    else if (m.t === 'follow') { if (pieceOf(m.piece)) app.onFollow(m); }
+    else if (m.t === 'view') { if (pieceOf(m.piece)) app.onTabletView(seen = m.range, m.byHand); }
+    else if (m.t === 'ear') { if (published && pieceOf(m.piece)) app.onEar(m); }
+    else if (m.t === 'doc') {
+      const p = pieceOf(m.piece);
+      if (!p) { lateDoc(m); return; }
       const ch = sync.remote(p.doc, m.patch);
       if (ch.items || ch.fields.length) app.onDocChanged(ch);
     }
+  }
+
+  /** Vom Tablet für ein Stück, das hier schon gewechselt hat. Der Server hat es bestätigt, das Tablet schickt es nicht noch einmal. */
+  function lateDoc(m) {
+    const hash = hashOf.get(m.piece);
+    if (!hash || m.patch.from === id) return; // eigenes Echo: längst gespeichert
+    const p = app.getPiece();
+    if (p?.doc.file.hash !== hash) { app.onOtherDoc(hash, m.patch); return; }
+    const ch = applyPatch(p.doc, m.patch); // dieselbe Datei, nur neu gemeldet
+    if (ch.items || ch.fields.length) { app.onDocChanged(ch); docChanged(); }
   }
 
   function count(n) {
@@ -124,6 +142,8 @@ export function createHost(app) {
       if (p.xmlText) await put('xml', new TextEncoder().encode(p.xmlText));
       if (run !== publishing || !link) return; // inzwischen anderes Stück
       pieceId = newId; seen = null;
+      hashOf.set(newId, p.doc.file.hash);
+      if (hashOf.size > 8) hashOf.delete(hashOf.keys().next().value);
       sync.reset(p.doc);
       published = link.send({ t: 'piece', piece: { id: newId, kind: p.kind, title: p.title, files: p.files, doc: p.doc }, state: stateMsg() });
     } catch (e) {
@@ -151,7 +171,7 @@ export function createHost(app) {
 
   /** Annotationen, Tempo, Layout oder Seitenzuordnung geändert. */
   function docChanged() {
-    const p = published && app.getPiece();
+    const p = published && pieceOf(pieceId); // beim Wechsel meldet publish() gleich den ganzen Stand
     if (!p) return;
     const patch = sync.local(p.doc);
     if (patch) sendPatch(patch);

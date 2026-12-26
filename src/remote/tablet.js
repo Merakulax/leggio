@@ -70,7 +70,7 @@ export function createTablet(app) {
     if (m.t === 'hello') {
       player?.resetClock();
       setConnected(m.host);
-      if (!m.piece) { piece = null; ready = false; app.closePiece(); return; }
+      if (!m.piece) { leave(); piece = null; ready = false; app.closePiece(); return; }
       if (piece?.id === m.piece.id) {
         if (!ready) { // lädt noch
           lateDoc = m.piece.doc;
@@ -107,7 +107,13 @@ export function createTablet(app) {
     if (ch.items || ch.fields.length) app.onDocChanged(ch);
   }
 
+  /** Vor dem Wechsel: Was noch nicht verschickt ist, wartet im Ausgang dieses Stücks und geht hinaus, sobald es wieder offen ist. */
+  function leave() {
+    if (ready && sync.local(app.getDoc())) storeOutbox();
+  }
+
   async function open(p, firstState) {
+    leave();
     const mine = (piece = { id: p.id, kind: p.kind, hash: (p.files.pdf || p.files.xml)?.hash || '' });
     ready = false; jump = null; waiting = []; lateDoc = null; lastState = firstState || null;
     const load = async (part) => {

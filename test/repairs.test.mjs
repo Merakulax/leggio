@@ -191,7 +191,7 @@ test('Freie hohle KÃ¶pfe werden zusammen als zweite Stimme angeboten, nie als â€
 
 // ---- Notenzeichen aus der PDF (glyphmarks.js) ----
 
-const STAFF = [{ top: 100, bottom: 140, left: 0, right: 1000 }, { top: 220, bottom: 260, left: 0, right: 1000 }];
+const STAFF = [{ top: 100, bottom: 140, spacing: 10, left: 0, right: 1000 }, { top: 220, bottom: 260, spacing: 10, left: 0, right: 1000 }];
 const glyphHead = (x, y, o = {}) => ({ type: 'head', shape: 'head', x: x - 6, y, w: 12, size: 40, ...o });
 const BLANK = { width: 1000, height: 400, data: new Uint8Array(400000).fill(255), ink: new Uint8Array(400000) };
 const glyphs = (list) => glyphMarks(list, 40, { img: BLANK, staves: STAFF, s: 10, box: { x0: 100, x1: 500 } });

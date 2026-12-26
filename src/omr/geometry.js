@@ -505,7 +505,7 @@ export function toPageFractions(placed, pages) {
     return {
       ...pm,
       box: { x0: pm.box.x0 / W, x1: pm.box.x1 / W, top: pm.box.top / H, bottom: pm.box.bottom / H },
-      staves: pm.staves.map((s) => ({ top: s.top / H, bottom: s.bottom / H, lines: s.lines.map((y) => y / H), spacing: s.spacing / H })),
+      staves: pm.staves.map((s) => ({ top: s.top / H, bottom: s.bottom / H, lines: s.lines.map((y) => y / H), spacing: s.spacing / H, ledger: s.ledger })),
       notes: pm.notes.map((n) => ({ ...n, x: n.x / W, y: n.y / H })),
       spacing: pm.staves[0] ? pm.staves[0].spacing / H : 0.005,
     };
