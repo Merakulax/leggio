@@ -11,8 +11,8 @@
 import { spawn } from 'node:child_process';
 import { statSync } from 'node:fs';
 import { readFile, readdir } from 'node:fs/promises';
-import { basename, delimiter, isAbsolute, join } from 'node:path';
-import { marked } from '../src/i18n.js';
+import { basename, delimiter, extname, isAbsolute, join } from 'node:path';
+import { marked, tr } from '../src/i18n.js';
 import { extractMxl } from '../src/score/musicxml.js';
 import { switchArgs } from './prescan.mjs';
 
@@ -72,21 +72,16 @@ function killTree(child) {
   }
 }
 
-/**
- * @param {{pdfPath:string, outDir:string, exe:string|null, font?:string|null, switches?:Record<string,boolean>|null, log?:string[], onKill?:Function, onSheet?:Function}} o
- */
-export function runAudiveris({ pdfPath, outDir, exe, font, switches, log = [], onKill, onSheet }) {
-  if (!exe) return Promise.reject(Object.assign(new Error('Audiveris wurde nicht gefunden. Installieren (github.com/Audiveris/audiveris/releases) oder den Pfad in den Werkstatt-Einstellungen eintragen.'), { status: 503 }));
-  const args = ['-batch', '-transcribe', '-export', '-output', outDir];
-  if (font) args.push('-constant', `org.audiveris.omr.ui.symbol.MusicFont.defaultMusicFamily=${font}`);
-  args.push(...switchArgs(switches));
-  args.push('--', pdfPath);
+/** Ein Aufruf. Liefert den Exitcode und die Seiten, auf denen Audiveris abgestürzt ist: Seite → Ursache. */
+function runOnce({ exe, args, log, onKill, onSheet }) {
   log.push(`$ ${basename(exe)} ${args.join(' ')}`);
   return new Promise((resolve, reject) => {
     let spec;
     try { spec = spawnSpec(exe, args); } catch (e) { reject(e); return; }
     const child = spawn(spec.file, spec.args, { ...spec.options, shell: false, windowsHide: true });
-    onKill?.(() => killTree(child));
+    let killed = false;
+    const crashed = new Map();
+    onKill?.(() => { killed = true; killTree(child); });
     const onData = (d) => {
       for (const line of String(d).split(/\r?\n/)) {
         if (!line.trim()) continue;
@@ -94,13 +89,39 @@ export function runAudiveris({ pdfPath, outDir, exe, font, switches, log = [], o
         if (log.length > 400) log.splice(1, log.length - 400);
         const m = /sheet#(\d+)/i.exec(line) || /Sheet (\d+)/.exec(line);
         if (m) onSheet?.(Number(m[1]));
+        const crash = /#(\d+)\].*Error processing stub\s+(.*)/.exec(line);
+        if (crash) crashed.set(Number(crash[1]), crash[2].replace(/^(?:[\w.$]+(?:Exception|Error): )+/, '').slice(0, 200));
       }
     };
     child.stdout.on('data', onData);
     child.stderr.on('data', onData);
     child.on('error', reject);
-    child.on('close', (code) => (code === 0 ? resolve() : reject(new Error(`Audiveris endete mit Code ${code}`))));
+    child.on('close', (code) => resolve({ code, killed, crashed }));
   });
+}
+
+/**
+ * Stürzt Audiveris auf einer Seite ab, liest es die übrigen noch, exportiert aber nichts. Sein Buch (.omr) liegt dann mit
+ * allen fertigen Schritten im Ausgabeordner. Ein zweiter Aufruf auf dieses Buch macht an der Absturzstelle weiter. Weil
+ * er die Seite frisch lädt, kommt er meist darüber hinweg.
+ * @param {{pdfPath:string, outDir:string, exe:string|null, font?:string|null, switches?:Record<string,boolean>|null, log?:string[], onKill?:Function, onSheet?:Function}} o
+ */
+export async function runAudiveris({ pdfPath, outDir, exe, font, switches, log = [], onKill, onSheet }) {
+  if (!exe) throw Object.assign(new Error('Audiveris wurde nicht gefunden. Installieren (github.com/Audiveris/audiveris/releases) oder den Pfad in den Werkstatt-Einstellungen eintragen.'), { status: 503 });
+  const args = ['-batch', '-transcribe', '-export', '-output', outDir];
+  if (font) args.push('-constant', `org.audiveris.omr.ui.symbol.MusicFont.defaultMusicFamily=${font}`);
+  args.push(...switchArgs(switches), '--');
+  const run = (input) => runOnce({ exe, args: [...args, input], log, onKill, onSheet });
+  let r = await run(pdfPath);
+  const book = join(outDir, `${basename(pdfPath, extname(pdfPath))}.omr`);
+  if (r.code !== 0 && !r.killed && isFile(book)) {
+    const pages = [...r.crashed.keys()].join(', ');
+    log.push(pages ? tr`Audiveris ist auf Seite ${pages} abgestürzt. Leggio lässt es dort weitermachen.` : tr('Audiveris ist abgestürzt. Leggio lässt es dort weitermachen.'));
+    r = await run(book);
+  }
+  if (r.code === 0) return;
+  const [crash] = r.crashed;
+  throw new Error(crash ? tr`Audiveris ist auf Seite ${crash[0]} abgestürzt: ${crash[1]}` : tr`Audiveris endete mit Code ${r.code}`);
 }
 
 /** Alle exportierten MusicXML-Dateien eines Ausgabeordners lesen (.mxl wird entpackt). */
