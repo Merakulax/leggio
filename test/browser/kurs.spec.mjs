@@ -40,3 +40,29 @@ test('Freies Stück öffnen: Takte im Druck gefunden, danach steht es im Regal',
   await page.getByRole('button', { name: 'Alle Stücke' }).click();
   await expect(page.locator('#library .row', { hasText: 'Musette D-Dur' })).toBeVisible();
 });
+
+test('Notensatz im Kurs: Markierung und Welle liegen frei unter den Noten, die letzte Zeile ist so breit wie die anderen', async ({ page }) => {
+  await page.getByRole('button', { name: 'Klavier lernen' }).click();
+  await lesson(page, 'Drei Töne').getByRole('button', { name: 'Anfangen' }).click();
+  await expect(page.locator('dialog[open]')).toBeVisible();
+  await page.keyboard.press('Escape');
+  const got = await app(page, () => {
+    const { view } = leggio;
+    const mi = view.systems.at(-1).measures[2]; // E D C D: das mittlere C hängt unter den Linien
+    view.setHard([{ from: mi, to: mi }]);
+    view.setHighlight({ measureIndex: mi, beat: 0 });
+    const box = document.querySelector('.hl-measure').getBoundingClientRect();
+    const inBar = (sel) => [...document.querySelectorAll(sel)].map((n) => n.getBoundingClientRect()).filter((r) => r.left > box.left && r.right < box.right && r.top > box.top - 5 && r.top < box.bottom + 40);
+    const wave = document.querySelector('.hard-mark');
+    return {
+      line: box.bottom - 2, wave: wave.getBoundingClientRect().top,
+      notes: Math.max(...inBar('.vf-notehead').map((r) => r.bottom)),
+      names: Math.min(...inBar('.xml-sheet text').map((r) => r.top)), // Zeilenkasten, die Schrift beginnt tiefer
+      ends: view.systems.map((s) => { const m = view.measures[s.measures.at(-1)]; return Math.round(m.x + m.w); }),
+    };
+  });
+  expect(got.line).toBeGreaterThan(got.notes + 2);
+  expect(got.wave).toBeGreaterThan(got.notes);
+  expect(got.line).toBeLessThan(got.names + 8);
+  expect(Math.abs(got.ends[0] - got.ends[1])).toBeLessThan(3);
+});
