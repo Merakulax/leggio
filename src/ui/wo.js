@@ -27,7 +27,7 @@ export const ORTE = [
     ['Seiten nebeneinander', 'Ansicht', '', 'view', 'pdf', 'doppelseite zwei drei'],
     ['Ganze Höhe, ganze Breite, Zeilen', 'Ansicht', '', 'view', 'pdf', 'größe einpassen umbrechen'],
     ['Größer und kleiner', 'Ansicht', '+ −', 'view', 'piece', 'zoom strg mausrad zwei finger'],
-    ['Blatt hell, sepia oder dunkel', 'Ansicht', '', 'view', 'piece', 'farbe nacht thema papier'],
+    ['Blatt hell, sepia oder dunkel, Papier', 'Ansicht', '', 'view', 'piece', 'farbe nacht thema papier'],
     ['Takt markieren', 'Ansicht', '', 'view', 'score', 'markierung hervorheben'],
     ['Akkorde anzeigen, Griffe', 'Ansicht: Akkorde', 'C', 'harmony', 'score', 'akkord akkordnamen harmonie umkehrung griff klaviatur chords band'],
     ['Was Wörter und Zeichen heißen', 'Ansicht: Begriffe', 'W', 'terms', 'piece', 'begriffe wörterbuch glossar bedeutung italienisch übersetzen spielanweisung ritardando dolce legato erklären lexikon suchen handschrift'],

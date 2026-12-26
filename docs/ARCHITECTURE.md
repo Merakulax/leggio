@@ -469,6 +469,15 @@ Ziel: Der Hauptthread bleibt frei, solange jemand wischt, schreibt oder spielt.
 - **Seiten zeichnen:** `pdfhost.js` öffnet die PDF in einem eigenen Worker, in dem pdf.js komplett läuft. Heraus kommen
   fertige `ImageBitmap`s. Der eingebaute Weg von pdf.js reicht nicht: Dekodierte Scans laufen dort über den
   Hauptthread. Ohne `OffscreenCanvas` im Worker zeichnet dieselbe Klasse (`pdfpages.js`) im Hauptthread.
+- **Zeilen umbrechen:** `breakRows` (layout.js) verteilt die Takte über das ganze Stück, statt jede Zeile vollzustopfen: möglichst
+  gleich viele je Zeile, volle Zeilen enden an derselben Kante. Dafür weicht die Notengröße je Zeile etwas vom Zoom ab (`scale`),
+  dazu kommen höchstens 8 % in der Breite (`stretch`). Größen in einer Zeile deshalb immer über `_rowPageSize(seite, row)` rechnen.
+- **Was gehört zu welcher Zeile:** `rowink.js` entscheidet je Zeichen zwischen zwei Systemen; Fremdes wird übermalt (`bands[k].wipe`),
+  Schrift über einem Umbruch bleibt ganz (`words`). Ändert sich daran etwas, `CUT_VERSION` erhöhen; beim Ausprobieren steht das
+  alte Ergebnis sonst noch im versteckten Ordner `.leggio`.
+- **Papier:** Mit dem Schalter „Papier und Holz“ (anfangs aus) liegt über jedem Blatt halb durchsichtig ein Papierkorn (`--grain`), darunter Holz (`--desk`); beide Kacheln zeichnet
+  `tools/papier.mjs`. Bewusst ohne `mix-blend-mode`, damit Wischen flüssig bleibt. Graues oder vergilbtes Papier in Scans macht
+  `whiten.js` beim Zeichnen weiß (Seite ÷ gemessene Papierfarbe, auch Schatten am Falz). Gelesen wird weiter aus der PDF selbst.
 - **Decoder:** `vendor/pdfjs/wasm/` (JBIG2, JPEG 2000, Farbprofile). Ohne sie bleiben viele gescannte PDFs weiß. Muss zur
   pdf.js-Version passen; beim Aktualisieren mit austauschen.
 - **Blättern:** `pager.js` legt alle Seiten in einen Scroll-Container mit `scroll-snap`. Wischen macht der Browser
@@ -483,6 +492,8 @@ Ziel: Der Hauptthread bleibt frei, solange jemand wischt, schreibt oder spielt.
     (`splits`), damit die Linien durchlaufen. Seitenhöhe ↔ Zeilenhöhe rechnen deshalb nur `cellY` und `cellV` um.
   - Bögen über einen Taktstrich lässt pdf.js beim Zeichnen weg (`operationsFilter`), `score/rowbows.js` zieht sie neu: ganz, wenn
     beide Enden in einer Zeile stehen, sonst als zwei Hälften mit Platz davor.
+
+**Haltepunkte beim Blättern** (`src/view/stops.js`): Weiter und zurück, Mitlaufen und Springen halten in der Zeilenansicht immer genau an einem Zeilenanfang, nie bei einem festen Anteil der Bildschirmhöhe. Vorwärts kommt die erste Zeile nach oben, die noch nicht ganz zu sehen war. Mit dem Finger rastet es per `scroll-snap` ein (nur bei Touch). Auf hoch gezoomten einzelnen Seiten gelten dieselben Haltepunkte, nur am Seitenende nicht: Dort endet das Scrollen am Blattrand.
 
   Grundlage sind die Zeichen der PDF (`omr/pdfglyphs.js`). Bei Scans gibt es keine: Dort wird der Kopf im Bild gesucht, was nicht
   überall gelingt, und Bögen bleiben, wie sie gedruckt sind. Ändert sich das Ergebnis der Suche, `CUT_VERSION` erhöhen.
