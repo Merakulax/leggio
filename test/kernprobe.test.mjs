@@ -9,10 +9,10 @@ const stand = JSON.parse(readFileSync(STAND, 'utf8')).stuecke;
 test('Kern-Probe: die mitgelieferten Stücke werden gelesen und verfolgt wie beim letzten Stand', async () => {
   const neu = {};
   for (const d of demos()) {
-    const s = await pruefe(d);
     if (!stand[d.name]) continue; // neu dazugekommen: `npm run kernprobe -- --merken` nimmt es auf
+    const s = await pruefe({ ...d, folgen: d.demo && d.folgen });
     assert.deepEqual(leseUnterschiede(stand[d.name].lesen, s.lesen), [], `${d.name}: anders gelesen. Gewollt? npm run kernprobe -- --merken`);
-    if (stand[d.name].folgen) neu[d.name] = s.folgen;
+    if (s.folgen) neu[d.name] = s.folgen;
   }
   const alt = Object.fromEntries(Object.keys(neu).map((n) => [n, stand[n].folgen]));
   // nur wenige Stücke: Ein anders ausgegangener Zufall macht hier schon einen Punkt aus

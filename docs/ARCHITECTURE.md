@@ -147,9 +147,10 @@ genauso gut?
   Stimme, nur die Begleitung, wechselnd. Je Spielweise steht da, wie viel Prozent der Zeit Leggio mehr als einen Takt daneben
   steht. 1,5 Punkte schlechter im Mittel gelten als Rückschritt, einzelne Stücke ab 15 Punkten werden genannt.
 
-Die Demo-Stücke laufen auch in `npm test` mit, ihr Stand liegt in `test/kernprobe.json`. Eigene Noten kommen mit
-`-- --ordner <ordner>[,<ordner>…]` dazu; der Ordner wird gemerkt, der Stand bleibt in `.leggio/` auf dem Rechner. Gelesen
-werden alle Dateien, verfolgt 16 gleichmäßig verteilte (`--stuecke`). Rund 900 Dateien dauern so eine Viertelminute.
+Die Stücke aus `samples/` liest auch `npm test`, verfolgt werden dort nur die drei Demo-Stücke. Ihr Stand liegt in
+`test/kernprobe.json`; neue nimmt `-- --merken` auf. Eigene Noten kommen mit `-- --ordner <ordner>[,<ordner>…]` dazu; der
+Ordner wird gemerkt, der Stand bleibt in `.leggio/` auf dem Rechner. Gelesen werden alle Dateien, verfolgt jedes dritte freie
+Stück und 16 gleichmäßig verteilte eigene (`--stuecke`). Rund 900 Dateien dauern so eine halbe Minute.
 
 Ist eine Änderung gewollt, macht `-- --merken` das heutige Ergebnis zum neuen Stand. In `test/kernprobe.json` steht je Stück
 eine Zeile, git zeigt also, was sich geändert hat. Der Vergleich sagt nur „anders als vorher“, nicht „richtig“: Fälle mit

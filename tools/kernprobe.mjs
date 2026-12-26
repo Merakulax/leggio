@@ -6,8 +6,8 @@
  * Folgen: simuliertes Üben (tools/uebung.mjs) in mehreren Spielweisen: alles, nur eine Hand, nur eine Stimme, Begleitung ohne
  * die erste Stimme, wechselnd. Gemessen wird der Anteil der Zeit, in der Leggio mehr als einen Takt daneben steht.
  *
- * Die Stücke aus `samples/` prüft auch `npm test`, ihr Stand liegt in test/kernprobe.json. Eigene Ordner (.musicxml, .xml,
- * .mxl) bleiben auf dem Rechner, ihr Stand liegt in .leggio/kernprobe.json. `--merken` macht das heutige Ergebnis zum neuen Stand.
+ * Die Stücke aus `samples/` liest auch `npm test` (verfolgt werden dort nur die drei Demo-Stücke), ihr Stand liegt in
+ * test/kernprobe.json. Eigene Ordner (.musicxml, .xml, .mxl) bleiben auf dem Rechner, ihr Stand liegt in .leggio/kernprobe.json. `--merken` macht das heutige Ergebnis zum neuen Stand.
  */
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
@@ -95,7 +95,7 @@ export function gefolgt(score, { minuten = 5, seeds = 1, Follower = HandFollower
 }
 
 /** Ein Stück prüfen. */
-async function pruefe({ name, pfad, folgen }) {
+export async function pruefe({ name, pfad, folgen }) {
   let score;
   try { score = await loadScoreFile(new Uint8Array(readFileSync(pfad)), pfad); } catch (e) { return { name, lesen: { fehler: e.message } }; }
   return { name, lesen: gelesen(score), ...(folgen && score.performance.length > 40 ? { folgen: gefolgt(score, folgen) } : {}) };
@@ -123,10 +123,14 @@ const lade = (pfad) => (existsSync(pfad) ? JSON.parse(readFileSync(pfad, 'utf8')
 /** Je Stück eine Zeile, damit git zeigt, welches sich geändert hat. */
 const text = (stand) => `{\n${stand.ordner ? `"ordner": ${JSON.stringify(stand.ordner)},\n` : ''}"stuecke": {\n${Object.entries(stand.stuecke).map(([n, s]) => `${JSON.stringify(n)}: ${JSON.stringify(s)}`).join(',\n')}\n}\n}\n`;
 
-/** So prüft `npm test` die mitgelieferten Stücke. */
-export const DEMO = { minuten: 4, seeds: 3 };
-export const demos = () => [...dateien(join(ROOT, 'samples'))].map(([name, pfad]) => ({ name, pfad, folgen: DEMO }));
-export { pruefe };
+/** Die mitgelieferten Stücke. Die freien (samples/frei) werden alle gelesen, jedes dritte wird auch verfolgt, das reicht. */
+export function demos() {
+  let k = 0;
+  return [...dateien(join(ROOT, 'samples'))].map(([name, pfad]) => {
+    const demo = !name.startsWith('samples/frei/');
+    return { name, pfad, demo, folgen: demo ? { minuten: 4, seeds: 3 } : k++ % 3 === 0 && { minuten: 4 } };
+  });
+}
 
 if (!isMainThread && workerData?.kernprobe) {
   const out = [];
