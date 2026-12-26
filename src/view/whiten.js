@@ -1,6 +1,6 @@
 /**
  * Graues oder vergilbtes Papier in Scans aufhellen: Die Seite wird durch die Farbe ihres Papiers geteilt,
- * danach ist das Papier weiß, und das Blatt in der Spielansicht gibt ihm seinen Ton (styles.css, --grain).
+ * danach ist das Papier weiß wie bei einer sauberen PDF.
  * Schatten am Falz verschwinden mit, weil die Papierfarbe in groben Feldern gemessen wird. Nur für die
  * Anzeige; gelesen wird aus der PDF selbst. Läuft im Worker und ohne DOM.
  */

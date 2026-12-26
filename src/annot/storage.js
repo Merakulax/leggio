@@ -27,7 +27,8 @@ function writeMigrating(key, legacyKey, value) {
 }
 
 export const DEFAULT_SETTINGS = Object.freeze({
-  theme: 'light',          // 'light' (Papier) | 'white' | 'sepia' | 'dark'
+  theme: 'light',          // 'light' | 'dark' | 'sepia'
+  paper: false,            // Papierkorn auf dem Blatt, Holz darunter
   fit: 'height',           // 'height' | 'width' | 'rows' (Takte in Zeilen neu umbrochen)
   spread: 'auto',          // 'auto' | 'single' | 'double' | 'triple'
   leadBeats: 2,

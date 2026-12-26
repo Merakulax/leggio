@@ -29,12 +29,8 @@
   --frame: #5c82f2;
   --bad: #ff8a75;
 
-  /* Blatt: Papier, weiß, sepia oder dunkel. --grain liegt als Papierkorn über dem Notenbild, --desk ist das Holz
-     darunter; beide Kacheln zeichnet tools/papier.mjs */
+  /* Blatt: hell, sepia oder dunkel */
   --paper: #ffffff;
-  --grain: url("icons/papier.png");
-  --desk: radial-gradient(120% 90% at 50% 0%, rgba(255, 214, 160, 0.1), transparent 60%), url("icons/holz.png");
-  --sheet-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.5), 0 1px 2px rgba(0, 0, 0, 0.5), 0 5px 14px rgba(0, 0, 0, 0.5);
   --annot: #1f49bd; --tint: 0.53;
   --ink-red: #c8281e; --ink-blue: #1f49bd; --ink-green: #14804a; --ink-black: #14110d;
   --hl: rgba(242, 181, 75, 0.17);
@@ -50,15 +46,20 @@
   --drawer: 0px;
   color-scheme: dark;
 }
-body[data-theme="white"] { --grain: none; }
 body[data-theme="sepia"] { --paper: #f5ecd8; --score-blend: multiply; --veil: rgba(245, 236, 216, 0.66); }
 body[data-theme="dark"] {
-  --grain: none; --desk: none; --sheet-shadow: none;
   --paper: #1b1a18; --annot: #a9beff; --tint: 0.8;
   --ink-red: #ff8a75; --ink-blue: #a9beff; --ink-green: #7fd6a4; --ink-black: #e9e4d8;
   --hl: rgba(242, 181, 75, 0.16); --hl-border: #f2b54b;
   --veil: rgba(27, 26, 24, 0.66);
   --score-filter: invert(0.88) hue-rotate(180deg); /* Noten umkehren, Farbton erhalten */
+}
+/* Schalter „Papier und Holz“: --grain liegt als Papierkorn über dem Notenbild, --desk ist das Holz darunter
+   (Kacheln aus tools/papier.mjs) */
+body.papered:not([data-theme="dark"]) {
+  --grain: url("icons/papier.png");
+  --desk: radial-gradient(120% 90% at 50% 0%, rgba(255, 214, 160, 0.1), transparent 60%), url("icons/holz.png");
+  --sheet-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.5), 0 1px 2px rgba(0, 0, 0, 0.5), 0 5px 14px rgba(0, 0, 0, 0.5);
 }
 @media (pointer: coarse) { :root { --h: 48px; } }
 @media (max-height: 840px) { :root { --h: 36px; } }
@@ -457,7 +458,7 @@ body.chrome-hidden { cursor: none; }
 /* ---------- Notenfläche ---------- */
 #stage {
   position: fixed; left: calc(var(--pult-w) + var(--drawer)); top: 0; right: 0; bottom: var(--pult-h);
-  overflow: hidden; outline: none; background: var(--desk); background-size: auto, 512px;
+  overflow: hidden; outline: none; background: var(--desk, none); background-size: auto, 512px;
   touch-action: pan-x pan-y; /* wischen und scrollen macht der Browser, Zoom machen wir (gestures.js) */
 }
 body[data-view="empty"] #stage { display: none; }
@@ -494,9 +495,9 @@ body[data-activity="write"]:not([data-view="empty"]) .writing-frame { display: b
   align-items: flex-start; justify-content: safe center;
   min-width: 100%; width: max-content;
 }
-:is(.pdf-page, .pdf-row) { position: relative; flex: none; background: var(--paper); box-shadow: var(--sheet-shadow); contain: layout paint; }
+:is(.pdf-page, .pdf-row) { position: relative; flex: none; background: var(--paper); box-shadow: var(--sheet-shadow, none); contain: layout paint; }
 /* Papierkorn: halb durchsichtig über dem Bild statt mix-blend-mode, das beim Wischen auf dem Tablet mehr kostet */
-:is(.pdf-page, .pdf-row, .xml-viewport)::before { content: ""; position: absolute; inset: 0; z-index: 1; background: var(--grain) 0 0 / 384px; pointer-events: none; }
+.papered :is(.pdf-page, .pdf-rows, .xml-viewport)::before { content: ""; position: absolute; inset: 0; z-index: 1; background: var(--grain, none) 0 0 / 384px; pointer-events: none; }
 .pdf-canvas {
   position: absolute; inset: 0; width: 100%; height: 100%;
   filter: var(--score-filter);
@@ -507,7 +508,7 @@ body[data-activity="write"]:not([data-view="empty"]) .writing-frame { display: b
 .pdf-page.is-current::after { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--hl-border); opacity: 0.8; }
 
 /* Notensatz */
-.xml-viewport { position: absolute; inset: 8px; overflow: hidden; background: var(--paper); box-shadow: var(--sheet-shadow); }
+.xml-viewport { position: absolute; inset: 8px; overflow: hidden; background: var(--paper); box-shadow: var(--sheet-shadow, none); }
 .xml-viewport .pane { display: flex; justify-content: center; }
 .xml-content { position: relative; flex: none; align-self: flex-start; transform-origin: 0 0; }
 .xml-osmd { position: absolute; left: 0; top: 0; visibility: hidden; pointer-events: none; }
@@ -934,7 +935,9 @@ html[lang="en"] .loading::after { content: "Loading …"; }
 
 /* ---------- PDF: Zeilen (Takte neu umbrochen) ---------- */
 .pdf-rows-box { position: absolute; inset: 0; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
-.pdf-rows { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 8px 8px 40vh; /* unten Luft, damit auch die letzte Zeile nach oben scrollen kann */ }
+/* ein durchgehendes Blatt: Zeilen ohne Fugen, unten Luft, damit auch die letzte nach oben scrollen kann */
+.pdf-rows { position: relative; display: flex; flex-direction: column; align-items: flex-start; min-height: 100%; padding: 8px 8px 40vh; background: var(--paper); box-shadow: var(--sheet-shadow, none); isolation: isolate; }
+.pdf-row { box-shadow: none; }
 
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 

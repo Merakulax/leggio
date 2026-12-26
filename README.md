@@ -69,7 +69,7 @@ und Verfolgung bleiben am Laptop. Braucht Node.js und dasselbe WLAN. Details: [d
 | Fingersätze 1–5 und Textnotizen setzen, ziehen, bearbeiten, löschen; Autosave + JSON-Export | ✅ |
 | **Fingersätze vorschlagen** (Eintragen → Fingersatz → Vorschlagen): blasse Ziffern für beide Hände, antippen übernimmt; Eigenes und Gedrucktes bleibt stehen, der Rest richtet sich danach; offline, mit eingelesenen Noten | ✅ gleicher Finger wie im Druck: 67 % an zurückgehaltenen Stücken, kräftige Ziffern 77 % |
 | PDF: Seite ↔ Takt-Zuordnung von Hand oder per **Lernmodus** (einmal spielen und selbst blättern) | ✅ |
-| Blatt als Papier, weiß, sepia oder dunkel; graue Scans werden aufgehellt, das Pult tritt beim Spielen zurück | ✅ |
+| Blatt hell / sepia / dunkel, wahlweise mit Papierkorn; graue Scans werden aufgehellt, das Pult tritt beim Spielen zurück | ✅ |
 | **MIDI-Dateien** (.mid) laden: werden in MusicXML umgewandelt (Tonart geschätzt, 16tel-Raster) | ✅ |
 | **Noten einlesen** (`einlesen.html`, früher „Werkstatt“): PDF → MusicXML per Audiveris, Scans per homr, durchsichtiges Overlay über der PDF-Seite, Pixel-Abgleich, optional Prüfung durch Claude (eigener API-Key), Korrektur per Tastatur | ✅ gebaut, Audiveris und Claude-API live ungetestet, siehe [docs/WERKSTATT.md](docs/WERKSTATT.md) |
 | **Akkorde zu den Noten** (ab Werk aus, Taste C): Namen über, zwischen oder unter den Zeilen, antippen zeigt den Griff mit Umkehrungen; sofort gerechnet, auf Wunsch genauer per Claude mit Kosten vorab (eigener API-Key) | ✅ erste Fassung, Claude-Weg nur mit nachgestellter Antwort getestet |
