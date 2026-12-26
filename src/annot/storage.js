@@ -177,6 +177,8 @@ export function normalizeDoc(doc, file) {
     const bars = Object.fromEntries(Object.entries(doc.practice.bars).filter(([m, v]) => +m >= 0 && +m < doc.practice.n && typeof v === 'string' && /^[0-7]{1,12}$/.test(v)));
     if (Object.keys(bars).length) out.practice = { n: doc.practice.n, bars };
   }
+  // Aus einem Scan gelesene Wörter (src/ui/terms.js), je Seite; eine neue Fassung der Suche liest neu
+  if (doc.words?.pages && typeof doc.words.pages === 'object') out.words = doc.words;
   const swing = normalizeSwing(doc.swing);
   if (swing) out.swing = swing;
   // Takt-Layout (wo die Takte auf den Seiten stehen) – Inhalt prüft src/score/layout.js beim Benutzen

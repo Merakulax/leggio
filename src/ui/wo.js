@@ -30,6 +30,7 @@ export const ORTE = [
     ['Blatt hell, sepia oder dunkel, Papier', 'Ansicht', '', 'view', 'piece', 'farbe nacht thema papier'],
     ['Takt markieren', 'Ansicht', '', 'view', 'score', 'markierung hervorheben'],
     ['Akkorde anzeigen, Griffe', 'Ansicht: Akkorde', 'C', 'harmony', 'score', 'akkord akkordnamen harmonie umkehrung griff klaviatur chords band'],
+    ['Was Wörter und Zeichen heißen', 'Ansicht: Begriffe', 'W', 'terms', 'piece', 'begriffe wörterbuch glossar bedeutung italienisch übersetzen spielanweisung ritardando dolce legato erklären lexikon suchen handschrift'],
     ['Von selbst umblättern, wie früh', 'Umblättern', '', 'turning', 'score', 'automatisch blättern vorlauf schläge'],
     ['Mit der Kamera blättern', 'Umblättern', '', 'drawer:camera', 'piece', 'gesicht auge kopf drehen nicken zwinkern geste konzert freihändig'],
     ['Mikrofon oder E-Piano', 'Mikrofon', '', 'drawer:mic', 'score host', 'eingabe midi klavier gerät pegel test empfindlichkeit zuhören einstellen'],

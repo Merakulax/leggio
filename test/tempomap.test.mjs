@@ -164,3 +164,9 @@ test('Tempowechsel aus: gleichmäßig; Umschalten im Spiel schlägt den klingend
   assert.deepEqual(sent.map((x) => x[0]), [0, 1, 2, 3]);
   assert.ok(Math.abs(sent[2][1] - 1780) <= 20, `Rest des Schlags im neuen Tempo: ${sent[2][1]}`);
 });
+
+test('Französische Tempowörter und „Tempo 1º“', () => {
+  const kind = (t) => { const r = readTempoWord(t); return r && (r.way || r.kind); };
+  assert.deepEqual(['En animant', 'cédez', 'un peu retenu', 'serrez', 'au Mouvt', 'a Tempo 1º', 'Tempo 1°', 'più lento', 'Lento', 'très expressif'].map(kind), ['faster', 'slower', 'slower', 'faster', 'reset', 'first', 'first', 'step', 'reset', null]);
+  assert.equal(readTempoWord('peu à peu en animant').degree, 1);
+});
