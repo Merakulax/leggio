@@ -126,3 +126,26 @@ function dropHead(sys, marks) {
   sys.measures = sys.measures.slice(1);
   return 1;
 }
+
+/**
+ * Zeichnungen und Titelbilder zwischen exportierten Notenseiten: Schraffuren sehen im Bild wie kurze Notenzeilen aus.
+ * Ihre „Takte“ gibt es im Druck nicht, und solange sie mitzählen, lässt sich keine Seite sicher abzählen.
+ * Eine eingelegte gescannte Notenseite hat auch keine Zeichen, aber Taktstriche oder Zeilen in üblicher Breite; sie bleibt.
+ * @param {Array<{systems:Array, staves:Array}>} analyses  analyzePage(...) je Seite, wird geändert
+ * @param {Array<Array>} glyphs  readPageGlyphs(...) je Seite
+ * @returns {number} Seiten, auf denen vermeintliche Notenzeilen wegfielen
+ */
+export function dropPictures(analyses, glyphs) {
+  const wide = (st) => st.x1 - st.x0;
+  const printed = analyses.filter((_, i) => glyphs[i]?.some((g) => g.type === 'head')).flatMap((a) => a.staves).map(wide).sort((a, b) => a - b);
+  if (!printed.length) return 0;
+  const usual = printed[printed.length >> 1];
+  let dropped = 0;
+  analyses.forEach((a, i) => {
+    if (glyphs[i]?.length || !a.systems.length) return;
+    if (a.systems.some((sys) => sys.barlines.length) || a.staves.some((st) => wide(st) > 0.5 * usual)) return;
+    a.staves = []; a.systems = [];
+    dropped++;
+  });
+  return dropped;
+}
