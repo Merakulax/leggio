@@ -17,7 +17,8 @@ KI-Prüfung „nur verdächtige“ nimmt diese Takte mit.
 `suspicion.js` gewichtet diese Merkmale mit einer logistischen Regression. Ab 0,25 gilt ein Takt als
 verdächtig, ab 0,41 als dringend.
 
-Die Pixelprüfung selbst wurde genauer: Hilfslinien liegen im Druck oft weiter auseinander als die Notenlinien,
+Die Pixelprüfung selbst wurde genauer: Hilfslinien liegen im Druck oft weiter auseinander als die Notenlinien
+(ihr Abstand wird je Stück an den gedruckten Hilfslinien gemessen, nicht an den Köpfen),
 gelesene Einsätze werden an den gedruckten Spalten ausgerichtet, 8va-Klammern zählen mit, und ein verlorener
 oder doppelter Takt verschiebt nicht mehr alle folgenden (`refineAssignment`).
 
