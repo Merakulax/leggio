@@ -23,13 +23,16 @@ const agreed = (list) => (list.length && list.every((v) => v !== null && JSON.st
 
 /** Taktart einer Zeile aus Ziffern oder C-Zeichen zwischen zwei x-Werten: [Zähler, Nenner], bei C mit symbol. */
 function timeIn(marks, st, from, to) {
-  return bigTime(marks, st, from, to) || lineTime(marks, st, from, to);
+  return bigTime(marks, st, from, to, 4.6) || lineTime(marks, st, from, to) || bigTime(marks, st, from, to, 3.8);
 }
 const fraction = (beats, type) => (beats > 0 && beats <= 32 && [1, 2, 4, 8, 16, 32].includes(type) ? { beats, type } : null);
 
-/** Übergroße Taktart, wie in Leadsheets: Die Ziffern ragen aus der Zeile, die obere steht in der oberen Hälfte, die untere tief. */
-function bigTime(marks, st, from, to) {
-  const s = st.spacing, mine = marks.filter((g) => g.type === 'time' && g.value !== undefined && g.size > 4.6 * s && g.x >= from && g.x < to && g.y > st.top - 2 * s && g.y < st.bottom + 2.5 * s).sort((a, b) => a.x - b.x);
+/**
+ * Übergroße Taktart, wie in Leadsheets: Die Ziffern ragen aus der Zeile, die obere steht in der oberen Hälfte, die untere tief.
+ * Die Schrift selbst kann dabei gewöhnlich groß sein: Petaluma hat hohe Ziffern, die weiter auseinander stehen.
+ */
+function bigTime(marks, st, from, to, least) {
+  const s = st.spacing, mine = marks.filter((g) => g.type === 'time' && g.value !== undefined && g.size > least * s && g.x >= from && g.x < to && g.y > st.top - 2 * s && g.y < st.bottom + 2.5 * s).sort((a, b) => a.x - b.x);
   const near = mine.filter((g) => g.x - mine[0].x < 6 * s), high = Math.min(...near.map((g) => g.y)), low = Math.max(...near.map((g) => g.y));
   if (!(low - high > 2.5 * s && low - high < 5.5 * s) || Math.abs((low + high) / 2 - (st.top + st.bottom) / 2) > 1.5 * s) return null;
   const row = (y) => near.filter((g) => Math.abs(g.y - y) < 0.4 * s).map((g) => g.value).join('');
