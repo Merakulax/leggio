@@ -82,6 +82,10 @@ function chordsOf(marks, pm, s, headSize, headWidth) {
     const on = chords.filter((c) => c.heads.includes(h));
     if (on.length < 2) continue;
     const right = on.filter((c) => (c.up ? Math.abs(c.stem.x - h.right) : Math.abs(c.stem.x - h.left)) < 0.3 * s);
+    // Zwei Hälse in derselben Richtung übereinander: Reicht einer kaum über den Kopf hinaus, ist es der Hals der Note davor und geht nur vorbei
+    const past = (c) => (c.up ? h.y - c.stem.top : c.stem.bottom - h.y), passing = on.filter((c) => c.heads.length > 1 && past(c) < 2 * s && on.some((o) => o !== c && o.up === c.up && Math.abs(o.stem.x - c.stem.x) < 0.2 * s && past(o) > 2.4 * s));
+    for (const c of passing) c.heads.splice(c.heads.indexOf(h), 1);
+    if (passing.length) continue;
     if (right.length === 1 || right.length === on.length) for (const c of on) { if (!right.includes(c) && c.heads.length > 1) c.heads.splice(c.heads.indexOf(h), 1); }
   }
   // Eine halbe Note hat weder Balken noch Fähnchen
@@ -532,8 +536,9 @@ function ties(drafts, sorted) {
     const next = drafts.get(mi + 1), same = next && next.pm.page === pm.page && next.pm.system === pm.system;
     const left = headsOf(mi), pool = same ? [...left, ...headsOf(mi + 1)] : left;
     const flat = marks.filter((k) => k.type === 'curve' && !seen.has(k) && Math.abs(k.y1 - k.y) < 0.6 * s).sort((a, b) => a.x - b.x || a.y - b.y);
-    // Stehen im Akkord Köpfe versetzt (Sekunden), beginnen und enden alle seine Bögen neben dem äußersten Kopf
-    const right = (o) => Math.max(...o.c.heads.map((h) => (h.staff === o.h.staff ? h.right : -Infinity))), leftEdge = (o) => Math.min(...o.c.heads.map((h) => (h.staff === o.h.staff ? h.left : Infinity)));
+    // Stehen Köpfe eines Anschlags versetzt (Sekunden, zwei Stimmen), beginnen und enden alle seine Bögen neben dem äußersten Kopf
+    const beside = (o) => pool.filter((p) => p.h.mi === o.h.mi && p.h.staff === o.h.staff && Math.abs(p.c.t - o.c.t) < EPS && Math.abs(p.h.x - o.h.x) < 2.2 * s).map((p) => p.h);
+    const right = (o) => Math.max(...beside(o).map((h) => h.right)), leftEdge = (o) => Math.min(...beside(o).map((h) => h.left));
     const from = (k) => (o) => Math.abs(k.y - o.h.y) < 1.4 * s && k.x > o.h.x - 0.6 * s && k.x < right(o) + 1.6 * s;
     const to = (k) => (o) => Math.abs(k.y1 - o.h.y) < 1.4 * s && k.x1 < o.h.x + 0.6 * s && k.x1 > leftEdge(o) - 1.6 * s;
     /** Mögliche Notenpaare für einen Bogen mit ihren Kosten. */

@@ -1079,7 +1079,10 @@ const covered = (mi) => !!S.readDiff[mi] && !S.cover[mi]?.length;
 const decided = (mi) => S.reviewed.has(mi) || byHand(mi) || (!!lastChange(mi) && lastChange(mi).source !== 'pdf');
 
 function coverLine() {
-  if (!S.print) return [];
+  if (!S.print) {
+    const lost = S.suspicion.filter((m) => m.hints.some((h) => h.code === 'unclaimed')).length;
+    return [`${tr('Vollständigkeit: Aus diesem Blatt lassen sich keine einzelnen Zeichen lesen, wie bei jedem Scan. Leggio kann deshalb nur nach Auffälligem suchen, nicht nachzählen.')}${lost ? ` ${lost === 1 ? tr('In 1 Takt steht ein Notenkopf, zu dem keine Note gelesen ist.') : tr`In ${lost} Takten steht ein Notenkopf, zu dem keine Note gelesen ist.`}` : ''}`];
+  }
   const all = S.extracted.measures.length, done = S.extracted.measures.filter((_, mi) => covered(mi)).length, bows = S.reads.filter((r) => r?.reading && !r.problems.length && !r.slurs).length;
   return [tr`Vollständigkeit: In <b>${done}</b> von ${all} Takten ist jedes gedruckte Zeichen verstanden${done < all ? tr('; die übrigen stehen in der Prüfliste') : ''}.${bows ? ` ${bows === 1 ? tr('In 1 Takt ließ sich nicht jeder Bogen zuordnen.') : tr`In ${bows} Takten ließ sich nicht jeder Bogen zuordnen.`}` : ''}`];
 }
@@ -1363,8 +1366,8 @@ function takeChords() {
 }
 
 /** Tempowörter, spätere Metronomangaben, Fermaten, Arpeggios und Lautstärke aus der PDF ergänzen. MusicXML, die Leggio nicht selbst gelesen hat, ändert Leggio nicht ungefragt. */
-function takeTempoSigns() {
-  if (!S.xmlText || S.busy || !ownReading()) return;
+function takeTempoSigns({ busy = S.busy } = {}) {
+  if (!S.xmlText || busy || !ownReading()) return;
   try {
     // Alle Kennungen zählen Noten, und davon kommt keine dazu: Die drei Läufe stören einander nicht
     let xml = S.xmlText;
@@ -1448,6 +1451,7 @@ function rebuildIssues() {
     if (!m.level || !pm?.page) return;
     m.hints.forEach((h, k) => {
       if (S.print && h.code !== 'tie') return;
+      if (S.readDiff[mi]?.same) return; // Zeichen für Zeichen wie gedruckt, auch die Bögen
       const o = h.noteId ? pm.notes.find((n) => n.id === h.noteId) : null;
       const sug = o && h.printed !== null ? { step: o.note.step, octave: o.note.octave, alter: h.printed } : null;
       list.push(makeIssue({
@@ -1601,6 +1605,8 @@ function acceptPrint() {
 function correctByItself() {
   if (S.autoOff || !READ.includes(S.source)) return 0;
   const count = applyPrintFixes({ auto: true });
+  // Sitzen die Takte, stehen auch Lautstärke und Tempowörter fest: Erfundenes soll nicht erst beim Übernehmen verschwinden
+  if (S.print) takeTempoSigns({ busy: false });
   if (!count) return 0;
   saveSoon({ beside: false }); // die Datei im Noten-Ordner ändert erst, was man selbst tut
   toast(count === 1 ? tr('Leggio hat 1 Takt nach der PDF berichtigt. Strg+Z nimmt es zurück.') : tr`Leggio hat ${count} Takte nach der PDF berichtigt. Strg+Z nimmt alles zurück.`, { ms: 7000 });
@@ -1674,7 +1680,7 @@ function applyPrintFixes({ auto = false } = {}) {
     const written = reads.length ? applyPrintReadings(xml, S.reads, free, S.placed) : { xml, changed: new Map() };
     xml = written.xml;
     const now = extractNotes(xml);
-    count = moved + new Set([...heads, ...measures, ...reads, ...written.changed.keys()]).size;
+    count = Math.min(now.measures.length, moved + new Set([...heads, ...measures, ...reads, ...written.changed.keys()]).size);
     for (const mi of new Set([...reads, ...written.changed.keys()])) {
       // gegenüber dem Stand vor dem Knopf; was erst durch die Nachbarn auffiel, steht nur in written
       const { lines, diff, before } = S.readDiff[mi].same ? written.changed.get(mi) : S.readDiff[mi];
@@ -1722,7 +1728,7 @@ function renderIssues() {
   $('#cntAll').textContent = S.issues.length;
   const shown = S.filter === 'open' ? open : S.issues;
   $('#issuesEmpty').hidden = shown.length > 0;
-  $('#issuesEmpty').textContent = !S.extracted ? tr('Noch nichts zu prüfen.') : S.issues.length ? tr('Alles erledigt.') : tr('Keine Auffälligkeiten. Trotzdem stichprobenartig mit „Blinken“ vergleichen – Pixel- und Taktlängen-Prüfung sehen z. B. keine vertauschten Notenwerte, die sich im Takt ausgleichen.');
+  $('#issuesEmpty').textContent = !S.extracted ? tr('Noch nichts zu prüfen.') : S.issues.length ? tr('Alles erledigt.') : S.print && S.extracted.measures.every((_, mi) => covered(mi)) ? tr('Jedes gedruckte Zeichen ist in den Noten wiedergefunden.') : tr('Keine Auffälligkeiten. Trotzdem stichprobenartig mit „Blinken“ vergleichen – Pixel- und Taktlängen-Prüfung sehen z. B. keine vertauschten Notenwerte, die sich im Takt ausgleichen.');
   let lastPage = undefined;
   const html = [];
   for (const it of shown) {
