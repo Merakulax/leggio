@@ -105,11 +105,10 @@ test('Zwei Stücke nebenbei einlesen', async ({ page, leggio }) => {
 });
 
 test('Claude bekommt einen Scan erst nach einem Klick', async ({ page, leggio }) => {
-  const sent = [];
+  const sent = []; // nur gezählt: Den Inhalt der Anfrage gibt Playwright in Firefox nicht her
   await page.route('**/api/prescan', (route) => {
-    const { images, model } = route.request().postDataJSON();
-    sent.push(images.length);
-    return route.fulfill({ json: { data: { features: {}, notes: '' }, switches: { fingerings: true }, reasons: {}, usage: {}, model } });
+    sent.push(route.request().url());
+    return route.fulfill({ json: { data: { features: {}, notes: '' }, switches: { fingerings: true }, reasons: {}, usage: {}, model: 'claude-haiku-5-5' } });
   });
   const key = await page.request.post(`${leggio.url}api/config`, { headers: { 'X-Leggio': '1' }, data: { apiKey: 'sk-ant-nur-zum-testen' } });
   expect(key.ok()).toBe(true);
