@@ -72,7 +72,7 @@ export function extractNotes(text) {
   const partMeasures = parts.map((p) => kids(p, 'measure'));
   const endless = partMeasures.map(openShifts);
   const count = Math.max(0, ...partMeasures.map((m) => m.length));
-  const state = partInfo.map((pi) => ({ divisions: 1, shift: Array(pi.staves).fill(0), fifths: 0, time: [4, 4], clefs: Array.from({ length: pi.staves }, (_, k) => (k === 1 ? { sign: 'F', line: 4, octaveChange: 0 } : { sign: 'G', line: 2, octaveChange: 0 })) }));
+  const state = partInfo.map((pi) => ({ divisions: 1, shift: Array(pi.staves).fill(0), fifths: Array(pi.staves).fill(0), time: [4, 4], clefs: Array.from({ length: pi.staves }, (_, k) => (k === 1 ? { sign: 'F', line: 4, octaveChange: 0 } : { sign: 'G', line: 2, octaveChange: 0 })) }));
 
   const measures = [];
   for (let mi = 0; mi < count; mi++) {
@@ -80,7 +80,7 @@ export function extractNotes(text) {
     let number = String(mi + 1), widthTenths = null, newSystem = mi === 0, newPage = mi === 0, lenBeats = 0;
     const clefsAtStart = [];
     const harmonies = [];
-    const prevKey = state[0]?.fifths, prevTime = state[0]?.time.join('/');
+    const prevKey = state[0]?.fifths.join(), prevTime = state[0]?.time.join('/');
     const prevClefs = JSON.stringify(state.map((st) => st.clefs));
     for (let pi = 0; pi < parts.length; pi++) {
       const m = partMeasures[pi][mi];
@@ -107,8 +107,10 @@ export function extractNotes(text) {
         if (el.name === 'attributes') {
           const d = num(el, 'divisions');
           if (d > 0) st.divisions = d;
-          const key = child(el, 'key');
-          if (key && Number.isFinite(num(key, 'fifths'))) st.fifths = num(key, 'fifths');
+          for (const key of kids(el, 'key')) { // ohne number für alle Zeilen; Bartók gibt den Händen auch verschiedene Vorzeichen
+            const fifths = num(key, 'fifths', NaN), k = parseInt(key.attrs.number, 10) - 1;
+            if (Number.isFinite(fifths)) st.fifths = st.fifths.map((v, i) => (k >= 0 && k !== i ? v : fifths));
+          }
           const time = child(el, 'time');
           if (time) {
             const b = txt(time, 'beats').split('+').reduce((a, x) => a + Number(x), 0);
@@ -149,7 +151,7 @@ export function extractNotes(text) {
             id: `${mi}:${pi}:${seq++}`, staff: info.firstStaff + staffNo - 1, voice: txt(el, 'voice') || '1', rest,
             onset, dur, type: txt(el, 'type'), dots: kids(el, 'dot').length, tuplet: tupletOf(el), chord, grace, tieStop,
             defaultX: Number.isFinite(dx) ? dx : null,
-            clef: withShift(st.clefs[staffNo - 1], st.shift[staffNo - 1]), shift: st.shift[staffNo - 1], fifths: st.fifths,
+            clef: withShift(st.clefs[staffNo - 1], st.shift[staffNo - 1]), shift: st.shift[staffNo - 1], fifths: st.fifths[staffNo - 1],
           };
           if (n.defaultX !== null && el.attrs['relative-x'] === '0') n.placed = true; // von Hand gesetzt (places.js)
           if (tieStart) n.tieStart = true;
@@ -202,13 +204,13 @@ export function extractNotes(text) {
       for (const k of untilBar) st.shift[k] = 0;
       lenBeats = Math.max(lenBeats, max);
     }
-    const st0 = state[0] || { time: [4, 4], fifths: 0 };
+    const st0 = state[0] || { time: [4, 4], fifths: [0] };
     const nominal = (st0.time[0] * 4) / st0.time[1];
     measures.push({
       index: mi, number, widthTenths, lenBeats: lenBeats > 1e-9 ? lenBeats : nominal, nominalBeats: nominal,
-      newSystem, newPage, ...(partMeasures[0][mi]?.attrs.id?.startsWith('satz-') ? { movement: true } : {}), timeSig: st0.time.slice(), ...(st0.free ? { free: true } : {}), keyFifths: st0.fifths, staffFifths: partInfo.flatMap((p, k) => Array(p.staves).fill(state[k].fifths)), clefs: clefsAtStart, notes, harmonies,
+      newSystem, newPage, ...(partMeasures[0][mi]?.attrs.id?.startsWith('satz-') ? { movement: true } : {}), timeSig: st0.time.slice(), ...(st0.free ? { free: true } : {}), keyFifths: st0.fifths[0], staffFifths: state.flatMap((st) => st.fifths), clefs: clefsAtStart, notes, harmonies,
       changes: {
-        key: mi === 0 || st0.fifths !== prevKey,
+        key: mi === 0 || st0.fifths.join() !== prevKey,
         time: mi === 0 || st0.time.join('/') !== prevTime,
         clef: mi === 0 || JSON.stringify(state.map((st) => st.clefs)) !== prevClefs,
       },

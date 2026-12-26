@@ -19,8 +19,8 @@ import { skeletonFromPrint } from './printskeleton.js';
 /**
  * @param {Array} pages   Seitenanalysen mit sicheren Taktstrichen (pageFromPrint, barsFromPrint)
  * @param {Array<Array>} glyphs  readPageGlyphs je Seite
- * @returns {null|{xml:string, extracted:object, placed:Array, reads:Array, covered:boolean[]}}
- *   covered: Takte, in denen jedes gedruckte Zeichen verstanden ist; null: Taktstriche stehen nicht fest
+ * @returns {null|{xml:string, extracted:object, placed:Array, reads:Array, left:Array<Array>, covered:boolean[]}}
+ *   left: je Takt die unerklärten Zeichen; covered: Takte, in denen jedes gedruckte Zeichen verstanden ist; null: Taktstriche stehen nicht fest
  */
 export function readAlone(pages, glyphs) {
   let xml = skeletonFromPrint(pages, glyphs);
@@ -34,5 +34,5 @@ export function readAlone(pages, glyphs) {
   ({ extracted, placed } = place());
   reads = readPrint(extracted, pages, placed, glyphs);
   const diff = comparePrintReadings(xml, extracted, reads, checkRhythm(xml)), open = uncovered(extracted, pages, placed, glyphs, reads);
-  return { xml, extracted, placed, reads, covered: diff.map((d, mi) => !!d?.same && !open[mi].length) };
+  return { xml, extracted, placed, reads, left: open, covered: diff.map((d, mi) => !!d?.same && !open[mi].length) };
 }

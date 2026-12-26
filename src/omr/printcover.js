@@ -57,7 +57,7 @@ export function uncovered(extracted, pages, placed, glyphs, reads) {
       if (g.type === 'accidental') {
         // Vorzeichnung am Anfang eines Takts oder als Ankündigung hinter der letzten Note der Zeile
         const own = music.filter((o) => mid(o) > bar.box.x0 && mid(o) < bar.box.x1).map((o) => o.x);
-        return inStaff(g.y, 1) && (g.x < Math.min(...own) || (bar === bars.at(-1) && g.x > Math.max(...own)) || !own.length);
+        return inStaff(g.y, 1) && ((g.x < Math.min(...own) && asKey(bar, g)) || (bar === bars.at(-1) && g.x > Math.max(...own)) || !own.length);
       }
       // Wiederholungszeichen über der Zeile gelten der Begleitung; in der Zeile müssen sie gelesen sein
       if (g.type === 'barrepeat') return !inStaff(g.y, 0.5) || (repeats.has(bar.measureIndex) && !reads[bar.measureIndex]?.problems.includes('repeat'));
@@ -67,6 +67,13 @@ export function uncovered(extracted, pages, placed, glyphs, reads) {
       if (g.type === 'dot') return beyond(g);
       if (g.type === 'digit') return beyond(g) || g.value < 3; // Nummern der Klammern und Fingersätze weit weg von den Noten
       return false;
+    }
+    /** Zeigt die Vorzeichnung, zu der g gehört, dieselbe Tonart wie die Partitur? */
+    function asKey(bar, g) {
+      const k = staves.findIndex((st) => g.y > st.top - s && g.y < st.bottom + s), st = staves[k], first = Math.min(...music.map((o) => o.x).filter((x) => x > bar.box.x0), bar.box.x1);
+      const mine = marks.filter((o) => o.type === 'accidental' && !used.has(o) && barOf(mid(o)) === bar && o.x < first && o.y > st.top - s && o.y < st.bottom + s && o.alter !== 0);
+      const m = extracted.measures[bar.measureIndex], fifths = m.staffFifths?.[k] ?? m.keyFifths ?? 0;
+      return mine.every((o) => o.alter === Math.sign(fifths)) && mine.length === Math.abs(fifths);
     }
     /** So weit weg von Zeile und Noten, dass es zu keiner gehören kann (etwa das Tempo „♩ = 120“). */
     function beyond(g) { return !inStaff(g.y, 3) && !music.some((o) => Math.abs(mid(o) - mid(g)) < 4 * s && Math.abs(o.y - g.y) < 4 * s); }

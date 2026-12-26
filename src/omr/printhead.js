@@ -71,8 +71,8 @@ function newKey(marks, st, clef, from, to) {
  * @param {Array} pages   Seiten wie für layoutNotes
  * @param {Array} placed  layoutNotes(...)
  * @param {Array<Array>} glyphs  readPageGlyphs je Seite
- * @returns {null|{times:Array<{measureIndex:number, beats:number, type:number, symbol?:string}>|null, keys:Array<{measureIndex:number, fifths:number, part?:number}>,
- *   clefs:Array<{staff:number, from:number, list:Array}>, measures:number[]}} null: nichts zu berichtigen; keys ohne part gelten für alle Stimmen; times ersetzt alle Taktarten; measures = Takte, an denen etwas falsch steht
+ * @returns {null|{times:Array<{measureIndex:number, beats:number, type:number, symbol?:string}>|null, keys:Array<{measureIndex:number, fifths:number, part?:number, row?:number}>,
+ *   clefs:Array<{staff:number, from:number, list:Array}>, measures:number[]}} null: nichts zu berichtigen; keys ohne part gelten für alle Stimmen, mit row nur für diese Zeile der Stimme; times ersetzt alle Taktarten; measures = Takte, an denen etwas falsch steht
  */
 export function readHeads(extracted, pages, placed, glyphs) {
   if (glyphs.flatMap((g) => g || []).filter((g) => g.type === 'head').length < 4) return null;
@@ -83,26 +83,55 @@ export function readHeads(extracted, pages, placed, glyphs) {
   const wrong = new Set(), wrongFrom = printed.map(() => null);
   let complete = true, timesClear = true, last = null, tail = 0, lineKeys = [];
 
-  const rowsOf = (m, part) => m.staves.slice(part.firstStaff, part.firstStaff + part.staves);
-  const readKey = (mi, p) => extracted.measures[mi].staffFifths[extracted.parts[p].firstStaff];
-  /** Tonart, die nach den Einträgen bis hierher in der Datei gilt, je Stimme. Eine Berichtigung wirkt weiter, bis die nächste kommt. */
+  const rowsOf = (list, part) => list.slice(part.firstStaff, part.firstStaff + part.staves);
+  const readKey = (mi, k) => extracted.measures[mi].staffFifths[k];
+  /** Tonart, die nach den Einträgen bis hierher in der Datei gilt, je Zeile. Eine Berichtigung wirkt weiter, bis die nächste kommt. */
   const inForce = [];
   const setKeys = (mi, printedKeys) => {
-    const want = printedKeys.map((key, p) => key ?? readKey(mi, p));
-    want.forEach((_, p) => { if (!mi || readKey(mi, p) !== readKey(mi - 1, p)) inForce[p] = readKey(mi, p); });
-    if (want.some((key, p) => key !== readKey(mi, p))) wrong.add(mi);
-    const off = want.map((_, p) => p).filter((p) => want[p] !== inForce[p]);
-    if (off.length && agreed(want) !== null) keys.push({ measureIndex: mi, fifths: want[0] });
-    else for (const p of off) keys.push({ measureIndex: mi, fifths: want[p], part: p });
-    want.forEach((key, p) => { inForce[p] = key; });
+    for (let k = 0; k < extracted.staffCount; k++) if (!mi || readKey(mi, k) !== readKey(mi - 1, k)) inForce[k] = readKey(mi, k);
+    // Was sich nicht lesen lässt, gilt weiter wie bisher
+    const want = inForce.map((key, k) => printedKeys[k] ?? key);
+    if (want.some((key, k) => key !== readKey(mi, k))) wrong.add(mi);
+    if (want.some((key, k) => key !== inForce[k])) {
+      if (agreed(want) !== null) keys.push({ measureIndex: mi, fifths: want[0] });
+      else extracted.parts.forEach((part, p) => {
+        const mine = rowsOf(want, part), was = rowsOf(inForce, part);
+        if (mine.every((key, row) => key === was[row])) return;
+        if (agreed(mine) !== null) keys.push({ measureIndex: mi, fifths: mine[0], part: p });
+        else mine.forEach((key, row) => keys.push({ measureIndex: mi, fifths: key, part: p, row }));
+      });
+    }
+    want.forEach((key, k) => { inForce[k] = key; });
   };
+  /**
+   * Die Zeilen eines Instruments haben dieselbe Vorzeichnung; sonst ist eine verlesen und die bisherige gilt weiter. Steht aber
+   * in mehreren Systemen derselbe Unterschied, ist er gemeint: Bartók gibt den Händen verschiedene Vorzeichen.
+   */
+  const settled = (signed) => extracted.parts.flatMap((part) => {
+    const mine = rowsOf(signed, part), key = agreed(mine);
+    return key !== null || meant.has(`${part.firstStaff}:${mine}`) ? mine : mine.map(() => null);
+  });
+  /** Schlüssel und Vorzeichnung am Zeilenanfang; der erste Kasten kann hinter ihnen beginnen. */
+  const headOf = (m) => {
+    const sys = pages[m.page - 1].systems[m.system], marks = sorted[m.page - 1][m.system], s = sys.spacing, music = musicOf(m, marks, s);
+    const clefs = clefsOf(pages[m.page - 1], sys, marks), heads = m.staves.map((_, k) => clefs[k]?.find((c) => c.x < sys.x0 + 6 * s && c.x < music));
+    const end = Math.min(music, ...marks.filter((g) => g.type === 'time' && g.x > sys.x0 && g.x < music).map((g) => g.x));
+    return { heads, signed: heads.some((c) => !c) ? null : m.staves.map((st, k) => keyIn(marks, st, heads[k], end)) };
+  };
+  const musicOf = (m, marks, s) => Math.min(m.box.x1, ...marks.filter((g) => ['head', 'rest'].includes(g.type) && g.x > m.box.x0 - 0.5 * s && g.x < m.box.x1).map((g) => g.x));
+  const starts = boxes.filter((m, i) => !i || boxes[i - 1].page !== m.page || boxes[i - 1].system !== m.system), said = new Map(), meant = new Set();
+  for (const { signed } of starts.map(headOf)) if (signed) for (const part of extracted.parts) {
+    const mine = rowsOf(signed, part), id = `${part.firstStaff}:${mine}`;
+    if (agreed(mine) === null) said.set(id, (said.get(id) || 0) + 1);
+  }
+  for (const [id, n] of said) if (n > 1 && n > starts.length / 4) meant.add(id);
 
   for (const m of boxes) {
     const sys = pages[m.page - 1].systems[m.system], marks = sorted[m.page - 1][m.system], s = sys.spacing, mi = m.measureIndex;
     const first = !last || last.page !== m.page || last.system !== m.system;
     last = m;
     const start = m.box.x0 - 0.5 * s;
-    const music = Math.min(m.box.x1, ...marks.filter((g) => ['head', 'rest'].includes(g.type) && g.x > start && g.x < m.box.x1).map((g) => g.x));
+    const music = musicOf(m, marks, s);
     // Hinter der letzten Note steht nur eine Ankündigung für die nächste Zeile
     const time = agreed(m.staves.map((st) => timeIn(marks, st, start, music)));
     if (time) times.push({ measureIndex: mi, ...time });
@@ -112,23 +141,24 @@ export function readHeads(extracted, pages, placed, glyphs) {
     // Der Wechsel kann schon vor dem Taktstrich stehen, hinter der letzten Note des Takts davor
     const from = first ? start : Math.min(start - 3 * s, tail);
     tail = Math.max(start, ...marks.filter((g) => ['head', 'rest'].includes(g.type) && g.x > start && g.x < m.box.x1).map((g) => g.x + g.w));
-    // Tonartwechsel mitten in der Zeile, den der Druck nicht zeigt: oft ein Vorzeichen vor der ersten Note
-    if (!first && lineKeys.some((key, p) => key !== null && key !== readKey(mi, p))) {
-      const to = music + 0.5 * s;
-      extracted.parts.forEach((part, p) => { const rows = rowsOf(m, part); if (rows.every((st) => signature(marks, st, from, to))) lineKeys[p] = agreed(rows.map((st, k) => newKey(marks, st, at[part.firstStaff + k], from, to))); });
+    // Tonartwechsel mitten in der Zeile. Oft steht vor der ersten Note nur ihr Vorzeichen; darum müssen ihn alle Zeilen zeigen
+    if (!first) {
+      const to = music + 0.5 * s, other = lineKeys.some((key, k) => key !== null && key !== readKey(mi, k)), all = m.staves.every((st) => signature(marks, st, from, to));
+      if (other || all) for (const part of extracted.parts) {
+        const rows = rowsOf(m.staves, part);
+        if (!rows.every((st) => signature(marks, st, from, to))) continue;
+        const read = rows.map((st, k) => newKey(marks, st, at[part.firstStaff + k], from, to)), key = agreed(read);
+        if (other || key !== null) read.forEach((_, k) => { lineKeys[part.firstStaff + k] = key; });
+      }
     }
     if (!first) setKeys(mi, lineKeys);
     if (first) {
-      // Der erste Kasten kann hinter dem Kopf der Zeile beginnen
-      const heads = m.staves.map((_, k) => clefs[k]?.find((c) => c.x < sys.x0 + 6 * s && c.x < music));
-      if (heads.some((c) => !c)) { complete = false; setKeys(mi, extracted.parts.map(() => null)); continue; }
+      const { heads, signed } = headOf(m);
+      if (!signed) { complete = false; setKeys(mi, []); continue; }
       const headTime = time || agreed(m.staves.map((st) => timeIn(marks, st, sys.x0 - s, music)));
       if (headTime && !time) times.push({ measureIndex: mi, ...headTime });
-      const end = Math.min(music, ...marks.filter((g) => g.type === 'time' && g.x > sys.x0 && g.x < music).map((g) => g.x));
       heads.forEach((c, k) => { if (wrongFrom[k] !== undefined && !sameClef(c, extracted.measures[mi].clefs[k])) { wrongFrom[k] ??= mi; wrong.add(mi); } });
-      // Je Stimme: Klarinetten und Hörner haben eine andere Vorzeichnung als die Streicher
-      const signed = m.staves.map((st, k) => keyIn(marks, st, heads[k], end));
-      lineKeys = extracted.parts.map((part) => agreed(rowsOf({ staves: signed }, part)));
+      lineKeys = settled(signed); // je Stimme: Klarinetten und Hörner haben eine andere Vorzeichnung als die Streicher
       setKeys(mi, lineKeys);
     }
     for (let k = 0; k < Math.min(m.staves.length, printed.length); k++) {
@@ -160,7 +190,8 @@ function setAttribute(m, node) {
   const first = m.children.findIndex((c) => ['note', 'backup', 'forward'].includes(c.name));
   let a = m.children.slice(0, first < 0 ? m.children.length : first).find((c) => c.name === 'attributes');
   if (!a) { a = el('attributes'); m.children.splice(m.children.findIndex((c) => c.name === 'print') + 1, 0, a); }
-  a.children = a.children.filter((c) => c.name !== node.name);
+  // Eine Tonart nur für eine Zeile lässt die der anderen stehen
+  a.children = a.children.filter((c) => c.name !== node.name || (node.attrs.number && c.attrs.number && c.attrs.number !== node.attrs.number));
   const at = a.children.findIndex((c) => ORDER.indexOf(c.name) > ORDER.indexOf(node.name));
   a.children.splice(at < 0 ? a.children.length : at, 0, node);
 }
@@ -181,7 +212,7 @@ export function writeHeads(xmlText, extracted, { times, keys, clefs }) {
       m.children = m.children.filter((c) => c.name !== 'attributes' || c.children.length);
     }
     for (const t of times || []) if (measures[t.measureIndex]) setAttribute(measures[t.measureIndex], el('time', '', [el('beats', t.beats), el('beat-type', t.type)], t.symbol ? { symbol: t.symbol } : {}));
-    for (const k of keys) if ((k.part ?? pi) === pi && measures[k.measureIndex]) setAttribute(measures[k.measureIndex], el('key', '', [el('fifths', k.fifths)]));
+    for (const k of keys) if ((k.part ?? pi) === pi && measures[k.measureIndex]) setAttribute(measures[k.measureIndex], el('key', '', [el('fifths', k.fifths)], k.row === undefined ? {} : { number: String(k.row + 1) }));
   }
   return serializeXML(root);
 }
