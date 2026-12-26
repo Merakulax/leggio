@@ -389,6 +389,13 @@ function scoreRoot(xmlText) {
   return root;
 }
 
+/** Wie scoreRoot, nur zum Lesen: Wer Takt für Takt aus derselben Datei liest, zerlegt sie so nur einmal. Den Baum nie ändern. */
+let lastRead = null;
+function readRoot(xmlText) {
+  if (lastRead?.text !== xmlText) lastRead = { text: xmlText, root: scoreRoot(xmlText) };
+  return lastRead.root;
+}
+
 function partOf(root, partIndex) {
   const parts = kids(root, 'part');
   const part = parts[partIndex];
@@ -642,7 +649,7 @@ function readMeasure(measures, mi) {
  * @returns {{staves: Array<{staff:number, voices:Array<Array<object>>}>}}
  */
 export function readingFromMeasure(xmlText, measureIndex, { partIndex = 0 } = {}) {
-  const root = scoreRoot(xmlText);
+  const root = readRoot(xmlText);
   const { measures } = locate(root, measureIndex, partIndex);
   return readMeasure(measures, measureIndex);
 }
@@ -674,7 +681,7 @@ export function tupletRests(q, tuplet) {
  * @param {{partIndex?: number}} [opts]
  */
 export function measureCount(xmlText, { partIndex = 0 } = {}) {
-  return kids(partOf(scoreRoot(xmlText), partIndex), 'measure').length;
+  return kids(partOf(readRoot(xmlText), partIndex), 'measure').length;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -951,10 +958,23 @@ const startIndex = (list) => { const i = list.findIndex((c) => c.name !== 'print
  * @returns {string} neue MusicXML (serializeXML)
  * @throws {Error} deutsche Meldung bei fehlerhafter Lesung, unbekanntem Takt/Part oder fehlender Zeile
  */
-export function applyReading(xmlText, measureIndex, reading, { partIndex = 0, missingStaves = 'empty', keepNotations = true } = {}) {
+export function applyReading(xmlText, measureIndex, reading, opts = {}) {
+  return applyReadings(xmlText, measureIndex, [{ ...opts, reading }]);
+}
+
+/**
+ * Dasselbe für mehrere Stimmen eines Takts auf einmal; die Datei wird nur einmal zerlegt und geschrieben.
+ * @param {Array<{reading:object, partIndex?:number, missingStaves?:string, keepNotations?:boolean}>} list
+ */
+export function applyReadings(xmlText, measureIndex, list) {
+  const root = scoreRoot(xmlText), beamed = xmlText.includes('<beam');
+  for (const { reading, ...opts } of list) writeReading(root, beamed, measureIndex, reading, opts);
+  return serializeXML(root);
+}
+
+function writeReading(root, beamed, measureIndex, reading, { partIndex = 0, missingStaves = 'empty', keepNotations = true }) {
   if (!['empty', 'keep', 'rest'].includes(missingStaves)) throw new Error(`missingStaves „${missingStaves}“ unbekannt (erlaubt: empty, keep, rest).`);
   const norm = normalizeReading(reading);
-  const root = scoreRoot(xmlText);
   const { measures, measure } = locate(root, measureIndex, partIndex);
   const st = stateAt(measures, measureIndex);
   const orig = scanMeasure(measure, st.divisionsBefore);
@@ -1049,7 +1069,7 @@ export function applyReading(xmlText, measureIndex, reading, { partIndex = 0, mi
     // Artikulation und Fingersatz wandern mit, wenn sich nur der Einsatz geändert hat (die Lage im Druck nicht, sie gehört zum alten Einsatz)
     for (const [e, o] of from) if (!e.carry) { e.carry = o.node; e.moved = true; }
     // Ohne Balken im Stück setzt die Anzeige überall Fähnchen; dann bleibt es einheitlich dabei
-    if (xmlText.includes('<beam')) { const groups = beamGroups(orig.notes); for (const { own, marks } of voices) setBeams(own, from, marks, st.beat, groups); }
+    if (beamed) { const groups = beamGroups(orig.notes); for (const { own, marks } of voices) setBeams(own, from, marks, st.beat, groups); }
   }
   const nodes = stream.map((x) => x.node || noteNode(x.entry, D));
 
@@ -1112,7 +1132,6 @@ export function applyReading(xmlText, measureIndex, reading, { partIndex = 0, mi
       else next.children.splice(startIndex(next.children), 0, el('attributes', {}, [el('divisions', {}, [], orig.divEnd)]));
     }
   }
-  return serializeXML(root);
 }
 
 /**

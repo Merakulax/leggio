@@ -13,7 +13,7 @@
  * Läuft ohne DOM (Node und Browser).
  */
 
-import { applyReading, readingFromMeasure, tupletRests, validateReading } from '../score/takt.js';
+import { applyReadings, readingFromMeasure, tupletRests, validateReading } from '../score/takt.js';
 import { checkRhythm } from '../score/rhythmcheck.js';
 import { marked, num, tr } from '../i18n.js';
 import { joinTies } from './bows.js';
@@ -91,14 +91,14 @@ export function applyCorrection(xmlText, extracted, mi, reading, { rewrite = fal
   const before = currentReading(xmlText, extracted, mi);
   const veiled = rewrite || veilChanged(before, reading), edits = veiled ? null : pitchEdits(before, after, extracted, mi);
   if (edits) return { xml: edits.length ? joinTies(applyEdits(xmlText, edits), extracted, mi) : xmlText, mode: 'pitch' };
-  let xml = xmlText;
+  const list = [];
   extracted.parts.forEach((part, pi) => {
     const next = partReading(after, part);
     if (!next.staves.some((s) => s.voices.some((v) => v.length))) return; // Part kommt im Vorschlag nicht vor: stehen lassen
     if (!veiled && !diffReadings(partReading(before, part), next).length) return;
-    xml = applyReading(xml, mi, next, { partIndex: pi, missingStaves: 'keep' });
+    list.push({ reading: next, partIndex: pi, missingStaves: 'keep' });
   });
-  return { xml: xml === xmlText ? xml : joinTies(xml, extracted, mi), mode: 'measure' };
+  return { xml: list.length ? joinTies(applyReadings(xmlText, mi, list), extracted, mi) : xmlText, mode: 'measure' };
 }
 
 // ---------------------------------------------------------------------------------------------
