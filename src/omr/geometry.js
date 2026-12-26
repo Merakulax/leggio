@@ -15,6 +15,8 @@
  */
 
 import { tr } from '../i18n.js';
+import { headPlace } from './glyphmarks.js';
+import { bySystem } from './printlayers.js';
 import { alignColumns, readPrinted, stepBelowTop } from './inkcheck.js';
 import { pitchToY, noteheadEvidence, staffAt, staffDrift, yToPitch } from './staffdetect.js';
 
@@ -271,13 +273,35 @@ function restY(m, n, staff, s) {
 }
 
 /**
+ * Gedruckte Köpfe eines Takts aus den Zeichen der PDF, auch die hohlen; anders als im Bild kann hier weder ein
+ * Vorzeichen noch ein Schlüssel für einen Kopf gelten. Der Finder gibt null zurück, wo es keine Zeichen gibt (Scan).
+ * @returns {(box:{page:number, system:number, x0:number, x1:number}, graces:boolean) => null|Array<{staff:number, k:number, x:number, y:number}>}
+ *   graces = im Takt sind Vorschlagsnoten gelesen: dann gehören ihnen die kleinen Köpfe
+ */
+function headFinder(pages, images, glyphs) {
+  const sizes = (glyphs || []).flatMap((g) => g || []).filter((g) => g.type === 'head').map((g) => g.size);
+  if (!sizes.length) return () => null;
+  const size = median(sizes), sorted = pages.map(() => null);
+  return (box, graces) => {
+    const pi = box.page - 1, sys = pages[pi].systems[box.system], s = sys.spacing;
+    sorted[pi] ||= bySystem(pages[pi], glyphs[pi] || []);
+    const place = headPlace(images[pi], sys.staffIdx.map((k) => pages[pi].staves[k]));
+    return sorted[pi][box.system].filter((g) => g.type === 'head' && !(graces && g.size < 0.8 * size))
+      .map((g) => ({ x: g.x + g.w / 2, y: g.y })).filter((h) => h.x > box.x0 - 0.3 * s && h.x < box.x1 - 0.3 * s).map((h) => ({ ...h, ...place(h.x, h.y) }));
+  };
+}
+
+/**
  * Noten platzieren und pixelweise prüfen.
  * @param {{measures:Array, staffCount:number}} xml
  * @param {Array} pages   analyzePage-Ergebnisse (Pixel)
  * @param {Array<{data,width,height}|null>} images  Graustufenbilder je Seite (für die Pixelprüfung; null = ohne)
  * @param {ReturnType<typeof assignMeasures>} assignment
+ * @param {Array<Array>|null} [glyphs]  Notenzeichen der PDF je Seite (readPageGlyphs). Sind Köpfe dabei, gilt ihre genaue
+ *   Lage; im Bild gesucht wird nur noch, was dort keinen Kopf hat.
  */
-export function layoutNotes(xml, pages, images, assignment) {
+export function layoutNotes(xml, pages, images, assignment, glyphs = null) {
+  const exactHeads = headFinder(pages, images, glyphs);
   const placed = []; // je Takt: { measureIndex, page, box, staves:[...], notes:[...] }
   let prevTime = null;
   const print = images?.some(Boolean) ? readPrinted(images, pages) : null;
@@ -330,16 +354,17 @@ export function layoutNotes(xml, pages, images, assignment) {
       }
     }
     // Spalten an den gedruckten Köpfen ausrichten; was keinen Partner hat, dazwischen einmitteln
-    let printed = null;
+    let printed = null, exact = null;
     const anchored = new Set();
     if (img && !staffMismatch) {
       const from = firstInSystem ? left - 1.2 * s : box.x0 + 0.5 * s;
+      exact = exactHeads(box, m.notes.some((n) => n.grace));
       printed = sys.staffIdx.flatMap((k, staff) => print.pages[box.page - 1][k].filter((h) => h.x > from && h.x < box.x1 - 0.3 * s).map((h) => ({ ...h, staff })));
       const guess = cols.map((c) => colX.get(c) + 0.6 * s);
       const want = cols.map((c) => ({ onset: c, heads: m.notes.filter((n) => !n.grace && !n.rest && Math.round(n.onset * 960) / 960 === c)
         
-        .filter((n) => staves[toStaff(n.staff)]).map((n) => ({ staff: toStaff(n.staff), k: stepBelowTop(n, n.clef || m.clefs[n.staff]), hollow: isHollow(n) })) }));
-      const { x } = alignColumns(want, printed, guess, s);
+        .filter((n) => staves[toStaff(n.staff)]).map((n) => ({ staff: toStaff(n.staff), k: stepBelowTop(n, n.clef || m.clefs[n.staff]), hollow: !exact && isHollow(n) })) }));
+      const { x } = alignColumns(want, exact || printed, guess, s);
       cols.forEach((c, i) => {
         if (x[i] !== null) { colX.set(c, x[i] - 0.6 * s); anchored.add(c); return; }
         let a = i - 1, b = i + 1;
@@ -362,15 +387,17 @@ export function layoutNotes(xml, pages, images, assignment) {
       if (!st) continue;
       let x;
       const onPrint = anchored.has(Math.round(n.onset * 960) / 960);
-      const fromSource = !onPrint && n.defaultX !== null && m.widthTenths;
+      const byHand = !!n.placed && !!m.widthTenths; // im Editor verschoben (places.js): gilt vor allem, was sich ausrechnen lässt
+      const fromSource = byHand || (!onPrint && n.defaultX !== null && m.widthTenths);
       if (fromSource) x = box.x0 + (n.defaultX / m.widthTenths) * (box.x1 - box.x0) + 0.6 * s;
       else if (n.measureRest) x = (box.x0 + box.x1) / 2;
       else x = (colX.get(Math.round(n.onset * 960) / 960) ?? left + (n.onset / len) * Math.max(s, right - left)) + 0.6 * s;
-      const out = { id: n.id, staff: stIdx, x, rest: n.rest, note: n, fromSource, onPrint };
+      const out = { id: n.id, staff: stIdx, x, rest: n.rest, note: n, fromSource, onPrint: onPrint || byHand };
       const here = staffAt(st, x);
       if (n.rest) { out.y = restY(m, n, here, s); out.check = 'rest'; notes.push(out); continue; }
       out.y = pitchToY(here, n.step, n.octave, n.clef || m.clefs[n.staff]);
       out.outside = out.y < here.top - 0.75 * s || out.y > here.bottom + 0.75 * s; // braucht Hilfslinien
+      if (byHand) { out.byHand = true; out.check = 'ok'; }
       notes.push(out);
     }
     // 2. Pixelprüfung, je Notenzeile in Einsatzreihenfolge: das Suchfenster einer Anschlagsgruppe
@@ -378,9 +405,9 @@ export function layoutNotes(xml, pages, images, assignment) {
     //    so wird ein gedruckter Kopf nicht zweimal „gefunden“.
     if (img) {
       const byStaff = new Map();
-      for (const o of notes) if (!o.rest) { if (!byStaff.has(o.staff)) byStaff.set(o.staff, []); byStaff.get(o.staff).push(o); }
+      for (const o of notes) if (!o.rest && !o.byHand) { if (!byStaff.has(o.staff)) byStaff.set(o.staff, []); byStaff.get(o.staff).push(o); }
       for (const [stIdx, list] of byStaff) {
-        const st = staves[stIdx];
+        const st = staves[stIdx], taken = new Set();
         const groups = [];
         for (const o of list.sort((a, b) => a.note.onset - b.note.onset)) {
           const g = groups[groups.length - 1];
@@ -397,6 +424,14 @@ export function layoutNotes(xml, pages, images, assignment) {
           let snap = null, snapScore = 0;
           for (const o of g.items) {
             const n = o.note;
+            // Köpfe einer Sekunde und zweier Stimmen stehen versetzt neben der Spalte
+            const own = o.onPrint && exact ? exact.filter((h) => h.staff === stIdx && Math.abs(h.y - o.y) < 0.3 * s && Math.abs(h.x - g.x) < 1.5 * s).sort((a, b) => taken.has(a) - taken.has(b) || Math.abs(a.x - g.x) - Math.abs(b.x - g.x))[0] : null;
+            if (own) {
+              taken.add(own); // zwei Stimmen auf demselben Ton: jede bekommt ihren Kopf, wenn zwei gedruckt sind
+              o.check = 'ok'; o.evidence = 1; o.x = own.x; o.y = own.y;
+              if (snapScore < 1) { snap = own.x; snapScore = 1; }
+              continue;
+            }
             const hollow = isHollow(n);
             const cx = (lo + hi) / 2;
             let here = noteheadEvidence(img, st, cx, o.y + staffDrift(st, o.x, cx), (hi - lo) / 2, { hollow });
@@ -466,7 +501,8 @@ export function layoutNotes(xml, pages, images, assignment) {
           const out = { id: g.id, staff: stIdx, x, rest: g.rest, note: g, grace: true, fromSource };
           if (g.rest) return;
           out.y = pitchToY(staffAt(st, x), g.step, g.octave, g.clef || m.clefs[g.staff]);
-          if (img) {
+          if (g.placed && fromSource) out.check = 'ok';
+          else if (img) {
             // Suchfenster endet vor dem Kopf der Hauptnote, sonst „findet“ man deren Kopf
             const lo = x - 0.7 * s, hi = main ? Math.min(x + 0.7 * s, main.x - 1.25 * s) : x + 0.7 * s;
             const here = hi > lo ? noteheadEvidence(img, st, (lo + hi) / 2, out.y + staffDrift(st, x, (lo + hi) / 2), (hi - lo) / 2) : { score: 0, x };
