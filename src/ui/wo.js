@@ -16,6 +16,7 @@ export const ORTE = [
     ['Sagen, wo du bist, zu Takt springen', 'auf den Takt tippen', 'T, H', 'jump', 'piece', 'hier bin ich position stelle seite gehe zu'],
     ['Nur einen Bereich üben', 'Üben: Nur hier üben', 'B', 'range', 'score', 'übebereich schleife loop takte'],
     ['Schwere Stellen üben', 'Üben: Schwere Stellen', '', 'hard', 'score', 'schwierig lernen lernmodus fehler stocken hängen bleiben wiederholen langsam'],
+    ['Klavier lernen, Kurs für den Anfang', 'Regal: Klavier lernen', '', 'course', 'host', 'anfänger einsteiger tutorial lernen schritte leichte stücke notenlesen unterricht'],
     ['Tempo und Bezugsnote', 'auf das Tempo tippen', '', 'tempo', 'score', 'bpm metronom achtel punktiert schneller langsamer ritardando fermate tempowechsel'],
     ['Swing und Spielweise', 'auf das Tempo tippen', '', 'tempo', 'score', 'swing shuffle jazz gerade triolisch ternär sechzehntel spielweise groove'],
     ['Ohne Wiederholungen spielen', 'Stücktitel', '', 'topic:piece:repeats', 'score', 'klammer da capo'],
@@ -55,6 +56,7 @@ export const ORTE = [
   ['Noten', [
     ['Datei öffnen', 'Regal, oder ins Fenster ziehen', 'O', 'open', 'host', 'pdf musicxml midi laden'],
     ['Kopierte MusicXML einfügen', 'Regal', 'Strg+V', '', 'host', 'chatgpt ki chat zwischenablage noten text paste'],
+    ['Freie Stücke', 'Regal: Freie Stücke', '', 'free', 'host', 'bibliothek klassik kostenlos gemeinfrei mutopia bach beethoven chopin noten holen'],
     ['Liedtext mit Akkorden einfügen', 'Regal, oben', 'Strg+V', 'chords', 'host', 'akkorde songtext lied chords tabs transponieren kapo kapodaster mitlaufen kopieren gitarre'],
     ['Lied als Klaviernoten oder Liedblatt', 'Leiste, oben', '', 'song', 'song', 'tonart transponieren begleitung gebrochen viertel griffe text vorspielen'],
     ['Noten einlesen', 'gelbe Taste, wenn nur das Bild da ist', '', 'read', 'pdf host', 'erkennen omr audiveris homr teil auszug band album einzelnes stück'],

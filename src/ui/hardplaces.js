@@ -18,6 +18,7 @@ const NOTHING = [];
  * @param {(place:[number,number]) => void} app.onStart     diese Stelle üben
  * @param {() => void} app.onEnd                            Übebereich aufheben
  * @param {() => void} app.onReset
+ * @param {(measureIndex:number, what:number, trial:boolean) => void} [app.onBar]  jeder gespielte Takt; trial: vom Simulator
  * @param {() => void} app.onCount                          gezählt, bei Gelegenheit speichern
  * @param {() => void} app.onDrill                          der Fortschritt hat sich geändert, dem anderen Gerät sagen
  * @param {(places:object[]) => void} app.show              im Notenbild markieren
@@ -50,6 +51,7 @@ export function createHardPlaces(els, app) {
       drill.next = drill.run.done ? nextAfter(drill.place) : null;
     }
     render();
+    app.onBar?.(measureIndex, what, !!trial);
     if (!trial) app.onCount();
     if (news) app.onDrill();
   }
