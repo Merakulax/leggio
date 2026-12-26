@@ -41,7 +41,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   simSound: true,          // Simulator hörbar abspielen
   simVolume: 0.6,
   simDynamics: true,       // Simulator spielt laut und leise, Akzente, Staccato und Pedal
-  simLively: true,         // … und hebt die Oberstimme etwas hervor, nicht ganz maschinengenau
+  simVoicing: false,       // … hebt die Oberstimme hervor, auch ohne Zeichen; aus, weil es nicht in den Noten steht (früher simLively, ab Werk an)
   simChords: 'held',       // … und zu Leadsheets eine Begleitung: 'off' | 'held' | 'beats' | 'broken', siehe score/backing.js
   simChordVolume: 0.6,     // wie laut, gemessen an der Melodie
   sound: 'grand',          // Klang beim Abspielen: 'grand' | 'epiano' | 'plain', siehe input/synth.js

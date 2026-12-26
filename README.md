@@ -56,8 +56,8 @@ und Verfolgung bleiben am Laptop. Braucht Node.js und dasselbe WLAN. Details: [d
 | Eingang **MIDI** (Web MIDI, Hot-Plug, Sustain-Pedal) | ✅ (gebaut, mangels Gerät nicht live getestet) |
 | Score Following: Tempo, Verspieler, Pausen, Wiederholungen/Volten/D.C., Neuanfang an beliebiger Stelle | ✅ |
 | **Tempowechsel im Simulator**: neue Metronomzahlen, rit., accel., a tempo, Fermaten; abschaltbar beim Tempo | ✅ |
-| **Laut und leise im Simulator**: p, f, Gabeln, cresc./dim., Akzente, Staccato und Pedal, wie sie in den Noten stehen; abschaltbar unter „Zuhören einstellen“ | ✅ |
-| **Lebendig spielen**: Oberstimme tritt etwas hervor, Anschläge nicht maschinengenau; gedruckte Zeichen gehen vor, abschaltbar | ✅ |
+| **Laut und leise im Simulator**: p, f, Gabeln, cresc./dim., Akzente, Staccato und Pedal, wie sie in den Noten stehen; das Pult zeigt, welches Zeichen gerade gilt. Ohne Zeichen klingt alles gleich laut. Abschaltbar unter „Zuhören einstellen“ | ✅ |
+| **Lebendig spielen** (ab Werk aus): Oberstimme tritt etwas hervor, Anschläge nicht maschinengenau, auch wo keine Zeichen stehen | ✅ |
 | **Akkorde mitspielen**: Stehen über der Melodie nur Akkordnamen (Leadsheet), spielt der Simulator Bass und Griff dazu, leiser und abschaltbar | ✅ |
 | **Gebrochene Akkorde** (Wellenlinie) im Simulator von unten nach oben; fehlende Wellenlinien kommen aus der PDF | ✅ |
 | **Swing im Simulator**: Achtel oder Sechzehntel, leicht, triolisch oder hart; aus den Noten oder je Stück gewählt (aufs Tempo tippen) | ✅ |
@@ -179,7 +179,7 @@ Dazu serverseitig `@anthropic-ai/sdk` (nur für die optionale KI-Prüfung; `star
 - Verzierungen, Triller, Vorschläge werden nicht ausgeschrieben (gelten als Zusatztöne).
 - Swing spielt nur der Simulator, nicht das Anhören einzelner Takte beim Korrigieren. Andere Rhythmusmuster (Bossa, Reggae …) gibt es nicht.
 - Wellenlinien liest Leggio nur aus PDFs mit Sibelius- oder SMuFL-Schrift sicher, sonst zählt, was Audiveris erkennt. Beim Anhören einzelner Takte im Takt-Editor klingen die Akkorde weiter zugleich.
-- Tempowechsel spielt nur der Simulator. Wie stark ein „rit.“ bremst, ist ein Richtwert (`src/score/tempomap.js`). Wie laut ein f ist, ist ebenso ein Richtwert (`src/score/dynamics.js`). „Lebendig spielen“ hält die oberste Zeile für die Melodie; liegt sie links und oben bewegt sich trotzdem etwas, stimmt die Betonung nicht. Lautstärkezeichen kommen nur aus der MusicXML; was die Notenerkennung überliest, fehlt. Bögen spielt er nicht, Tempowörter ohne Zahl („Andante“) ändern nichts.
+- Tempowechsel spielt nur der Simulator. Wie stark ein „rit.“ bremst, ist ein Richtwert (`src/score/tempomap.js`). Wie laut ein f ist, ist ebenso ein Richtwert (`src/score/dynamics.js`). „Lebendig spielen“ hält die oberste Zeile für die Melodie; liegt sie links und oben bewegt sich trotzdem etwas, stimmt die Betonung nicht. Lautstärkezeichen kommen aus der MusicXML und werden bei PDFs aus Notensatzprogrammen mit dem Druck abgeglichen; auf Scans fehlt, was die Notenerkennung überliest. Bögen spielt er nicht, Tempowörter ohne Zahl („Andante“) ändern nichts.
 - „Ohne Wiederholungen“ (hinter dem Stücktitel, gilt pro Stück) lässt Wiederholungszeichen aus und nimmt die letzte Klammer; D.C./D.S. wird weiter gespielt.
 - Verschachtelte Wiederholungen nicht unterstützt; D.C./D.S. nur an Taktgrenzen.
 - Sprache im Raum erzeugt falsche Töne.

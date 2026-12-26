@@ -18,6 +18,8 @@ const SMUFL = new Map([
   [0xe047, 'segno'], [0xe048, 'coda'], [0x1d10b, 'segno'], [0x1d10c, 'coda'],
   [0xe062, 'F'], [0xe064, 'F-8'], [0xe065, 'F+8'], [0xe07c, 'F'], [0xe05c, 'C'], [0xe07b, 'C'],
 ]);
+for (const [code, text] of [[0xe520, 'p'], [0xe521, 'm'], [0xe522, 'f'], [0xe523, 'r'], [0xe524, 's'], [0xe525, 'z'], ...['pppppp', 'ppppp', 'pppp', 'ppp', 'pp', 'mp', 'mf', 'pf', 'ff', 'fff', 'ffff', 'fffff', 'ffffff', 'fp', 'fz', 'sf', 'sfp', 'sfpp', 'sfz', 'sfzp', 'sffz', 'rf', 'rfz'].map((t, i) => [0xe527 + i, t])]) SMUFL.set(code, `dynamic:${text}`);
+for (const [code, kind] of [[0xe4a0, 'accent'], [0xe4a1, 'accent'], [0xe4a2, 'staccato'], [0xe4a3, 'staccato'], [0xe4ac, 'strong-accent'], [0xe4ad, 'strong-accent']]) SMUFL.set(code, kind);
 /** Belegung von Sonata, die Opus (Sibelius), Maestro (Finale) und Petrucci übernommen haben: als Unicode und als Mac-Zeichencode. */
 const SONATA = new Map([
   [0x153, 'head'], [0xcf, 'head'], [0x2d9, 'half'], [0xfa, 'half'], [0x77, 'whole'],
@@ -26,6 +28,8 @@ const SONATA = new Map([
   [0x2248, 'rest:16th'], [0xc5, 'rest:16th'], [0xae, 'rest:32nd'], [0xa8, 'rest:32nd'],
   [0x6a, 'flag:1'], [0x4a, 'flag:1'], [0x72, 'flag:2'], [0x52, 'flag:2'], [0x2e, 'dot'], [0x55, 'fermata:1'], [0x75, 'fermata:-1'],
   ...Array.from({ length: 10 }, (_, d) => [0x30 + d, `time:${d}`]), [0x63, 'time:common'], [0x43, 'time:cut'],
+  [0x3e, 'accent'], [0x5e, 'strong-accent'], [0x76, 'strong-accent'],
+  [0x70, 'dynamic:p'], [0x50, 'dynamic:mp'], [0x46, 'dynamic:mf'], [0x66, 'dynamic:f'], [0x53, 'dynamic:sf'], [0x5a, 'dynamic:fz'], [0x3c0, 'dynamic:pp'], [0xb9, 'dynamic:pp'], [0x220f, 'dynamic:ppp'], [0xb8, 'dynamic:ppp'], [0x192, 'dynamic:ff'], [0xc4, 'dynamic:ff'],
   [0x25, 'segno'], [0xde, 'coda'], [0xfb01, 'coda'],
   [0x26, 'G'], [0x56, 'G-8'], [0x3f, 'F'], [0x42, 'C'],
 ]);
@@ -34,9 +38,9 @@ const SIBELIUS = 'opus|reprise|inkpen2?|helsinki|norfolk|pori';
 const SONATA_FONT = new RegExp(`^(${SIBELIUS}|maestro|petrucci|sonata|engraver)(std)?([-,].*)?$`, 'i');
 const SPECIAL_FONT = new RegExp(`^(${SIBELIUS})special`, 'i'), TEXT_FONT = new RegExp(`^(${SIBELIUS})text`, 'i'), CHORD_FONT = new RegExp(`^(${SIBELIUS})chords`, 'i');
 /** Sibelius setzt Punkte, Oktavzeichen und die Wellen der Arpeggios aus Opus Special, die Ziffern der N-tolen aus Opus Text. */
-const OPUS_SPECIAL = new Map([[0x2122, 'dot'], [0xaa, 'dot'], [0x201c, 'ottava:1'], [0xd2, 'ottava:1'], [0x220f, 'arpeggio:1'], [0xb8, 'arpeggio:1']]);
-/** Segno und Coda stehen bei Sibelius in der Textschrift; geprüft an Reprise. */
-const OPUS_TEXT = new Map([[0x24, 'segno'], [0xd8, 'coda']]);
+const OPUS_SPECIAL = new Map([[0x2122, 'dot'], [0xaa, 'dot'], [0x201c, 'ottava:1'], [0xd2, 'ottava:1'], [0x220f, 'arpeggio:1'], [0xb8, 'arpeggio:1'], [0x56, 'slash']]);
+/** Segno, Coda und die Buchstaben der Lautstärkezeichen stehen bei Sibelius in der Textschrift; geprüft an Reprise und Opus. */
+const OPUS_TEXT = new Map([[0x24, 'segno'], [0xd8, 'coda'], ...[...'pmfrsz'].map((c) => [c.charCodeAt(0), `dynamic:${c}`])]);
 const ALTER = { dflat: -2, flat: -1, natural: 0, sharp: 1, dsharp: 2 };
 const LINE = { G: 2, F: 4, C: 3 };
 
@@ -46,7 +50,7 @@ export const isMusicFont = (fontName) => SPECIAL_FONT.test(bare(fontName)) || SO
 export const isChordFont = (fontName) => CHORD_FONT.test(bare(fontName));
 const bare = (fontName) => String(fontName || '').replace(/^[A-Z]{6}\+/, '');
 
-/** Zeichen einordnen: { type:'head'|'accidental'|'clef'|'rest'|'flag'|'dot'|'digit'|'ottava'|'fermata'|'arpeggio'|'time'|'segno'|'coda', … } oder null. */
+/** Zeichen einordnen: { type:'head'|'accidental'|'clef'|'rest'|'flag'|'dot'|'digit'|'ottava'|'fermata'|'arpeggio'|'time'|'segno'|'coda'|'dynamic'|'accent'|'strong-accent'|'staccato'|'slash' (Rhythmusstrich), … } oder null. */
 export function classifyGlyph(fontName, code) {
   const name = bare(fontName);
   let k = SMUFL.get(code);
@@ -57,9 +61,10 @@ export function classifyGlyph(fontName, code) {
   if (!k && code >= 0xe880 && code <= 0xe889) return { type: 'digit', value: code - 0xe880 };
   if (!k && TEXT_FONT.test(name) && code >= 0x30 && code <= 0x39) return { type: 'digit', value: code - 0x30 };
   if (!k) return null;
-  if (k === 'dot' || k === 'segno' || k === 'coda') return { type: k };
+  if (['dot', 'segno', 'coda', 'accent', 'strong-accent', 'staccato', 'slash'].includes(k)) return { type: k };
   const [group, value] = k.split(':');
   if (group === 'time') return /\d/.test(value) ? { type: 'time', value: Number(value) } : { type: 'time', symbol: value };
+  if (group === 'dynamic') return { type: 'dynamic', text: value };
   if (value) return group === 'rest' ? { type: 'rest', duration: value } : { type: group, value: Number(value) };
   if (k === 'head' || k === 'half' || k === 'whole') return { type: 'head', shape: k };
   if (k in ALTER) return { type: 'accidental', alter: ALTER[k] };

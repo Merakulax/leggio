@@ -39,6 +39,7 @@ import { barsFromPrint } from './printbars.js';
 import { chordMarks, chordsIn, countChords, describeChords, readChordSigns, writeChords } from './chordsigns.js';
 import { readTempoSigns, writeTempoSigns } from './temposigns.js';
 import { readArpeggios, writeArpeggios } from './arpsigns.js';
+import { readLoudness, writeLoudness } from './loudsigns.js';
 import { applyPrint, comparePrint, systemGlyphs } from './printcheck.js';
 import { readHeads, writeHeads } from './printhead.js';
 import { readPrint } from './printread.js';
@@ -1345,12 +1346,14 @@ function takeChords() {
   } catch (e) { console.warn('Akkorde aus der PDF:', e); }
 }
 
-/** Tempowörter, spätere Metronomangaben, Fermaten und Arpeggios aus der PDF ergänzen. MusicXML, die Leggio nicht selbst gelesen hat, ändert Leggio nicht ungefragt. */
+/** Tempowörter, spätere Metronomangaben, Fermaten, Arpeggios und Lautstärke aus der PDF ergänzen. MusicXML, die Leggio nicht selbst gelesen hat, ändert Leggio nicht ungefragt. */
 function takeTempoSigns() {
   if (!S.xmlText || S.busy || !ownReading()) return;
   try {
-    const tempo = writeTempoSigns(S.xmlText, readTempoSigns(S.extracted, S.pages, S.placed)), { xml, changed } = writeArpeggios(tempo.xml, readArpeggios(S.extracted, S.pages, S.placed));
-    if (tempo.changed + changed) { S.xmlText = xml; saveSoon({ beside: false }); }
+    // Alle Kennungen zählen Noten, und davon kommt keine dazu: Die drei Läufe stören einander nicht
+    let xml = S.xmlText;
+    for (const [read, write] of [[readTempoSigns, writeTempoSigns], [readArpeggios, writeArpeggios], [readLoudness, writeLoudness]]) xml = write(xml, read(S.extracted, S.pages, S.placed)).xml;
+    if (xml !== S.xmlText) { S.xmlText = xml; saveSoon({ beside: false }); }
   } catch (e) { console.warn('Zeichen aus der PDF:', e); }
 }
 
