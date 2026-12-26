@@ -472,24 +472,47 @@ body[data-step="3"]:has(.ws-inspector:not([hidden]) #inspStrip:not(:empty)) .toa
 .ptrust b { padding: 1px 8px; border-radius: 3px; font-weight: 600; color: #fff; background: #1c7a6e; }
 .ptrust.look b { background: #8a6410; }
 .ptrust.critical b { background: #a3281b; }
-.pwhy { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; line-height: 1.4; color: var(--muted); }
+.pask { margin: 8px 0 0; padding: 0; list-style: none; font-size: 14px; line-height: 1.45; user-select: text; }
+.pask li { padding-left: 10px; border-left: 3px solid #c08a1c; }
+.critical .pask li, .warn .pask li { border-color: var(--bad); }
+.pask li + li { margin-top: 6px; }
+.pfine { margin: 8px 0 0; font-size: 13.5px; color: var(--muted); }
+/* Druck, jetzige Fassung und Vorschlag im Vergleich */
+.proof { display: grid; gap: 8px; margin-top: 10px; }
+.proof figure { margin: 0; min-width: 0; }
+.proof figcaption { margin-bottom: 3px; font-size: 13px; color: var(--muted); }
+/* der Kreis darüber (viewBox) rückt genauso ein wie das Bild, bleibt also auf der Note */
+.proof img { display: block; width: 100%; height: auto; max-height: 270px; object-fit: contain; background: #fff; border-radius: 3px; }
+.engraved { display: grid; place-items: center; min-height: 90px; padding: 4px; border-radius: 3px; background: #fff; }
+.engraved svg { display: block; width: 100%; height: auto; }
+.proof-now .proof-marks { fill: #ff9d94; }
+.proof-then .proof-marks { fill: #7fdcaa; }
+.proof-tie { fill: none; stroke: #111; stroke-width: 1.6; }
+.proof-now .proof-tie.changed { stroke: #c62828; stroke-width: 2.4; }
+.proof-then .proof-tie.changed { stroke: #14804a; stroke-width: 2.4; }
+.rings { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+/* orange: Rot und Grün gehören den gesetzten Bildern, Blau schreiben viele selbst ins Blatt */
+.rings ellipse { fill: none; stroke: #e06c00; stroke-width: 2; vector-effect: non-scaling-stroke; }
+.one-bar { position: fixed; left: 0; top: 0; width: 4000px; visibility: hidden; pointer-events: none; }
 
 /* ---------- Übersicht aller Vorschläge ---------- */
 .modal-card.wide { width: min(1500px, 96vw); max-width: none; max-height: 94vh; }
 .modal-card.wide .panel-head { position: sticky; top: 0; z-index: 2; background: var(--paper); }
 #dlgOverview .panel-head > div { margin-right: auto; }
 .ov-legend { padding: 0 18px 10px; }
-.ov-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 8px; }
-.ov-card { display: flex; flex-direction: column; padding: 12px; border-radius: 2px 6px 6px 2px; background: var(--key-2); }
+.ov-grid { display: grid; gap: 10px; }
+.ov-card { display: grid; grid-template-columns: minmax(230px, 1fr) minmax(0, 3fr); gap: 14px; padding: 12px; border-radius: 2px 6px 6px 2px; background: var(--key-2); }
 .ov-card.critical { box-shadow: inset 3px 0 0 var(--bad); }
 .ov-card .ihead { display: flex; gap: 8px; align-items: center; }
 .ov-card .ptrust { margin: 0 0 0 auto; }
-.ov-card .src, .ov-num { font-size: 13px; color: var(--muted); }
-.ov-img { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 8px; padding: 0; border: 0; background: none; cursor: zoom-in; }
-.ov-img img { width: 100%; height: 150px; object-fit: contain; background: #fff; border-radius: 3px; }
-.ov-cap { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; font-size: 13px; color: var(--muted); }
-.ov-num { margin: 6px 0 0; }
-.ov-card .iact { margin-top: auto; padding-top: 10px; }
+.ov-card .src { font-size: 13px; color: var(--muted); }
+.ov-card .idesc { margin: 8px 0 0; font-size: 14px; line-height: 1.45; user-select: text; }
+.ov-card .iact { padding-top: 10px; }
+.ov-say { display: flex; flex-direction: column; }
+.ov-say > .iact { margin-top: auto; }
+.ov-see .proof { grid-template-columns: minmax(0, 3fr) minmax(0, 4fr) minmax(0, 4fr); margin-top: 0; }
+@media (max-width: 1000px) { .ov-card { grid-template-columns: minmax(0, 1fr); } #dlgOverview .panel-head { flex-wrap: wrap; } }
+@media (max-width: 620px) { .ov-see .proof { grid-template-columns: minmax(0, 1fr); } }
 .ov-empty { padding: 40px 0; text-align: center; color: var(--muted); }
 
 /* ---------- Takt bearbeiten ---------- */

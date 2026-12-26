@@ -27,6 +27,8 @@ import { writeClefs } from './clefmarks.js';
 import { JUMPS, looseSigns, printedEndings, printedJumps, signsOf, takePrinted, writeSigns, writeTempo } from './signs.js';
 import { proposalsHtml } from './proposalexport.js';
 import { rhythmStrip } from './rhythmstrip.js';
+import { headMisfits, signDoubts, tieDoubts } from './proof.js';
+import { proofPictures } from './proofview.js';
 import { applyCorrection, assess, changedNoteIds, findNote, completeTuplets, currentReading, describeChanges, describeDiff, diffReadings, fingerprint, onsets, quarters, trust, VALUE_NAME } from './correct.js';
 import { readingToText, validateReading } from '../score/takt.js';
 import { transcriptionToMusicXML } from './transcription.js';
@@ -2004,6 +2006,7 @@ function renderIssues() {
     </li>`);
   }
   ul.innerHTML = html.join('');
+  drawProofs();
 }
 
 $('#issueList').addEventListener('click', (e) => {
@@ -2013,7 +2016,7 @@ $('#issueList').addEventListener('click', (e) => {
   if (!it) return;
   const act = e.target.closest('[data-act]')?.dataset.act, line = lineAt(e);
   if (line) { blinkLine(line.it, line.k, BLINK); return; }
-  if (act === 'hear') { const key = e.target.closest('[data-hear]').dataset.hear; hear(key, key.startsWith('then') ? it.proposal.reading : currentReading(S.xmlText, S.extracted, it.measureIndex)); return; }
+  if (act === 'hear') { hearProposal(e.target.closest('[data-hear]').dataset.hear); return; }
   if (act === 'ignore' && it.proposal) { rejectProposal(it); return; }
   if (act === 'done' || act === 'ignore' || act === 'reopen') {
     pushUndo();
@@ -2267,13 +2270,13 @@ $('#canvasWrap').addEventListener('wheel', (e) => {
 let spotTimer = 0;
 const spotSvg = (box, spots) => `<svg class="spots" viewBox="${box.join(' ')}" aria-hidden="true">${spots.map(({ x, y, s, rest, small, gone }) => `<ellipse class="${gone ? 'gone' : ''}" cx="${x}" cy="${y}" rx="${s * (rest ? 1.3 : small ? 0.95 : 1.25)}" ry="${s * (rest ? 2 : small ? 0.8 : 1.05)}" stroke-width="${s * 0.26}"/>`).join('')}</svg>`;
 function stopSpots() { clearTimeout(spotTimer); for (const el of $$('.spots')) el.remove(); }
-/** Kreise um die Noten, auf dem Blatt und im Bild „Nach der Korrektur“. Nach `ms` hören sie auf, ohne Angabe erst mit stopSpots. */
+/** Kreise um die Noten, auf dem Blatt und im gedruckten Takt der Karte. Nach `ms` hören sie auf, ohne Angabe erst mit stopSpots. */
 function showSpots(spots, { page, rect = null, ms = 0 }) {
   stopSpots();
   if (!spots.length) return;
   const pg = S.pages[S.page - 1];
   if (page === S.page && pg) $('#pageBox').insertAdjacentHTML('beforeend', spotSvg([0, 0, pg.width, pg.height], spots));
-  if (rect) $('#issueList .issue.sel .pfig-then')?.insertAdjacentHTML('beforeend', spotSvg(rect, spots));
+  if (rect) $('#issueList .issue.sel .pfig-print')?.insertAdjacentHTML('beforeend', spotSvg(rect, spots));
   if (ms) spotTimer = setTimeout(stopSpots, ms);
 }
 const BLINK = 4200; // sechsmal, danach steht das Blatt wieder ruhig
@@ -2305,6 +2308,11 @@ function hear(key, reading, more = {}) {
   listener.play(key, reading, { bpm: quarterBpm(pieceTempo()), ...more, onEnd: () => { more.onEnd?.(); markListening(); } })
     .catch((e) => toast(tr`Der Takt lässt sich nicht abspielen: ${said(e)}`, { error: true }));
   markListening();
+}
+/** `now:12` oder `then:12`: der Takt, wie er ist, oder wie Claude ihn liest. */
+function hearProposal(key) {
+  const [side, mi] = key.split(':');
+  hear(key, side === 'then' ? S.proposals.get(Number(mi)).reading : currentReading(S.xmlText, S.extracted, Number(mi)));
 }
 const PLAY = '<svg class="i" aria-hidden="true"><use href="#i-play"/></svg>';
 $('#btnHear').onclick = () => { if (S.selected && S.xmlText) hear('sheet', currentReading(S.xmlText, S.extracted, S.selected.measureIndex)); };
@@ -2519,7 +2527,7 @@ window.addEventListener('keydown', (e) => {
   if (!$('#dlgSettings').hidden) { if (e.key === 'Escape') $('#dlgSettings').hidden = true; return; }
   if (editor.isOpen || !$('#dlgEdit').hidden) return; // eigene Tasten, siehe editor.js
   if (!$('#dlgOverview').hidden) {
-    if (e.key === 'Escape') $('#dlgOverview').hidden = true;
+    if (e.key === 'Escape') closeOverview();
     else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); renderOverview(); }
     return;
   }
@@ -2871,15 +2879,17 @@ function evaluateProposal(mi, p) {
   const ids = changedNoteIds(diff, extracted, mi);
   const print = printOfMeasure(extracted, pm, mi);
   const verdict = assess({ print, before, after: p.reading, newXml: xml, mi, placedBefore, placedAfter: pm, match: p.match, confidence: p.confidence });
+  const doubts = [...(print ? [] : signDoubts({ diff, measure: extracted.measures[mi], pm, img: S.pages[pm?.page - 1]?.gray })), ...tieDoubts(before, p.reading)];
   const safe = trust({
+    doubts, misfits: [headMisfits(placedBefore, S.suspicion[mi]), headMisfits(pm, suspicion)],
     printed: !!print && !print.wrong && !print.extra && !print.missing,
-    checks: verdict.checks, diff, before, filled: p.filled, confidence: p.confidence, rhythmBefore: S.rhythm?.measures[mi]?.status,
-    placedAfter: pm, ids, suspicionBefore: S.suspicion[mi], suspicionAfter: suspicion,
+    checks: verdict.checks, diff, filled: p.filled, confidence: p.confidence, rhythmBefore: S.rhythm?.measures[mi]?.status,
+    placedAfter: pm, ids, suspicionAfter: suspicion,
   });
   // Bögen im Vergleich: „Jetzt“ zeigt fehlende und überzählige, „Nach der Korrektur“ die neuen
   const bows = pm?.box && placedBefore?.box ? compareBows(placedBefore, pm) : null;
   const v = {
-    lines, print, spots: spotsOf(changes, extracted.measures[mi], pm, m, placedBefore), ids, before, ...verdict, trust: safe,
+    lines, diff, print, spots: spotsOf(changes, extracted.measures[mi], pm, m, placedBefore), ids, before, ...verdict, trust: safe,
     strips: { now: rhythmStrip(before, sigOf(m, before), { bad: lengthBad(S.rhythm?.measures[mi]) }), then: rhythmStrip(p.reading, sigOf(m, p.reading), { bad: verdict.checks.some((c) => c.kind === 'length' && !c.ok) }) }, suspicion: [S.suspicion[mi]?.p, suspicion?.p],
     rect: pm?.box ? cropMeasure(pm, { width: 90 }).rect : null,
     images: pm?.box ? { orig: cropMeasure(pm, { width: 900, color: true }).dataUrl, now: cropMeasure(pm, { width: 900, color: true, overlay: placedBefore, bows: bows ? { absent: bows.absent, extra: bows.extra } : undefined }).dataUrl, then: cropMeasure(pm, { width: 900, color: true, overlay: pm, edited: ids, bows: bows ? { fresh: bows.fresh } : undefined }).dataUrl } : null,
@@ -2951,14 +2961,11 @@ function absorbFindings(list) {
   }
 }
 
-const TRUST_NAME = marked({ sure: 'Sicher', look: 'Kurz ansehen', critical: 'Kritisch' });
-const pct = (p) => (p === undefined || p === null ? '?' : p < 0.01 ? '< 1 %' : `${Math.round(p * 100)} %`);
-/** Einstufung mit Begründung. Die Prozentzahl ist der Fehlerverdacht des Takts (docs/VERDACHT.md), keine Trefferquote. */
-function trustBadge(v) {
-  const extra = v.trust.reasons.filter((r) => !v.checks.some((c) => c.text === r)); // Widersprüche stehen schon bei den Prüfungen
-  return `<div class="ptrust ${v.trust.level}"><b>${tr(TRUST_NAME[v.trust.level])}</b><span title="${tr('Geschätzt aus Taktlänge, Notenköpfen und Vorzeichen im Bild. Übersieht einen Teil der Fehler.')}">${tr('Fehlerverdacht im Takt')}: ${pct(v.suspicion[0])} → ${pct(v.suspicion[1])}</span></div>
-    ${extra.length ? `<ul class="pwhy">${extra.map((r) => `<li>${esc(r)}</li>`).join('')}</ul>` : ''}`;
-}
+const TRUST_NAME = marked({ sure: 'Passt zum Druck', look: 'Kurz ansehen', critical: 'Passt nicht' });
+const trustChip = (level) => `<span class="ptrust ${level}"><b>${tr(TRUST_NAME[level])}</b></span>`;
+/** Worauf man im Druck schauen soll; ohne offene Frage, was schon geprüft ist. */
+const askList = (v) => (v.trust.reasons.length ? `<ul class="pask">${v.trust.reasons.map((r) => `<li>${esc(r)}</li>`).join('')}</ul>`
+  : `<p class="pfine">${tr('Taktlänge und Notenköpfe gehen auf.')}</p>`);
 
 /** Einstufung eines Vorschlags; lässt er sich nicht einsetzen, ist er kritisch. */
 function trustOf(it) {
@@ -2968,33 +2975,64 @@ function trustOf(it) {
 /** Aufklappzeile der Vorschlagskarte. */
 const more = (label, body) => `<details class="pmore"><summary>${label}</summary>${body}</details>`;
 
+const MANY = 6; // ab so vielen Stellen verdecken Kreise den Druck mehr, als sie helfen
+/** Druck, jetzige Fassung und Vorschlag nebeneinander. Die beiden gesetzten Bilder trägt drawProofs nach. */
+function proofFigs(mi, number, v) {
+  if (!v.images) return '';
+  const bar = tr`Takt ${esc(number)}`, spots = v.spots.flat(), rings = spots.length <= MANY ? spotSvg(v.rect, spots).replace('class="spots"', 'class="rings"') : '';
+  const pic = (k, t) => `<figure><figcaption>${t}</figcaption><span class="engraved" data-proof="${k}:${mi}" role="img" aria-label="${t}, ${bar}">${v.proof?.[k] || ''}</span></figure>`;
+  return `<div class="proof"><figure><figcaption>${tr('Gedruckt')}</figcaption><span class="pfig pfig-print"><img src="${v.images.orig}" alt="${tr('Gedruckt')}, ${bar}">${rings}</span></figure>${pic('now', tr('Jetzt gelesen'))}${pic('then', tr('Claudes Vorschlag'))}</div>`;
+}
+let proofRun = 0;
+/** Fehlende Takte setzen, einen nach dem anderen, damit die Seite bedienbar bleibt. Geht es nicht, stehen die Köpfe wie früher auf dem Druck. */
+async function drawProofs() {
+  const run = ++proofRun;
+  for (const mi of new Set($$('[data-proof]:empty').map((e) => Number(e.dataset.proof.split(':')[1])))) {
+    await new Promise((done) => { setTimeout(done); });
+    if (run !== proofRun) return; // inzwischen neu aufgebaut
+    const p = S.proposals.get(mi);
+    if (!p || p.applied) continue;
+    let v;
+    try { v = evaluateProposal(mi, p); } catch { continue; } // steht auf der Karte
+    if (!v.proof) {
+      let proof;
+      try { proof = await proofPictures({ xml: S.xmlText, extracted: S.extracted, mi, reading: p.reading, diff: v.diff }); } catch (e) {
+        console.warn('Takt setzen:', e);
+        proof = Object.fromEntries(['now', 'then'].map((k) => [k, `<img src="${v.images[k]}" alt="">`]));
+      }
+      v.proof = proof;
+    }
+    for (const k of ['now', 'then']) for (const el of $$(`[data-proof="${k}:${mi}"]:empty`)) el.innerHTML = v.proof[k];
+  }
+}
+const earButton = (k, mi, t, title) => `<button class="btn" data-act="hear" data-hear="${k}:${mi}" aria-pressed="${listener.key === `${k}:${mi}`}" title="${title}">${PLAY}<span>${t}</span></button>`;
+const earButtons = (mi) => earButton('now', mi, tr('Jetzt'), tr('Takt anhören, wie er jetzt in der Partitur steht')) + earButton('then', mi, tr('Vorschlag'), tr('Takt anhören, wie er nach der Korrektur klingt'));
+
 /**
- * Vorschlagskarte: oben, was man zum Entscheiden braucht (Einstufung, Druck und neue Fassung im Vergleich, was dagegen
- * spricht), darunter zum Aufklappen die Einzelheiten.
+ * Vorschlagskarte: oben, was man zum Entscheiden braucht (Druck, jetzige und neue Fassung im Vergleich, Claudes Begründung,
+ * offene Fragen), darunter zum Aufklappen die Einzelheiten.
  */
 function proposalCard(it, cls) {
   let v;
   try { v = evaluateProposal(it.measureIndex, it.proposal); } catch (e) {
     return `<li class="${cls} proposal" data-key="${esc(it.key)}"><div class="ihead"><b>${esc(it.title)}</b></div><p class="idesc">${tr`Lässt sich nicht einsetzen: ${esc(said(e))}`}</p><div class="iact"><button class="btn" data-act="ignore">${tr('Verwerfen')}</button></div></li>`;
   }
-  const fig = (k, t) => (v.images ? `<figure><figcaption>${t}</figcaption><span class="pfig pfig-${k}"><img src="${v.images[k]}" alt="${t}, ${tr`Takt ${esc(it.number)}`}"></span>${v.strips[k] || ''}</figure>` : '');
   const dis = S.busy ? ' disabled' : '';
   const diff = (l) => `<ul class="pdiff">${l.map((x, k) => (v.spots[k]?.length ? `<li><button type="button" data-line="${k}" title="${tr('Zeigt die Stelle im Notenbild')}">${esc(x)}</button></li>` : `<li>${esc(x)}</li>`)).join('')}</ul>`;
-  const ear = (k, t, title) => `<button class="btn" data-act="hear" data-hear="${k}:${it.measureIndex}" aria-pressed="${listener.key === `${k}:${it.measureIndex}`}" title="${title}">${PLAY}<span>${t}</span></button>`;
-  const bad = v.checks.filter((c) => !c.ok), good = v.checks.filter((c) => c.ok);
+  const good = v.checks.filter((c) => c.ok);
   const checks = (l) => (l.length ? `<ul class="pchecks">${l.map((c) => `<li class="${c.ok ? 'ok' : 'bad'}">${esc(c.text)}</li>`).join('')}</ul>` : '');
   const found = it.absorbed?.length ? `<ul>${it.absorbed.map((i) => `<li>${esc([withoutBar(i.title), i.description, i.fix].filter(Boolean).join(' · '))}</li>`).join('')}</ul>` : '';
-  return `<li class="${cls} proposal${v.ok ? '' : ' warn'}" data-key="${esc(it.key)}">
+  return `<li class="${cls} proposal${v.trust.level !== 'critical' ? '' : ' warn'}" data-key="${esc(it.key)}">
       <div class="ihead"><b>${esc(it.title)}</b></div>
-      ${trustBadge(v)}
-      ${checks(bad)}
-      <div class="pfigs">${fig('orig', tr('Original'))}${fig('then', tr('Nach der Korrektur'))}</div>
-      <div class="iact hear">${ear('now', tr('Jetzt'), tr('Takt anhören, wie er jetzt in der Partitur steht'))}${ear('then', tr('Korrigiert'), tr('Takt anhören, wie er nach der Korrektur klingt'))}</div>
-      ${v.bows && v.images ? `<p class="idesc">${tr('Bögen: rot gestrichelt fehlt, rot ist zu viel, blau ist neu.')}</p>` : ''}
+      ${trustChip(v.trust.level)}
+      ${it.description ? `<p class="idesc">${esc(it.description)}</p>` : ''}
+      ${askList(v)}
+      ${proofFigs(it.measureIndex, it.number, v)}
+      <div class="iact hear">${earButtons(it.measureIndex)}</div>
       ${v.lines.length <= 3 ? diff(v.lines) : more(tr`${v.lines.length} Änderungen im Einzelnen`, diff(v.lines))}
-      ${v.images ? more(tr('Jetzt in der Partitur'), `<div class="pfigs">${fig('now', tr('Jetzt in der Partitur'))}</div>`) : ''}
-      ${more(tr('Warum dieser Vorschlag'), `${it.description ? `<p class="idesc">${esc(it.description)}</p>` : ''}${found}${checks(good)}<div class="iact"><button class="btn" data-act="again"${dis} title="${tr('Claude liest den Takt noch einmal')}">${tr('Neu fragen')}</button></div>`)}
-      <div class="iact"><button class="btn" data-act="accept"${dis}>${v.ok ? tr('Übernehmen') : tr('Trotzdem übernehmen')}</button><button class="btn" data-act="edit"${dis}>${tr('Bearbeiten')}</button><button class="btn" data-act="ignore">${tr('Ablehnen')}</button></div>
+      ${more(tr('Taktlängen'), `<h4>${tr('Jetzt gelesen')}</h4>${v.strips.now}<h4>${tr('Claudes Vorschlag')}</h4>${v.strips.then}`)}
+      ${more(tr('Geprüft und gemeldet'), `${found}${checks(good)}<div class="iact"><button class="btn" data-act="again"${dis} title="${tr('Claude liest den Takt noch einmal')}">${tr('Neu fragen')}</button></div>`)}
+      <div class="iact"><button class="btn" data-act="accept"${dis}>${v.trust.level !== 'critical' ? tr('Übernehmen') : tr('Trotzdem übernehmen')}</button><button class="btn" data-act="edit"${dis}>${tr('Bearbeiten')}</button><button class="btn" data-act="ignore">${tr('Ablehnen')}</button></div>
     </li>`;
 }
 
@@ -3082,14 +3120,15 @@ function proposalViews() {
 }
 
 function openOverview() { $('#dlgOverview').hidden = false; renderOverview(); $('#dlgOverview .modal-card').scrollTop = 0; }
+function closeOverview() { $('#dlgOverview').hidden = true; listener.stop(); }
 function renderOverview() {
   const all = proposalViews();
   const of = (l) => all.filter((x) => (x.v ? x.v.trust.level : 'critical') === l);
   const sure = of('sure').length;
-  $('#ovCount').textContent = all.length ? tr`${all.length} offen: ${of('critical').length} kritisch, ${of('look').length} kurz ansehen, ${sure} sicher` : '';
+  $('#ovCount').textContent = all.length ? tr`${all.length} offen. Passt zum Druck: ${sure}, kurz ansehen: ${of('look').length}, passt nicht: ${of('critical').length}` : '';
   $('#ovSure').hidden = !sure;
   $('#ovSure').disabled = S.busy;
-  $('#ovSure').textContent = sure === 1 ? tr('Den sicheren übernehmen') : tr`Alle ${sure} sicheren übernehmen`;
+  $('#ovSure').textContent = sure === 1 ? tr('Den passenden übernehmen') : tr`Die ${sure} passenden übernehmen`;
   const usable = all.filter((x) => x.v).length;
   $('#ovAll').hidden = usable < 2 || usable === sure;
   $('#ovAll').disabled = S.busy;
@@ -3097,29 +3136,34 @@ function renderOverview() {
   $('#ovExport').hidden = !all.length;
   $('#ovExportCritical').hidden = !of('critical').length || of('critical').length === all.length;
   $('#ovBody').innerHTML = all.length ? `<div class="ov-grid">${['critical', 'look', 'sure'].flatMap(of).map(ovCard).join('')}</div>` : `<p class="ov-empty">${tr('Alle Vorschläge sind entschieden.')}</p>`;
+  drawProofs();
 }
 function ovCard({ it, v, error }) {
   const dis = S.busy ? ' disabled' : '', level = v ? v.trust.level : 'critical';
-  const head = `<div class="ihead"><b>${tr`Takt ${esc(it.number)}`}</b><span class="src">${tr`Seite ${esc(it.page ?? '–')}`}</span><span class="ptrust ${level}"><b>${tr(TRUST_NAME[level])}</b></span></div>`;
-  if (!v) return `<article class="ov-card ${level}" data-mi="${it.measureIndex}">${head}<p class="idesc">${tr`Lässt sich nicht einsetzen: ${esc(error)}`}</p><div class="iact"><button class="btn" data-ov="ignore">${tr('Verwerfen')}</button></div></article>`;
-  const why = v.trust.reasons, bar = tr`Takt ${esc(it.number)}`;
-  return `<article class="ov-card ${level}" data-mi="${it.measureIndex}">${head}
-      <ul class="pdiff">${v.lines.slice(0, 4).map((l) => `<li>${esc(l)}</li>`).join('')}${v.lines.length > 4 ? `<li class="muted">${tr`und ${v.lines.length - 4} weitere`}</li>` : ''}</ul>
-      ${v.images ? `<button class="ov-img" data-ov="show" title="${tr('Im Blatt und mit allen Bildern zeigen')}"><img src="${v.images.orig}" alt="${tr('Original')}, ${bar}"><img src="${v.images.then}" alt="${tr('Nach der Korrektur')}, ${bar}"></button><div class="ov-cap"><span>${tr('Original')}</span><span>${tr('Nach der Korrektur')}</span></div>` : ''}
-      ${why.length ? `<ul class="pwhy">${why.map((r) => `<li>${esc(r)}</li>`).join('')}</ul>` : ''}
-      <p class="ov-num">${tr('Fehlerverdacht')}: ${pct(v.suspicion[0])} → ${pct(v.suspicion[1])}</p>
-      <div class="iact"><button class="btn" data-ov="accept"${dis}>${v.ok ? tr('Übernehmen') : tr('Trotzdem übernehmen')}</button><button class="btn" data-ov="edit"${dis}>${tr('Bearbeiten')}</button><button class="btn" data-ov="ignore">${tr('Ablehnen')}</button></div>
+  const head = `<div class="ihead"><b>${tr`Takt ${esc(it.number)}`}</b><span class="src">${tr`Seite ${esc(it.page ?? '–')}`}</span>${trustChip(level)}</div>`;
+  if (!v) return `<article class="ov-card${level === 'critical' ? ' critical' : ''}" data-mi="${it.measureIndex}">${head}<p class="idesc">${tr`Lässt sich nicht einsetzen: ${esc(error)}`}</p><div class="iact"><button class="btn" data-ov="ignore">${tr('Verwerfen')}</button></div></article>`;
+  const lines = `<ul class="pdiff">${v.lines.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>`;
+  return `<article class="ov-card${level === 'critical' ? ' critical' : ''}" data-mi="${it.measureIndex}">
+      <div class="ov-say">${head}
+        ${it.description ? `<p class="idesc">${esc(it.description)}</p>` : ''}
+        ${askList(v)}
+        ${v.lines.length <= 3 ? lines : more(tr`${v.lines.length} Änderungen im Einzelnen`, lines)}
+        <div class="iact"><button class="btn" data-ov="accept"${dis}>${level !== 'critical' ? tr('Übernehmen') : tr('Trotzdem übernehmen')}</button><button class="btn" data-ov="edit"${dis}>${tr('Bearbeiten')}</button><button class="btn" data-ov="ignore">${tr('Ablehnen')}</button></div>
+      </div>
+      <div class="ov-see">${proofFigs(it.measureIndex, it.number, v)}<div class="iact hear">${earButtons(it.measureIndex)}<button class="btn" data-ov="show">${tr('Im Blatt zeigen')}</button></div></div>
     </article>`;
 }
 $('#dlgOverview').addEventListener('click', (e) => {
-  if (e.target.closest('[data-close]') || e.target.id === 'dlgOverview') { $('#dlgOverview').hidden = true; return; }
+  if (e.target.closest('[data-close]') || e.target.id === 'dlgOverview') { closeOverview(); return; }
+  const ear = e.target.closest('[data-hear]');
+  if (ear) { hearProposal(ear.dataset.hear); return; }
   const act = e.target.closest('[data-ov]')?.dataset.ov;
   if (!act) return;
   if (act === 'sure' || act === 'all') { acceptMany(act === 'all'); renderOverview(); return; }
   if (act === 'export' || act === 'exportCritical') { exportProposals(act === 'exportCritical'); return; }
   const mi = Number(e.target.closest('[data-mi]').dataset.mi), it = openProposals().find((i) => i.measureIndex === mi);
   if (!it) return;
-  if (act === 'show') { $('#dlgOverview').hidden = true; focusIssue(it); return; }
+  if (act === 'show') { closeOverview(); focusIssue(it); return; }
   if (act === 'edit') { editMeasure(mi, it.proposal); return; }
   if (act === 'accept') acceptProposal(mi, { stay: true });
   if (act === 'ignore') rejectProposal(it);

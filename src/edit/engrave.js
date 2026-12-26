@@ -8,8 +8,11 @@ import { loadOsmd } from '../view/xmlview.js';
 
 const S = 10; // Linienabstand in Pixeln bei Zoom 1
 
-/** @returns {Promise<(xml:string, mi:number) => {canvas:SVGElement, view:object, staves:object[], heads:object[]}>} */
-export async function createEngraver() {
+/**
+ * @param {{autoBeam?:boolean}} [o]  autoBeam: Balken neu ziehen, auch wo die Datei keine nennt
+ * @returns {Promise<(xml:string, mi:number) => {canvas:SVGElement, view:object, staves:object[], heads:object[]}>}
+ */
+export async function createEngraver({ autoBeam = false } = {}) {
   const lib = await loadOsmd(), host = document.createElement('div');
   host.className = 'one-bar';
   document.body.append(host);
@@ -18,7 +21,7 @@ export async function createEngraver() {
     host.replaceChildren();
     const osmd = new lib.OpenSheetMusicDisplay(host, {
       autoResize: false, backend: 'svg', drawTitle: false, drawSubtitle: false, drawComposer: false, drawCredits: false, drawPartNames: false,
-      drawPartAbbreviations: false, drawMeasureNumbers: false, pageFormat: 'Endless', disableCursor: true, stretchLastSystemLine: false,
+      drawPartAbbreviations: false, drawMeasureNumbers: false, pageFormat: 'Endless', disableCursor: true, stretchLastSystemLine: false, autoBeam,
       autoGenerateMultipleRestMeasuresFromRestMeasures: false,
     });
     osmd.EngravingRules.VoiceSpacingMultiplierVexflow = 1.3; // etwas Luft zum Treffen
