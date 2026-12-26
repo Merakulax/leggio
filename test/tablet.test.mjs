@@ -439,8 +439,8 @@ test('Laptop: Regal fürs Tablet nur mit Schalter, ohne Pfade, und nur Angeboten
   createHost({
     settings, saveSettings: nop, getPiece: () => null, getState: () => ({}), onTabletView: nop, onEar: nop, onTablets: nop, toast: nop,
     listPieces: async () => [
-      { key: 'h1', piece: { path: 'Bach/Menuett.pdf' }, name: 'Menuett', folder: 'Bach', kind: 'score', at: 5 },
-      { key: 'h2', piece: { path: 'Lied.pdf' }, name: 'Lied', folder: '', kind: 'image', at: 9 },
+      { key: 'hashwert-1', piece: { path: 'Bach/Menuett.pdf' }, name: 'Menuett', folder: 'Bach', kind: 'score', at: 5 },
+      { key: 'hashwert-2', piece: { path: 'Lied.pdf' }, name: 'Lied', folder: '', kind: 'image', at: 9 },
     ],
     openPiece: async (p) => { opened.push(p.path); return p.path !== 'Lied.pdf'; },
   });
@@ -454,7 +454,7 @@ test('Laptop: Regal fürs Tablet nur mit Schalter, ohne Pfade, und nur Angeboten
   await say({ t: 'list' }); await tick();
   const { list } = sent.find((m) => m.t === 'pieces');
   assert.deepEqual(list.map(({ id, ...p }) => p), [{ name: 'Menuett', folder: 'Bach', kind: 'score', last: 2 }, { name: 'Lied', folder: '', kind: 'image', last: 1 }]);
-  assert.ok(!JSON.stringify(list).match(/\.pdf|h1|h2/), 'weder Pfad noch Hash');
+  assert.ok(!JSON.stringify(list).match(/\.pdf|hashwert/), 'weder Pfad noch Hash');
   await say({ t: 'open', id: 'Bach/Menuett.pdf' });
   await say({ t: 'open', id: list[0].id }); await tick();
   await say({ t: 'open', id: list[1].id }); await tick();
