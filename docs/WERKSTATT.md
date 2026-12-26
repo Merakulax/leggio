@@ -279,7 +279,8 @@ schließt auf eine neue Taktart (5/4, 11/8). Nach dem Erkennen mit homr, und ein
 setzt Leggio solche Takte neu zusammen: Je Stimme entstehen alle Lesungen, die den Takt genau füllen, jeder Eingriff kostet etwas
 (`COST`), und es gewinnt die billigste, bei der untereinander Gedrucktes zugleich klingt. Gesucht wird nur in Takten, die nicht
 aufgehen oder in denen das nicht stimmt. Übernommen wird nur, was danach ganz zum Bild passt und keine fast gleich gute zweite
-Lesung hat (`ACCEPT`), und nur, wenn mindestens drei Takte des Stücks neue Triolen bekommen. 3/8, 6/8 und Ähnliches bleiben außen
+Lesung hat (`ACCEPT`), und nur, wenn mindestens drei Takte des Stücks neue Triolen bekommen. Ein zu langer Takt, der mit wenig
+Eingriff genau aufgeht, wird auch ohne Triolen berichtigt: Zu lang ist nie richtig (in der Scanprobe 31 von 31 Takten falsch). 3/8, 6/8 und Ähnliches bleiben außen
 vor, ebenso Takte, an denen schon jemand gearbeitet hat oder zu denen ein Vorschlag von Claude offen ist. Das dauert je Stück etwa 5 bis 10 Sekunden; Strg+Z nimmt alles zurück.
 
 Gemessen gegen die MIDI-Dateien von Mutopia, jeweils homr allein und danach. „Abstände“ = richtige Zeit zwischen zwei Anschlägen:
@@ -294,6 +295,39 @@ Gemessen gegen die MIDI-Dateien von Mutopia, jeweils homr allein und danach. „
 Eine Figur darf dabei zwischen den Zeilen wechseln (`crossings`): Sie wird dann als eine Folge gelesen, neben der die übrigen Stimmen
 der Zeile liegen. Offen bleiben im Scan vor allem Takte mit übersehenem Schlüssel oder mehreren wechselnden Stimmen.
 Die Zahlen enthalten das Nachlesen einzelner Zeilen (oben bei homr); die Mondscheinsonate, 1. Satz, gewinnt nur dadurch (49 → 54 von 69).
+
+**Zeichen am Bild nachprüfen** (`restoreMarks` in `src/omr/scanmarks.js`): Danach vergleicht Leggio in homrs Lesung, was homr auf
+Scans oft falsch macht und im Bild eindeutig ist. Alles zusammen ist einmal Strg+Z.
+- **Haltebögen am Taktstrich und am Zeilenende**, die homr verliert (`tieArc`, für lange flache Bögen `longArc`). Innerhalb eines
+  Takts bleibt es bei der Lesung, dort sind Bögen zwischen gleichen Tönen meist Bindebögen (20 falsch, 8 richtig).
+- **8va ohne Strichlinie**: homr erfindet sie oder lässt sie zu spät enden, dann steht der Rest der Zeile eine Oktave zu hoch.
+  `dashChains` verbindet die Striche auch auf schiefen Scans.
+- **Vorzeichen**: Nur wenn das Netz ein anderes Zeichen über 99 % sicher sieht (12 von 12 richtig). Darunter hatte homr fast immer
+  recht, und wo das Netz gar kein Zeichen sieht, ebenfalls. **Doppelkreuze** liest homr meist als Auflöser; gesucht wird das kleine
+  Kreuz nur vor Tönen, die in der Tonart ein Kreuz haben und als aufgelöst gelesen sind.
+- **Oktaven**: mehrere Anschläge, die um dieselbe Oktave neben den gedruckten Köpfen liegen.
+
+Schon beim Lesen (`joinStaves` in `tools/reread.mjs`): Übersieht homr die Klammer, stehen rechte und linke Hand als eigene Zeilen
+hintereinander. Stimmt die Zahl der Notenzeilen mit dem Bild überein, kommen sie wieder untereinander.
+
+**Scanprobe** (`npm run scanprobe`, `tools/scanprobe.mjs`): liest echte Scans auf demselben Weg wie die App und zählt Takte ohne jede
+Abweichung. Ohne Angabe nimmt sie die Trainings-Scans des Korpus (docs/KORPUS.md), mit `-- --ordner <Ordner>` eigene Paare aus PDF und
+MusicXML; `--ohne` lässt die Berichtigung am Bild weg. homrs Antworten bleiben je Bild gespeichert. Ein Drittel der Stücke ist nach
+dem Namen Kontrollgruppe: Davon zeigt sie nur Summen, einzelne Takte daraus sieht man nie an.
+
+Stand 26.12.2026, 57 Klavierstücke mit echten Scans (Joplin, Beethoven, Chopin, Haydn, Mozart, Scarlatti und Liedbegleitungen),
+Takte ohne Abweichung, jeweils ohne und mit dieser Stufe:
+
+| Stücke | vorher | nachher |
+|---|---|---|
+| 40 gezeigte (daran sind die Regeln entstanden) | 2924 von 3524 (83,0 %), 61 Takte zu viel | 3024 (85,8 %), 40 zu viel |
+| 17 der Kontrollgruppe | 1081 von 1270 (85,1 %) | 1098 (86,5 %) |
+
+Besser wurden 28 Stücke, je eins in beiden Gruppen verlor einen Takt. Die 25 Scans aus den Ausgaben von Craig Sapp (GitHub, craigsapp)
+stehen unter CC BY-NC-SA und liegen darum nicht im Repo. Offen, nach Häufigkeit: übersehene oder erfundene Vorzeichen ohne klares
+Zeichen im Bild, Haltebögen innerhalb eines Takts, verschobene Einsätze bei mehreren Stimmen, Tremolo zwischen zwei Noten (homr zählt
+beide voll). Verworfen: jede Seite bei 90 % ein zweites Mal lesen. Selbst wenn man immer die bessere Lesart träfe, wären es auf
+10 Stücken nur 28 von 1048 Takten mehr, erkennbar davon 7, bei doppelter Zeit.
 
 **Spielreihenfolge** (`playRuns` in `src/score/skeleton.js`): Schritt 4 fragt vor dem Übernehmen, ob die Spielreihenfolge
 mit dem Druck übereinstimmt. Sie steht dort in Worten („Takt 1 bis 20“, „noch einmal Takt 5 bis zum Schluss“), und über den
@@ -721,6 +755,8 @@ mit. Wer sie weitergeben will, fragt AICoevolution vorher nach einer Lizenz (z. 
 | `src/omr/steps.js` | die vier Schritte: was offen steht, was fertig ist, was die Haupttaste tut |
 | `src/omr/staffdetect.js` | Notenlinien, Systeme, Taktstriche, Tonhöhe↔Höhe, Kopf-Nachweis |
 | `src/omr/scanfix.js`, `src/omr/scanrhythm.js` | Triolen ohne gedruckte 3 in Scans: Takte auswählen, Rhythmus neu zusammensetzen |
+| `src/omr/scanmarks.js` | Haltebögen, 8va und Vorzeichen in Scans am Bild berichtigen |
+| `tools/scanprobe.mjs` | echte Scans einlesen und mit geprüften Noten vergleichen |
 | `src/omr/pagecolor.js` | Farbe der Seite neben dem Graubild, nur für die Anzeige |
 | `src/omr/notes.js` | MusicXML → Noten mit Lage, Beschriftungen, Textfassung für die KI |
 | `src/omr/geometry.js` | Takte ↔ Kästen, Noten platzieren, Pixelprüfung, Seitenzuordnung |
