@@ -43,6 +43,7 @@ export const ORTE = [
     ['Datei öffnen', 'Regal, oder ins Fenster ziehen', 'O', 'open', 'host', 'pdf musicxml midi laden'],
     ['Liedtext mit Akkorden einfügen', 'Regal, oben: „Liedtext mit Akkorden“', 'Strg+V', 'chords', 'host', 'akkorde songtext lied chords tabs transponieren kapo kapodaster mitlaufen kopieren gitarre'],
     ['Lied als Klaviernoten oder Liedblatt', 'Pult, oben, wenn ein Lied offen ist', '', 'song', 'song', 'tonart transponieren begleitung gebrochen viertel griffe text vorspielen'],
+    ['Mehrere Stücke einlesen', 'Regal, über der Liste: „Stücke einlesen“', '', '', 'host server', 'nebenbei hintergrund warteschlange mehrere stapel erkennen parallel'],
     ['Stück suchen', 'Regal, Suchfeld', '', 'search', 'host', 'finden titel liste sortieren'],
     ['Umbenennen, in eine Mappe legen', 'Regal, drei Punkte am Stück', '', '', 'host', 'ordnen ordner verschieben titel name'],
     ['Stück löschen oder zurückholen', 'Regal, drei Punkte am Stück, Papierkorb', '', '', 'host', 'entfernen weg wiederherstellen'],
