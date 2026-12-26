@@ -6,7 +6,7 @@ import { readPrint } from '../src/omr/printread.js';
 import { applyPrintReadings, comparePrintReadings } from '../src/omr/printapply.js';
 import { countGaps, uncovered } from '../src/omr/printcover.js';
 import { barRepeats, bySystem, slashLayer } from '../src/omr/printlayers.js';
-import { alignMeasures, matchMeasures, moveReview } from '../src/omr/printmeasures.js';
+import { alignMeasures, evenParts, matchMeasures, moveReview } from '../src/omr/printmeasures.js';
 import { parseMusicXML } from '../src/score/musicxml.js';
 import { checkRhythm } from '../src/score/rhythmcheck.js';
 import { readingToText } from '../src/score/takt.js';
@@ -234,4 +234,29 @@ test('Wiederholter Takt unter der 8va-Linie steht so tief wie sein Vorbild, und 
   assert.deepEqual(second.notes.map((n) => n.check), Array(4).fill('repeat'));
   assert.deepEqual(second.notes.map((n) => Math.round(n.y)), first.notes.map((n) => Math.round(n.y)));
   assert.ok(second.notes.every((n, i, l) => n.x > (i ? l[i - 1].x : 500) && n.x < 1000));
+});
+
+test('Fehlt einer Stimme ein Takt, kommt dort ein Takt Pause hin, und der Abgleich liest ihn aus dem Druck', () => {
+  const bodies = [four('C', 'D', 'E', 'F'), four('F', 'E', 'D', 'C'), four('C', 'C', 'D', 'D')];
+  const duo = (missing) => score(bodies).replace('</part-list>', '<score-part id="P2"><part-name/></score-part></part-list>').replace('</score-partwise>', `<part id="P2">${bodies.map((b, i) => (i === missing ? '' : `<measure number="${i + 1}">${i === (missing ? 0 : 1) ? attrs() : ''}${b}</measure>`)).join('')}</part></score-partwise>`);
+  const row = (ex, k) => ex.measures.map((m) => m.notes.filter((n) => n.staff === k).map((n) => (n.rest ? '-' : n.step)).join(''));
+  assert.equal(evenParts(duo()), duo(), 'nichts fehlt, nichts ändert sich');
+  assert.deepEqual(row(extractNotes(evenParts(duo(1))), 1), ['CDEF', '-', 'CCDD']);
+  const first = extractNotes(evenParts(duo(0)));
+  assert.deepEqual([row(first, 1), first.measures.map((m) => m.lenBeats)], [['-', 'FEDC', 'CCDD'], [4, 4, 4]]);
+
+  const low = { ...staff, top: 200, bottom: 240 }, pages = pageOf(3).map((p) => ({ staves: [staff, low], systems: [{ ...p.systems[0], bottom: 240, staffIdx: [0, 1] }] }));
+  const placed = placedOf(3).map((m) => ({ ...m, box: { ...m.box, bottom: 240 }, staves: [staff, low] })), rows = [FOUR, [100, 105, 110, 115], [115, 115, 110, 110]];
+  const upper = [...paper(3), ...rows.flatMap((ys, i) => quarters(500 * i + 80, ys))], glyphs = [...upper, ...upper.map((g) => ({ ...g, y: g.y + 100, ...(g.y1 === undefined ? {} : { y1: g.y1 + 100 }) }))];
+  const xml = evenParts(duo(1)), ex = extractNotes(xml), reads = readPrint(ex, pages, placed, [glyphs]);
+  assert.deepEqual(comparePrintReadings(xml, ex, reads, checkRhythm(xml)).map((d) => d.same), [true, false, true]);
+  assert.deepEqual(row(extractNotes(applyPrintReadings(xml, reads, [1], placed).xml), 1), ['CDEF', 'FEDC', 'CCDD']);
+});
+
+test('Tremolostriche am Hals sind keine Balken', () => {
+  const stroke = (x, y) => ({ type: 'beam', x: x - 6, y: y + 3, x1: x + 6, y1: y - 3, w: 12, h: 5 });
+  const strokes = [stroke(74, 135), stroke(74, 142)]; // Hals der ersten Note bei x = 74
+  const { reads, left } = readAll(score([four('C', 'D', 'E', 'F')]), [...paper(1), ...quarters(80, FOUR), ...strokes]);
+  assert.deepEqual([reads[0].problems, left[0]], [[], []]);
+  assert.match(readingToText(reads[0].reading), /C5\/4 D5\/4 E5\/4 F5\/4/);
 });

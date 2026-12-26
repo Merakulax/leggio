@@ -41,6 +41,15 @@ test('Bögen: einfach gezogen, als Sichel und als Sichel mit Schlusslinie (Final
   }
 });
 
+test('Fünf Notenlinien in einem Pfad (macOS) werden einzelne Linien, ein Umriss nicht', () => {
+  const OPS = { constructPath: 1, fill: 2, stroke: 3, setLineWidth: 4 }, rows = [100, 110, 120, 130, 140];
+  const read = (paint, data) => glyphsFromOperators({ fnArray: [OPS.setLineWidth, OPS.constructPath], argsArray: [[2], [paint, [data], null]] }, OPS, [1, 0, 0, 1, 0, 0], () => '');
+  const five = rows.flatMap((y) => [0, 0, y, 1, 500, y]);
+  assert.deepEqual(read(OPS.stroke, five).map((g) => [g.type, g.x, g.y, g.x1, g.y1, g.stroke]), rows.map((y) => ['line', 0, y, 500, y, 2]));
+  assert.deepEqual(read(OPS.fill, five), []);
+  assert.deepEqual(read(OPS.stroke, [0, 0, 100, 1, 50, 100, 1, 50, 130, 1, 80, 160, 1, 90, 170, 1, 95, 190]), [], 'zusammenhängender Zug');
+});
+
 // Eine Zeile, zwei Takte, Bassschlüssel. Gedruckt: im ersten Takt Doppel-Be und Wechsel in den Violinschlüssel.
 const F = { sign: 'F', line: 4, octaveChange: 0 }, G = { sign: 'G', line: 2, octaveChange: 0 };
 const n = (step, octave, alter = 0) => `<note><pitch><step>${step}</step>${alter ? `<alter>${alter}</alter>` : ''}<octave>${octave}</octave></pitch><duration>1</duration><voice>1</voice><type>quarter</type></note>`;

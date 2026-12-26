@@ -108,6 +108,22 @@ function handOver(gone, next) {
 }
 const ORDER = ['footnote', 'level', 'divisions', 'key', 'time', 'staves', 'part-symbol', 'instruments', 'clef', 'staff-details', 'transpose', 'for-part', 'directive', 'measure-style'];
 
+/** Teilung, Taktart und Zeilenzahl aus einem <attributes> merken. */
+function noteAttributes(state, a) {
+  state.divisions = Number(value(a, 'divisions')) || state.divisions; state.staves = Number(value(a, 'staves')) || state.staves;
+  const t = kids(a, 'time')[0];
+  if (t && Number(value(t, 'beats')) && Number(value(t, 'beat-type'))) state.time = [Number(value(t, 'beats')), Number(value(t, 'beat-type'))];
+}
+
+/** Inhalt eines Takts, in dem jede Zeile nur eine ganze Pause hat. */
+function fullRest({ divisions, time, staves }) {
+  const full = Math.round((divisions * time[0] * 4) / time[1]);
+  return Array.from({ length: staves }, (_, k) => [
+    ...(k ? [el('backup', '', [el('duration', full)])] : []),
+    el('note', '', [el('rest', '', [], { measure: 'yes' }), el('duration', full), el('voice', 1 + 4 * k), ...(staves > 1 ? [el('staff', k + 1)] : [])]),
+  ]).flat();
+}
+
 /**
  * @param {string} xmlText
  * @param {Array<{op:string, from?:number}>} steps  aus matchMeasures
@@ -117,7 +133,8 @@ export function alignMeasures(xmlText, steps) {
   const doc = parseXML(xmlText), root = doc.name === '#document' ? doc.children.find((c) => c.name.startsWith('score-')) : doc;
   for (const part of kids(root, 'part')) {
     const old = kids(part, 'measure'), out = [];
-    let divisions = 1, time = [4, 4], staves = 1, waiting = [];
+    const state = { divisions: 1, time: [4, 4], staves: 1 };
+    let waiting = [];
     for (const { op, from } of steps) {
       if (op === 'drop') { if (old[from]) waiting.push(old[from]); continue; }
       let m = old[from];
@@ -129,22 +146,59 @@ export function alignMeasures(xmlText, steps) {
         continue;
       }
       if (op === 'new' || !m) {
-        const full = Math.round((divisions * time[0] * 4) / time[1]);
-        m = el('measure', '', Array.from({ length: staves }, (_, k) => [
-          ...(k ? [el('backup', '', [el('duration', full)])] : []),
-          el('note', '', [el('rest', '', [], { measure: 'yes' }), el('duration', full), el('voice', 1 + 4 * k), ...(staves > 1 ? [el('staff', k + 1)] : [])]),
-        ]).flat());
+        m = el('measure', '', fullRest(state));
       }
       for (const gone of waiting.reverse()) handOver(gone, m);
       waiting = [];
-      for (const a of kids(m, 'attributes')) {
-        divisions = Number(value(a, 'divisions')) || divisions; staves = Number(value(a, 'staves')) || staves;
-        const t = kids(a, 'time')[0];
-        if (t && Number(value(t, 'beats')) && Number(value(t, 'beat-type'))) time = [Number(value(t, 'beats')), Number(value(t, 'beat-type'))];
-      }
+      for (const a of kids(m, 'attributes')) noteAttributes(state, a);
       out.push(m);
     }
     out.forEach((m, i) => { m.attrs.number = String(i + 1); });
+    part.children = [...part.children.filter((c) => c.name !== 'measure'), ...out];
+  }
+  return serializeXML(root);
+}
+
+/** Kürzeste Folge, in der beide Folgen der Reihe nach vorkommen; Gemeinsames nur einmal. */
+function merged(a, b) {
+  const len = Array.from({ length: a.length + 1 }, () => new Uint16Array(b.length + 1));
+  for (let i = a.length - 1; i >= 0; i--) for (let j = b.length - 1; j >= 0; j--) len[i][j] = a[i] === b[j] ? 1 + len[i + 1][j + 1] : Math.max(len[i + 1][j], len[i][j + 1]);
+  const out = [];
+  let i = 0, j = 0;
+  while (i < a.length || j < b.length) {
+    if (i < a.length && j < b.length && a[i] === b[j]) { out.push(a[i++]); j++; } else if (j >= b.length || (i < a.length && len[i + 1][j] >= len[i][j + 1])) out.push(a[i++]); else out.push(b[j++]);
+  }
+  return out;
+}
+
+/**
+ * Audiveris lässt in einer einzelnen Stimme mitunter einen Takt weg. Danach stehen die Stimmen gegeneinander verschoben. Die
+ * Taktnummern sagen, wo er fehlt; dort kommt ein Takt Pause hin. Was darin steht, liest danach printread.js.
+ * @param {string} xmlText
+ * @returns {string} dieselbe Zeichenkette, wenn alle Stimmen gleich viele Takte haben
+ */
+export function evenParts(xmlText) {
+  const doc = parseXML(xmlText), root = doc.name === '#document' ? doc.children.find((c) => c.name.startsWith('score-')) : doc;
+  if (root?.name !== 'score-partwise') return xmlText;
+  const parts = kids(root, 'part'), bars = parts.map((p) => kids(p, 'measure')), counts = bars.map((l) => l.length);
+  if (new Set(counts).size < 2) return xmlText;
+  const number = (m) => m.attrs.number ?? '', numbers = bars.map((l) => l.map(number));
+  const all = numbers.reduce(merged, numbers[counts.indexOf(Math.max(...counts))]);
+  for (const [pi, part] of parts.entries()) {
+    const own = bars[pi], out = [], state = { divisions: 1, time: [4, 4], staves: 1 };
+    let at = 0;
+    for (const n of all) {
+      let m = at < own.length && number(own[at]) === n ? own[at++] : null;
+      if (!m) {
+        // Fehlt gleich der erste Takt, stehen Schlüssel, Tonart und Taktart erst im nächsten
+        const lead = !at && own[0] ? kids(own[0], 'attributes').slice(0, 1) : [];
+        if (lead.length) own[0].children = own[0].children.filter((c) => c !== lead[0]);
+        lead.forEach((a) => noteAttributes(state, a));
+        m = el('measure', '', [...lead, ...fullRest(state)], { number: n });
+      }
+      for (const a of kids(m, 'attributes')) noteAttributes(state, a);
+      out.push(m);
+    }
     part.children = [...part.children.filter((c) => c.name !== 'measure'), ...out];
   }
   return serializeXML(root);
