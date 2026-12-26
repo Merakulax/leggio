@@ -99,7 +99,7 @@ export function createHardPlaces(els, app) {
     }
     const counted = Object.keys(counts(false) || {}).length;
     els.reset.hidden = !counted;
-    els.say.textContent = trial ? tr('Gezählt am Simulator, das wird nicht gespeichert.')
+    els.say.textContent = trial ? tr('Im Probelauf gezählt, das wird nicht gespeichert.')
       : places.length ? tr('Antippen, dann bleibt Leggio dort, bis die Stelle sitzt.')
         : counted ? tr('Bisher keine Stelle, an der du öfter hängen bleibst.')
           : tr('Üb mit „Zuhören“. Leggio merkt sich, wo du neu ansetzt oder zögerst, und nennt dir hier die Stellen.');

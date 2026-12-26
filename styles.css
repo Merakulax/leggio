@@ -130,11 +130,23 @@ body.tablet :is(.laptop-only, .host-side) { display: none !important; }  /* Date
 #earSetup .copy input { flex: 1; width: 0; min-width: 0; padding: 0 10px; font: 13px ui-monospace, monospace; }
 #earSetup .copy .key { flex: none; width: auto; padding-inline: 14px; }
 .say b { color: var(--text); font-weight: 600; }
+/* Überschrift über einer Tastengruppe im Pult */
+.lab { padding: 0 10px; font-size: 13px; line-height: 20px; color: var(--muted); white-space: nowrap; }
+/* Reiter der Schublade und der Einstellungen */
+.tabs { display: flex; flex-wrap: wrap; gap: 2px; min-width: 0; }
+.tabs .key.mid { width: auto; min-height: 40px; padding: 4px 16px; font-weight: 600; }
+details > summary { padding: 8px 12px; border-radius: 3px; cursor: pointer; }
+details > summary:hover { background: var(--key); }
 
 /* Schalter: an/aus */
 .switch { justify-content: space-between; }
 .switch > span { flex: 1; }
 .switch kbd { margin: 0; }
+.switch.two { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 0 12px; padding-block: 7px; }
+.switch.two > span { grid-area: 1 / 1; }
+.switch.two > small { grid-area: 2 / 1; white-space: normal; line-height: 17px; }
+.switch.two > kbd { grid-area: 1 / 2 / span 2; }
+.switch.two > input { grid-area: 1 / 3 / span 2; }
 .switch input {
   flex: none; appearance: none; position: relative; width: 34px; height: 18px; margin: 0;
   border: 1.5px solid var(--muted); border-radius: 3px; cursor: pointer;
@@ -215,16 +227,19 @@ body:is([data-follow="lost"], [data-follow="offline"]) :is(#stateText, #nowState
 
 /* Was in der Mitte steht, bestimmt body[data-deck] */
 .deck { display: none; flex: none; flex-direction: column; gap: 2px; }
-body[data-deck="home"] .deck[data-for="home"], body[data-deck="listen"] .deck[data-for="listen"], body[data-deck="write"] .deck[data-for="write"],
+body[data-deck="home"] .deck[data-for="home"], body:is([data-deck="listen"], [data-deck="setup"]) .deck[data-for="listen"], body[data-deck="write"] .deck[data-for="write"],
 body[data-deck="jump"] .deck[data-for="jump"], body[data-deck="tempo"] .deck[data-for="tempo"], body[data-deck="view"] .deck[data-for="view"],
-body[data-deck="chords"] .deck[data-for="chords"], body[data-deck="song"] .deck[data-for="song"], body[data-deck="here"] .deck[data-for="here"], body[data-deck="range"] .deck[data-for="range"], body[data-deck="hard"] .deck[data-for="hard"] { display: flex; }
+body[data-deck="chords"] .deck[data-for="chords"], body[data-deck="song"] .deck[data-for="song"], body[data-deck="turning"] .deck[data-for="turning"], body[data-deck="range"] .deck[data-for="range"], body[data-deck="hard"] .deck[data-for="hard"] { display: flex; }
 .back { padding: 4px 4px; font-weight: 600; gap: 6px; }
 .big { display: block; width: 100%; padding: 2px 0 8px; border: 0; background: transparent; text-align: center; font: 400 44px/1.1 var(--serif); font-variant-numeric: lining-nums; }
 .pad .key { font-size: 19px; }
 .pad .go { font-size: 15px; font-weight: 700; }
 .units .key { font: 400 24px/28px var(--signs); }
 .steps .key { font-size: 18px; }
-.deck[data-for="view"] { gap: 8px; }
+.deck[data-for="listen"], .deck[data-for="view"] { gap: 8px; }
+.play-row + #btnHere { margin-top: -6px; }
+body:not(.has-score) .set { --n: 1; } /* ohne eingelesene Noten gibt es nur die Ansicht */
+.deck[data-for="song"] { gap: 4px; }
 .deck[data-for="chords"] { gap: 6px; }
 #btnHarmony small { margin-left: auto; color: var(--muted); }
 .slower .cell { background: transparent; color: var(--muted); font-size: 14px; }
@@ -232,22 +247,27 @@ body[data-deck="chords"] .deck[data-for="chords"], body[data-deck="song"] .deck[
 /* Eintragen */
 .deck[data-for="write"] { gap: 8px; }
 .only-tall, .narrow-only { display: none; }
-.fingers, .stamps, .pens, .deck[data-for="write"] [data-say] { display: none; }
+.fingers, .stamps, .pens, .deck[data-for="write"] [data-say], .p-tools { display: none; }
+body[data-deck="write"] .p-tools { display: flex; flex: none; flex-direction: column; gap: 6px; }
 body[data-palette="finger"] .fingers { display: grid; }
 body:not([data-palette="finger"]) .hints { display: none; }
 .hints { display: flex; flex-direction: column; gap: 2px; }
-body:is([data-palette="text"]) .stamps, body[data-palette="ink"] .pens { display: flex; flex-direction: column; gap: 8px; }
-.pens { gap: 2px !important; }
+body[data-palette="text"] .stamps { display: block; }
+body[data-palette="ink"] .pens { display: flex; flex-direction: column; gap: 2px; }
 body[data-palette="select"] [data-say="select"], body[data-palette="erase"] [data-say="erase"] { display: block !important; }
 .digit { min-height: calc(var(--h) + 8px); font: 700 25px/1 var(--serif); }
-.stamp { font: italic 700 20px/1 var(--serif); }
-.stamp.word, em.word { font-size: 16px; }
-.stamp.sign { font: 400 24px/1 var(--signs); padding-bottom: 8px; }
-.stamp.breath { font: 700 32px/20px var(--serif); padding-top: 12px; }
-.stamp[data-value="!"] { font-style: normal; font-size: 24px; }
-.ring { width: 17px; height: 17px; border: 2px solid currentColor; border-radius: 50%; }
-.groups em { font: italic 700 20px/1 var(--serif); }
-.stamps[data-group="dyn"] [data-stamps]:not([data-stamps="dyn"]), .stamps[data-group="sign"] [data-stamps]:not([data-stamps="sign"]), .stamps[data-group="word"] [data-stamps]:not([data-stamps="word"]) { display: none; }
+/* Zeichen mit seinem Namen darunter */
+.key.stamp { align-items: center; gap: 0; min-height: 48px; padding: 3px 2px; text-align: center; }
+.stamp > b { display: grid; place-items: center; height: 24px; font: italic 700 20px/1 var(--serif); }
+.key.stamp > small { font: 400 12px/15px var(--font); }
+.stamp[aria-pressed="true"] > small { color: #dbe4ff !important; }
+.stamp.word > b { font-size: 17px; }
+.stamp.sign > b { font: 400 22px/1 var(--signs); padding-bottom: 6px; }
+.stamp.breath > b { font: 700 32px/20px var(--serif); padding-top: 14px; }
+.stamp[data-value="!"] > b { font-style: normal; font-size: 23px; }
+.ring { width: 16px; height: 16px; border: 2px solid currentColor; border-radius: 50%; }
+.stamps [data-stamps] { display: none; }
+.stamps[data-group="dyn"] [data-stamps="dyn"], .stamps[data-group="pedal"] [data-stamps="pedal"], .stamps[data-group="sign"] [data-stamps="sign"], .stamps[data-group="word"] [data-stamps="word"] { display: grid; }
 .swatch { width: 20px; height: 20px; border-radius: 50%; background: currentColor; }
 .pens [data-color="red"] { color: #e0483c; } .pens [data-color="blue"] { color: #4a78ee; } .pens [data-color="green"] { color: #2ca467; } .pens [data-color="ink"] { color: #000; }
 .pens [data-color="ink"] .swatch { box-shadow: 0 0 0 1.5px var(--muted); }
@@ -272,14 +292,16 @@ body.listening #btnListen kbd { color: var(--muted); }
 body.listening .meter { display: block; }
 .meter i, .meter-row i { display: block; width: 100%; height: 100%; background: var(--light); transform-origin: 0 50%; transform: scaleX(0); transition: transform 0.08s linear; }
 
-.p-acts { flex: none; display: flex; flex-direction: column; gap: 2px; }
+.p-acts { flex: none; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px; }
 .act { font-size: 16px; font-weight: 600; }
+/* Ohne „Prüfen“ bleibt keine Lücke */
+body:is(.tablet, :not([data-view="pdf"]), :not(.has-score)) .act[data-activity="write"] { grid-column: 1 / -1; }
 
 /* Nachfrage vor einem weiten Sprung: ersetzt so lange, was sonst in der Mitte steht */
 .ask-jump { flex: none; display: flex; flex-direction: column; gap: 8px; padding: 10px; border-radius: 2px 6px 6px 2px; box-shadow: inset 0 0 0 1.5px var(--light); }
 .ask-jump p { font-size: 16px; font-weight: 600; line-height: 1.3; }
 .ask-jump .key { min-height: max(44px, var(--h)); }
-.ask-jump:not([hidden]) ~ :is(.deck, .p-pages) { display: none !important; }
+.ask-jump:not([hidden]) ~ :is(.deck, .p-tools, .p-pages) { display: none !important; }
 
 /* Schmale Leiste */
 @media (max-width: 1499px) and (max-aspect-ratio: 7/4), (max-width: 1099px) {
@@ -297,7 +319,16 @@ body.listening .meter { display: block; }
   .p-state { padding: 2px 8px 0; font-size: 13px; }
   .p-state .detail { white-space: normal; padding-left: 0; }
   .say { padding: 4px 8px; }
-  .tools .key { padding: 4px 2px 4px 7px; font-stretch: 80%; font-size: 14.5px; }
+  .tools .key { padding: 4px 2px 4px 7px; font-stretch: 78%; font-size: 14.5px; }
+  .act { padding: 4px 2px 4px 8px; font-size: 15px; font-stretch: 82%; }
+  .set .key.two > span { font-stretch: 78%; font-size: 14.5px; }
+  .set .key.two { padding-inline: 7px 2px !important; }
+  .step { grid-template-columns: 38px minmax(0, 1fr) 38px; }
+  .step .cell { padding: 0; font-stretch: 78%; font-size: 14.5px; }
+  .deck :is(.song-only, [aria-label="Begleitung"]) .key { font-stretch: 76%; font-size: 14px; }
+  .lab { padding: 0 8px; }
+  .deck .switch { gap: 4px; }
+  .key.stamp > small { font-stretch: 76%; }
   .key:not(.main) kbd { display: none; }
   .main { gap: 6px; }
   .deck .g2 .key:not(.ink) { padding-inline: 6px; }
@@ -313,12 +344,9 @@ body.listening .meter { display: block; }
   .deck[data-for="write"] { gap: 6px; }
   .digit { min-height: var(--h); }
 }
-@media (max-width: 1499px) and (max-aspect-ratio: 7/4) and (min-aspect-ratio: 1/1) and (pointer: coarse) { .fingers { --n: 2; } .fingers :last-child { grid-column: 1 / -1; } }
-/* Viel Platz: alle Zeichen auf einmal */
-@media (min-height: 950px) and (min-aspect-ratio: 1/1) {
-  .stamps [data-stamps] { display: grid !important; }
-  .stamps .groups { display: none; }
-}
+@media (max-width: 1499px) and (max-aspect-ratio: 7/4) and (min-aspect-ratio: 1/1) and (pointer: coarse) { .fingers { --n: 6; } .fingers > * { grid-column: span 2; } .fingers > :nth-child(n + 4) { grid-column: span 3; } }
+/* Flach und mit Finger bedient: Beim Eintragen treten Takt und Tempo zurück, die Tasten brauchen die Höhe */
+@media (min-aspect-ratio: 1/1) and (max-height: 840px) and (pointer: coarse) { .pult { gap: 5px; } body[data-deck="write"] .p-now, .deck[data-for="song"] .say, body:is([data-deck="view"], [data-deck="chords"], [data-deck="jump"], [data-deck="song"]) :is(.p-state, .p-loud) { display: none; } .deck[data-for="view"] { gap: 4px; } }
 
 /* ---------- Pult, hochkant: unten, zwei Reihen ---------- */
 @media (max-aspect-ratio: 1/1) {
@@ -327,6 +355,22 @@ body.listening .meter { display: block; }
     display: grid; grid-template: "deck deck deck deck pages" 62px "head now gap acts main" 62px / auto auto minmax(0, 1fr) auto auto;
     align-content: space-between; column-gap: 2px; overflow: hidden;
   }
+  /* Beim Eintragen stehen die Werkzeuge an der Stelle von Takt, Tempo und Tätigkeiten */
+  body[data-deck="write"] .pult { grid-template: "deck deck undo pages" 62px "head tools tools main" 62px / auto minmax(0, 1fr) auto auto; }
+  body[data-deck="write"] :is(.p-now, .p-acts) { display: none; }
+  body[data-deck="write"] .p-tools { display: contents; }
+  .tools { grid-area: tools; display: flex !important; gap: 2px; overflow-x: auto; scrollbar-width: none; }
+  .tools .key { flex: 1 0 auto; width: auto; padding: 4px 7px; justify-content: center; font-size: 15px; font-stretch: 78%; }
+  .undo { grid-area: undo; width: 94px; margin-left: 6px; }
+  body[data-deck="write"] .p-head { max-width: 150px; }
+  /* Was man einstellt, steht hinter einer Taste */
+  .only-tall { display: flex; }
+  body.has-score:not([data-deck="setup"]) .set, body:not([data-deck="setup"]) #btnSetupBack { display: none; }
+  body[data-activity="practice"] .deck[data-for="listen"] > .song-only { display: none; } /* steht unter „Spielen“ */
+  body:not(.has-score) .deck .set { flex: none; width: 110px; }
+  body[data-deck="setup"] .deck[data-for="listen"] > :not(.set, #btnSetupBack) { display: none; }
+  .deck > .play-row { flex: none !important; width: 176px; }
+  .play-row + #btnHere { margin: 0; }
   .key { border-radius: 2px 2px 6px 6px; }
   .p-head { grid-area: head; flex-wrap: nowrap; min-height: 0; max-width: 200px; }
   .title { font-size: 19px; padding-left: 8px; }
@@ -346,7 +390,7 @@ body.listening .meter { display: block; }
   .p-drill { height: 62px; padding: 0 2px; }
   .p-drill b { writing-mode: vertical-rl; font-size: 15px; line-height: 18px; letter-spacing: 1px; }
   .p-loud { height: 62px; min-width: 62px; justify-content: center; }
-  .p-acts { grid-area: acts; flex-direction: row; }
+  .p-acts { grid-area: acts; display: flex; }
   .act { width: auto; padding: 4px 14px; }
   .p-main { grid-area: main; min-width: 134px; margin-left: 6px; }
   .main { min-height: 62px; }
@@ -356,14 +400,16 @@ body.listening .meter { display: block; }
   .deck > * { flex: 0 1 auto; width: auto; }
   .deck > .say { align-self: center; flex: 1 1 0; }
   .deck > .key { flex: none; padding: 4px 10px; }
-  .deck > .tablet-only.g2 { flex: none !important; width: 176px; }
   body.tablet .slower { display: none; } /* das Tempo steht gleich darunter */
   .deck:has(> #remoteSay:not([hidden])) > :not(.tablet-only) { display: none; }
   #tempoHint, #swingHint, #tempoChanges .say, #rowsText { display: none; }
   /* Spielweise in einer eigenen Zeile, sonst bleibt für Bezugsnoten und Schritte kein Platz */
-  body[data-deck="tempo"] .pult { height: calc(var(--pult-h) + 64px); background: var(--bg); grid-template-rows: 126px 62px; }
-  body[data-deck="tempo"] .deck[data-for="tempo"] { flex-wrap: wrap; align-content: space-between; }
-  body[data-deck="tempo"] .deck[data-for="tempo"] > * { height: 62px; }
+  body:is([data-deck="tempo"], [data-deck="view"], [data-deck="chords"], [data-deck="song"]) .pult { height: calc(var(--pult-h) + 64px); background: var(--bg); grid-template-rows: 126px 62px; }
+  .deck:is([data-for="tempo"], [data-for="view"], [data-for="chords"], [data-for="song"]) { flex-wrap: wrap; align-content: space-between; row-gap: 2px; }
+  .deck:is([data-for="tempo"], [data-for="view"], [data-for="chords"], [data-for="song"]) > * { height: 62px; }
+  .deck[data-for="view"] > .stack { flex: 1 1 auto; }
+  .deck[data-for="song"] .stack { flex: 1 1 auto; } .deck[data-for="song"] .switch { flex: 1 1 170px; } .deck[data-for="song"] .say { flex: 2 1 300px; height: auto; }
+  .deck[data-for="view"] > .stack > .key { flex: 1; }
   #tempoSwing { order: 1; flex: 1 0 100%; }
   #tempoSwing .g3 { flex: 1 1 0; width: auto; }
   #tempoChanges .key { width: 138px; padding: 4px 8px; font-size: 14px; }
@@ -374,31 +420,27 @@ body.listening .meter { display: block; }
   .deck .back { flex: none; padding: 4px 12px 4px 4px; white-space: nowrap; }
   .step { flex: none; grid-template-columns: 46px 66px 46px; }
   .big { flex: none; width: 96px; padding: 0; align-self: center; font-size: 34px; }
-  .deck:is([data-for="chords"], [data-for="hard"]) { overflow-x: auto; scrollbar-width: none; }
-  .deck:is([data-for="chords"], [data-for="hard"]) > * { flex: none; }
+  .deck[data-for="hard"] { overflow-x: auto; scrollbar-width: none; }
+  .deck[data-for="hard"] > * { flex: none; }
   .deck[data-for="hard"] > .say { flex: 1 0 200px; }
-  .deck[data-for="chords"] .g3 { width: 190px; }
-  .deck[data-for="chords"] .g2 { width: 136px; }
-  #chordFrom { width: 170px !important; }
-  #chordsSay { width: 190px; font-size: 13px; line-height: 1.25; }
+  #chordSet { display: contents; }
+  .deck[data-for="chords"] :is(.g2, .g3, #btnChordsAsk) { flex: 1 0 auto; width: auto; }
+  .deck[data-for="chords"] .g3 { min-width: 190px; } .deck[data-for="chords"] .g2 { min-width: 136px; }
+  .deck[data-for="chords"] > #chordsSay { flex: 1 1 200px; height: auto; line-height: 1.25; }
+  .deck .from-to { flex: none; padding: 0 6px; }
+  .deck .from-to .num { flex: none; width: 62px; min-height: 48px; }
+  #leadRow { flex: 1 1 0; min-width: 0; }
+  #leadRow .say { flex: 1 1 0; align-self: center; }
   .p-pages { grid-area: pages; margin: 0 0 0 6px; grid-template-columns: 48px auto 48px; justify-content: end; }
   .p-pages .cell { padding: 0 10px; background: transparent; }
   body[data-deck="write"] .p-pages { grid-template-columns: 44px 44px; }
+  .deck .lab { display: none; }
   body[data-deck="write"] .p-pages .cell { display: none; }
-  .digit { min-height: 62px; }
-  .undo { flex: none; grid-template-columns: repeat(3, 46px); }
-  .stamps, .pens { flex: 1 1 0 !important; min-width: 0; flex-direction: row !important; gap: 6px !important; }
-  .groups { order: -1; flex: none !important; grid-template-columns: repeat(3, 46px) !important; grid-auto-flow: row !important; }
-  .stamp.word { font-size: 15px; }
-  .tools { flex: none !important; }
-  .tools .key { padding: 4px 8px; font-size: 15px; font-stretch: 80%; }
-  /* Notiz und Stift brauchen die Breite: die anderen Werkzeuge stehen dann hinter dem Zurück-Pfeil */
-  body:is([data-palette="text"], [data-palette="ink"]) .tools { display: none; }
-  body:is([data-palette="text"], [data-palette="ink"]) .only-tall { display: flex; padding: 4px 6px 4px 0; gap: 2px; font-weight: 600; }
+  .digit, .key.stamp { min-height: 62px; }
+  .key.stamp > small { font-size: 13px; }
+  .stamps, .pens { flex: 1 1 0 !important; min-width: 0; }
+  .pens { flex-direction: row !important; gap: 6px !important; }
   .pens #btnFingerDraws { flex: none; width: 120px; }
-  /* Mit Vorschlägen ebenso: Wer sie ausschaltet, hat die anderen Werkzeuge wieder */
-  .deck:has(#btnHintsTake:not([hidden])) > .fingers { flex: 1 1 0 !important; }
-  body[data-palette="finger"] .deck:has(#btnHintsTake:not([hidden])) > .tools { display: none; }
   .hints { flex: none; flex-direction: row; gap: 6px; }
   .hints .key { width: auto; }
   .ask-jump { grid-area: deck; grid-column: 1 / -1; flex-direction: row; align-items: center; padding: 0 0 0 14px; }
@@ -410,8 +452,12 @@ body.listening .meter { display: block; }
 @media (max-aspect-ratio: 1/1) and (max-width: 1000px) {
   .host-side.act { display: none !important; }
 }
-/* Kein Platz für eine Taste mehr: Dann steht „Schwere Stellen“ unter „Nur hier üben“ */
-@media (max-aspect-ratio: 1/1) and (max-width: 1000px), (min-aspect-ratio: 1/1) and (max-height: 765px), (min-aspect-ratio: 1/1) and (max-height: 799px) and (pointer: coarse) {
+/* Kein Platz für alles: Beim Üben tritt „Hier bin ich“ zurück, dieselbe Karte öffnet das große Takt-Feld */
+@media (max-aspect-ratio: 1/1) and (max-width: 1000px), (min-aspect-ratio: 1/1) and (max-height: 799px) and (pointer: coarse) {
+  body[data-activity="practice"] #btnHere { display: none; }
+}
+/* Noch weniger: „Schwere Stellen“ steht unter „Nur hier üben“ */
+@media (min-aspect-ratio: 1/1) and (max-height: 690px), (min-aspect-ratio: 1/1) and (max-height: 720px) and (pointer: coarse), (max-aspect-ratio: 1/1) and (max-width: 720px) {
   #btnHard { display: none; }
   .deck > .narrow-only { display: flex; }
 }
@@ -429,6 +475,40 @@ body.listening .meter { display: block; }
   .deck[data-for="listen"] > * { flex: none; }
   .p-pages { grid-template-columns: 44px 44px; }
   .p-pages .cell { display: none; }
+}
+/* Handy: drei Reihen, damit Haupttaste und Tätigkeiten ganz zu sehen sind. Was man öffnet, wächst nach oben. */
+@media (max-aspect-ratio: 1/1) and (max-width: 560px) {
+  :root { --h: 58px; --pult-h: 192px; }
+  .pult, body:is([data-deck="tempo"], [data-deck="view"], [data-deck="chords"], [data-deck="song"]) .pult { height: auto; min-height: var(--pult-h); background: var(--bg); grid-template: "deck deck deck" minmax(58px, auto) "head now main" 58px "acts acts pages" 58px / auto minmax(0, 1fr) auto; row-gap: 4px; }
+  body[data-deck="write"] .pult { grid-template: "deck deck deck deck" 50px "tools tools tools tools" 80px "head undo pages main" 46px / auto 1fr auto auto; }
+  body[data-view="empty"] .pult { min-height: 0; }
+  .deck[data-for="listen"] { flex-wrap: wrap; row-gap: 2px; }
+  .deck[data-for="listen"] > * { flex: 1 0 auto; min-height: 58px; }
+  .slower, .p-now .p-loud { display: none; }
+  .p-now .now.score-only { display: flex; } /* das Tempo ist wichtiger als die Lautstärke */
+  .key, .main, .to-shelf, .now, .p-loud, .p-drill { min-height: 0; height: 100%; }
+  .p-now, .p-head, .p-main { min-height: 0; }
+  .p-pages { grid-template-columns: 46px 46px; }
+  .act { flex: 1; justify-content: center; }
+  .tools { display: grid !important; grid-template-columns: repeat(4, minmax(0, 1fr)); overflow: visible; }
+  .undo { width: auto; justify-content: end; grid-template-columns: 46px 46px; }
+  .deck[data-for="write"] .key, .digit { min-height: 0; padding-inline: 2px; }
+  .hints { gap: 2px; }
+  .key.stamp > b { height: 22px; }
+  /* Geöffnetes: der Name oben, darunter so viele Tasten je Reihe, wie passen */
+  .deck:not([data-for="listen"], [data-for="write"], [data-for="home"]) { flex-wrap: wrap; overflow: visible; max-height: calc(100dvh - 140px); }
+  .deck:not([data-for="listen"], [data-for="write"], [data-for="home"]) > * { flex: 1 1 auto; height: 48px; }
+  .deck > .back.back { flex: 1 0 100%; height: 40px; }
+  .deck:not([data-for="listen"], [data-for="write"]) > .say.say { flex: 1 0 100%; height: auto; }
+  .deck .step { flex: 1 1 auto; grid-template-columns: 46px minmax(66px, 1fr) 46px; }
+  #jumpPad, #tempoUnits { flex: 1 0 100%; grid-auto-flow: row; grid-template-columns: repeat(6, minmax(0, 1fr)); height: 98px; }
+  #tempoUnits { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  #leadRow { flex: 1 0 100%; height: auto; flex-wrap: wrap; } #leadRow .step { flex: 1 0 100%; }
+  .deck .step { height: 48px; }
+  .deck .cell { min-height: 0; }
+  .deck[data-for="view"] > .stack:not(#spreadRow) { flex: 1 0 100%; }
+  body[data-deck="setup"] .deck .set { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-flow: row; height: 98px; flex: 1 0 100%; }
+  body[data-deck="setup"] .deck[data-for="listen"] { flex-wrap: wrap; }
 }
 
 /* Ruhe: beim Spielen bleibt nur die Stelle stehen. Der Platz bleibt, die Noten rücken nicht. */
@@ -663,30 +743,25 @@ body[data-annot-mode="select"] .annot:not(.annot-ink):not(.selected) { outline: 
 body:is([data-annot-mode="finger"], [data-annot-mode="text"], [data-annot-mode="ink"], [data-annot-mode="erase"]) #stage { cursor: crosshair; }
 body:is([data-annot-mode="position"], [data-annot-mode="range"]) #stage { cursor: cell; }
 
-/* ---------- Schublade „Zuhören einstellen“ ---------- */
+/* ---------- Schublade: Mikrofon, Klang, Probelauf ---------- */
 .drawer {
   position: fixed; z-index: 18; left: var(--pult-w); top: 0; bottom: var(--pult-h); width: 424px;
-  display: flex; flex-direction: column; gap: 20px; padding: 10px 20px 18px;
+  display: flex; flex-direction: column; gap: 14px; padding: 10px 16px 18px;
   background: var(--bg); border: 1px solid var(--line); border-width: 0 1px;
   overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent;
 }
 body.drawer-open { --drawer: 424px; }
-.drawer > header { flex: none; display: flex; align-items: center; justify-content: space-between; min-height: 44px; margin: 0 -10px -10px 0; }
-.drawer h2 { font: 400 27px/1 var(--serif); }
+.drawer > header { flex: none; display: flex; align-items: center; justify-content: space-between; min-height: 44px; margin-right: -8px; }
 .drawer h3, .more h3 { margin-bottom: 8px; font: 600 15px/20px var(--font); }
-#followBody { display: flex; flex-direction: column; gap: 20px; }
-.follow-hint { min-height: 4.8em; padding: 8px 2px 0; }
-.from-to { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.from-to .key { flex: 1; width: auto; justify-content: center; text-align: center; padding: 4px 6px; white-space: nowrap; }
-.from-to .num { width: 54px; text-align: center; padding: 0 2px; }
+.tab { display: none; flex-direction: column; gap: 18px; }
+.drawer[data-tab="mic"] .tab[data-tab="mic"], .drawer[data-tab="sound"] .tab[data-tab="sound"], .drawer[data-tab="trial"] .tab[data-tab="trial"] { display: flex; }
+.tab > section { display: flex; flex-direction: column; gap: 6px; }
+.tab h3 { margin-bottom: 2px; }
+.tab .say:empty { display: none; }
+.from-to { display: flex; align-items: center; gap: 6px; padding: 2px 0 6px 10px; }
+.from-to .num { flex: 1 1 0; width: 0; min-width: 0; text-align: center; padding: 0 2px; }
 .where-map { display: block; width: 100%; height: 64px; border-bottom: 1px solid var(--line); }
 .input { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
-.dev-list { display: flex; flex-direction: column; }
-.dev-opt { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 2px 12px; cursor: pointer; }
-.dev-opt.active { font-weight: 600; }
-.dev-opt input { flex: none; appearance: none; width: 16px; height: 16px; margin: 0; border: 1.5px solid var(--muted); border-radius: 50%; }
-.dev-opt input:checked { border: 5px solid var(--text); }
-.dev-opt span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .mic-test { display: flex; flex-direction: column; gap: 8px; padding: 12px; background: var(--key); border-radius: 2px 6px 6px 2px; }
 .mic-test .row { display: flex; align-items: center; gap: 12px; }
 .mic-test .key { flex: none; width: 128px; }
@@ -701,31 +776,29 @@ body.drawer-open { --drawer: 424px; }
   body.drawer-open { --drawer: 0px; }
 }
 
-/* ---------- Die Seiten „dieses Stück“ (hinter dem Titel) und „Leggio einstellen“ (hinter dem Zahnrad) ---------- */
+/* ---------- Dieses Stück (hinter dem Titel), Leggio, Tablet, Wo ist was? (hinter dem Zahnrad) ---------- */
 .more { position: fixed; z-index: 19; left: var(--pult-w); top: 0; right: 0; bottom: var(--pult-h); background: var(--bg); overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
-.more-close { position: fixed; z-index: 2; top: 10px; right: 14px; min-height: 44px; }
-.more-in { display: grid; grid-template-columns: repeat(2, minmax(0, 480px)); gap: 0 44px; padding: 20px 64px 40px 20px; }
-.more[data-part="piece"] .col:not([data-part="piece"]), .more:not([data-part="piece"]) .col[data-part="piece"] { display: none; }
-/* Dieses Stück: die Abschnitte fließen in so viele Spalten, wie hinpassen */
-.col[data-part="piece"] { grid-column: 1 / -1; columns: 2 340px; column-gap: 44px; }
-.col[data-part="piece"] > :is(h2, .sub) { column-span: all; }
-.col[data-part="piece"] > section { break-inside: avoid; }
-.more-tabs { display: none; }
+.more > header { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; justify-content: space-between; min-height: 60px; padding: 8px 14px 8px 20px; background: var(--bg); }
+.more-in { padding: 6px 20px 16px; }
+/* Ein Reiter ist zu sehen; seine Abschnitte stehen nebeneinander, so viele, wie hinpassen */
+.col { display: none; columns: 3 320px; column-gap: 40px; }
+.more[data-part="piece"] .col[data-part="piece"], .more[data-part="app"] .col[data-part="app"], .more[data-part="tablet"] .col[data-part="tablet"], .more[data-part="where"] .col[data-part="where"] { display: block; }
+.col > :is(h2, .sub) { column-span: all; }
 .col h2 { font: 400 32px/1.15 var(--serif); }
-.col .sub { min-height: 24px; margin-top: 4px; font-size: 14px; color: var(--muted); }
-.col > section { padding: 12px 0 18px; border-top: 1px solid var(--line); scroll-margin-top: 60px; }
-.col > .sub { margin-bottom: 8px; }
+.col .sub { min-height: 24px; margin: 4px 0 8px; font-size: 14px; color: var(--muted); }
+.col > section { break-inside: avoid; padding: 12px 0 18px; border-top: 1px solid var(--line); scroll-margin-top: 60px; }
 .col .say { padding: 6px 0 0; }
 .col h3 + .say { padding: 0 0 10px; }
 .col .say + .key { margin-top: 10px; }
+.col .lab { padding: 10px 0 2px; }
 .col > section.found h3::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 8px; border-radius: 50%; background: var(--light); }
-.pages { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 14px 12px; max-height: 420px; margin-bottom: 12px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+.pages { display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 14px 12px; max-height: 420px; margin-bottom: 12px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
 .pages article { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .cover { position: relative; display: block; width: 100%; padding: 0; border: 0; background: var(--paper); overflow: hidden; cursor: pointer; }
 .cover canvas { display: block; width: 100%; height: 100%; }
 .cover i { position: absolute; background: rgba(31, 73, 189, 0.16); box-shadow: 0 0 0 2px #1f49bd; }
-.pages label { display: flex; align-items: center; gap: 6px; font-size: 14px; color: var(--muted); white-space: nowrap; }
-.pages .num { flex: 1; width: 100%; min-height: 36px; padding: 0 4px; text-align: center; color: var(--text); }
+.pages label { display: flex; flex-direction: column; gap: 4px; font-size: 14px; color: var(--muted); white-space: nowrap; }
+.pages .num { width: 100%; min-height: 36px; padding: 0 4px; text-align: center; color: var(--text); }
 .pages .num:disabled { opacity: 0.5; }
 .bad { color: var(--bad); }
 .pair { display: grid; grid-template-columns: 156px minmax(0, 1fr); gap: 18px; margin: 4px 0 12px; }
@@ -737,27 +810,23 @@ body.drawer-open { --drawer: 424px; }
 .tab-count.ok { color: var(--text); font-weight: 600; }
 #tabletPanel .field { padding: 0; margin: 0 0 10px; }
 #tabletPanel .net-bad { margin: 0 0 12px; padding: 8px 12px; border-left: 3px solid var(--bad); color: var(--text); }
-.net-help { margin-top: 12px; }
-.net-help summary { padding: 8px 0; cursor: pointer; }
 .net-help .ask { margin: 8px 0 4px; }
 .net-help .net-result { color: var(--text); }
 .search { position: relative; margin: 12px 0; }
 .search .i { position: absolute; left: 10px; top: 11px; color: var(--muted); pointer-events: none; }
 .search input { min-height: 44px; padding-left: 42px; font-size: 16px; }
-.where h3 { margin: 0; padding: 14px 0 4px; font: 400 21px/1.2 var(--serif); }
-.where-row { display: grid; grid-template-columns: minmax(0, 1fr) fit-content(52%) 56px; align-items: center; gap: 10px; width: 100%; min-height: 34px; padding: 3px 8px 3px 0; border: 0; border-radius: 3px; background: transparent; text-align: left; cursor: pointer; }
+.col.where { columns: auto; }
+.where .search { max-width: 480px; margin: -6px 0 2px; }
+#whereList { columns: 3 300px; column-gap: 32px; }
+.where h3 { margin: 0; padding: 10px 0 3px; font: 400 21px/1.2 var(--serif); break-after: avoid; }
+.where-row { break-inside: avoid; }
+.where-row { display: grid; grid-template-columns: minmax(0, 1fr) fit-content(46%) 44px; align-items: center; gap: 8px; width: 100%; min-height: 28px; padding: 2px 6px 2px 0; line-height: 18px; border: 0; border-radius: 3px; background: transparent; text-align: left; cursor: pointer; }
 .where-row:hover { background: var(--key); }
-.where-row span:nth-child(2) { font-size: 14px; color: var(--muted); text-align: right; }
-.where-row kbd { justify-self: end; margin: 0; font-size: 14px; color: var(--text); }
+.where-row span:nth-child(2) { font-size: 13px; color: var(--muted); text-align: right; }
+.where-row kbd { justify-self: end; margin: 0; font-size: 13px; white-space: nowrap; color: var(--text); }
 .where-row.still { cursor: default; }
 .where-row.still:hover { background: none; }
-@media (max-width: 1080px) {
-  .more-tabs { position: sticky; top: 0; z-index: 1; display: flex; gap: 2px; padding: 10px 64px 10px 20px; background: var(--bg); }
-  .more[data-part="piece"] .more-tabs { display: none; }
-  .more:not([data-part="piece"]) .more-in { grid-template-columns: minmax(0, 620px); padding-top: 4px; }
-  .more[data-part="app"] .col[data-part="where"], .more[data-part="where"] .col[data-part="app"] { display: none; }
-}
-@media (pointer: coarse) { .where-row { grid-template-columns: minmax(0, 1fr) fit-content(52%); min-height: 44px; } }
+@media (pointer: coarse) { .where-row { grid-template-columns: minmax(0, 1fr) fit-content(46%); min-height: 40px; } }
 
 /* ---------- Startseite: das Regal ---------- */
 .shelf { position: fixed; left: var(--pult-w); top: 0; right: 0; bottom: var(--pult-h); overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }

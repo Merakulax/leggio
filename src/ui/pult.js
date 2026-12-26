@@ -1,30 +1,32 @@
 /**
- * Leggio – das Pult: die eine Leiste mit allen Tasten, dazu die Schublade „Zuhören“ und die beiden Seiten hinter Titel
- * und Zahnrad (#more).
+ * Leggio – das Pult: die eine Leiste mit allen Tasten, dazu die Schublade „Mikrofon | Klang | Probelauf“ und die Seite
+ * mit den Reitern „Dieses Stück | Leggio | Tablet | Wo ist was?“ (#more). Wohin eine neue Funktion gehört: docs/ARCHITECTURE.md, „Pult“.
  *
  * Entscheidet nur, was gerade zu sehen ist, und schreibt es in Attribute am <body>; styles.css blendet danach ein und
  * aus. Was die Tasten bewirken, steht in app.js.
  *
  *   data-activity  play | practice | write   was du gerade tust (kommt von app.js)
- *   data-deck      home | listen | write | jump | tempo | view | chords | song | here | range | hard | more   Mitte des Pults
+ *   data-deck      home | listen | setup | write | jump | tempo | view | turning | chords | song | range | hard | more   Mitte des Pults
  *   data-main      listen | done | back | read | ''                                    die Haupttaste
  */
 
 import { tr } from '../i18n.js';
 
-const DECKS = { jump: 'btnMeasure', tempo: 'btnTempo', view: 'btnView', chords: 'btnHarmony', song: 'btnSong', here: 'btnHere', range: 'btnRange', hard: 'btnHard' }; // Deck → Taste, die es öffnet
+// Deck → Tasten, die es öffnen. „setup“ gibt es nur hochkant: Ansicht, Umblättern, Mikrofon und Klang hinter einer Taste
+const DECKS = { jump: ['btnMeasure', 'btnHere'], tempo: ['btnTempo'], view: ['btnView'], turning: ['btnTurning'], chords: ['btnHarmony'], song: ['btnSong'], range: ['btnRange'], hard: ['btnHard'] };
+const DRAWER = { mic: 'btnMic', sound: 'btnSound' }; // Reiter der Schublade → Taste im Pult
 
 /**
  * @param {object} app
  * @param {(name:string|null, before:string|null) => void} app.onDeck  ein Deck ging auf (oder null: zu)
- * @param {(open:boolean) => void} app.onDrawer
- * @param {(part:string|null) => void} app.onMore  'piece' | 'app' | 'where', null = geschlossen
+ * @param {(tab:string|null) => void} app.onDrawer  'mic' | 'sound' | 'trial', null = geschlossen
+ * @param {(part:string|null) => void} app.onMore  'piece' | 'app' | 'tablet' | 'where', null = geschlossen
  * @param {(text:string) => void} app.onJump       Zahl aus dem Tastenfeld
  */
 export function createPult(app) {
   const body = document.body;
   const $ = (s) => document.querySelector(s);
-  let deck = null, drawer = false, more = null, digits = '';
+  let deck = null, drawer = null, more = null, digits = '';
 
   const press = (id, on) => $(`#${id}`).setAttribute('aria-pressed', String(on));
 
@@ -34,20 +36,22 @@ export function createPult(app) {
     body.dataset.deck = more ? 'more' : empty ? 'home' : deck || (write ? 'write' : 'listen');
     body.dataset.main = more ? 'back' : empty ? '' : write ? 'done' : score ? 'listen'
       : body.dataset.view === 'pdf' && !body.classList.contains('tablet') ? 'read' : '';
-    for (const [name, id] of Object.entries(DECKS)) press(id, deck === name && !more);
-    press('btnListenSetup', drawer);
-    press('btnTitle', more === 'piece'); press('btnApp', more === 'app' || more === 'where');
+    for (const [name, keys] of Object.entries(DECKS)) for (const id of keys) press(id, deck === name && !more);
+    for (const [name, id] of Object.entries(DRAWER)) press(id, drawer === name);
+    press('btnTitle', more === 'piece'); press('btnApp', !!more && more !== 'piece');
     $('#backText').textContent = empty ? tr('Zum Regal') : tr('Zu den Noten');
     $('#listenPanel').hidden = !drawer;
-    body.classList.toggle('drawer-open', drawer);
+    if (drawer) $('#listenPanel').dataset.tab = drawer;
+    body.classList.toggle('drawer-open', !!drawer);
     $('#more').hidden = !more;
     if (more) $('#more').dataset.part = more;
-    for (const b of document.querySelectorAll('.more-tabs [data-part]')) b.setAttribute('aria-pressed', String(b.dataset.part === more));
+    for (const b of document.querySelectorAll('#more .tabs [data-part]')) b.setAttribute('aria-pressed', String(b.dataset.part === more));
+    for (const b of document.querySelectorAll('#listenPanel .tabs [data-tab]')) b.setAttribute('aria-pressed', String(b.dataset.tab === drawer));
   }
 
   function show(name) {
     if (more) closeMore();
-    if (name && drawer) openDrawer(false); // hochkant verdeckt sie die Noten, auf die man gleich tippt
+    if (name && drawer) openDrawer(null); // hochkant verdeckt sie die Noten, auf die man gleich tippt
     if (deck === name) return;
     const before = deck;
     deck = name;
@@ -56,17 +60,18 @@ export function createPult(app) {
     app.onDeck(name, before);
   }
 
-  function openDrawer(on) {
-    if (drawer === on) return;
-    if (on && more) closeMore();
-    if (on && deck) show(null);
-    drawer = on;
+  function openDrawer(tab) {
+    if (drawer === tab) return;
+    if (tab && more) closeMore();
+    if (tab && deck) show(null);
+    drawer = tab;
     sync();
-    app.onDrawer(on);
+    if (tab) $('#listenPanel').scrollTop = 0;
+    app.onDrawer(tab);
   }
 
   function openMore(part) {
-    if (drawer) openDrawer(false);
+    if (drawer) openDrawer(null);
     if (deck) show(null);
     more = part;
     sync();
@@ -75,7 +80,7 @@ export function createPult(app) {
   }
   function closeMore() { more = null; sync(); app.onMore(null); }
 
-  // ---- Tastenfeld „Zu Takt“ ----
+  // ---- Tastenfeld „Wo bist du?“ ----
 
   function type(t) {
     digits = t.slice(0, 4);
@@ -95,19 +100,23 @@ export function createPult(app) {
   // ---- Tasten, die nur etwas auf- oder zumachen ----
 
   const toggle = (name) => show(deck === name ? null : name);
-  $('#btnMeasure').onclick = () => toggle('jump');
+  $('#btnMeasure').onclick = $('#btnHere').onclick = () => toggle('jump');
+  $('#btnSetup').onclick = () => show('setup');
+  $('#btnSetupBack').onclick = () => show(null);
+  $('#btnTurning').onclick = () => toggle('turning');
   $('#btnTempo').onclick = () => toggle('tempo');
   $('#btnView').onclick = () => toggle('view');
   $('#btnHarmony').onclick = () => toggle('chords');
   $('#btnSong').onclick = () => toggle('song');
   $('#btnHard').onclick = $('#btnHardNarrow').onclick = () => toggle('hard');
-  $('#btnListenSetup').onclick = () => openDrawer(!drawer);
+  for (const [name, id] of Object.entries(DRAWER)) $(`#${id}`).onclick = () => openDrawer(drawer === name ? null : name);
   $('#btnTitle').onclick = () => (more === 'piece' ? closeMore() : openMore('piece'));
   $('#btnApp').onclick = () => (more && more !== 'piece' ? closeMore() : openMore('app'));
   $('#btnBack').onclick = $('#btnMoreClose').onclick = closeMore;
-  for (const b of document.querySelectorAll('.more-tabs [data-part]')) b.onclick = () => openMore(b.dataset.part);
+  for (const b of document.querySelectorAll('#more .tabs [data-part]')) b.onclick = () => openMore(b.dataset.part);
+  for (const b of document.querySelectorAll('#listenPanel .tabs [data-tab]')) b.onclick = () => openDrawer(b.dataset.tab);
   for (const b of document.querySelectorAll('[data-back]')) b.onclick = () => show(deck === 'chords' ? 'view' : null);
-  for (const b of document.querySelectorAll('[data-close]')) b.onclick = () => openDrawer(false);
+  for (const b of document.querySelectorAll('[data-close]')) b.onclick = () => openDrawer(null);
 
   sync();
   return {
@@ -115,7 +124,7 @@ export function createPult(app) {
     get deck() { return deck; },
     get drawer() { return drawer; },
     get more() { return more; },
-    /** Zu einem Abschnitt der beiden Seiten springen und ihn kurz zeigen. */
+    /** Zu einem Abschnitt der Einstellungsseite springen und ihn kurz zeigen. */
     topic(part, name) {
       openMore(part);
       const sec = document.querySelector(`#more section[data-topic="${name}"]`);
@@ -126,7 +135,7 @@ export function createPult(app) {
     },
     /** Schließt, was offen ist (das Oberste zuerst); true, wenn etwas offen war. */
     close() {
-      if (more) closeMore(); else if (drawer) openDrawer(false); else if (deck) show(null); else return false;
+      if (more) closeMore(); else if (drawer) openDrawer(null); else if (deck) show(null); else return false;
       return true;
     },
   };

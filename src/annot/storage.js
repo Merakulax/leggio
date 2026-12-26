@@ -32,7 +32,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   spread: 'auto',          // 'auto' | 'single' | 'double' | 'triple'
   leadBeats: 2,
   sensitivity: 0.5,
-  input: 'sim',            // 'audio' | 'midi' | 'sim'
+  input: 'audio',          // 'audio' | 'midi'
   tabletMic: false,        // Tablet: selbst zuhören statt des Laptops
   audioDeviceId: '',
   audioDeviceLabel: '',    // Name des Mikrofons (findet es wieder, falls sich die ID ändert)
@@ -76,7 +76,9 @@ export function loadSettings() {
   try {
     const raw = (localStorage.getItem(SETTINGS_KEY) ?? localStorage.getItem(LEGACY_SETTINGS_KEY));
     if (!raw) return { ...DEFAULT_SETTINGS };
-    return { ...DEFAULT_SETTINGS, ...JSON.parse(raw) };
+    const own = { ...DEFAULT_SETTINGS, ...JSON.parse(raw) };
+    if (own.input === 'sim') own.input = 'audio'; // früher eine Eingabe, heute die Tasten „Vorspielen“ und „Probelauf“
+    return own;
   } catch {
     return { ...DEFAULT_SETTINGS };
   }
