@@ -68,6 +68,12 @@ Wenn das nicht geht, liegt es nicht am Klavier.
   Blättert das Schnellen nach rechts und links zuverlässig? Dann ein Stück spielen, ohne blättern zu wollen: Wie oft blättert es
   von selbst, und was hast du da gemacht? Beides auch bei wenig Licht, mit Brille und mit „Zwinkern“.
 
+### A0. Klavier lernen und Freie Stücke
+- **Klavier lernen:** im Regal links „Klavier lernen“ → „Anfangen“ → erst vorspielen lassen, dann „Selbst spielen“ am Klavier. Erscheint nach dem
+  letzten Takt „Durchgespielt! Weiter?“, auch wenn du dich verspielst oder neu ansetzt? Am besten jemanden probieren lassen, der noch nie
+  gespielt hat: Welche Erklärung reicht nicht?
+- **Freie Stücke:** ein Stück öffnen und abspielen. Läuft die Markierung richtig, stimmt die Stufe (leicht, mittelschwer, schwer)?
+
 ### A1. Das Pult
 Die Leiste mit allen Tasten, neu seit Dezember 2026. Bitte einmal ohne Anleitung versuchen und notieren, wo du suchst:
 - Ein Stück aus dem Regal öffnen, zuhören lassen, einen Fingersatz schreiben, zurück ins Regal. Ist immer klar, was als
