@@ -36,7 +36,7 @@ import { loadPdfjs, openPdfDocument } from '../view/pdfjs.js';
 import { pageTexts, readPageGlyphs } from './pdfglyphs.js';
 import { createPicker } from './picker.js';
 import { describePage, suggestStarts } from './pieces.js';
-import { barsFromPrint } from './printbars.js';
+import { barsFromPrint, dropPictures } from './printbars.js';
 import { chordMarks, chordsIn, countChords, describeChords, readChordSigns, writeChords } from './chordsigns.js';
 import { readTempoSigns, writeTempoSigns } from './temposigns.js';
 import { readArpeggios, writeArpeggios } from './arpsigns.js';
@@ -641,6 +641,8 @@ async function openPdf(file, { whole = false, libPath, fromBand = false } = {}) 
     document.body.dataset.stage = 'pdf';
     const meta = $('#pdfMeta');
     meta.innerHTML = '<div class="progress"><i></i></div>';
+    // Von Hand gerichtete Kästen zählen die Takte so, wie sie damals gefunden wurden
+    const boxesByHand = !!(saved?.review?.boxEdits?.ignore?.length || saved?.review?.boxEdits?.merge?.length);
     for (let p = 1; p <= doc.numPages; p++) {
       await ASIDE?.free();
       const page = await doc.getPage(p);
@@ -659,14 +661,14 @@ async function openPdf(file, { whole = false, libPath, fromBand = false } = {}) 
       // Nur Graubild (1 Byte/Pixel) und Farbanteile (halbes Byte, null ohne Farbe) behalten; gezeichnet wird bei Bedarf daraus.
       let glyphs = [];
       try { glyphs = await readPageGlyphs(page, vp, (await loadPdfjs()).OPS); } catch (e) { console.warn('Notenzeichen aus der PDF:', e); }
-      // Von Hand gerichtete Kästen zählen die Takte so, wie sie damals gefunden wurden
-      if (!saved?.review?.boxEdits?.ignore?.length && !saved?.review?.boxEdits?.merge?.length) barsFromPrint(analysis, glyphs);
+      if (!boxesByHand) barsFromPrint(analysis, glyphs);
       S.pages.push({ num: p, width: canvas.width, height: canvas.height, gray, color: pageColor(id.data, canvas.width, canvas.height, gray.data), analysis, glyphs, texts });
       canvas.width = canvas.height = 0;
       page.cleanup();
       meta.querySelector('i').style.width = `${(100 * p) / doc.numPages}%`;
       if (p === 1) showPage(1);
     }
+    if (!boxesByHand) dropPictures(S.pages.map((p) => p.analysis), S.pages.map((p) => p.glyphs));
     S.starts = suggestStarts(S.pages.map((p) => describePage(p.gray, p.analysis, p.texts)));
     doc.loadingTask.destroy(); // alles Nötige steckt jetzt in S.pages
     const sys = S.pages.reduce((a, p) => a + p.analysis.systems.length, 0);

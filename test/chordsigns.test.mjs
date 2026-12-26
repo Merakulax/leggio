@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chordMarks, chordsIn, decodeChord, describeChords, readChordSigns, writeChords } from '../src/omr/chordsigns.js';
-import { barsFromPrint } from '../src/omr/printbars.js';
+import { barsFromPrint, dropPictures } from '../src/omr/printbars.js';
 import { classifyGlyph, isChordFont, isMusicFont } from '../src/omr/pdfglyphs.js';
 import { extractNotes } from '../src/omr/notes.js';
 import { printedChords } from '../src/score/harmony.js';
@@ -92,4 +92,18 @@ test('Notenzeile und Zeilenende kommen aus der PDF, wenn das Bild danebenliegt',
   barsFromPrint(a, [...[0, 1, 2, 3, 4].map((i) => flat(200 + 10.5 * i)), line(400), line(600), line(900), { type: 'head', x: 300, y: 221, w: 12, size: 42 }]);
   assert.deepEqual([st.bottom, st.spacing, a.systems[0].bottom, a.systems[0].x1], [242, 10.5, 242, 900]);
   assert.deepEqual(a.systems[0].measures.map((m) => m.x1), [400, 600, 900]);
+});
+
+test('Zeichnung hinter exportierten Notenseiten zählt nicht als Notenzeilen, eine gescannte Seite schon', () => {
+  const page = (staves, barlines) => ({ staves: staves.map(([x0, x1]) => ({ x0, x1 })), systems: staves.map((_, k) => ({ staffIdx: [k], barlines, measures: [{}] })) });
+  const bar = [{ x: 500 }], music = () => page([[140, 1690], [140, 1690]], bar), glyphs = [[{ type: 'head' }], []];
+  const drawing = [music(), page([[1016, 1246], [586, 933]], [])];
+  assert.equal(dropPictures(drawing, glyphs), 1);
+  assert.deepEqual(drawing.map((a) => a.systems.length), [2, 0]);
+  assert.equal(drawing[1].staves.length, 0);
+  // Gescannte Seite dazwischen: Zeilen so breit wie sonst oder mit Taktstrichen
+  assert.equal(dropPictures([music(), page([[140, 1690]], [])], glyphs), 0);
+  assert.equal(dropPictures([music(), page([[140, 700]], bar)], glyphs), 0);
+  // Reiner Scan: nirgends Zeichen, also nichts zu entscheiden
+  assert.equal(dropPictures([music(), page([[1016, 1246]], [])], [[], []]), 0);
 });
