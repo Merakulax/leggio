@@ -270,7 +270,8 @@ function renderSteps() {
   $('#btnOmr').hidden = act === 'recognize';
   $('#btnOmr').textContent = st.score ? tr('Neu erkennen') : reader() === 'homr' ? tr('Trotzdem mit homr erkennen') : tr('Trotzdem mit Audiveris erkennen');
   $('#btnTranscribe').hidden = act === 'transcribe';
-  $('#askScan').hidden = act !== 'recognize' || S.recognizing || !canAskScan();
+  $('#yourLook').hidden = act !== 'recognize' || S.recognizing || !lookHelps();
+  $('#askScan').hidden = !claudeReady();
   $('#srcSay').textContent = st.score && S.status && !reader() ? tr('Audiveris nicht gefunden (siehe Einstellungen)') : st.score || S.recognizing || (act === 'recognize' && !isNew('recognize')) ? '' : act === 'transcribe' ? tr('An Handschrift scheitert Audiveris oft. Claude liest jedes System als Bild, das kostet je Seite einige Cent.') : reader() === 'homr' ? tr('homr liest die Noten auf diesem Rechner. Das kostet nichts und dauert je Seite etwa eine halbe Minute.') : tr('Audiveris liest die Noten auf diesem Rechner. Das kostet nichts und dauert je Seite 10 bis 60 Sekunden.');
   $('#btnOverview').hidden = !proposals || act === 'overview';
   $('#btnOverview').textContent = proposals === 1 ? tr('Vorschlag in der Übersicht') : tr`Alle ${proposals} Vorschläge ansehen`;
@@ -398,7 +399,7 @@ function fillSelects() {
   const keepP = sp.value || localStorage.getItem('leggio.ws.prescanModel') || S.status?.claude.prescanModel || 'claude-haiku-5-5';
   sp.innerHTML = Object.entries(models).map(([k, v]) => `<option value="${esc(k)}">${esc(said(v))}</option>`).join('');
   sp.value = Object.hasOwn(models, keepP) ? keepP : Object.keys(models)[0];
-  $('#chkAutoPrescan').checked = localStorage.getItem('leggio.ws.autoPrescan') === '1'; // ab Werk aus: Ohne Zutun geht kein Bild an Claude
+  $('#chkAutoPrescan').checked = localStorage.getItem('leggio.ws.autoPrescan') !== '0';
   renderSwitches();
 }
 
@@ -411,7 +412,7 @@ $('#chkAutoFix').addEventListener('change', (e) => localStorage.setItem('leggio.
 $('#selPrescanModel').addEventListener('change', (e) => localStorage.setItem('leggio.ws.prescanModel', e.target.value));
 $('#chkTeach').checked = stored('leggio.ws.teach', false);
 $('#chkTeach').addEventListener('change', (e) => { localStorage.setItem('leggio.ws.teach', JSON.stringify(e.target.checked)); renderSteps(); });
-$('#chkAutoPrescan').addEventListener('change', (e) => localStorage.setItem('leggio.ws.autoPrescan', e.target.checked ? '1' : '0'));
+$('#chkAutoPrescan').addEventListener('change', (e) => { localStorage.setItem('leggio.ws.autoPrescan', e.target.checked ? '1' : '0'); renderSteps(); });
 $('#claudeSetup').onclick = (e) => { e.preventDefault(); $('#btnSettings').click(); };
 $('#btnSettings').onclick = () => {
   $('#inpAudiveris').value = S.status?.audiveris.configured || '';
@@ -535,6 +536,7 @@ function renderSwitches() {
   const wasOpen = list.querySelector('details')?.open;
   list.innerHTML = main.map(item).join('') + (more.length ? `<li class="sw-more"><details${wasOpen ? ' open' : ''}><summary>${tr`Weitere (${more.length})`}</summary><ul class="sw-list">${more.map(item).join('')}</ul></details></li>` : '');
   const on = Object.entries(eff).filter(([k, v]) => v.value !== catalog[k].audiveris).map(([k]) => said(catalog[k].label).replace(/ \(.*\)$/, ''));
+  for (const box of $$('[data-look]')) box.checked = box.dataset.look.split(' ').every((k) => eff[k]?.value);
   $('#homrSwitches').hidden = reader() !== 'homr';
   $('#swSum').textContent = reader() === 'homr' ? 'homr' : on.length ? tr`${on.length} abweichend vom Standard` : tr('Audiveris-Standard');
   $('#swSum').title = on.join(', ');
@@ -554,16 +556,17 @@ function renderSwitches() {
   else st.textContent = S.status?.claude?.sdk ? tr('Noch nicht geprüft.') : tr('Ohne Claude-Zugang gelten die Audiveris-Standardwerte (von Hand änderbar).');
 }
 
-$('#swList').addEventListener('change', (e) => {
-  const k = e.target.dataset?.sw;
-  if (!k) return;
+/** Häkchen von Hand, rechts in der Liste oder im Kasten „Hier hilft dein Blick“ */
+function setSwitches(keys, on) {
   const ov = { ...S.prescan.overrides };
-  const fromScan = effectiveSwitches(S.status?.switches, suggestedSwitches(), {})[k].value;
-  if (e.target.checked === fromScan) delete ov[k]; else ov[k] = e.target.checked;
+  const fromScan = effectiveSwitches(S.status?.switches, suggestedSwitches(), {});
+  for (const k of keys) if (on === fromScan[k].value) delete ov[k]; else ov[k] = on;
   S.prescan.overrides = ov;
   savePrescan();
   renderSwitches();
-});
+}
+$('#swList').addEventListener('change', (e) => { if (e.target.dataset?.sw) setSwitches([e.target.dataset.sw], e.target.checked); });
+$('#yourLook').addEventListener('change', (e) => setSwitches(e.target.dataset.look.split(' '), e.target.checked));
 $('#btnSwReset').onclick = () => { S.prescan.overrides = {}; savePrescan(); renderSwitches(); };
 
 /** Ausschnitte (Streifen in voller Analyse-Auflösung) als JPEG für den Vorabscan. */
@@ -583,9 +586,12 @@ function prescanImages() {
   });
 }
 
-/** Hilft der Vorabscan hier, und hat Claude noch nicht geschaut? Dann bietet Schritt 2 ihn an. */
-const canAskScan = () => !!S.status?.claude?.sdk && S.status.claude.configured && ['idle', 'error'].includes(S.prescan.state)
-  && S.pages.some((p) => p.analysis.systems.length) && !hasPrintedNotes() && reader() === 'audiveris';
+const claudeReady = () => !!(S.status?.claude?.sdk && S.status.claude.configured);
+const isScan = () => S.pages.some((p) => p.analysis.systems.length) && !hasPrintedNotes();
+/** Von selbst schaut Claude vor jedem Lesen mit Audiveris, wenn ein Zugang hinterlegt ist und man es nicht abgeschaltet hat. */
+const scansByItself = () => claudeReady() && $('#chkAutoPrescan').checked && S.prescan.state === 'idle' && isScan();
+/** Hat Claude nicht geschaut, fragt Schritt 2 den Menschen, was in den Noten vorkommt. homr hat keine Schalter. */
+const lookHelps = () => !!S.status?.switches && reader() === 'audiveris' && isScan() && ['idle', 'error'].includes(S.prescan.state) && !scansByItself();
 
 async function runPrescan({ auto = false } = {}) {
   if (!S.pages.length || S.prescan.state === 'running') return;
@@ -688,8 +694,8 @@ async function openPdf(file, { whole = false, libPath, fromBand = false } = {}) 
     meta.innerHTML = tr`<b>${S.pages.length}</b> Seiten, <b>${sys}</b> Systeme, <b>${meas}</b> Taktkästen gefunden.` + (sys === 0 ? `<br><span class="bad">${tr('Keine Notenlinien gefunden – ist das ein Notenblatt? Sehr schiefe Scans erst begradigen.')}</span>` : '');
     goStep(2);
     showPage(1);
-    // Erkennungs-Schalter: gespeicherten Stand nehmen, sonst schaut beim Scan Claude, aber nur, wenn man das eingeschaltet hat. homr braucht keine
-    if (!loadPrescan() && $('#chkAutoPrescan').checked && sys > 0 && !hasPrintedNotes() && reader() !== 'homr') runPrescan({ auto: true });
+    // Erkennungs-Schalter: gespeicherten Stand nehmen, sonst beim Scan Claude vorab schauen lassen. homr braucht keine
+    if (!loadPrescan() && scansByItself() && reader() !== 'homr') runPrescan({ auto: true });
     renderSwitches();
     // Gibt es schon einen geprüften Stand zu genau dieser PDF?
     if (saved?.xml) {
@@ -853,6 +859,7 @@ $('#btnOmr').onclick = recognize;
  */
 async function orderReading(by, aside = '') {
   const style = $('#selStyle').value;
+  if (by === 'audiveris' && scansByItself()) runPrescan({ auto: true }); // Audiveris erst nach dem Öffnen gewählt
   if (by === 'audiveris' && S.prescan.state === 'running') {
     runPart(tr('Vorher schaut Claude kurz auf die Seiten.'), 0, 1);
     while (S.prescan.state === 'running') await sleep(300);
