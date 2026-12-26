@@ -238,8 +238,9 @@
       <button class="key quiet back" data-back><svg class="i s" aria-hidden="true"><use href="#i-back"/></svg>Lied</button>
       <p class="say">Tonart</p>
       <div class="step"><button class="key mid" id="btnKeyDown" aria-label="Halbton tiefer"><svg class="i" aria-hidden="true"><use href="#i-minus"/></svg></button><span class="cell" id="songKey"></span><button class="key mid" id="btnKeyUp" aria-label="Halbton höher"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg></button></div>
-      <p class="say">Rechte Hand</p>
-      <div class="stack" role="group" aria-label="Rechte Hand"><button class="key" data-pattern="held">Griff liegt</button><button class="key" data-pattern="beats">In Vierteln</button><button class="key" data-pattern="broken">Gebrochen</button></div>
+      <p class="say">Begleitung</p>
+      <div class="stack" role="group" aria-label="Begleitung"><button class="key" data-pattern="held">Einmal je Akkord</button><div class="g2"><button class="key mid" data-pattern="beats">Viertelpuls</button><button class="key mid" data-pattern="bossa">Bossa</button></div><button class="key" data-pattern="alternate">Wechselbass</button><button class="key" data-pattern="broken">Gebrochen</button></div>
+      <label class="key switch"><span>Zählzeit mitklingen</span><input type="checkbox" id="chkCount"></label>
       <p class="say">Ohne Angabe dauert jeder Akkord einen Takt. Ändern geht im Liedblatt unter „Mehr“.</p>
     </div>
 

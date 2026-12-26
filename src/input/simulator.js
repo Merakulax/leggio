@@ -16,6 +16,7 @@
  * Keine DOM-Abhängigkeiten (außer optional AudioContext in playThroughSpeakers).
  */
 
+import { pulseOf } from '../score/backing.js';
 import { NEUTRAL, dynamicsOf } from '../score/dynamics.js';
 import { expressionOf } from '../score/expression.js';
 import { normalizeSwing, swingWarp } from '../score/swing.js';
@@ -57,6 +58,8 @@ const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
  * @property {boolean} [lively=false]   Oberstimme hervorheben, Töne nicht maschinengenau anschlagen (score/expression.js)
  * @property {Object[]|null} [backing]  Begleitung aus den Akkordnamen (score/backing.js); geht nur an onBacking, nie an den bus
  * @property {(ev:Object)=>void} [onBacking]
+ * @property {boolean} [count=false]    Zählzeiten als { type: 'click', strong }, ebenfalls nur an onBacking
+ * @property {boolean} [ownVelocity=false]  Anschlagstärken aus der MusicXML (events[].vels) statt Lautstärkezeichen und lebendig
  * @property {boolean} [steady=false]   Tempowechsel und Fermaten der Partitur auslassen
  * @property {number} [tempoDrift=0]    relative Zufallsdrift des Tempos pro Schlag (z.B. 0.02)
  * @property {number} [rubato=0]        Amplitude einer langsamen Tempowelle (z.B. 0.15 = ±15 %)
@@ -122,7 +125,7 @@ export class ScoreSimulator {
     const lively = o.lively ? expressionOf(sc) : null, hand = makeRng((o.seed ?? 1) + 7919); // eigene Zufallsfolge: Spielfehler bleiben dieselben
     const spread = touch || lively ? 4 : 8;
     /** Anschlagstärke von Ton i: Zeichen der Noten, dazu die kleinen Zugaben */
-    const strength = (ev, i) => vel0 + (touch ? touch.velocity(ev, i) - NEUTRAL : 0) + (lively ? lively(ev, i) : 0);
+    const strength = (ev, i) => o.ownVelocity && !o.flat && ev.vels?.[i] ? ev.vels[i] : vel0 + (touch ? touch.velocity(ev, i) - NEUTRAL : 0) + (lively ? lively(ev, i) : 0);
     const out = [];
     if (end <= start) return out;
 
@@ -243,7 +246,9 @@ export class ScoreSimulator {
       if (last && last.time > s.on.time) last.time = s.on.time;
       down.set(s.on.pitch, s.off);
     }
-    if (o.backing?.length) out.push(...this._backing(strikes, { from: beat0, to: end < perf.length ? perf[end].perfBeat : sc.totalPerfBeats ?? Infinity, timeAt: (beat) => timeAt(beat, start), touch, vel0, lively }));
+    const span = { from: beat0, to: end < perf.length ? perf[end].perfBeat : sc.totalPerfBeats ?? Infinity, timeAt: (beat) => timeAt(beat, start) };
+    if (o.backing?.length) out.push(...this._backing(strikes, { ...span, touch, vel0, lively }));
+    if (o.count) out.push(...this._count(span));
     // Note-offs vor gleichzeitigem Neuanschlag desselben Tons
     out.sort((a, b) => a.time - b.time || (a.type === 'off' ? -1 : 1) - (b.type === 'off' ? -1 : 1));
     return out;
@@ -278,6 +283,18 @@ export class ScoreSimulator {
     return out;
   }
 
+  /** Ein Klick je Zählzeit, der erste im Takt betont */
+  _count({ from, to, timeAt }) {
+    return (this.score.performanceMeasures || []).flatMap(({ measureIndex, perfBeat }) => {
+      const m = this.score.measures[measureIndex], pulse = pulseOf(m.timeSig), out = [];
+      for (let b = 0; b < m.beats - 1e-6; b += pulse) {
+        const beat = perfBeat + b;
+        if (beat > from - 1e-6 && beat < to - 1e-6) out.push({ type: 'click', strong: b === 0, time: timeAt(beat), backing: true });
+      }
+      return out;
+    });
+  }
+
   /** Echtzeit-Wiedergabe starten (performance.now-Uhr), erster Ton nach `waitMs`. */
   start(waitMs = 50) {
     this.stop();
@@ -302,6 +319,9 @@ export class ScoreSimulator {
 
   /** Begleitung wechseln oder weglassen (null), auch mitten im Spiel. */
   setBacking(backing) { this._replan({ backing }, 1); }
+
+  /** Zählzeit an oder aus, auch mitten im Spiel. */
+  setCount(count) { this._replan({ count }, 1); }
 
   /** Zeichen der Noten auslassen (`flat`) oder lebendig spielen (`lively`), auch mitten im Spiel. */
   setStyle({ flat = this.opts.flat, lively = this.opts.lively }) {
@@ -336,6 +356,7 @@ export class ScoreSimulator {
       const open = new Map();
       for (let i = 0; i < this._qi; i++) {
         const e = this._queue[i];
+        if (e.type === 'click') continue;
         const key = e.backing ? -e.pitch : e.pitch; // Töne der Begleitung getrennt zählen
         open.set(key, (open.get(key) || 0) + (e.type === 'on' ? 1 : -1));
       }

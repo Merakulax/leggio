@@ -45,6 +45,8 @@ läuft mit und blättert kurz vor Seitenende. Darauf achten:
   dazusetzen, danach im Notenpult **C** drücken.
 - **Akkorde mitspielen:** ein Leadsheet mit Akkordnamen abspielen und unter „Zuhören einstellen“ → „Akkorde mitspielen“ die drei Arten
   vergleichen. Zu laut, zu leise, passt der Rhythmus?
+- **Begleitung für eingefügte Lieder:** Lied öffnen → „Tonart“ → die Begleitungen durchprobieren, mit und ohne „Zählzeit mitklingen“.
+  Ist der Klick zu laut, passt ein Muster nicht zum Lied?
 - **Lebendig spielen:** dasselbe Stück mit und ohne abspielen („Zuhören einstellen“ → „Lebendig spielen“). Ist die Melodie zu deutlich, zu
   schwach, an einer Stelle die falsche Stimme betont?
 - **Swing:** aufs Tempo tippen → „Swing ♪“, dazu „Leicht“, „Triole“ oder „Hart“, dann mit dem Simulator abspielen. Klingt es richtig?

@@ -3,15 +3,13 @@
  * Ohne DOM.
  *
  * Bekannt sind nur die Akkorde, ihre Längen und der Text dazwischen. Eine Melodie steht in keinem kopierten Text, also
- * wird keine erfunden: links der Basston, rechts der Griff, darunter der Text ab dem Akkord, bei dem er steht.
+ * wird keine erfunden: links der Bass, rechts der Griff, gespielt nach einem Muster aus grooves.js, darunter der Text ab dem Akkord, bei dem er steht.
  */
 import { chordName, chordNotes, voicing } from '../score/chords.js';
 import { neutralToMusicXML } from '../score/writer.js';
+import { patternOf, strikesOf } from './grooves.js';
 import { inKey, steps } from './song.js';
 
-/** Wie die rechte Hand den Griff spielt: liegen lassen, in Vierteln, in Achteln gebrochen */
-export const PATTERNS = ['held', 'beats', 'broken'];
-const ORDER = [0, 1, 2, 1];
 const BAR_BEATS = 4;
 
 /**
@@ -27,13 +25,6 @@ export function handsOf(chord) {
     return { midi, step: n.step, alter: n.alter, role: n.role, hand };
   };
   return [named(low % 12 < 4 ? low + 12 : low, 'L'), ...rest.map((m) => 60 + (m % 12)).sort((a, b) => a - b).map((m) => named(m, 'R'))];
-}
-
-/** Anschläge der rechten Hand ab Akkordbeginn: { at, beats, notes } */
-function strikes(right, start, beats, pattern) {
-  if (pattern === 'held') return [{ at: 0, beats, notes: right }];
-  const long = pattern === 'broken' ? 0.5 : 1;
-  return Array.from({ length: beats / long }, (_, i) => ({ at: i * long, beats: long, notes: pattern === 'broken' ? [right[ORDER[(start / long + i) % 4] % right.length]] : right }));
 }
 
 /**
@@ -73,18 +64,18 @@ function sections(song) {
  * @returns {string} MusicXML
  */
 export function songToMusicXML(entry) {
-  const { song, bpm } = entry, view = inKey(song, entry), pattern = PATTERNS.includes(entry.pattern) ? entry.pattern : 'beats';
+  const { song, bpm } = entry, view = inKey(song, entry), pattern = patternOf(entry);
   const text = words(song), right = [], left = [], harmonies = [], lyrics = [], starts = [], spelled = new Map();
   let beat = 0;
   steps(song).forEach(({ chord: { name }, beats }, i) => {
     const chord = view.chord(name), notes = chord ? handsOf(chord) : [];
-    for (const n of notes) spelled.set(`${beat}|${n.midi}`, n);
-    if (notes.length) {
-      left.push({ onset: beat, dur: beats, midi: notes[0].midi });
-      for (const s of strikes(notes.slice(1), beat, beats, pattern)) for (const n of s.notes) right.push({ onset: beat + s.at, dur: s.beats, midi: n.midi });
+    const strikes = strikesOf(chord, notes, beat, beats, pattern);
+    for (const { hand, onset, dur, vel, notes: struck } of strikes) for (const n of struck) {
+      spelled.set(`${beat}|${n.midi}`, n);
+      (hand === 'L' ? left : right).push({ onset, dur, vel, midi: n.midi });
     }
     harmonies.push({ beat, symbol: chord ? chordName(chord).replace(/♯/g, '#').replace(/♭/g, 'b') : name, ...(chord?.root && { kind: chord.kind, degrees: chord.degrees }) });
-    const { text: now, next } = text[i], apart = next && notes.length && pattern !== 'held' && beats >= BAR_BEATS;
+    const { text: now, next } = text[i], apart = next && beats >= BAR_BEATS && strikes.some((x) => x.hand === 'R' && x.onset === beat + beats - 2);
     const under = apart ? now : `${now} ${next}`.trim();
     if (under) lyrics.push({ beat, text: under });
     if (apart) lyrics.push({ beat: beat + beats - 2, text: next }); // Auftakt: auf die letzten zwei Schläge

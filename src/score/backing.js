@@ -57,7 +57,7 @@ function gripAfter(chord, last) {
 const bassOf = (chord) => { const pc = pitchClass(chord.bass || chord.root); return pc + (pc < 4 ? 48 : 36); };
 
 /** Zählzeit in Vierteln; 6/8, 9/8 und 12/8 zählen in punktierten Vierteln */
-const pulseOf = ([beats, unit]) => (unit === 8 && beats % 3 === 0 && beats > 3 ? 1.5 : Math.min(1, 4 / unit));
+export const pulseOf = ([beats, unit]) => (unit === 8 && beats % 3 === 0 && beats > 3 ? 1.5 : Math.min(1, 4 / unit));
 
 /** Anschläge für ein Stück Takt von a bis b: { at, to, pitches }, Schläge ab Taktanfang */
 function strikesIn(a, b, { bass, grip }, pulse, pattern) {

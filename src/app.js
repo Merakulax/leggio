@@ -24,6 +24,7 @@ import { createFollowPanel, MODE_TEXT } from './view/followpanel.js';
 import { createPult } from './ui/pult.js';
 import { createWhere } from './ui/wo.js';
 import { createChords } from './ui/chords.js';
+import { countsIn, patternOf } from './chords/grooves.js';
 import { backingOf } from './score/backing.js';
 import { printedChords } from './score/harmony.js';
 import { extractNotes } from './omr/notes.js';
@@ -452,15 +453,21 @@ const firstBar = () => S.view?.pageMap?.()[S.view.page - 1]?.firstMeasureIndex |
 function updateSongUi() {
   body.classList.toggle('has-song', !!S.song);
   if (!S.song) return;
-  const { key, keyText } = inKey(S.song.song, S.song), pattern = S.song.pattern || 'beats';
+  const { key, keyText } = inKey(S.song.song, S.song), pattern = patternOf(S.song);
   $('#songKey').textContent = key.minor ? tr`${keyText}-Moll` : tr`${keyText}-Dur`;
   $('#songText').textContent = $('#songKey').textContent;
   $$('[data-pattern]').forEach((b) => press(b, b.dataset.pattern === pattern));
+  $('#chkCount').checked = countsIn(S.song);
 }
 const changeSong = (change) => openSong(S.song.id, change);
 $('#btnKeyDown').onclick = () => changeSong({ semitones: turnKey(S.song.semitones, -1) });
 $('#btnKeyUp').onclick = () => changeSong({ semitones: turnKey(S.song.semitones, 1) });
 $$('[data-pattern]').forEach((b) => { b.onclick = () => changeSong({ pattern: b.dataset.pattern }); });
+$('#chkCount').onchange = (e) => {
+  S.song.count = e.target.checked; e.target.blur();
+  try { saveSong({ ...findSong(S.song.id) || S.song, count: S.song.count }); } catch (err) { toast(said(err), { error: true }); }
+  S.input?.sim?.setCount(S.song.count);
+};
 $('#btnSongText').onclick = () => { flushSave(); location.href = `akkorde.html?lied=${encodeURIComponent(S.song.id)}`; };
 $('#btnHearSong').onclick = () => { const on = S.input?.aloud; stopListening(); if (!on) startListening('sim', true); };
 
@@ -1452,6 +1459,7 @@ async function createInput(kind, aloud = false) {
         const sound = (ev, share = 1) => {
           if (ev.type === 'on') { if (settings.simSound || aloud) synthMod.noteOn(ev.pitch, Math.max(1, ev.velocity * share)); }
           else if (ev.type === 'off') synthMod.noteOff(ev.pitch);
+          else if (ev.type === 'click' && (settings.simSound || aloud)) synthMod.click(ev.strong);
         };
         unsubSound = bus.subscribe((ev) => sound(ev));
         // Die Begleitung ist nur zu hören: Follower und Anzeige bekommen sie nicht
@@ -1466,6 +1474,8 @@ async function createInput(kind, aloud = false) {
       flat: !settings.simDynamics,
       lively: settings.simLively,
       onBacking,
+      count: !!S.song && countsIn(S.song),
+      ownVelocity: !!S.song,
       tempoDrift: 0.01,
       seed: (Date.now() & 0xffff) + 1,
       onEnd: () => {
