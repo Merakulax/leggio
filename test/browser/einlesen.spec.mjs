@@ -103,3 +103,31 @@ test('Zwei Stücke nebenbei einlesen', async ({ page, leggio }) => {
   await page.locator('dialog').getByRole('button', { name: 'Einlesen', exact: true }).click();
   for (const name of ['Eins', 'Zwei']) await expect(page.locator('#library .row', { hasText: name })).toContainText(/zu prüfen|Stellen? offen|mit Noten/, { timeout: 60_000 });
 });
+
+test('Claude bekommt einen Scan erst nach einem Klick', async ({ page, leggio }) => {
+  const sent = [];
+  await page.route('**/api/prescan', (route) => {
+    const { images, model } = route.request().postDataJSON();
+    sent.push(images.length);
+    return route.fulfill({ json: { data: { features: {}, notes: '' }, switches: { fingerings: true }, reasons: {}, usage: {}, model } });
+  });
+  const key = await page.request.post(`${leggio.url}api/config`, { headers: { 'X-Leggio': '1' }, data: { apiKey: 'sk-ant-nur-zum-testen' } });
+  expect(key.ok()).toBe(true);
+  await leggio.put('demo-minuet.pdf', 'Privat.pdf');
+  await page.reload();
+  await page.locator('#library .row', { hasText: 'Privat' }).getByRole('button', { name: 'Einlesen', exact: true }).click();
+  const ask = page.getByRole('button', { name: 'Claude nachsehen lassen' });
+  await expect(ask).toBeVisible({ timeout: 20_000 });
+  await expect(main(page)).toBeEnabled();
+  expect(sent).toEqual([]);
+  await ask.click();
+  await expect(page.locator('#swSum')).toHaveText('1 abweichend vom Standard');
+  await expect(ask).toBeHidden();
+  expect(sent).toHaveLength(1);
+  // Der nächste Scan fragt wieder
+  await leggio.put('demo-rondo.pdf', 'Noch eins.pdf');
+  await page.goto(leggio.url);
+  await page.locator('#library .row', { hasText: 'Noch eins' }).getByRole('button', { name: 'Einlesen', exact: true }).click();
+  await expect(ask).toBeVisible({ timeout: 20_000 });
+  expect(sent).toHaveLength(1);
+});

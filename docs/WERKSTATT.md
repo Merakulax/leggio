@@ -167,11 +167,12 @@ selbst als farbig und alles bleibt. Schwarz oder grau Geschriebenes bleibt im Le
 - **Erkennungs-Schalter (Vorabscan):** Audiveris sucht manche Zeichen nur, wenn ein „Processing
   switch“ an ist; ab Werk aus sind u. a. *Small heads* und *Small beams* (Vorschlags- und
   Stichnoten), *Fingerings*, *Tremolos*, *Cross heads*, *Chord names*. Darum fehlten z. B.
-  Vorschlags-Sechzehntel durchgehend. Nach dem Laden einer PDF schaut Claude (Standard: Haiku 5.5,
-  einstellbar) auf bis zu 4 Seiten, in Streifen von höchstens 1100 px Höhe bei voller
-  Analysebreite, damit kleine Köpfe nicht weggerechnet werden, und meldet je Merkmal
-  vorhanden/Konfidenz/Fundstelle (`/api/prescan`, `tools/prescan.mjs`). Eingeschaltet wird bei
-  Konfidenz „mittel“ oder „hoch“; „unsicher“ steht nur als Hinweis da. Die Schalter stehen in
+  Vorschlags-Sechzehntel durchgehend. Beim Scan bietet Schritt 2 an, dass Claude (Standard: Haiku 5.5,
+  einstellbar) vorher nachsieht. Ohne diesen Klick geht nichts an Claude, denn die Noten können privat oder
+  geschützt sein; wer mag, schaltet das Fragen unter „Erkennung einstellen“ ab. Claude bekommt bis zu 4 Seiten,
+  in Streifen von höchstens 1100 px Höhe bei voller Analysebreite, damit kleine Köpfe nicht weggerechnet
+  werden, und meldet je Merkmal vorhanden/Konfidenz/Fundstelle (`/api/prescan`, `tools/prescan.mjs`).
+  Eingeschaltet wird bei Konfidenz „mittel“ oder „hoch“; „unsicher“ steht nur als Hinweis da. Die Schalter stehen in
   Schritt 2 unter „Erkennung einstellen“, mit Herkunft (Claude / Standard / von Hand) und Begründung,
   und lassen sich ankreuzen; Handänderungen und Ergebnis werden je PDF im Browser gemerkt. War der
   Vorabscan einmal da, klappt sein Kasten zu: Was er gefunden hat, zeigen dann die Häkchen.
@@ -366,7 +367,7 @@ liest sie beim Öffnen (`src/omr/pdfglyphs.js`) und gleicht jede Note damit ab (
   „Swing“, „Shuffle“ und „Straight“ kommen ebenso hinein, dazu `<sound><swing>` für andere Programme.
 - **Claude** wird nur noch nach Takten gefragt, die sich nicht vollständig aus der PDF lesen lassen. Offene Vorschläge
   zu Takten, in denen Partitur und PDF übereinstimmen, fallen weg. Sehen mindestens 60 % der Takte falsch aus, warnt Leggio vor dem Lauf.
-- **Der Vorabscan** läuft hier nicht von selbst. Seine Vorschläge für kleine Köpfe und Balken gelten nicht: Audiveris hält damit
+- **Der Vorabscan** wird hier nicht angeboten. Seine Vorschläge für kleine Köpfe und Balken gelten nicht: Audiveris hält damit
   Taktart-Ziffern für Vorschlagsnoten und verliert Schlüssel und Takte. Von Hand lassen sie sich weiter einschalten.
 
 Ist dieser Abgleich möglich, ersetzt er die Pixelprüfung der Köpfe und Vorzeichen in der Prüfliste. Gelesen

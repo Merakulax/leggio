@@ -83,6 +83,7 @@
           <a href="https://github.com/Audiveris/audiveris/releases" target="_blank" rel="noopener">Audiveris herunterladen</a>,
           installieren, dann hier neu laden – oder den Pfad unter „Einstellungen“ eintragen.</p>
         <div class="many" id="many" hidden><p class="say" id="manySay"></p><button class="key" id="btnMany">Nur eins davon einlesen …</button></div>
+        <div class="many" id="askScan" hidden><p class="say">Claude kann vorher nachsehen, ob kleine Noten, Fingersätze oder Tremolos vorkommen. Dafür gehen Ausschnitte von bis zu 4 Seiten an Claude.</p><button class="key" id="btnAskScan">Claude nachsehen lassen</button></div>
         <button class="key" id="btnOmr" hidden></button>
         <div class="stack">
           <button class="key two" data-open="switches"><span>Erkennung einstellen</span><small id="swSum"></small></button>
@@ -228,7 +229,7 @@
           <p class="say" id="swStatus">Noch nicht geprüft.</p>
           <button class="btn" id="btnPrescan" disabled title="Claude schaut auf bis zu 4 Seiten und erkennt Merkmale">Claude schauen lassen</button>
           <label class="field">Modell dafür <select class="sel" id="selPrescanModel"></select></label>
-          <label class="check"><input type="checkbox" id="chkAutoPrescan"> bei jeder neuen PDF von selbst</label>
+          <label class="check"><input type="checkbox" id="chkAutoPrescan"> bei jedem neuen Scan, ohne vorher zu fragen</label>
         </details>
       </div>
     </section>
