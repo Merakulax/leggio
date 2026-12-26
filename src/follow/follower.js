@@ -206,6 +206,7 @@ export class ScoreFollower {
     this.rOnset = NaN;       // time the reported group was first heard
     this.anchors = [];       // (beat, time) pairs for tempo estimation
     this.noteCount = 0;
+    this.logEv = 0;
     this.lastNoteTime = NaN;
     this.lastTime = Number.isFinite(this.lastTime) ? this.lastTime : 0;
     this.mismatchLost = false;
@@ -245,7 +246,7 @@ export class ScoreFollower {
   get suggestion() { return this._ask; }
 
   /** The player says no to the current suggestion; the same place is not suggested again soon. */
-  refuseSuggestion() { this._refused = this._ask; this._ask = -1; }
+  refuseSuggestion(perfIndex = this._ask) { this._refused = perfIndex; this._ask = -1; }
 
   /** Probability per written measure (for display); sums to about 1. */
   distribution() {
@@ -480,6 +481,7 @@ export class ScoreFollower {
       else { nxt.a[j] = 0; nxt.u[j] = 0; }
     }
     for (const j of act) { nxt.a[j] /= total; nxt.u[j] /= total; }
+    this.logEv = Math.log(total); // how well this note fits what was expected, see hands.js
     this.active = act;
     this.cur = nxt;
     this.nxt = cur;
