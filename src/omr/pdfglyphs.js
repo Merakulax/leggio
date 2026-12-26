@@ -75,7 +75,7 @@ export function nameGlyph(fontName, code) {
   return isMusicFont(fontName) ? { type: 'unknown', font: bare(fontName), code } : null;
 }
 
-/** Zeichen einordnen: { type:'head'|'accidental'|'clef'|'rest'|'flag'|'dot'|'digit'|'ottava'|'fermata'|'arpeggio'|'time'|'segno'|'coda'|'dynamic'|'accent'|'strong-accent'|'staccato'|'slash' (Rhythmusstrich)|'cross' (Kreuz statt Kopf)|'barrepeat' (Taktwiederholung, value = Takte)|'sign' (Beiwerk, name), … } oder null. */
+/** Zeichen einordnen: { type:'head'|'accidental'|'clef'|'rest'|'flag'|'dot'|'digit'|'finger' (Fingersatz)|'ottava'|'fermata'|'arpeggio'|'time'|'segno'|'coda'|'dynamic'|'accent'|'strong-accent'|'staccato'|'slash' (Rhythmusstrich)|'cross' (Kreuz statt Kopf)|'barrepeat' (Taktwiederholung, value = Takte)|'sign' (Beiwerk, name), … } oder null. */
 export function classifyGlyph(fontName, code) {
   const name = bare(fontName);
   let k = SMUFL.get(code);
@@ -83,6 +83,7 @@ export function classifyGlyph(fontName, code) {
   if (!k && SONATA_FONT.test(name)) k = SONATA.get(code);
   if (!k && SPECIAL_FONT.test(name)) k = OPUS_SPECIAL.get(code >= 0xf000 && code <= 0xf0ff ? code - 0xf000 : code);
   if (!k && TEXT_FONT.test(name)) k = OPUS_TEXT.get(code);
+  if (!k && code >= 0xed11 && code <= 0xed15) return { type: 'finger', value: code - 0xed10 };
   if (!k && code >= 0xe880 && code <= 0xe889) return { type: 'digit', value: code - 0xe880 };
   if (!k && TEXT_FONT.test(name) && code >= 0x30 && code <= 0x39) return { type: 'digit', value: code - 0x30 };
   return k ? markOf(k) : null;
