@@ -38,10 +38,6 @@ import { createPicker } from './picker.js';
 import { describePage, suggestStarts } from './pieces.js';
 import { barsFromPrint, dropPictures } from './printbars.js';
 import { chordMarks, chordsIn, countChords, describeChords, readChordSigns, writeChords } from './chordsigns.js';
-import { readTempoSigns, writeTempoSigns } from './temposigns.js';
-import { readArpeggios, writeArpeggios } from './arpsigns.js';
-import { readLoudness, writeLoudness } from './loudsigns.js';
-import { readPedals, writePedals } from './pedalsigns.js';
 import { applyPrint, comparePrint, dropProven, systemGlyphs } from './printcheck.js';
 import { readHeads, writeHeads } from './printhead.js';
 import { readPrint } from './printread.js';
@@ -49,7 +45,7 @@ import { placesDiffer, readPlaces, writePlaces } from './places.js';
 import { restoreTriplets } from './scanfix.js';
 import { applyPrintReadings, comparePrintReadings } from './printapply.js';
 import { pageFromPrint } from './printstaves.js';
-import { partialBars, readAlone } from './printengine.js';
+import { addSigns, partialBars, readAlone } from './printengine.js';
 import { borrowMeasures, rateReading, isWeak, isBetter } from './secondreader.js';
 import { joinMovements } from './movements.js';
 import { countGaps, uncovered } from './printcover.js';
@@ -934,14 +930,14 @@ function takeAlone() {
 /** Takte, die sich aus der PDF nicht lesen ließen. */
 const openBars = () => S.extracted.measures.map((_, mi) => mi).filter((mi) => !S.readDiff[mi] && S.placed[mi]?.box);
 /**
- * Welches Leseprogramm liest mit, wenn die PDF Takte offen lässt? homr nach Audiveris nur, wenn es danach immer noch schlecht
+ * Welches Leseprogramm liest mit, wenn die PDF Takte offen lässt? Keines für einen einzigen von vielen Hundert: Das dauerte Minuten. homr nach Audiveris nur, wenn es danach immer noch schlecht
  * aussieht; und niemand, wenn der Leser von Hand gewählt ist.
  * @param {string} [after]  hat schon mitgelesen
  */
 function helper(after = '') {
   if ($('#selReader').value) return null;
   if (after) return after === 'audiveris' && hasReader('homr') && isWeak(rating()) ? 'homr' : null;
-  return S.source === 'pdf' && (openBars().length || !S.print) ? reader({ alone: false }) : null;
+  return S.source === 'pdf' && (openBars().length > 0.005 * S.extracted.measures.length || !S.print) ? reader({ alone: false }) : null;
 }
 
 /** Lässt die PDF Takte offen, liest auch ein Leseprogramm, und diese Takte kommen von dort. Sie bleiben in der Prüfliste. */
@@ -1562,10 +1558,7 @@ function takeChords() {
 function takeTempoSigns({ busy = S.busy } = {}) {
   if (!S.xmlText || busy || !ownReading()) return;
   try {
-    // Alle Kennungen zählen Noten, und davon kommt keine dazu: Die Läufe stören einander nicht
-    let xml = S.xmlText;
-    for (const [read, write] of [[readTempoSigns, writeTempoSigns], [readArpeggios, writeArpeggios], [readLoudness, writeLoudness]]) xml = write(xml, read(S.extracted, S.pages, S.placed)).xml;
-    xml = writePedals(xml, readPedals(S.pages, S.placed)).xml;
+    const xml = addSigns(S.xmlText, S.extracted, S.pages, S.placed);
     if (xml !== S.xmlText) { S.xmlText = xml; saveSoon({ beside: false }); }
   } catch (e) { console.warn('Zeichen aus der PDF:', e); }
 }

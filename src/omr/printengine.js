@@ -8,15 +8,19 @@
  */
 
 import { checkRhythm } from '../score/rhythmcheck.js';
+import { readArpeggios, writeArpeggios } from './arpsigns.js';
 import { fillEmpty } from './correct.js';
 import { assignMeasures, layoutNotes } from './geometry.js';
+import { readLoudness, writeLoudness } from './loudsigns.js';
 import { extractNotes } from './notes.js';
+import { readPedals, writePedals } from './pedalsigns.js';
 import { applyPrintReadings, comparePrintReadings } from './printapply.js';
 import { barSigns } from './printbars.js';
 import { uncovered } from './printcover.js';
 import { readHeads, writeHeads } from './printhead.js';
 import { readPrint } from './printread.js';
 import { skeletonFromPrint } from './printskeleton.js';
+import { readTempoSigns, writeTempoSigns } from './temposigns.js';
 
 /** Ein Teiltakt hat im Druck einen Anlass: Auftakt, Schluss, Wiederholung oder Doppelstrich. Je gedrucktem Takt (readPrint, `partial`). */
 export function partialBars(pages, glyphs) {
@@ -47,4 +51,16 @@ export function readAlone(pages, glyphs) {
   reads = readPrint(extracted, pages, placed, glyphs, { partial });
   const diff = comparePrintReadings(xml, extracted, reads, checkRhythm(xml)), open = uncovered(extracted, pages, placed, glyphs, reads);
   return { xml, extracted, placed, reads, left: open, covered: diff.map((d, mi) => !!d?.same && !open[mi].length && !reads[mi]?.doubt) };
+}
+
+/**
+ * Tempowörter, spätere Metronomangaben, Fermaten, Arpeggios, Lautstärke, Betonung und Pedal aus der PDF ergänzen. Alle Kennungen
+ * zählen Noten, und davon kommt keine dazu: Die Läufe stören einander nicht.
+ * @param {Array<{glyphs:Array, texts:Array, analysis:object}>} pages  je Seite, in Pixeln der Seitenanalyse
+ * @returns {string} dieselbe Zeichenkette, wenn nichts zu ergänzen war
+ */
+export function addSigns(xmlText, extracted, pages, placed) {
+  let xml = xmlText;
+  for (const [read, write] of [[readTempoSigns, writeTempoSigns], [readArpeggios, writeArpeggios], [readLoudness, writeLoudness]]) xml = write(xml, read(extracted, pages, placed)).xml;
+  return writePedals(xml, readPedals(pages, placed)).xml;
 }
