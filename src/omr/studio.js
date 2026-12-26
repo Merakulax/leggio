@@ -27,7 +27,8 @@ import { writeClefs } from './clefmarks.js';
 import { JUMPS, looseSigns, printedEndings, printedJumps, signsOf, takePrinted, writeSigns, writeTempo } from './signs.js';
 import { proposalsHtml } from './proposalexport.js';
 import { rhythmStrip } from './rhythmstrip.js';
-import { headMisfits, signDoubts, tieDoubts } from './proof.js';
+import { questionsFor, signsSeen } from './askabout.js';
+import { headMisfits, keyDoubts, signDoubts, tieDoubts } from './proof.js';
 import { proofPictures } from './proofview.js';
 import { applyCorrection, assess, changedNoteIds, findNote, completeTuplets, currentReading, describeChanges, describeDiff, diffReadings, fingerprint, onsets, quarters, trust, VALUE_NAME } from './correct.js';
 import { readingToText, validateReading } from '../score/takt.js';
@@ -2762,11 +2763,62 @@ function placeMeasure(xmlText, mi) {
   return { extracted, pm: placed[mi], suspicion };
 }
 
+const SHARP = 3; // so viel feiner als das Seitenbild: die 5400 Pixel, mit denen Noten üblicherweise gescannt sind
+const sharpCache = { hash: null, doc: null, bands: new Map() };
+/**
+ * Eine Notenzeile frisch aus der PDF, in voller Schärfe. Das Seitenbild ist zum Rechnen verkleinert, kleine Vorzeichen
+ * verschwimmen darin. `gray` ohne farbige Eintragungen, `color` mit ihnen.
+ * @returns {Promise<{gray:HTMLCanvasElement, color:HTMLCanvasElement, y0:number, k:number}>} k: Pixel je Seitenpixel
+ */
+function sharpBand(pn, si) {
+  const c = sharpCache;
+  if (c.hash !== S.pdf.hash) {
+    dropSharp();
+    c.hash = S.pdf.hash; c.doc = openPdfDocument(S.pdf.bytes);
+  }
+  const key = `${pn}:${si}`;
+  if (!c.bands.has(key)) c.bands.set(key, (async () => {
+    const pg = S.pages[pn - 1], sys = S.adjPages[pn - 1].systems[si], page = await (await c.doc).getPage(pg.num);
+    const y0 = Math.max(0, Math.floor(sys.top - 14 * sys.spacing)), y1 = Math.min(pg.height, Math.ceil(sys.bottom + 14 * sys.spacing));
+    const color = document.createElement('canvas');
+    color.width = pg.width * SHARP; color.height = (y1 - y0) * SHARP;
+    const ctx = color.getContext('2d', { willReadFrequently: true });
+    const viewport = page.getViewport({ scale: (pg.width * SHARP) / page.getViewport({ scale: 1 }).width, offsetY: -y0 * SHARP });
+    await page.render({ canvas: color, canvasContext: ctx, viewport, background: 'rgb(255,255,255)' }).promise;
+    const id = ctx.getImageData(0, 0, color.width, color.height), lum = toGray(id.data, color.width, color.height);
+    // Ob Farbe verschwindet, ist für die ganze Seite entschieden: Auch der Ausschnitt folgt dem Seitenbild
+    paintPage({ data: pg.color && pg.color.lum !== pg.gray.data ? withoutColor(id.data, lum) : lum, width: color.width, height: color.height }, null, id.data);
+    const gray = document.createElement('canvas');
+    gray.width = color.width; gray.height = color.height;
+    gray.getContext('2d').putImageData(id, 0, 0);
+    return { gray, color, y0, k: SHARP };
+  })());
+  if (c.bands.size > 3) c.bands.delete(c.bands.keys().next().value); // je Zeile rund 100 MB; drei Anfragen laufen nebeneinander
+  return c.bands.get(key);
+}
+function dropSharp() {
+  sharpCache.doc?.then((d) => d.loadingTask.destroy()).catch(() => {});
+  Object.assign(sharpCache, { hash: null, doc: null, bands: new Map() });
+}
+
+/** Die ganze Notenzeile mit Marken am gefragten Takt: Hier sieht Claude Tonartwechsel und Bögen von nebenan. */
+function lineOf(pm, band) {
+  const pg = S.pages[pm.page - 1], sys = S.adjPages[pm.page - 1].systems[pm.system], s = sys.spacing;
+  const x0 = Math.max(0, sys.x0 - 2 * s), x1 = Math.min(pg.width, sys.x1 + 1.5 * s), y0 = Math.max(band.y0, sys.top - 6 * s), y1 = Math.min(band.y0 + band.color.height / band.k, sys.bottom + 6 * s);
+  const c = document.createElement('canvas'), k = 2400 / (x1 - x0);
+  c.width = 2400; c.height = Math.round((y1 - y0) * k);
+  const ctx = c.getContext('2d');
+  ctx.drawImage(band.color, x0 * band.k, (y0 - band.y0) * band.k, (x1 - x0) * band.k, (y1 - y0) * band.k, 0, 0, c.width, c.height);
+  ctx.fillStyle = '#d81b9a';
+  for (const x of [pm.box.x0, pm.box.x1]) for (const y of [0, c.height - 1.5 * s * k]) ctx.fillRect((x - x0) * k - 4, y, 8, 1.5 * s * k);
+  return c.toDataURL('image/png');
+}
+
 /**
  * Ausschnitt eines Takts mit blauen Marken an den Taktgrenzen, optional mit Systemanfang (für Claude)
  * und eingezeichneten Noten; `color`: in den Farben der PDF, zum Ansehen. Der Rand zeigt etwas vom Nachbartakt: So sieht man, ob der Kasten sitzt.
  */
-function cropMeasure(pm, { header = false, overlay = null, edited = null, selected = null, bows = undefined, width = 1500, color = false } = {}) {
+function cropMeasure(pm, { header = false, overlay = null, edited = null, selected = null, bows = undefined, width = 1500, color = false, band = null, margin = 2.5 } = {}) {
   const pg = S.pages[pm.page - 1];
   const sys = S.adjPages[pm.page - 1].systems[pm.system];
   const s = sys.spacing, W = pg.width;
@@ -2774,21 +2826,23 @@ function cropMeasure(pm, { header = false, overlay = null, edited = null, select
   const mine = (pg.glyphs || []).filter((g) => ['head', 'ottava'].includes(g.type) && g.x > pm.box.x0 - s && g.x < pm.box.x1 && g.y > sys.top - 12 * s && g.y < sys.bottom + 12 * s
     && S.adjPages[pm.page - 1].systems.every((o) => o === sys || Math.abs(g.y - (sys.top + sys.bottom) / 2) < Math.abs(g.y - (o.top + o.bottom) / 2))).map((g) => g.y);
   const y0 = Math.max(0, Math.round(Math.min(sys.top - 5 * s, ...mine.map((y) => y - 2.5 * s)))), y1 = Math.min(pg.height, Math.round(Math.max(sys.bottom + 5 * s, ...mine.map((y) => y + 2.5 * s))));
-  const x0 = Math.max(0, Math.round(pm.box.x0 - 2.5 * s)), x1 = Math.min(W, Math.round(pm.box.x1 + 2.5 * s));
+  const x0 = Math.max(0, Math.round(pm.box.x0 - margin * s)), x1 = Math.min(W, Math.round(pm.box.x1 + margin * s));
   const m = S.extracted.measures[pm.measureIndex];
   const hx0 = Math.max(0, Math.round(sys.x0 - 1.5 * s)), hx1 = Math.round(sys.x0 + (6 + Math.abs(m.keyFifths)) * s);
   const hw = header && hx1 < x0 ? hx1 - hx0 : 0, bar = hw ? Math.round(s) : 0;
   const w = hw + bar + x1 - x0, h = y1 - y0;
-  const k = Math.min(3, width / w);
+  const k = Math.min(band ? 6 : 3, width / w);
   const c = document.createElement('canvas');
   c.width = Math.round(w * k); c.height = Math.round(h * k);
   const ctx = c.getContext('2d');
   ctx.scale(k, k);
   ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h);
-  const src = pageCanvas(pg, { color });
-  if (hw) { ctx.drawImage(src, hx0, y0, hw, h, 0, 0, hw, h); ctx.fillStyle = '#2456c8'; ctx.fillRect(hw + bar * 0.3, 0, bar * 0.4, h); }
-  ctx.translate(hw + bar - x0, -y0);
-  ctx.drawImage(src, x0, y0, x1 - x0, h, x0, y0, x1 - x0, h);
+  const src = band ? (color ? band.color : band.gray) : pageCanvas(pg, { color });
+  const paint = (x, wide, to) => (band ? ctx.drawImage(src, x * band.k, (y0 - band.y0) * band.k, wide * band.k, h * band.k, to, y0, wide, h) : ctx.drawImage(src, x, y0, wide, h, to, y0, wide, h));
+  ctx.translate(0, -y0);
+  if (hw) { paint(hx0, hw, 0); ctx.fillStyle = '#2456c8'; ctx.fillRect(hw + bar * 0.3, y0, bar * 0.4, h); }
+  ctx.translate(hw + bar - x0, 0);
+  paint(x0, x1 - x0, x0);
   ctx.strokeStyle = '#2456c8'; ctx.lineWidth = Math.max(2, s * 0.25);
   for (const x of [pm.box.x0, pm.box.x1]) for (const [a, b] of [[y0, sys.top - 3 * s], [sys.bottom + 3 * s, y1]]) { ctx.beginPath(); ctx.moveTo(x, a); ctx.lineTo(x, b); ctx.stroke(); }
   if (overlay) {
@@ -2812,13 +2866,18 @@ async function requestProposal(mi, model, effort) {
       befunde.push(`Clef finding in measure ${S.extracted.measures[i.measureIndex].number}, ${mi - i.measureIndex} measure(s) earlier; it still applies here unless a later clef cancels it: ${[i.description, i.fix].filter(Boolean).join(' – ')}`);
     }
   }
-  const names = Array.from({ length: S.extracted.staffCount }, (_, k) => `Zeile ${k + 1}`);
-  const near = (i) => (S.extracted.measures[i] ? measureToText(S.extracted.measures[i], names) : undefined);
-  const image = cropMeasure(pm, { header: true });
+  const read = (i) => (S.extracted.measures[i] ? currentReading(S.xmlText, S.extracted, i) : undefined), around = { prev: read(mi - 1), current: read(mi), next: read(mi + 1) };
+  const near = (i, reading) => { const o = S.extracted.measures[i]; return reading && `Measure ${o.number}${o.keyFifths !== m.keyFifths ? ` (key signature ${o.keyFifths}, positive = sharps)` : ''}:\n${readingToText(reading)}`; };
+  // Geht die PDF nicht noch einmal auf, muss das Seitenbild reichen
+  const band = await sharpBand(pm.page, pm.system).catch((e) => { console.warn('Notenzeile scharf zeichnen:', e); return null; });
+  if (S.pdf?.hash !== hash) return;
+  const margin = band ? 7 : 2.5, image = cropMeasure(pm, { header: !band, band, margin }), scanned = !hasPrintedNotes();
   const r = await api('/api/correct', { method: 'POST', json: {
-    image: image.dataUrl, header: image.header, overlay: cropMeasure(pm, { header: true, overlay: pm }).dataUrl, style: $('#selStyle').value, model, effort,
+    image: image.dataUrl, header: image.header, overlay: cropMeasure(pm, { header: !band, band, margin, overlay: pm, width: 1000 }).dataUrl, line: band ? lineOf(pm, band) : undefined,
+    style: scanned && $('#selStyle').value === 'engraved' ? 'scan' : $('#selStyle').value, model, effort,
     number: m.number, timeSig: m.timeSig, keyFifths: m.keyFifths, clefs: m.clefs,
-    current: readingToText(currentReading(S.xmlText, S.extracted, mi)), findings: befunde, prev: near(mi - 1), next: near(mi + 1), printed: S.print && S.reads[mi]?.ink?.length ? inkText(S.reads[mi].ink) : undefined,
+    current: readingToText(around.current), findings: befunde, prev: near(mi - 1, around.prev), next: near(mi + 1, around.next),
+    questions: questionsFor(around), signs: scanned ? signsSeen({ pm, img: S.pages[pm.page - 1].gray }) : [], printed: S.print && S.reads[mi]?.ink?.length ? inkText(S.reads[mi].ink) : undefined,
   } });
   addUsage(r);
   if (S.pdf?.hash !== hash || !S.extracted?.measures[mi] || measurePrint(mi) !== print) return; // inzwischen von Hand geändert
@@ -2828,7 +2887,7 @@ async function requestProposal(mi, model, effort) {
   let after;
   try { after = validateReading(d.reading); } catch (e) { say(tr`Claudes Vorschlag war nicht verwendbar: ${said(e)}`); return; }
   const done = completeTuplets(after, m.timeSig);
-  const base = { reading: done.reading, filled: done.filled, match: d.measure_match, confidence: d.confidence, note: d.note, model: r.model || model, effort, print, at: Date.now() };
+  const base = { reading: done.reading, filled: done.filled, match: d.measure_match, confidence: d.confidence, key: Number.isInteger(d.key_fifths) ? d.key_fifths : undefined, unsure: (d.answers || []).some((a) => a.answer === 'unsure'), note: d.note, model: r.model || model, effort, print, at: Date.now() };
   let v;
   try { v = evaluateProposal(mi, base); } catch (e) { say(tr`Claudes Vorschlag passt nicht zur Partitur: ${said(e)}`); return; }
   if (!v.lines.length) {
@@ -2879,11 +2938,11 @@ function evaluateProposal(mi, p) {
   const ids = changedNoteIds(diff, extracted, mi);
   const print = printOfMeasure(extracted, pm, mi);
   const verdict = assess({ print, before, after: p.reading, newXml: xml, mi, placedBefore, placedAfter: pm, match: p.match, confidence: p.confidence });
-  const doubts = [...(print ? [] : signDoubts({ diff, measure: extracted.measures[mi], pm, img: S.pages[pm?.page - 1]?.gray })), ...tieDoubts(before, p.reading)];
+  const doubts = [...(print ? [] : signDoubts({ diff, measure: extracted.measures[mi], pm, img: S.pages[pm?.page - 1]?.gray })), ...tieDoubts(before, p.reading), ...keyDoubts(m.keyFifths, p.key)];
   const safe = trust({
     doubts, misfits: [headMisfits(placedBefore, S.suspicion[mi]), headMisfits(pm, suspicion)],
     printed: !!print && !print.wrong && !print.extra && !print.missing,
-    checks: verdict.checks, diff, filled: p.filled, confidence: p.confidence, rhythmBefore: S.rhythm?.measures[mi]?.status,
+    checks: verdict.checks, diff, filled: p.filled, confidence: p.confidence === 'high' && p.unsure ? 'medium' : p.confidence, rhythmBefore: S.rhythm?.measures[mi]?.status,
     placedAfter: pm, ids, suspicionAfter: suspicion,
   });
   // Bögen im Vergleich: „Jetzt“ zeigt fehlende und überzählige, „Nach der Korrektur“ die neuen
@@ -2908,7 +2967,7 @@ function renderFixMeta() {
 async function runProposals(list) {
   if (S.busy || !S.extracted || !list.length) return;
   const model = $('#selFixModel').value, effort = $('#selEffort').value;
-  const est = list.length * estimate(model, 5000, 2000);
+  const est = list.length * estimate(model, 8000, 3000);
   if (list.length > 3 && !confirmCost(costWarning() + tr`Korrekturen für ${list.length} Takte mit ${model} vorschlagen: geschätzt ${euro(est)}. Geändert wird erst, wenn du einen Vorschlag bestätigst. Fortfahren?`)) return;
   S.side = '';
   S.busy = true; updateButtons();
@@ -2930,7 +2989,7 @@ async function runProposals(list) {
   };
   try { await Promise.all([worker(), worker(), worker()]); } finally {
     S.fixFailed = failed;
-    endRun(); idle();
+    dropSharp(); endRun(); idle();
   }
   const first = S.issues.find((i) => i.proposal && i.state === 'open' && list.includes(i.measureIndex));
   if (first) focusIssue(first);

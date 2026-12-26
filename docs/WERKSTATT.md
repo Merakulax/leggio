@@ -469,6 +469,14 @@ und liefert den ganzen Takt als „Lesung“ (Schema in `src/score/takt.js`).
 Kommt die PDF aus einem Notensatzprogramm, bekommt Claude die gedruckten Köpfe, Werte und Hälse des Takts als feste Vorgabe (`inkText`) und
 muss nur noch ordnen, was wann klingt. Danach zählt Leggio nach: Passt der Vorschlag schlechter zum Druck als der jetzige Stand, verwirft es ihn.
 
+**Was Claude bekommt.** Drei Bilder, frisch aus der PDF gezeichnet (`sharpBand` in `src/omr/studio.js`, dreimal so fein wie
+das Seitenbild): den Takt mit etwas vom Nachbartakt, denselben Ausschnitt mit der jetzigen Lesung und die ganze Notenzeile in
+Farbe, in der Tonartwechsel, Schlüssel und Bögen von nebenan zu sehen sind. Dazu die Nachbartakte in derselben Schreibweise und
+gezielte Fragen (`src/omr/askabout.js`): Steht zwischen zwei gleichen Tönen am Taktstrich ein Haltebogen? Bei Scans auch die
+Vorzeichen, die das lokale Netz deutlich liest. Claude nennt außerdem die gedruckte Tonart; weicht sie von der Datei ab, steht
+das als Frage auf der Karte. Mit echten Antworten ist diese Fassung noch nicht gemessen. Rund 8000 Token hinein, grob 5 Cent je
+Takt mit Sonnet 5.6 (Ausgabe geschätzt).
+
 **An der MusicXML ändert sich nichts, bevor der Vorschlag bestätigt ist.** Die Karte in der Prüfliste zeigt:
 - drei Bilder untereinander: „Gedruckt“ (der Ausschnitt der Seite, geänderte Stellen eingekreist), „Jetzt gelesen“
   und „Claudes Vorschlag“. Die beiden letzten setzt `src/omr/proofview.js` frisch als Noten, damit man Noten mit Noten

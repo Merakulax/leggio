@@ -15,6 +15,10 @@ const ALTER = [null, 1, 0, -1]; // Reihenfolge der Ausgaben von readAccidental
 const label = (pitch) => noteLabel(parsePitch(pitch));
 const signName = (alter) => ({ '-1': tr('ein B'), 0: tr('ein Auflöser'), 1: tr('ein Kreuz') })[alter];
 
+const keyName = (fifths) => { const n = Math.abs(fifths); return !n ? tr('ohne Vorzeichen') : fifths > 0 ? (n === 1 ? tr('mit 1 Kreuz') : tr`mit ${n} Kreuzen`) : n === 1 ? tr('mit 1 B') : tr`mit ${n} B`; };
+/** Claude sieht eine andere Tonart als die Datei. Geändert wird sie vom Vorschlag nicht, darum ein Hinweis. */
+export const keyDoubts = (fifths = 0, seen) => (!Number.isInteger(seen) || seen === fifths ? [] : [{ level: 'ask', text: tr`Claude liest die Tonart hier ${keyName(seen)}, Leggio rechnet ${keyName(fifths)}. Was steht im Druck?` }]);
+
 /**
  * Geänderte Vorzeichen gegen den Druck halten.
  * @param {{diff:Array, measure:object, pm:object, img:{data:Uint8Array,width:number,height:number}}} o
@@ -37,10 +41,7 @@ export function signDoubts({ diff, measure, pm, img }) {
     const top = odds.indexOf(Math.max(...odds)), printed = top && odds[top] >= READ ? ALTER[top] : null;
     if (printed === p.alter) continue;
     if (printed !== null) out.push({ level: 'against', text: tr`${label(to.pitch)} vorgeschlagen, im Druck steht vor der Note aber anscheinend ${signName(printed)}.` });
-    else if (odds[0] >= EMPTY) {
-      const keys = Math.abs(measure.keyFifths), key = !keys ? tr('ohne Vorzeichen') : measure.keyFifths > 0 ? (keys === 1 ? tr('mit 1 Kreuz') : tr`mit ${keys} Kreuzen`) : keys === 1 ? tr('mit 1 B') : tr`mit ${keys} B`;
-      out.push({ level: 'ask', text: tr`Vor ${label(to.pitch)} steht kein Vorzeichen, es zählt also die Tonart. Leggio rechnet hier ${key}. Stimmt das?` });
-    }
+    else if (odds[0] >= EMPTY) out.push({ level: 'ask', text: tr`Vor ${label(to.pitch)} steht kein Vorzeichen, es zählt also die Tonart. Leggio rechnet hier ${keyName(measure.keyFifths)}. Stimmt das?` });
   }
   return unique(out);
 }
