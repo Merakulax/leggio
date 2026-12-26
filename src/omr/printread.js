@@ -135,10 +135,11 @@ function chordsOf(marks, pm, s, headSize, headWidth) {
   }
 
   // Kleine Note am normalen Balken neben normalen Noten (etwa „l.h.“, von der anderen Hand gespielt): kein Vorschlag, sie zählt mit.
-  // Vorschläge haben eigene, dünnere Balken; ihr Hals endet nie am großen Balken.
+  // Vorschläge haben eigene, dünnere Balken; ihr Hals endet nie am großen Balken, höchstens zufällig mit einem Fähnchen daran.
   const endsAt = (c, b) => c.stem.x > b.x - 0.15 * s && c.stem.x < b.x1 + 0.15 * s && Math.abs(beamY(b, c.stem.x) - (c.up ? c.stem.top : c.stem.bottom)) < 0.6 * s;
+  const ownFlag = (c) => marks.some((g) => g.type === 'flag' && Math.abs(g.x - c.stem.x) < 0.3 * s && g.y > c.stem.top - s && g.y < c.stem.bottom + s);
   for (const c of chords) {
-    if (c.small && c.stem && !beams.some((b) => b.h <= 0.85 * thick && endsAt(c, b)) && beams.some((b) => b.h > 0.85 * thick && endsAt(c, b) && chords.some((o) => o.stem && !o.heads.every((h) => h.small) && o.up === c.up && endsAt(o, b)))) c.small = false;
+    if (c.small && c.stem && !ownFlag(c) && !beams.some((b) => b.h <= 0.85 * thick && endsAt(c, b)) && beams.some((b) => b.h > 0.85 * thick && endsAt(c, b) && chords.some((o) => o.stem && !o.heads.every((h) => h.small) && o.up === c.up && endsAt(o, b)))) c.small = false;
   }
 
   // Staccatopunkt: mittig über oder unter einem Kopf oder hinter dem Ende seines Halses. Dem Kopf links davon verlängert er nichts
@@ -281,7 +282,7 @@ function findTuplets(marks, pm, m, s, compound) {
     if (left && right) {
       // Unter der Klammer können mehrere Stimmen stehen: die nächste, die aufgeht
       const near = (e) => Math.min(...(e.rest ? [e.y] : [e.stem?.top ?? e.heads[0].y, e.stem?.bottom ?? e.heads[0].y, ...e.heads.map((h) => h.y)]).map((v) => Math.abs(v - y)));
-      const cands = [0.9, 0.5, 0.1].flatMap((tol) => {
+      const cands = [0.9, 0.5, 0.1, 1.4].flatMap((tol) => {
         const inside = events.filter((e) => !e.tuplet && e.x > left.x - tol * s && e.x < right.x1 + tol * s);
         return [inside, ...m.groups.map((g) => inside.filter((e) => g.includes(e))), inside.filter((e) => e.up === true || e.rest), inside.filter((e) => e.up === false || e.rest), ...pm.staves.map((_, k) => inside.filter((e) => (e.rest ? e.staff : e.staff0) === k))];
       });
@@ -303,7 +304,7 @@ function findTuplets(marks, pm, m, s, compound) {
       }
       if (best > 3.5) run = null;
     }
-    if (!run) { problems.push('tuplet'); continue; }
+    if (!run) { if (num.marks.every((g) => g.maybe)) num.marks.forEach((g) => m.used.add(g)); else problems.push('tuplet'); continue; }
     num.marks.forEach((g) => m.used.add(g));
     if (num.n === 2) { for (const e of run) e.dots++; continue; } // Duole: zwei in der Zeit von drei, jede dauert wie punktiert
     const t = { n: num.n, events: run };
@@ -315,9 +316,9 @@ function findTuplets(marks, pm, m, s, compound) {
 
 /**
  * Einsätze suchen. Jede Spalte beginnt an einem Ende einer früheren Note (oder zugleich mit der Spalte davor,
- * wenn zwei Stimmen aneinander vorbeigerückt sind). Kosten: Stimmen, die mitten im Takt anfangen oder abbrechen.
+ * wenn zwei Stimmen aneinander vorbeigerückt sind; apart(Noten eines Zeitpunkts) sagt, ob das auch weiter sein darf). Kosten: Stimmen, die mitten im Takt anfangen oder abbrechen.
  */
-function solveOnsets(events, total, s, open, together = 0.55) {
+function solveOnsets(events, total, s, open, { together = 0.55, apart = null } = {}) {
   const cols = [];
   for (const e of [...events].sort((a, b) => a.x - b.x)) {
     const c = cols[cols.length - 1];
@@ -337,6 +338,11 @@ function solveOnsets(events, total, s, open, together = 0.55) {
     if (k === cols.length) {
       const ends = events.map((e) => T.get(e) + e.q), end = Math.max(...ends);
       if (!eq(end, total) && !(open && end < total)) return;
+      if (apart) {
+        const at = new Map();
+        for (const e of events) { const t = Math.round(T.get(e) * 1e6); if (at.has(t)) at.get(t).push(e); else at.set(t, [e]); }
+        if (![...at.values()].every(apart)) return;
+      }
       // Übergänge zählen: je Zeitpunkt Enden gegen Anfänge
       const times = new Set([...ends, ...events.map((e) => T.get(e))].map((t) => Math.round(t * 1e6)));
       let c = 0;
@@ -354,7 +360,7 @@ function solveOnsets(events, total, s, open, together = 0.55) {
     const col = cols[k];
     const ends = [...new Set([...T].map(([e, t]) => Math.round((t + e.q) * 1e9) / 1e9))].filter((t) => t > now + EPS && t < total - EPS).sort((a, b) => a - b);
     const options = k === 0 ? [0] : ends;
-    if (k > 0 && col.x - cols[k - 1].x < 1.7 * s) options.push(now);
+    if (k > 0 && col.x - cols[k - 1].x < (apart ? 3.2 : 1.7) * s) options.push(now);
     const forced = col.events.flatMap((e) => (prevOf.get(e) || []).filter((p) => T.has(p)).map((p) => T.get(p) + p.q));
     for (const t of options) {
       if (forced.some((f) => t < f - EPS)) continue;
@@ -362,7 +368,7 @@ function solveOnsets(events, total, s, open, together = 0.55) {
       let bad = false;
       for (const e of col.events) for (const p of prevOf.get(e) || []) {
         const from = T.get(p) + p.q;
-        if (t > from + EPS && !events.some((r) => r.rest && r.x > p.x && r.x < e.x && between(p, e, r))) bad = true;
+        if (t > from + EPS && !events.some((r) => r.x > p.x && r.x < e.x && between(p, e, r) && (r.rest || (apart && r.group && r.group !== e.group && r.up !== e.up && eq(T.get(r), from))))) bad = true;
       }
       if (bad || col.events.some((e) => t + e.q > total + EPS)) continue;
       for (const e of col.events) T.set(e, t);
@@ -373,6 +379,22 @@ function solveOnsets(events, total, s, open, together = 0.55) {
   };
   rec(0, 0, 0);
   return best;
+}
+
+/**
+ * Kadenzen und andere Takte, die länger sind als die Taktart: Folgt alles lückenlos aufeinander (was untereinandersteht, dauert gleich
+ * lang), gilt der Inhalt. Ob das so gemeint ist, zeigt nur der Blick ins Blatt; der Takt bleibt deshalb als offen markiert.
+ */
+function inRow(events, total, s) {
+  const onsets = new Map();
+  let now = 0, last = null;
+  for (const e of [...events].sort((a, b) => a.x - b.x)) {
+    if (last && e.x - last.x > 0.55 * s) { now += last.q; last = null; }
+    if (last && !eq(last.q, e.q)) return null;
+    last ||= e;
+    onsets.set(e, now);
+  }
+  return last && now + last.q > total + EPS ? { cost: 0, onsets, end: now + last.q } : null;
 }
 
 /**
@@ -469,13 +491,23 @@ export function readPrint(extracted, pages, placed, glyphs, { partial = null } =
       const open = problems.length === 0 && m.lenBeats < total - EPS, found = solveOnsets(events, total, s, open);
       // Ein Zweiunddreißigstel gegen eine Triole steht nur eine Spur weiter rechts
       if (fits(found)) return found;
-      const close = solveOnsets(events, total, s, open, 0.25);
+      const close = solveOnsets(events, total, s, open, { together: 0.25 });
       return fits(close) && close.cost <= SURE ? close : found;
     };
     let events = [...notesAndRests, ...beats];
     const run = problems.length && problems.every((p) => p === 'stemless') && !beats.length && !silent.length && !full.length ? bareRun(events, s) : null;
     if (run) problems.length = 0;
     let sol = run || attempt(events);
+    if (!fits(sol) && !problems.length && events.length) {
+      // Ganze Noten, Punkte und Arpeggios schieben Gleichzeitiges weiter auseinander, aber nur, wo zwei Stimmen in einer Zeile stehen oder ein Arpeggio
+      const waves = marks.filter((g) => g.type === 'arpeggio'), voice = (e) => (e.duration === 'whole' ? 'whole' : e.up), rows = (e) => e.heads.map((h) => h.staff);
+      const reason = (list) => {
+        const l = [...list].sort((a, b) => a.x - b.x), x0 = l[0].x, x1 = l.at(-1).x;
+        return l.every((e, i) => !i || e.x - l[i - 1].x < 1.7 * s) || waves.some((g) => g.x > x0 && g.x < x1) || l.some((e) => l.some((f) => !e.rest && !f.rest && f.x - e.x > s && voice(e) !== voice(f) && rows(e).some((r) => rows(f).includes(r))));
+      };
+      const wide = solveOnsets(events, total, s, false, { apart: reason });
+      if (fits(wide) && wide.cost <= SURE) sol = wide;
+    }
     /** Teiltakt: Alles Gedruckte folgt lückenlos aufeinander, der Takt ist nur kürzer als die Taktart. */
     const shorter = () => { const other = partial && !problems.length && events.length && !fits(sol) ? solveOnsets(events, total, s, true) : null; return other && other.cost <= 2 ? other : null; };
     const sharing = run ? [] : c.main.filter((k) => k.sharedDots);
@@ -524,8 +556,13 @@ export function readPrint(extracted, pages, placed, glyphs, { partial = null } =
       if (best?.runs) { mark(best.runs, true); sol = attempt(events); } else if (!best && known) sol = attempt(events);
     }
     if (!run && !sol) sol = shorter();
+    const long = !sol && partial && !problems.length ? inRow(events, total, s) : null;
+    if (long) sol = { ...long, long: true };
     if (!sol) { out[pm.measureIndex] = { reading: null, cost: Infinity, problems: [...problems, 'onsets'], heads: c.heads.length, used: new Set([...c.used, ...beat, ...slashes.apart]), slurs: null }; continue; }
     for (const e of events) e.t = sol.onsets.get(e);
+    // Eine 4 oder 8, mit der die Noten so lang sind wie gedruckt, ist keine N-tole, sondern ein Fingersatz oder eine Taktnummer
+    for (const x of t.tuplets.filter((o) => normal(o.n) === o.n)) for (const e of x.events) e.tuplet = null;
+    t.tuplets = t.tuplets.filter((o) => normal(o.n) !== o.n);
     for (const x of t.tuplets) { x.t0 = x.events[0].t; const l = x.events[x.events.length - 1]; x.t1 = l.t + l.q; }
 
     // Tonhöhen: Schlüssel, 8va, Vorzeichen im Takt
@@ -596,7 +633,7 @@ export function readPrint(extracted, pages, placed, glyphs, { partial = null } =
     const written = staves.reduce((a, x) => a + x.voices.reduce((b, v) => b + (v || []).filter((n) => n.pitch !== 'rest').length, 0), 0);
     const want = new Set(c.chords.flatMap((k) => k.heads)).size;
     if (written < want) problems.push('heads');
-    out[mi] = { reading: problems.includes('gap') ? null : { staves }, cost: sol.cost, problems, used: c.used, slurs: slurs.get(mi) || null, heads: c.heads.length, end: sol.end, total, run, free: run && !eq(sol.end, total), marks: events.filter((e) => !e.rest).flatMap((e) => e.heads.map((h) => ({ staff: h.staff, onset: e.t, step: h.step, octave: h.octave, shift: h.shift, x: h.x, s: d.s }))),
+    out[mi] = { reading: problems.includes('gap') ? null : { staves }, cost: sol.cost, problems, used: c.used, slurs: slurs.get(mi) || null, heads: c.heads.length, end: sol.end, total, run, long: !!sol.long, free: (run || sol.long) && !eq(sol.end, total), marks: events.filter((e) => !e.rest).flatMap((e) => e.heads.map((h) => ({ staff: h.staff, onset: e.t, step: h.step, octave: h.octave, shift: h.shift, x: h.x, s: d.s }))),
       graces: c.grace.flatMap((g) => g.heads.map((h) => ({ staff: h.staff, step: h.step, octave: h.octave, shift: h.shift, x: h.x, s: d.s }))).sort((a, b) => a.x - b.x),
       rests: events.filter((e) => e.rest).map((e) => ({ staff: e.staff, onset: e.t, x: e.x, s: d.s })) };
   }

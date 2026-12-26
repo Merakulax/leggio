@@ -115,7 +115,8 @@ export function applyPrintReadings(xmlText, reads, measures, placed) {
       if (!diff.length && !long) continue;
       const m = extracted.measures[mi];
       if (!changed.has(mi)) changed.set(mi, { before, diff, lines: long ? [tr('Die Dauern sind länger als der Takt')] : describeDiff(diff, { timeSig: m.timeSig, staffCount: extracted.staffCount }) });
-      xml = applyCorrection(xml, extracted, mi, reads[mi].reading, { rewrite: long }).xml;
+      // Lässt sich eine Lesung nicht schreiben, bleibt dieser Takt, wie er war; die übrigen betrifft das nicht
+      try { xml = applyCorrection(xml, extracted, mi, reads[mi].reading, { rewrite: long }).xml; } catch { changed.delete(mi); reads[mi] = { ...reads[mi], reading: null, problems: [...reads[mi].problems, 'write'] }; continue; }
       extracted = extractNotes(xml);
     }
   }

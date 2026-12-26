@@ -37,5 +37,5 @@ export function readAlone(pages, glyphs) {
   ({ extracted, placed } = place());
   reads = readPrint(extracted, pages, placed, glyphs, { partial });
   const diff = comparePrintReadings(xml, extracted, reads, checkRhythm(xml)), open = uncovered(extracted, pages, placed, glyphs, reads);
-  return { xml, extracted, placed, reads, left: open, covered: diff.map((d, mi) => !!d?.same && !open[mi].length) };
+  return { xml, extracted, placed, reads, left: open, covered: diff.map((d, mi) => !!d?.same && !open[mi].length && !reads[mi]?.long) };
 }

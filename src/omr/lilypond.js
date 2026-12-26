@@ -60,16 +60,46 @@ export function lilyText(fontName, text) {
   return /ita|obli/i.test(fontName) && /^\d{1,2}$/.test(t) ? { type: 'digit', value: Number(t), text: true } : null;
 }
 
+/** Übriger Text: gerade gesetzte Zahlen, die in anderen Programmen eine N-tole bezeichnen können, und Wörter. */
+export const plainText = (text) => (/^\s*\d{1,2}\s*$/.test(text) ? { type: 'digit', value: Number(text), text: true, upright: true } : text.trim() ? { type: 'word', text: true } : null);
+
 const median = (v) => [...v].sort((a, b) => a - b)[v.length >> 1];
+
+/**
+ * Auch andere Programme setzen die Zahl einer N-tole oft in einer Textschrift (MuseScore 4 von Haus aus). Als Text sieht sie aus wie
+ * eine Taktnummer oder ein Fingersatz; darum gilt sie nur zwischen den Hälften einer Klammer oder, wenn sie kursiv ist, an einem Balken.
+ */
+export function tupletText(marks) {
+  const sizes = marks.filter((g) => g.type === 'head').map((g) => g.size), s = sizes.length ? median(sizes) / 4 : 0, texts = marks.filter((g) => g.text), rest = marks.filter((g) => !g.text);
+  if (!s) return rest;
+  const lines = rest.filter((g) => g.type === 'line' && !g.dashed && Math.abs(g.x1 - g.x) > 0.5 * s && Math.abs(g.y1 - g.y) < 0.5 * Math.abs(g.x1 - g.x)), beams = rest.filter((g) => g.type === 'beam');
+  const beside = (a, b) => a !== b && Math.abs(a.y - b.y) < 0.4 * s && Math.max(a.x - b.x - b.w, b.x - a.x - a.w) < 1.2 * s;
+  const numbers = [];
+  for (const g of texts.filter((o) => o.type === 'digit').sort((a, b) => a.x - b.x)) {
+    const last = numbers.findLast((n) => Math.abs(n.y - g.y) < 0.1 * s && g.x - n.x - n.w < 0.3 * s);
+    if (last) { last.value = last.value * 10 + g.value; last.w = g.x + g.w - last.x; last.parts.push(g); } else numbers.push({ ...g, parts: [g] });
+  }
+  for (const { text, upright, parts, ...g } of numbers) {
+    if (g.value < 2 || g.value > 32) continue;
+    const y = g.y - 0.5 * s, x = g.x + g.w / 2;
+    const left = lines.some((l) => Math.abs(l.y1 - y) < 0.9 * s && l.x1 < g.x + 0.3 * s && g.x - l.x1 < 1.6 * s), right = lines.some((l) => Math.abs(l.y - y) < 0.9 * s && l.x > g.x + g.w - 0.3 * s && l.x - g.x - g.w < 1.6 * s);
+    if (left && right) { rest.push(g); continue; }
+    if (upright || texts.some((o) => !parts.includes(o) && beside(o, g))) continue; // „2 Pédales“
+    // maybe: geht die Gruppe damit nicht auf, war es keine N-tole
+    if (beams.some((b) => x > b.x - 0.3 * s && x < b.x1 + 0.3 * s && Math.abs(b.y + ((b.y1 - b.y) * (x - b.x)) / (b.x1 - b.x || 1) - y) < 4 * s)) rest.push({ ...g, maybe: true });
+  }
+  return rest;
+}
 
 /** Zeichen einer LilyPond-Seite in die Form bringen, die alle anderen Programme liefern. */
 export function lilyMarks(marks) {
   const sizes = marks.filter((g) => g.type === 'head').map((g) => g.size);
-  if (!sizes.length) return marks;
+  if (!sizes.length) return marks.filter((g) => g.type !== 'word' && !g.upright);
   const size = median(sizes), s = size / 4; // die Schrifthöhe ist immer vier Zwischenräume
   const out = [];
   for (const g of marks) {
     let m = g;
+    if (g.upright || g.type === 'word') continue; // LilyPond setzt die Zahlen der N-tolen kursiv
     if (g.type === 'time' && g.value !== undefined) {
       if (g.size < 0.85 * size) { out.push({ ...g, type: 'finger' }); continue; } // Fingersatz
       m = { ...g, y: g.y - s }; // Ziffern stehen auf der Linie, gemeint ist ihre Mitte

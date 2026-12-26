@@ -7,7 +7,7 @@
  */
 
 import { openFont, PATH_ARGS } from './fontoutline.js';
-import { isLilyFont, isLilyName, lilyKind, lilyMarks, lilyRest, lilyText, textRuns } from './lilypond.js';
+import { isLilyFont, isLilyName, lilyKind, lilyMarks, lilyRest, lilyText, plainText, textRuns, tupletText } from './lilypond.js';
 import { resolveShapes, splitPath, subpaths } from './shapemarks.js';
 
 const SMUFL = new Map([
@@ -157,6 +157,13 @@ function separateLines(data) {
   return lines.every((l) => l[0] === 0 && l[3] === 1) ? lines : [];
 }
 
+/** Ein gezogener Linienzug mit Ecken, etwa eine Klammer samt Haken: seine geraden Stücke. Leer, wenn der Pfad etwas anderes ist. */
+function cornerLines(data) {
+  if (data[0] !== 0 || data.length < 9 || data.length > 15 || data.length % 3) return [];
+  const pts = Array.from({ length: data.length / 3 }, (_, i) => [data[3 * i], data[3 * i + 1], data[3 * i + 2]]);
+  return pts.slice(1).every((p) => p[0] === 1) ? pts.slice(1).map((p, i) => [0, pts[i][1], pts[i][2], ...p]) : [];
+}
+
 /**
  * Ein gefüllter Pfad, in dem mehrere Dinge stecken: Beim Umwandeln in Kurven landen Notenlinien, Hälse und Zeichen manchmal in einem
  * einzigen Pfad. Schmale Rechtecke sind Linien, der Rest zerfällt in seine einzelnen Umrisse samt Löchern. null, wenn der Pfad ein Zeichen ist.
@@ -203,9 +210,9 @@ export function glyphsFromOperators(list, OPS, viewport, fontName, fontOf = () =
   };
   const show = (items) => {
     const src = g.source, lily = isLilyFont(bare(g.font)) || src?.lily; // LilyPond verrät sich im Namen der Schrift oder in dem ihrer Zeichen
-    // „8va“ und N-tolen von LilyPond sind gewöhnlicher Text; ob die Seite von LilyPond ist, zeigt sich erst am Ende
-    for (const run of g.visible && !lily ? textRuns(items || []) : []) {
-      const word = lilyText(g.font, run.text), per = g.size / 1000;
+    // „8va“ von LilyPond und die Zahlen vieler N-tolen sind gewöhnlicher Text; ob die Seite von LilyPond ist, zeigt sich erst am Ende
+    for (const run of g.visible && !lily && !isMusicFont(g.font) && !TEXT_FONT.test(bare(g.font)) ? textRuns(items || []) : []) {
+      const word = lilyText(g.font, run.text) || plainText(run.text), per = g.size / 1000;
       if (word) place(word, (run.to - run.from) * per, run.from * per * g.scale);
     }
     for (const it of items || []) {
@@ -257,7 +264,7 @@ export function glyphsFromOperators(list, OPS, viewport, fontName, fontOf = () =
           const one = { todo: 'path', data: d, m: ctm, evenOdd: a[0] === OPS.eoFill || a[0] === OPS.eoFillStroke, was: mark }, pieces = !mark && piecesOf(d, ctm);
           out.push(...(pieces ? pieces.map((p) => ({ ...one, ...p, part: true })) : [one]));
         } else if (mark) out.push(mark);
-        else if (d?.length && drawn && a[0] !== OPS.endPath) for (const l of separateLines(d)) out.push({ ...classifyPath(l, ctm, g.dashed), stroke: g.lineWidth * Math.hypot(ctm[0], ctm[1]) });
+        else if (d?.length && drawn && a[0] !== OPS.endPath) for (const l of [...separateLines(d), ...(filled ? [] : cornerLines(d))]) out.push({ ...classifyPath(l, ctm, g.dashed), stroke: g.lineWidth * Math.hypot(ctm[0], ctm[1]) });
         break;
       }
       case OPS.showText: show(a[0]); break;
@@ -267,7 +274,7 @@ export function glyphsFromOperators(list, OPS, viewport, fontName, fontOf = () =
   // Ein ungedeutetes Zeichen trägt seine Lage selbst; `was` bekommt sie, falls es dabei bleibt
   for (const m of out) if (m.todo === 'glyph' && m.was) m.was = { ...m.was, x: m.x, y: m.y, w: m.w, size: m.size };
   const all = resolveShapes(out, markOf, coded);
-  return isLily ? lilyMarks(all) : all.filter((m) => !m.text);
+  return isLily ? lilyMarks(all) : tupletText(all);
 }
 
 /** Zeichennamen nach SMuFL, wie sie in Schriften und in der Kodierung einer PDF stehen → Code; 0 für alles andere. */

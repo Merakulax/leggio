@@ -65,7 +65,7 @@ export function uncovered(extracted, pages, placed, glyphs, reads) {
       if (g.type === 'ottava') return repeats.has(bar.measureIndex) && !reads[bar.measureIndex]?.problems.includes('repeat');
       if (g.type === 'beam') return !(g.h < 1.2 * s) || beyond(g);
       if (g.type === 'dot') return beyond(g);
-      if (g.type === 'digit') return beyond(g) || g.value < 3; // Nummern der Klammern und Fingersätze weit weg von den Noten
+      if (g.type === 'digit') return g.maybe || beyond(g) || g.value < 3; // Nummern der Klammern und Fingersätze weit weg von den Noten
       return false;
     }
     /** Zeigt die Vorzeichnung, zu der g gehört, dieselbe Tonart wie die Partitur? */
