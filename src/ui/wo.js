@@ -62,6 +62,7 @@ export const ORTE = [
     ['Noten einlesen', 'gelbe Taste, wenn nur das Bild da ist', '', 'read', 'pdf host', 'erkennen omr audiveris homr teil auszug band album einzelnes stück'],
     ['Mehrere Stücke einlesen', 'Regal, über der Liste', '', '', 'host server', 'nebenbei hintergrund warteschlange mehrere stapel erkennen parallel'],
     ['Prüfen und verbessern', 'Leiste: Prüfen', '', 'read', 'pdf host', 'korrigieren fehler claude takte nachbessern'],
+    ['Noten ohne PDF ändern', 'Leiste: Prüfen', '', 'read', 'score host', 'musicxml importiert bearbeiten editor korrigieren takt ton falsch takte'],
     ['Takte, die nicht aufgehen', 'Stücktitel, wenn es welche gibt', '', '', 'score host', 'taktlänge fehler prüfen musicxml falsch'],
     ['Seitenanfänge', 'Stücktitel', '', 'topic:piece:pages', 'pdf host', 'seitenzuordnung takte seite beginnt lernen'],
     ['Noten zur PDF dazulegen', 'Stücktitel', '', 'topic:piece:score', 'pdf host', 'musicxml midi verbinden'],

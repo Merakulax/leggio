@@ -42,6 +42,8 @@ Follower kennt nur `NoteEvent`s und weiß über `source`/`confidence`, wie sehr 
 | `src/score/fingering.js`, `fingerspots.js`, `fingering.weights.js` | Fingersätze vorschlagen: Hände, Anschläge, beste Folge; welche Stellen es wert sind; Gewichte (Quellen: `docs/FINGERSATZ-QUELLEN.md`); ohne DOM | UI |
 | `src/ui/fingers.js`, `src/view/fingerghosts.js` | Fingersätze vorschlagen: was schon dasteht, blasse Ziffern auf dem Blatt, übernehmen | UI |
 | `src/chords/*`, `akkorde.html`, `akkorde.css` | kopierter Liedtext mit Akkorden: Zeilen sortieren (`sheet.js`), Längen und Tonart (`song.js`), Klaviernoten daraus (`piano.js`), Begleitmuster (`grooves.js`), Ablage im Browser (`store.js`), Liedblatt (`page.js`) | UI |
+| `src/edit/*`, `bearbeiten.html`, `bearbeiten.css` | importierte Noten ohne PDF Takt für Takt ändern (siehe „Noten ohne PDF bearbeiten“) | UI |
+| `src/score/rows.js`, `src/score/excerpt.js` | Notenzeilen auflisten und weglassen; ein Takt als eigene kleine Partitur; ohne DOM | alle |
 | `src/follow/follower.js` | `ScoreFollower` | Following |
 | `src/follow/hands.js` | `HandFollower`: ein `ScoreFollower` je Hand und Stimme, gemeldet wird, wer am besten passt (docs/MITHOEREN.md, „Eine Hand, eine Stimme“) | Following |
 | `src/follow/practice.js` | `PracticeLog`, `hardPlaces`, `Drill`: mitzählen, wo es beim Üben hakt (docs/MITHOEREN.md, „Schwere Stellen“) | Following |
@@ -552,6 +554,22 @@ Gemessen im Dezember 2026, Anteil der Zeit mit richtigem Grundton:
 - Vorschläge der Rechnung im Prompt machten Claude nicht besser, deshalb bekommt es nur die Noten.
 - Der Wortlaut in `tools/akkordfrage.mjs` ist nach der Messung leicht zusammengezogen, die Antwort als JSON kam dazu. Diese
   Fassung lief noch nicht gegen die echte API.
+
+## Noten ohne PDF bearbeiten
+
+**Prüfen** führt bei einer MusicXML oder MIDI ohne PDF auf `bearbeiten.html?stueck=<Hash>`. Das Fenster „Takt bearbeiten“ ist
+dasselbe wie beim Einlesen (`src/omr/editor.js`, dort `engraved: true`); die Seite holt Fenster und Symbole aus `einlesen.html`.
+
+- **Bild:** Statt eines Drucks setzt `src/edit/engrave.js` den Takt nach jeder Änderung neu (`measureAlone` + OSMD). Wo eine Note
+  liegt, sagt der Satz selbst. Vergleiche mit dem Druck, Vorschläge und „Nicht geprüft“ entfallen, übrig bleibt die Taktlänge.
+  Halte- und Bindebögen zeichnet der Editor, auch die über den Taktstrich.
+- **Ablage:** `src/omr/store.js` unter dem Hash der Datei: `original` und, sobald etwas geändert ist, `xml`. Die Datei im
+  Noten-Ordner bleibt, wie sie ist. Weil der Hash bleibt, bleiben auch Eintragungen; „Wie in der Datei“ geht jederzeit.
+  `loadScore` nimmt `xml`, wenn es da ist. Die Änderungen liegen nur in diesem Browser, „Als Datei sichern“ gibt sie heraus.
+- **Leere Zeilen:** Notenprogramme blenden leere Zeilen aus und schreiben `print-object="no"` in die Datei, OSMD zeigt sie
+  trotzdem. `dropHiddenRows` nimmt sie beim Öffnen heraus, aber nur, wenn darin keine Note steht. Was für das ganze Stück gilt
+  (Tempo, Sprünge, Wiederholungen), wandert in die oberste Zeile, die bleibt.
+- Nicht für Lieder aus „Liedtext mit Akkorden“ und den Klavierkurs, nicht am Tablet.
 
 ## Fingersätze vorschlagen
 

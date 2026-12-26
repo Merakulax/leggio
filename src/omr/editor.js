@@ -6,9 +6,12 @@
  * Hier stehen nur Anzeige und Bedienung. Gerechnet wird in readingedit.js und repairs.js, geschrieben erst mit
  * „Übernehmen“. Aus studio.js kommen
  *   begin(mi, reading) → { reading, next, marks, canvas, view: {x0, y0, x1, y1, box, s, top, bottom}, staves }
- *   render(mi, reading, marks) → { pm, measure, facts }; wirft mit deutscher Meldung, wenn es nicht geht
+ *   render(mi, reading, marks) → { facts, pic? }; wirft mit deutscher Meldung, wenn es nicht geht
  *   hear(key, reading, { onMark }) spielt eine Lesung (derselbe key noch einmal hält an), hush() hält an
  *   onNext(mi) öffnet den nächsten auffälligen Takt
+ *
+ * Ohne gedruckte Vorlage (importierte MusicXML, src/edit/page.js) ist `engraved` gesetzt: Dann bringt jedes render sein
+ * eigenes, frisch gesetztes Bild mit (pic = { canvas, view, staves }), und alles, was mit dem Druck vergleicht, entfällt.
  */
 
 import * as E from './readingedit.js';
@@ -37,9 +40,10 @@ const print = (n) => [n.pitch, n.duration, n.dots, n.grace, n.tuplet, n.tie, n.c
 const bowKey = (s) => [s.from, s.to, s.far].join('>');
 const plain = (r) => JSON.stringify([r.staves.map((s) => s.voices.map((v) => v.map((n) => `${print(n)}|${n.chord}`))), (r.slurs || []).map(bowKey).sort(), r.chords || []]);
 
-export function createEditor({ begin, render, onAccept, onNext, toast, hear, hush }) {
+export function createEditor({ begin, render, onAccept, onNext, toast, hear, hush, engraved = false }) {
   const dlg = $('#dlgEdit'), stage = $('#edStage'), page = $('#edPage'), side = $('#edFixes');
   let ed = null;
+  dlg.classList.toggle('engraved', engraved);
 
   // -------------------------------------------------------------------------------------------
   // Öffnen und Schließen
@@ -52,15 +56,21 @@ export function createEditor({ begin, render, onAccept, onNext, toast, hear, hus
     $('#edHint').textContent = o.fromProposal ? tr('Ausgangspunkt ist Claudes Vorschlag.') : '';
     for (const t of document.querySelectorAll('.toast')) t.classList.add('before'); // alte Meldungen verdecken sonst die Kopfzeile
     ed.svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-    const { x0, y0, x1, y1 } = ed.view;
-    ed.svg.setAttribute('viewBox', `${x0} ${y0} ${x1 - x0} ${y1 - y0}`);
-    page.replaceChildren(ed.canvas, ed.svg);
+    if (!engraved) put(ed);
     dlg.hidden = false;
     $('.ed-under').style.minHeight = '';
     try { ed.now = look(ed.reading); } catch (e) { toast(said(e), { error: true }); close(); return; }
+    if (engraved) put(ed.now.pic);
     update();
     fit();
     dlg.focus({ preventScroll: true });
+  }
+  /** Bild des Takts zeigen, samt Ausschnitt und Lage der Notenzeilen. */
+  function put({ canvas, view, staves }) {
+    Object.assign(ed, { canvas, view, staves });
+    const { x0, y0, x1, y1 } = view;
+    ed.svg.setAttribute('viewBox', `${x0} ${y0} ${x1 - x0} ${y1 - y0}`);
+    page.replaceChildren(canvas, ed.svg);
   }
   function close() { const from = ed?.back; hush(); clearTimeout(ed?.timer); clearTimeout(ed?.flashing); ed = null; drag = null; dlg.hidden = true; page.replaceChildren(); side.replaceChildren(); if (from?.isConnected) from.focus({ preventScroll: true }); }
   const dirty = () => plain(ed.reading) !== plain(ed.start);
@@ -89,13 +99,14 @@ export function createEditor({ begin, render, onAccept, onNext, toast, hear, hus
   window.addEventListener('resize', () => { if (ed) { ed.low = 0; $('.ed-under').style.minHeight = ''; strip(); } });
 
   /** Lesung legen und mit dem Bild zusammenbringen. */
-  function factsOf(reading) {
-    const { facts } = render(ed.mi, reading, ed.marks);
+  const factsOf = (reading) => lay(reading).facts;
+  function lay(reading) {
+    const { facts, pic } = render(ed.mi, reading, ed.marks);
     // Von Hand gesetzte Vorschlagsnoten stehen, wo geklickt wurde, nicht wo die Seitenlage sie vermutet
     for (const [u, x] of ed.spots) { const p = facts.pos.get(u); if (p) facts.pos.set(u, { ...p, x, small: true }); }
-    return facts;
+    return { facts, pic };
   }
-  function look(next) { const reading = { ...followSlurs(ed.now?.reading, next), chords: next.chords || ed.now?.reading.chords || [] }, facts = factsOf(reading); return { reading, facts, ctx: R.makeContext(facts) }; }
+  function look(next) { const reading = { ...followSlurs(ed.now?.reading, next), chords: next.chords || ed.now?.reading.chords || [] }, { facts, pic } = lay(reading); return { reading, facts, pic, ctx: R.makeContext(facts) }; }
 
   // -------------------------------------------------------------------------------------------
   // Ändern
@@ -135,7 +146,7 @@ export function createEditor({ begin, render, onAccept, onNext, toast, hear, hus
   }
 
   const alive = (sel, reading) => { const all = new Set(E.allNotes(reading).map((x) => x.n.u)); return new Set([...sel].filter((u) => all.has(u))); };
-  function show(now, sel) { ed.now = now; ed.reading = now.reading; ed.sel = sel; update(); }
+  function show(now, sel) { ed.now = now; ed.reading = now.reading; ed.sel = sel; if (now.pic) { put(now.pic); fit(); } update(); }
   function back(from, to) {
     endPreview();
     const s = ed[from].pop();
@@ -270,7 +281,7 @@ export function createEditor({ begin, render, onAccept, onNext, toast, hear, hus
   page.addEventListener('pointercancel', stopDrag);
   function stopDrag() { drag = null; if (ed) { ed.ghost = null; update(false); } }
   /** Waagerecht ziehen verschiebt Noten, die auf keinem Kopf sitzen, und ausgewählte; sonst zieht man einen Rahmen auf. */
-  const canSlide = (x) => !!x && (ed.sel.has(x.n.u) || ['nohead', 'offstep', 'weak'].includes(ed.now.ctx.pos.get(x.n.u)?.check));
+  const canSlide = (x) => !engraved && !!x && (ed.sel.has(x.n.u) || ['nohead', 'offstep', 'weak'].includes(ed.now.ctx.pos.get(x.n.u)?.check));
   /** Nur die Lage im Bild ändern (places.js): Ton, Notenwert und Zählzeit bleiben. Rastet auf einem freien gedruckten Kopf derselben Höhe ein. */
   function slide(p) {
     const { n, staff } = drag.grab, { ctx } = ed.now, { s, box } = ed.view, q = ctx.pos.get(n.u), k = E.stepOf(n.pitch, n.clef);
@@ -388,7 +399,7 @@ export function createEditor({ begin, render, onAccept, onNext, toast, hear, hus
     let q;
     try { q = spot(p); } catch (e) { toast(said(e), { error: true }); return; }
     const fresh = added(q.reading);
-    if (ed.insert.grace) for (const u of fresh) ed.spots.set(u, p.x);
+    if (ed.insert.grace && !engraved) for (const u of fresh) ed.spots.set(u, p.x);
     if (commit(q.reading, fresh)) { ghost(null); idle(); }
   }
   /** Hilfslinien für die Druckstelle k. */
@@ -436,7 +447,7 @@ export function createEditor({ begin, render, onAccept, onNext, toast, hear, hus
         if (on) over.push(`<circle class="sel" cx="${p.x}" cy="${p.y}" r="${(n.grace ? 0.95 : 1.2) * s}"/>`);
         const a = parsePitch(n.pitch), key = E.keyAlter(a.step, ed.fifths);
         const print1 = ed.preview ? undefined : ed.signs.get(n.u); // im Druck gilt ein anderes: das gedruckte in Orange
-        if (print1 !== undefined || a.alter !== key) over.push(`<text class="acc${print1 !== undefined ? ' diff' : fresh ? ' new' : ''}" x="${p.x + 0.65 * s}" y="${p.y - 0.55 * s}" font-size="${1.25 * s}">${ACC[print1 ?? a.alter]}</text>`);
+        if (!engraved && (print1 !== undefined || a.alter !== key)) over.push(`<text class="acc${print1 !== undefined ? ' diff' : fresh ? ' new' : ''}" x="${p.x + 0.65 * s}" y="${p.y - 0.55 * s}" font-size="${1.25 * s}">${ACC[print1 ?? a.alter]}</text>`);
         const i = gs.findIndex((g) => g.notes.includes(n)), chord = gs[i]?.notes || [n], held = chord.filter((m) => m.tie !== 'none').sort((a, b) => v.ctx.pos.get(a.u)?.y - v.ctx.pos.get(b.u)?.y);
         const up = held.length > 1 ? held.indexOf(n) < held.length / 2 : E.stepOf(n.pitch, n.clef) <= 4, mate = (g, t) => g?.notes.find((m) => m.pitch === n.pitch && (m.tie === t || m.tie === 'both'));
         const was = tieOf.get(n.u) || 'none', bow = (a, b, t) => bows.push(arc({ kind: 'tie', a, b, up }, was !== t && was !== 'both'));
@@ -459,8 +470,8 @@ export function createEditor({ begin, render, onAccept, onNext, toast, hear, hus
       bows.push(arc({ kind: 'slur', a: a || null, b: b || null, up: between.reduce((sum, o) => sum + o.k - 4, 0) <= 0, over: between }, !slurs.has(bowKey(sl))));
     }
     out.push(...bows);
-    // 8va-Klammern der Lesung, je zusammenhängendem Bereich
-    for (const st of v.reading.staves) {
+    // 8va-Klammern der Lesung, je zusammenhängendem Bereich; im frisch gesetzten Bild stehen sie schon
+    if (!engraved) for (const st of v.reading.staves) {
       const row = E.allNotes(v.reading).filter((x) => x.staff === st.staff && !E.isRest(x.n) && v.ctx.pos.has(x.n.u)).map((x) => ({ ...v.ctx.pos.get(x.n.u), by: Math.sign(x.n.clef?.octaveChange || 0) })).sort((a, b) => a.x - b.x);
       for (let i = 0, j; i < row.length; i = j) {
         for (j = i + 1; j < row.length && row[j].by === row[i].by;) j++;
@@ -565,13 +576,13 @@ export function createEditor({ begin, render, onAccept, onNext, toast, hear, hus
   function openLine() {
     const { heads, lost, signs, length, order, none } = ed.points, chip = (k, cls, n, one, many, title) => (n ? `<button type="button" class="btn" data-open="${k}" title="${title}"><i class="${cls}"></i>${n} ${n === 1 ? one : many}</button>` : '');
     const all = length.length > 1 && R.sharedGap(ed.now.ctx); // allen Stimmen fehlt dasselbe: ein Fehler, nicht einer je Stimme
-    $('#edOpen').innerHTML = (none ? !ed.fixes ? tr('Vergleiche mit dem Druck …') : ed.fixes.some((f) => f.sure || f.rank >= MIN_RANK) ? tr('Noch offen: siehe Vorschläge rechts.') : tr('Taktlänge, Einsätze, große Köpfe und Vorzeichen: keine Abweichung gefunden.') + (E.allNotes(ed.reading).some((x) => x.n.grace) ? ` <b>${tr('Vorschlagsnoten bitte selbst vergleichen.')}</b>` : '') : tr('Noch offen:')
+    $('#edOpen').innerHTML = (engraved && !length.length ? tr('Die Taktlänge geht auf.') : none ? !ed.fixes ? tr('Vergleiche mit dem Druck …') : ed.fixes.some((f) => f.sure || f.rank >= MIN_RANK) ? tr('Noch offen: siehe Vorschläge rechts.') : tr('Taktlänge, Einsätze, große Köpfe und Vorzeichen: keine Abweichung gefunden.') + (E.allNotes(ed.reading).some((x) => x.n.grace) ? ` <b>${tr('Vorschlagsnoten bitte selbst vergleichen.')}</b>` : '') : tr('Noch offen:')
       + chip('heads', 'free', heads.length, tr('Kopf nicht gelesen'), tr('Köpfe nicht gelesen'), tr('Gedruckt, aber ohne gelesene Note. Den Kopf im Bild anklicken ergänzt ihn'))
       + chip('lost', 'bad', lost.length, tr('Note ohne Kopf'), tr('Noten ohne Kopf'), tr('Gelesen, aber an dieser Stelle ist kein Kopf zu erkennen. Antippen wählt aus'))
       + chip('signs', 'sign', signs.length, tr('Vorzeichen anders'), tr('Vorzeichen anders'), tr('Am Kopf steht das gedruckte Vorzeichen in Orange. Antippen wählt aus'))
       + (all ? `<button type="button" class="btn" data-open="length" title="${tr('Alle Stimmen sind gleich viel zu kurz: Die Zeit fehlt an einer einzigen Stelle. Antippen wählt alles aus')}"><i class="len"></i>${tr`Dem Takt fehlt ${quarterText(all)}`}</button>` : chip('length', 'len', length.length, tr('Stimme falsch lang'), tr('Stimmen falsch lang'), tr('Zu kurz oder zu lang für die Taktart. Antippen wählt aus')))
-      + (order ? `<span title="${tr('Im Druck steht nacheinander, was hier gleichzeitig klingt, oder umgekehrt. Meist stimmt ein Notenwert oder eine Gruppe nicht')}"><i class="len"></i>${tr('Einsätze passen nicht zum Bild')}</span>` : ''))
-      + `<small>${tr('Nicht geprüft: Vorschlagsnoten, Bögen, Pausen')}</small>`;
+      + (order && !engraved ? `<span title="${tr('Im Druck steht nacheinander, was hier gleichzeitig klingt, oder umgekehrt. Meist stimmt ein Notenwert oder eine Gruppe nicht')}"><i class="len"></i>${tr('Einsätze passen nicht zum Bild')}</span>` : ''))
+      + (engraved ? '' : `<small>${tr('Nicht geprüft: Vorschlagsnoten, Bögen, Pausen')}</small>`);
   }
   function showOpen(k) {
     if (k === 'heads') { const me = ed; ed.blink = true; draw(); setTimeout(() => { if (ed === me) { ed.blink = false; draw(); } }, 1200); return; }
@@ -586,6 +597,7 @@ export function createEditor({ begin, render, onAccept, onNext, toast, hear, hus
   }
   function idle() {
     if (ed.insert) $('#edSel').innerHTML = `${tr('Neue Note')} <small>${esc(ed.ghost ? tr`Klick setzt ${ed.say}` : ed.sel.size ? tr`Eben gesetzt: ${chosen().map((x) => R.name(x.n.pitch)).join(', ')}. Vorzeichen und Höhe lassen sich gleich ändern` : ed.insert.rest ? tr('Ins Bild klicken, wo die Pause hin soll') : ed.insert.grace ? tr('Ins Bild klicken: kleine Note vor der nächsten') : tr('Ins Bild klicken. Über oder unter einer Note entsteht ein Akkordton, mit anderem Wert eine eigene Stimme'))}</small>`;
+    else if (engraved) $('#edSel').innerHTML = `<small>${tr('Note anklicken. Hoch/runter ziehen: Tonhöhe. Doppelklick: alle gleichen Töne.')}</small>`;
     else $('#edSel').innerHTML = `<small>${tr('Kopf anklicken. Hoch/runter ziehen: Tonhöhe. Ausgewählt zur Seite ziehen: nur die Lage. Doppelklick: alle gleichen Töne.')}</small>`;
   }
   /** Werkzeugleiste: nur zeigen, was für Auswahl oder Modus gilt. */
@@ -629,7 +641,7 @@ export function createEditor({ begin, render, onAccept, onNext, toast, hear, hus
   const one0 = (a) => (new Set(a).size === 1 ? a[0] : null);
 
   function update(changed = true) {
-    if (changed) { const { ctx } = ed.now; const big = R.freeHeads(ctx); ed.free = [...big, ...R.freeSmall(ctx)]; ed.signs = signDiffs(ctx); ed.points = openPoints(ctx, big, ed.signs); ed.hot = null; ed.all = null; ed.fixes = null; openLine(); clearTimeout(ed.timer); const me = ed; ed.timer = setTimeout(() => { if (ed === me) { ed.fixes = R.findRepairs(ed.now.facts); listFixes(); } }, 0); }
+    if (changed) { const { ctx } = ed.now; const big = engraved ? [] : R.freeHeads(ctx); ed.free = engraved ? [] : [...big, ...R.freeSmall(ctx)]; ed.signs = engraved ? new Map() : signDiffs(ctx); ed.points = openPoints(ctx, big, ed.signs); ed.hot = null; ed.all = null; ed.fixes = null; openLine(); clearTimeout(ed.timer); const me = ed; if (!engraved) ed.timer = setTimeout(() => { if (ed === me) { ed.fixes = R.findRepairs(ed.now.facts); listFixes(); } }, 0); }
     draw(); strip(); tools();
   }
 

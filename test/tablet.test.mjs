@@ -331,7 +331,7 @@ test('Tablet-Server: Freigabe, Kopplung, Umfang, Nachrichten', { timeout: 20000 
     for (const m of found) { const ref = m[1] || m[2] || m[3]; if (!/^(data:|#)/.test(ref)) want.push(new URL(ref, u)); }
   }
   for (const p of ['/styles.css', '/src/app.js', '/src/view/pdfhost.worker.js']) assert.ok(seen.has(p), p);
-  for (const p of ['/api/status', '/api/library', '/api/tablet', '/api/config', '/einlesen.html', '/akkorde.html', '/akkorde.css', '/werkstatt.css', '/package.json', '/tools/api.mjs', '/.git/HEAD', '/src/..%2ftools/api.mjs', '/src/%2e%2e/package.json', '/samples/demo-minuet.pdf']) {
+  for (const p of ['/api/status', '/api/library', '/api/tablet', '/api/config', '/einlesen.html', '/akkorde.html', '/akkorde.css', '/bearbeiten.html', '/bearbeiten.css', '/werkstatt.css', '/package.json', '/tools/api.mjs', '/.git/HEAD', '/src/..%2ftools/api.mjs', '/src/%2e%2e/package.json', '/samples/demo-minuet.pdf']) {
     assert.ok([403, 404].includes((await get(p, C)).status), p);
   }
   assert.equal((await fetch(`${lan}/api/config`, { method: 'POST', headers: C, body: '{}' })).status, 404);

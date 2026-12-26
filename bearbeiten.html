@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Leggio – Noten bearbeiten</title>
+  <link rel="icon" type="image/svg+xml" sizes="any" href="icons/leggio.svg">
+  <link rel="stylesheet" href="werkstatt.css">
+  <link rel="stylesheet" href="bearbeiten.css">
+</head>
+<!-- Das Fenster „Takt bearbeiten“ und die Symbole holt src/edit/page.js aus einlesen.html: Es ist dasselbe. -->
+<body class="ws" data-side="">
+  <nav class="ws-pult" aria-label="Pult">
+    <div class="p-head">
+      <a class="key quiet to-shelf" id="toNotes" href="index.html" title="Zurück zu den Noten"><svg class="i" aria-hidden="true"><use href="#i-back"/></svg><span>Zu den Noten</span></a>
+      <h1 id="pieceName">Noten bearbeiten</h1>
+    </div>
+    <div class="p-body">
+      <p class="say">Tippe auf einen Takt, um ihn zu ändern.</p>
+      <section id="offPanel" hidden>
+        <h2 id="offTitle"></h2>
+        <p class="say">Hier passen die Notenwerte nicht zur Taktart: + ist zu viel, − fehlt.</p>
+        <div class="off-list" id="offList"></div>
+      </section>
+    </div>
+    <p class="say" id="saveMeta" role="status"></p>
+    <div class="stack">
+      <div class="split"><button class="key mid" id="btnPrev" title="Seite zurück (←)" aria-label="Seite zurück"><svg class="i" aria-hidden="true"><use href="#i-back"/></svg></button><output class="cell" id="pageNo"></output><button class="key mid" id="btnNext" title="Seite vor (→)" aria-label="Seite vor"><svg class="i" aria-hidden="true"><use href="#i-next"/></svg></button></div>
+      <button class="key" id="btnUndo" title="Rückgängig (Strg+Z)" disabled><svg class="i" aria-hidden="true"><use href="#i-undo"/></svg>Rückgängig</button>
+      <button class="key" id="btnReset" title="Alle Änderungen an diesem Stück zurücknehmen" disabled>Wie in der Datei</button>
+      <button class="key" id="btnSave" title="Die Noten mit deinen Änderungen als MusicXML herunterladen">Als Datei sichern</button>
+    </div>
+    <a class="key lit mid" id="btnDone" href="index.html">Fertig</a>
+  </nav>
+  <main class="notes" id="sheet" aria-label="Noten"></main>
+  <div id="toasts" class="toasts" aria-live="polite"></div>
+  <script type="module" src="src/edit/page.js"></script>
+</body>
+</html>
