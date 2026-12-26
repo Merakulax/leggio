@@ -84,6 +84,7 @@ body[data-view="empty"] .piece-only, body:not([data-view="empty"]) .home-only,
 body:not([data-view="pdf"]) .pdf-only, body:not([data-view="xml"]) .xml-only,
 body:not(.has-score) .score-only, body.has-score .no-score, body:not(.has-song) .song-only,
 body:not([data-activity="play"]) .play-only, body:not([data-activity="practice"]) .practice-only,
+body:not(.tablet, .tablet-there) .with-tablet,
 body:not(.has-tablet) .host-only,                 /* nur mit Node-Server */
 body.tablet :is(.laptop-only, .host-side) { display: none !important; }  /* Dateien, Eingabe und Seitenanfänge gehören dem Laptop */
 

@@ -33,6 +33,7 @@ import { extractNotes } from './omr/notes.js';
 import { askStore, createShelf } from './ui/regal.js';
 import { createHost } from './remote/host.js';
 import { createTablet, isTablet } from './remote/tablet.js';
+import { SoundFeed } from './remote/sound.js';
 import { keepAwake } from './remote/awake.js';
 import { createScreenUi } from './ui/wach.js';
 import { clipTexts, findSong, handPaste, loadSongs, saveSong } from './chords/store.js';
@@ -1376,6 +1377,7 @@ function updateListenLabel() {
 /** Zustand vom Laptop (nur Tablet): läuft durch dieselbe Blätter- und Markierungslogik wie dort. */
 function onRemoteState(m, jumped, late) {
   showRemoteListening(m.listening);
+  $('#chkTabletSound').checked = !!m.sound;
   if (!!m.skip !== !!S.score?.skipRepeats) return; // anderer Ablauf: Stellen nicht vergleichbar, gleich kommt der passende
   S.heardNote = m.heard;
   S.followMode = m.mode; S.ask = m.ask ?? -1;
@@ -1484,7 +1486,22 @@ function playSim(from, sim = S.input?.sim) {
   sim.opts.startPerfIndex = from;
   sim.opts.endPerfIndex = end < 0 ? undefined : end;
   sim.opts.backing = simBacking(); // jedes Mal neu: Der Ablauf kann sich geändert haben
-  sim.start();
+  sim.start(soundAway() ? 400 : undefined); // Vorlauf, damit auch der erste Ton rechtzeitig am Tablet ist
+}
+
+/** Kommt der Ton gerade aus dem Tablet? Ohne verbundenes Tablet klingt der Laptop. */
+const soundAway = () => settings.tabletSound && host?.tablets > 0;
+
+/** Schalter oder Verbindung haben sich geändert: laufendes Spiel am anderen Gerät weiterklingen lassen. */
+function moveSound() {
+  const feed = S.input?.feed;
+  if (!feed) return;
+  if (soundAway()) { synthMod?.allOff(); feed.join(); } else feed.stop();
+}
+function setTabletSound(on) {
+  if (settings.tabletSound !== on) { settings.tabletSound = on; persistSettings(); moveSound(); }
+  $('#chkTabletSound').checked = on;
+  host?.stateChanged();
 }
 
 /** Erzeugt die gewählte Eingabe; gibt { kind, stop() } zurück. aloud: Vorspielen, der Simulator klingt auf jeden Fall und ohne Fehler. */
@@ -1497,16 +1514,25 @@ async function createInput(kind, aloud = false) {
     const startPerfIndex = S.state?.perfIndex ?? S.follower?.state?.perfIndex ?? 0;
     // Klang: muss in der Klick-Geste gestartet werden, sonst bleibt Chrome stumm
     // Klang immer verbinden; ob er erklingt, entscheidet der Ton-Knopf (ohne Neustart des Simulators)
-    let unsubSound = null, onBacking = null;
+    let unsubSound = null, onBacking = null, feed = null;
+    const audible = () => settings.simSound || aloud;
     if (synthMod) {
       try {
-        if (settings.simSound || aloud) await synthMod.resumeSynth();
+        if (soundAway()) synthMod.prepareSynth(); // falls das Tablet mitten im Stück verschwindet
+        else if (audible()) {
+          await synthMod.resumeSynth();
+          if (!synthMod.canSound()) { // vom Tablet aus gestartet, am Laptop hat noch niemand geklickt
+            toast(tr('Einmal in dieses Fenster klicken, dann ist der Laptop zu hören.'), { ms: 8000 });
+            host?.note(tr('Der Laptop ist erst zu hören, wenn dort einmal jemand klickt. Oder du nimmst unter „Zuhören einstellen“ den Ton aus dem Tablet.'));
+          }
+        }
         synthMod.setVolume(settings.simVolume);
         if (settings.audioOutputId) await synthMod.setOutput(settings.audioOutputId).catch(() => {});
         const sound = (ev, share = 1) => {
-          if (ev.type === 'on') { if (settings.simSound || aloud) synthMod.noteOn(ev.pitch, Math.max(1, ev.velocity * share)); }
+          if (ev.type !== 'off' && (soundAway() || !audible())) return;
+          if (ev.type === 'on') synthMod.noteOn(ev.pitch, Math.max(1, ev.velocity * share));
           else if (ev.type === 'off') synthMod.noteOff(ev.pitch);
-          else if (ev.type === 'click' && (settings.simSound || aloud)) synthMod.click(ev.strong);
+          else synthMod.click(ev.strong);
         };
         unsubSound = bus.subscribe((ev) => sound(ev));
         // Die Begleitung ist nur zu hören: Follower und Anzeige bekommen sie nicht
@@ -1521,6 +1547,7 @@ async function createInput(kind, aloud = false) {
       flat: !settings.simDynamics,
       lively: settings.simVoicing,
       onBacking,
+      onPlan: () => { if (soundAway()) feed.begin(); },
       count: !!S.song && countsIn(S.song),
       ownVelocity: !!S.song,
       tempoDrift: 0.01,
@@ -1532,8 +1559,13 @@ async function createInput(kind, aloud = false) {
         }, S.range ? 700 : 1500);
       },
     });
+    feed = new SoundFeed(sim, {
+      send: (m) => host?.notes(m),
+      velocity: (ev) => (!audible() ? 0 : ev.type === 'click' ? 1 : Math.max(1, ev.velocity * (ev.backing ? settings.simChordVolume : 1))),
+      voice: () => ({ tone: settings.sound, volume: settings.simVolume }),
+    });
     playSim(startPerfIndex, sim);
-    return { kind, sim, aloud, stop: () => { clearTimeout(simTimer); sim.stop(); unsubSound?.(); synthMod?.allOff(); } };
+    return { kind, sim, feed, aloud, stop: () => { feed.stop(); clearTimeout(simTimer); sim.stop(); unsubSound?.(); synthMod?.allOff(); } };
   }
   if (kind === 'audio') {
     stopMicTest();
@@ -2404,8 +2436,16 @@ bindRange('#rngSimVol', '#valSimVol', 'simVolume', (v) => `${Math.round(v * 100)
 $('#chkSimSound').checked = settings.simSound;
 $('#chkSimSound').onchange = (e) => {
   settings.simSound = e.target.checked; persistSettings(); e.target.blur();
+  if (soundAway()) S.input?.feed?.join();
   if (!settings.simSound) synthMod?.allOff();
   else synthMod?.resumeSynth().catch(() => {}); // Klick = Nutzergeste: Audio darf jetzt starten
+};
+$('#chkTabletSound').checked = !TABLET && settings.tabletSound;
+$('#chkTabletSound').onchange = (e) => {
+  const on = e.target.checked;
+  e.target.blur();
+  if (!TABLET) { setTabletSound(on); return; }
+  if (!tablet.sound(on)) { e.target.checked = !on; toast(tr('Keine Verbindung zum Laptop.'), { error: true }); }
 };
 $('#chkSimDynamics').checked = settings.simDynamics;
 $('#chkSimDynamics').onchange = (e) => { settings.simDynamics = e.target.checked; persistSettings(); e.target.blur(); S.input?.sim?.setStyle({ flat: !settings.simDynamics }); };
@@ -2645,7 +2685,7 @@ function startHost() {
       const st = S.state;
       return {
         listening: S.listening, heard: S.heardNote, skip: !!S.score?.skipRepeats, layout: S.layoutStatus,
-        mode: settings.followMode, range: S.range,
+        mode: settings.followMode, range: S.range, sound: settings.tabletSound,
         ask: S.listening ? S.follower?.suggestion ?? -1 : -1, // S.ask zieht erst mit dem nächsten Bild nach
         st: st ? { perfIndex: st.perfIndex, eventId: st.eventId, measureIndex: st.measureIndex, perfBeat: st.perfBeat, confidence: st.confidence, tempoBpm: st.tempoBpm, lost: st.lost } : null,
       };
@@ -2655,6 +2695,8 @@ function startHost() {
     onJump: jumpToPerf,
     onFollow: (m) => { if (m.mode) setFollowMode(m.mode); if (m.range !== undefined) setPracticeRange(m.range); if (m.refuse) answerJump(-1, false); },
     onTabletView,
+    onSound: setTabletSound,
+    onTablets: (n) => { body.classList.toggle('tablet-there', n > 0); moveSound(); },
     toast,
   });
 }
@@ -2675,6 +2717,7 @@ function startTablet() {
     getDoc: () => S.doc,
     onDocChanged,
     onState: onRemoteState,
+    synth: synthMod,
     onConnection: (on) => { body.classList.toggle('offline', !on); updateStatus(); if (on) { viewKey = ''; reportView(false); } },
     toast,
   });

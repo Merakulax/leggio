@@ -54,6 +54,7 @@ export const ORTE = [
   ]],
   ['Leggio', [
     ['Tablet verbinden', 'Zahnrad', '', 'topic:app:tablet', 'host server', 'qr code koppeln wlan freigabe'],
+    ['Ton aus dem Tablet', 'Zuhören einstellen', '', 'listenSetup', 'score', 'lautsprecher klang vorspielen simulator ausgabe'],
     ['Bildschirm bleibt an, Akku', 'Zahnrad', '', 'topic:app:screen', '', 'wachhalten ausgehen dunkel schlafen standby ladegerät strom'],
     ['Blatt hell, sepia oder dunkel', 'Zahnrad', '', 'topic:app:sheet', '', 'farbe nacht thema papier'],
     ['Sprache', 'Zahnrad', '', 'topic:app:lang', '', 'language english englisch deutsch german'],
