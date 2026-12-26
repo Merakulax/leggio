@@ -21,7 +21,7 @@ if (existsSync(join(desk, 'langsam'))) {
   setTimeout(() => {
     const xml = readFileSync(new URL(name.replace('.pdf', '.musicxml'), samples), 'utf8');
     const wrong = xml.replace(/(<measure number="1"[\s\S]*?<staff>2<\/staff>)/, (m) => { const at = m.lastIndexOf('<octave>') + 8; return `${m.slice(0, at)}${m[at] - 1}${m.slice(at + 1)}`; })
-      .replace(/(<measure number="2"[^>]*>)([\s\S]*?<duration>)2(<[\s\S]*?<type>)eighth([\s\S]*?<backup><duration>)12/, '$1$24$3quarter$414');
+      .replace(/(<measure number="2"[^>]*>)([\s\S]*?<duration>)2(<[\s\S]*?<type>)eighth([\s\S]*?<backup><duration>)(\d+)/, (_, a, b, c, d, n) => `${a}${b}4${c}quarter${d}${+n + 2}`);
     writeFileSync(join(outDir, 'input.musicxml'), wrong);
   }, 1500);
 }

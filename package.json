@@ -11,6 +11,7 @@
     "test:browser": "playwright test",
     "benchmark": "node tools/benchmark.mjs",
     "takterkennung": "node tools/takterkennung.mjs",
+    "leseprobe": "node tools/leseprobe.mjs",
     "verdacht": "node tools/verdacht.mjs"
   },
   "license": "MIT",
