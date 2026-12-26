@@ -826,7 +826,7 @@ async function resolveLayout(token, saved) {
   if (lay && old) {
     applyLayout(lay); // damit geht es sofort los, ersetzt wird es nur durch ein sicheres
     const mod = await import('./view/pageanalysis.js');
-    const next = await mod.analyzePdfLayout(S.view.doc, xmlText, { scoreKey: key, isCancelled: stale, beforePage: () => S.view?.whenIdle?.() }).catch((e) => { console.warn('Takt-Layout erneuern:', e); return null; });
+    const next = await mod.analyzePdfLayout(S.view.doc, xmlText, { scoreKey: key, isCancelled: stale, beforePage: () => S.view?.whenIdle?.() }).catch((e) => { console.warn('Takt-Layout erneuern:', e?.message, e); return null; });
     if (stale() || !next) return;
     const better = next.exact && validLayout(next, want);
     S.doc.layout = better ? next : { ...lay, bars: next.bars }; // sonst gilt das alte als geprüft
@@ -845,7 +845,7 @@ async function resolveLayout(token, saved) {
         onProgress: (d, n) => { S.layoutProgress = d / n; updateLayoutUi(); },
       });
     } catch (e) {
-      console.warn('Takt-Layout:', e);
+      console.warn('Takt-Layout:', e?.message, e);
       S.layoutError = e.message || String(e);
       lay = null;
     }
@@ -876,7 +876,7 @@ async function findRowCut(view, lay) {
     lay.cut = cut;
     if (S.doc.layout === lay) scheduleSave();
     view.refreshCut();
-  } catch (e) { console.warn('Zeilen schneiden:', e); } // dann bleiben die alten Köpfe stehen
+  } catch (e) { console.warn('Zeilen schneiden:', e?.message, e); } // dann bleiben die alten Köpfe stehen
 }
 
 /** Wo die Schläge im Druck stehen, für die Markierung beim Spielen. Einmal je Stück, danach steht es im Layout. */
@@ -891,7 +891,7 @@ async function findBeatSpots(lay) {
     if (S.doc.layout === lay) scheduleSave();
     fingers.refresh();
     updateStatus();
-  } catch (e) { if (!stale()) console.warn('Schläge im Druck suchen:', e); } // dann läuft die Markierung gleichmäßig durch den Takt
+  } catch (e) { if (!stale()) console.warn('Schläge im Druck suchen:', e?.message, e); } // dann läuft die Markierung gleichmäßig durch den Takt
 }
 
 function applyLayout(lay) {

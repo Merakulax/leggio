@@ -61,7 +61,7 @@ export const test = base.extend({
   trouble: async ({ context }, use) => {
     const list = [], left = [], cut = [];
     // Wer weiterklickt, während noch etwas lädt, bricht es ab; Firefox meldet das als Fehler. Ohne Seitenwechsel ist es einer
-    const ABORTED = /NetworkError when attempting to fetch|error loading dynamically imported module|Failed to fetch|PDF-Worker startet nicht/;
+    const ABORTED = /NetworkError when attempting to fetch|error loading dynamically imported module|Failed to fetch|PDF-Worker startet nicht|Takt-Suche im Hintergrund abgebrochen/;
     const watch = (page) => page.on('framenavigated', () => left.push(Date.now()));
     context.pages().forEach(watch);
     context.on('page', watch);
