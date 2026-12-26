@@ -23,6 +23,7 @@ import { applyPlayOrder, hasRepeats, passesOf, nearestPass, placeAt } from './sc
 import { normalizeTempo } from './annot/storage.js';
 import { createFollowPanel, MODE_TEXT } from './view/followpanel.js';
 import { createPult } from './ui/pult.js';
+import { createRuhe } from './ui/ruhe.js';
 import { createWhere } from './ui/wo.js';
 import { createChords } from './ui/chords.js';
 import { countsIn, patternOf } from './chords/grooves.js';
@@ -1808,7 +1809,7 @@ function manualTurn(dir) {
 function onUserTurn(from, to) {
   notifyTurnerManual(to[0]);
   if (to[0] > from[0]) learnOnTurn(from);
-  if (body.dataset.annotMode === 'none') hideChrome();
+  if (body.dataset.annotMode === 'none' && !ruhe.touch) hideChrome(); // Finger: Wischen blättert nur, weg geht das Pult durch Tippen
 }
 
 function manualShow(page) {
@@ -2113,12 +2114,12 @@ function tapStage(ev) {
   if (type === 'mouse' && ev.target.closest('.annot')) return;
   tapScore(ev.clientX, type);
 }
-/** Antippen beim Ansehen. Maus: linke/rechte Hälfte blättert. Finger/Stift: Rand blättert, Mitte zeigt das Pult oder lässt es ruhen. */
+/** Antippen beim Ansehen. Maus: linke/rechte Hälfte blättert. Finger/Stift: Ein sichtbares Pult tritt zurück, der Rand blättert dabei; ist es weg, holt es die Mitte. */
 function tapScore(x, type) {
   const r = stage.getBoundingClientRect();
   const f = (x - r.left) / r.width;
   if (type === 'mouse') { manualTurn(f < 0.5 ? -1 : 1); return; }
-  if (f > 0.3 && f < 0.7) { if (body.classList.contains('chrome-hidden')) showChrome(); else hideChrome(); return; }
+  if (f > 0.3 && f < 0.7) { if (ruhe.hidden) showChrome(); else hideChrome(); return; }
   hideChrome();
   manualTurn(f < 0.5 ? -1 : 1);
 }
@@ -2525,34 +2526,18 @@ window.addEventListener('keydown', (e) => {
 // ---------------------------------------------------------------------------
 // Ruhe: beim Spielen bleibt vom Pult nur die Stelle stehen. Sein Platz bleibt frei, die Noten rücken nicht.
 
-let hideTimer = 0;
-function showChrome() {
-  clearTimeout(hideTimer);
-  body.classList.remove('chrome-hidden');
-  if (S.listening) armAutoHide();
-}
 const busyAtPult = () => WRITING.has(body.dataset.annotMode) || !!pult.deck || pult.drawer || !!pult.more || !$('#passMenu').hidden;
-function hideChrome() {
-  if (!S.view || busyAtPult()) return;
-  body.classList.add('chrome-hidden');
-}
 const canHover = matchMedia('(hover: hover)');
-function armAutoHide() {
-  clearTimeout(hideTimer);
-  hideTimer = setTimeout(() => {
-    if (!S.listening) return;
-    if (busyAtPult()) { armAutoHide(); return; }
-    document.activeElement?.blur?.();
-    hideChrome();
-  }, 2500);
+const ruhe = createRuhe({
+  body, touch: TABLET || !canHover.matches,
+  listening: () => S.listening, busy: busyAtPult, ready: () => !!S.view,
+  onRest: () => document.activeElement?.blur?.(),
+});
+const showChrome = () => ruhe.show(), hideChrome = () => ruhe.hide(), armAutoHide = () => ruhe.arm();
+for (const type of ['pointerdown', 'pointermove']) {
+  window.addEventListener(type, (e) => ruhe.pointer(e, !!e.target.closest?.('#pult, #rest')), { passive: true, capture: true });
 }
-let lastMove = { x: -1, y: -1 };
-window.addEventListener('pointermove', (e) => {
-  if (e.pointerType !== 'mouse') return; // Finger und Stift: das Pult kommt beim Tippen in die Mitte
-  if (Math.abs(e.clientX - lastMove.x) + Math.abs(e.clientY - lastMove.y) < 4) return;
-  lastMove = { x: e.clientX, y: e.clientY };
-  showChrome();
-}, { passive: true });
+document.documentElement.addEventListener('pointerleave', () => ruhe.left());
 
 // ---------------------------------------------------------------------------
 // Drag & Drop
