@@ -131,6 +131,10 @@ Takte im Notenbild gesucht (dauert pro Seite etwa eine Sekunde, danach gespeiche
 - **Fingersätze vorschlagen:** unter „Eintragen → Fingersatz“ auf „Vorschlagen“. Stehen die blassen Ziffern dort, wo man sich selbst eine
   hinschreiben würde, gerade bei Jazz und Arrangements? Sind sie spielbar, an der richtigen Note und nie auf Gedrucktem? Eine antippen, dann eine andere Ziffer wählen: Ändern sich die Nachbarn sinnvoll?
   „Alle übernehmen“ trägt alles Sichtbare ein, ein Rückgängig nimmt es wieder weg. Auch mit einem Stück, in dem schon Fingersätze gedruckt sind.
+- **Begriffe** (Ansicht → „Begriffe“ oder **W**): Sind die Wörter im Blatt markiert? Eines antippen: Stimmt die Erklärung, hilft sie
+  beim Spielen? „dolce“ oder „langsamer“ suchen. Bei einem Scan liest Leggio erst die Seiten, etwa zwei Sekunden je Seite. Mit dem
+  Stift „rit.“ in Druckbuchstaben schreiben und „Begriffe“ neu öffnen: Wird es erkannt? Welche Wörter fehlen?
+  „Anhören“ in der Karte: Passt das Beispiel zum Begriff, vor allem bei Stimmungen wie „dolce“ oder „agitato“?
 - **Seitenanfänge** (Stücktitel antippen) zeigt, ob die Takte gefunden wurden; nur wenn nicht, muss man dort etwas eintragen.
 
 ### A4. Tablet als Notenpult

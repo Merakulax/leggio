@@ -32,17 +32,17 @@ const clamp = (x, [a, b]) => Math.min(b, Math.max(a, x));
 
 // \b kennt in JavaScript kein ß und kein ü
 const word = (alternatives) => new RegExp(`(?<!\\p{L})(?:${alternatives})(?!\\p{L})`, 'u');
-const FIRST = word('tempo (?:i|1|primo)|1\\. tempo|erstes (?:tempo|zeitma(?:ß|ss))');
-const RESET = word('a tempo|im (?:tempo|zeitma(?:ß|ss))|largo|larghetto|lento|adagio|andante|andantino|moderato|allegretto|allegro|vivace|presto|prestissimo');
-const HELD = word('riten\\.?|ritenuto|zurückhaltend');
-const SLOWER = word('rit\\.?|ritard\\.?|ritardando|rall?\\.?|rallentando|rallent\\.?|allarg\\.?|allargando|slentando|lentando|calando|cal\\.|langsamer werden|verlangsamen|zögernd|breiter werden|breiter werdend');
+const FIRST = word('tempo (?:i|1[ºo°]?|primo)|1\\. tempo|1er mouvement|erstes (?:tempo|zeitma(?:ß|ss))');
+const RESET = word('a tempo|au mouv(?:ement|t)\\.?|im (?:tempo|zeitma(?:ß|ss))|largo|larghetto|lento|adagio|andante|andantino|moderato|allegretto|allegro|vivace|presto|prestissimo');
+const HELD = word('riten\\.?|ritenuto|retenu|en retenant|zurückhaltend');
+const SLOWER = word('rit\\.?|ritard\\.?|ritardando|rall?\\.?|rallentando|rallent\\.?|allarg\\.?|allargando|slentando|lentando|calando|cal\\.|langsamer werden|verlangsamen|zögernd|breiter werden|breiter werdend|ralentir|ralentissez|en ralentissant|c[ée]dez');
 const FADING = word('morendo|smorz\\.?|smorzando'); // vor allem leiser, dabei etwas langsamer
-const FASTER = word('accel\\.?|accelerando|string\\.|stringendo|affrettando|schneller werden|schneller werdend|beschleunigen|drängend');
-const MORE = word('pi[uùú] mosso|schneller|bewegter|faster');
-const LESS = word('meno mosso|langsamer|ruhiger|slower');
-const LITTLE = word('poco|etwas|ein wenig|a little');
-const MUCH = word('molto|viel|sehr|much');
-const GRADUAL = word('poco [aà] poco|sempre|nach und nach');
+const FASTER = word('accel\\.?|accelerando|string\\.|stringendo|affrettando|schneller werden|schneller werdend|beschleunigen|drängend|animando|en animant|animez|acc[ée]l[ée]rez|en accélérant|(?:en )?serrant|serrez|(?:en )?pressant|pressez');
+const MORE = word('pi[uùú] mosso|pi[uùú] animato|plus (?:vite|animé)|schneller|bewegter|faster');
+const LESS = word('meno mosso|pi[uùú] lento|plus lent|moins vite|langsamer|ruhiger|slower');
+const LITTLE = word('poco|un peu|etwas|ein wenig|a little');
+const MUCH = word('molto|beaucoup|très|viel|sehr|much');
+const GRADUAL = word('poco [aà] poco|peu [aà] peu|sempre|nach und nach');
 const NEGATED = /(?<!\p{L})(?:nicht|ohne|kein|non|senza|without|not|no)\s(?:\p{L}+\s)?$/u;
 
 /**
@@ -57,7 +57,7 @@ export function readTempoWord(text) {
   if (/^tempo\.?$/.test(s) || /(?<!\p{L})a tempo(?!\p{L})/u.test(s)) return { kind: 'reset' };
   const says = (re) => { const m = re.exec(s); return !!m && !NEGATED.test(s.slice(0, m.index)); };
   const long = GRADUAL.test(s);
-  const degree = MUCH.test(s) ? 2 : LITTLE.test(s.replace(/poco [aà] poco/g, '')) ? 0 : 1;
+  const degree = MUCH.test(s) ? 2 : LITTLE.test(s.replace(/poco [aà] poco|peu [aà] peu/g, '')) ? 0 : 1;
   const ramp = (way, extra) => ({ kind: 'ramp', way, degree, ...extra, ...(long && { long }) });
   if (says(HELD)) return ramp('slower', { now: true });
   if (says(SLOWER)) return ramp('slower');

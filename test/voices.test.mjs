@@ -109,3 +109,10 @@ test('Ausgeblendetes fehlt nur im Blatt, und eine Zeile bleibt immer stehen', ()
   assert.deepEqual(hiddenLines(two, null), []);
   assert.equal(voicing(hide('0/2')), null);
 });
+
+test('Triller in einer stummen Stimme sind auch mit ihren Nebentönen still', () => {
+  const sc = parseMusicXML(xml([{ bars: [note('A', 4, 4, '<notations><ornaments><trill-mark/></ornaments></notations>')] }, { bars: [note('C', 3, 4)] }]));
+  assert.ok(heard(play(null, {}, sc)).length > 4);
+  assert.deepEqual(heard(play({ mute: ['0/1'] }, {}, sc)), [48]);
+  assert.ok(play({ mute: ['0/1'] }, {}, sc).filter((e) => e.type === 'off' && e.pitch !== 48).every((e) => e.mute));
+});
