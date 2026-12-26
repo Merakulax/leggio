@@ -1173,6 +1173,7 @@ export const EN = {
   'Claudes Vorschlag war nicht verwendbar: {0}': 'Claude’s suggestion could not be used: {0}',
   'Claudes Vorschlag passt nicht zur Partitur: {0}': 'Claude’s suggestion does not fit the score: {0}',
   'Claude meint, der Bildausschnitt zeigt einen anderen Takt. Bitte den Taktkasten prüfen.': 'Claude thinks the picture shows a different bar. Please check the bar box.',
+  'Claudes Vorschlag passt schlechter zum Druck als der jetzige Stand ({0} statt {1} Abweichungen) und ist verworfen.': 'Claude\'s suggestion fits the print worse than the current notes ({0} instead of {1} differences) and was discarded.',
   'Claude hat den Takt neu gelesen und würde nichts ändern.': 'Claude read the bar again and would not change anything.',
   'Vorschlag in der Übersicht': 'Suggestion in the overview',
   'Alle Vorschläge sind entschieden.': 'All suggestions are decided.',

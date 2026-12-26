@@ -276,6 +276,7 @@ export function createApi(root, { cfgDir = configDir(), tablet = null, anthropic
     if (!image) throw httpError(400, 'Bild fehlt');
     if (typeof current !== 'string') throw httpError(400, 'Jetzige Noten fehlen');
     if (['clefs', 'findings', 'timeSig'].some((k) => body[k] !== undefined && !Array.isArray(body[k]))) throw httpError(400, 'Ungültige Angaben zum Takt');
+    if (body.printed !== undefined && typeof body.printed !== 'string') throw httpError(400, 'Ungültige Angaben zum Takt');
     const content = [{ type: 'text', text: 'Image 1:' }, imageBlock(image)];
     if (overlay) content.push({ type: 'text', text: 'Image 2:' }, imageBlock(overlay));
     content.push({ type: 'text', text: correctPrompt({ ...body, overlay: !!overlay }) });

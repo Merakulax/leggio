@@ -17,7 +17,7 @@ import { readPedals, writePedals } from './pedalsigns.js';
 import { applyPrintReadings, comparePrintReadings } from './printapply.js';
 import { barSigns } from './printbars.js';
 import { printedNumbers, uncovered } from './printcover.js';
-import { readHeads, writeHeads } from './printhead.js';
+import { placeClefs, readHeads, writeHeads } from './printhead.js';
 import { readPrint } from './printread.js';
 import { fitRests, numberBars, skeletonFromPrint } from './printskeleton.js';
 import { readTempoSigns, writeTempoSigns } from './temposigns.js';
@@ -38,10 +38,11 @@ export function partialBars(pages, glyphs) {
 export function readAlone(pages, glyphs, { texts = [] } = {}) {
   let xml = skeletonFromPrint(pages, glyphs);
   if (!xml) return null;
-  const place = () => { const extracted = extractNotes(xml); return { extracted, placed: layoutNotes(extracted, pages, null, assignMeasures(pages, extracted), glyphs) }; };
+  const layout = (extracted) => layoutNotes(extracted, pages, null, assignMeasures(pages, extracted), glyphs);
+  const place = () => { const extracted = extractNotes(xml); return { extracted, placed: layout(extracted) }; };
   let { extracted, placed } = place();
-  const takeHeads = (o) => { const heads = readHeads(extracted, pages, placed, glyphs, o); if (heads) { xml = writeHeads(xml, extracted, heads); ({ extracted, placed } = place()); } };
-  takeHeads();
+  const heads = readHeads(extracted, pages, placed, glyphs);
+  if (heads) { xml = writeHeads(xml, extracted, heads); ({ extracted, placed } = place()); }
   xml = fitRests(xml);
   ({ extracted, placed } = place());
   const partial = partialBars(pages, glyphs);
@@ -50,7 +51,9 @@ export function readAlone(pages, glyphs, { texts = [] } = {}) {
   xml = fillEmpty(xml, extracted, new Map(reads.flatMap((r, mi) => (r?.reading && !r.problems.length ? [[mi, r.reading]] : []))));
   xml = applyPrintReadings(xml, reads, extracted.measures.map((m) => m.index), placed).xml;
   ({ extracted, placed } = place());
-  takeHeads({ allClefs: true }); // Schlüsselwechsel hinter der letzten Note oder mitten im Takt finden ihre Stelle erst zwischen den Noten
+  // Schlüsselwechsel hinter der letzten Note oder mitten im Takt finden ihre Stelle erst zwischen den Noten
+  xml = placeClefs(xml, pages, glyphs, layout);
+  ({ extracted, placed } = place());
   xml = numberBars(xml, extracted, printedNumbers(pages.map((analysis, i) => ({ analysis, texts: texts[i] })), placed));
   ({ extracted, placed } = place());
   reads = readPrint(extracted, pages, placed, glyphs, { partial });

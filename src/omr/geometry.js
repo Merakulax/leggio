@@ -275,8 +275,8 @@ function restY(m, n, staff, s) {
 /**
  * Gedruckte Köpfe eines Takts aus den Zeichen der PDF, auch die hohlen; anders als im Bild kann hier weder ein
  * Vorzeichen noch ein Schlüssel für einen Kopf gelten. Der Finder gibt null zurück, wo es keine Zeichen gibt (Scan).
- * @returns {(box:{page:number, system:number, x0:number, x1:number}, graces:boolean) => null|Array<{staff:number, k:number, x:number, y:number}>}
- *   graces = im Takt sind Vorschlagsnoten gelesen: dann gehören ihnen die kleinen Köpfe
+ * @returns {(box:{page:number, system:number, x0:number, x1:number}, graces:boolean|'only') => null|Array<{staff:number, k:number, x:number, y:number}>}
+ *   graces = im Takt sind Vorschlagsnoten gelesen: dann gehören ihnen die kleinen Köpfe; 'only': nur diese
  */
 function headFinder(pages, images, glyphs) {
   const sizes = (glyphs || []).flatMap((g) => g || []).filter((g) => g.type === 'head').map((g) => g.size);
@@ -286,7 +286,7 @@ function headFinder(pages, images, glyphs) {
     const pi = box.page - 1, sys = pages[pi].systems[box.system], s = sys.spacing;
     sorted[pi] ||= bySystem(pages[pi], glyphs[pi] || []);
     const place = headPlace(images?.[pi], sys.staffIdx.map((k) => pages[pi].staves[k]));
-    return sorted[pi][box.system].filter((g) => g.type === 'head' && !(graces && g.size < 0.8 * size))
+    return sorted[pi][box.system].filter((g) => g.type === 'head' && (graces === 'only' ? g.size < 0.8 * size : !(graces && g.size < 0.8 * size)))
       .map((g) => ({ x: g.x + g.w / 2, y: g.y })).filter((h) => h.x > box.x0 - 0.3 * s && h.x < box.x1 - 0.3 * s).map((h) => ({ ...h, ...place(h.x, h.y) }));
   };
 }
@@ -493,6 +493,7 @@ export function layoutNotes(xml, pages, images, assignment, glyphs = null) {
     //    Die Pixelprüfung ist hier nur ein Hinweis: gefunden → ok, sonst „unsicher“, nie ein Fehlerbefund –
     //    kleine Köpfe schwärzen das Prüffenster für normale Köpfe zu wenig für ein sicheres „fehlt“.
     if (graces.length) {
+      const small = staffMismatch ? null : exactHeads(box, 'only'), taken = new Set();
       const seqs = new Map(); // Hauptnote → Vorschläge in Reihenfolge
       for (const g of graces) {
         const stIdx = staffMismatch ? Math.min(staves.length - 1, g.staff) : toStaff(g.staff);
@@ -513,8 +514,10 @@ export function layoutNotes(xml, pages, images, assignment, glyphs = null) {
           const out = { id: g.id, staff: stIdx, x, rest: g.rest, note: g, grace: true, fromSource };
           if (g.rest) return;
           out.y = pitchToY(staffAt(st, x), g.step, g.octave, g.clef || m.clefs[g.staff]);
+          const own = !(g.placed && fromSource) && small?.filter((h) => !taken.has(h) && h.staff === stIdx && Math.abs(h.y - out.y) < 0.3 * s && Math.abs(h.x - x) < 4 * s && !(main && h.x > main.x)).sort((a, b) => Math.abs(a.x - x) - Math.abs(b.x - x))[0];
           if (g.placed && fromSource) out.check = 'ok';
           else if (echo(stIdx)) out.check = 'repeat';
+          else if (own) { taken.add(own); out.check = 'ok'; out.evidence = 1; out.x = own.x; out.y = own.y; }
           else if (img) {
             // Suchfenster endet vor dem Kopf der Hauptnote, sonst „findet“ man deren Kopf
             const lo = x - 0.7 * s, hi = main ? Math.min(x + 0.7 * s, main.x - 1.25 * s) : x + 0.7 * s;

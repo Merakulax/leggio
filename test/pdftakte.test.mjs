@@ -154,6 +154,9 @@ test('Haltebogen über den Zeilenwechsel, auch wenn nur die Hälfte am Zeilenend
   // Der gelesene Bindebogen C–D ist nicht gedruckt, der von G nach B fehlt
   const { xml } = applyPrintReadings(TWO, reads, [0, 1], twoPlaced);
   assert.deepEqual(bowsIn(xml), ['0:0:3~1:0:0', '1:0:1(1:0:3']);
+  // Ein Bogenende ohne Anfang, übrig aus der alten Lesung, verschwindet
+  const loose = applyPrintReadings(TWO.replace('<slur type="start"/>', ''), reads, [0, 1], twoPlaced).xml;
+  assert.deepEqual(extractNotes(loose).measures.flatMap((m) => m.notes.flatMap((o) => (o.slurs || []).filter((s) => !s.other))), []);
   assert.ok(comparePrintReadings(xml, extractNotes(xml), reads, checkRhythm(xml)).every((r) => r.same));
 });
 

@@ -63,6 +63,8 @@ function applySlurs(xml, reads, measures) {
     const d = slurDiff(ex, reads, mi);
     if (!d) continue;
     for (const { a, b } of d.extra) gone.push([a.id, b?.id || null]);
+    // Ein Ende ohne Anfang bleibt übrig, wenn der Takt davor neu geschrieben wurde
+    for (const n of ex.measures[mi].notes) if ((n.slurs || []).some((s) => s.type === 'stop' && !s.other)) gone.push([null, n.id]);
     for (const { a, b } of d.missing) { const p = idOf(a), q = idOf(b); if (p && q) fresh.push([p, q]); }
   }
   return setSlurs(xml, ex, gone, fresh);

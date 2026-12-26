@@ -6,6 +6,7 @@ import { extractNotes } from '../src/omr/notes.js';
 import { dropProven } from '../src/omr/printcheck.js';
 import { readHeads } from '../src/omr/printhead.js';
 import { addSigns, partialBars, readAlone } from '../src/omr/printengine.js';
+import { inkText } from '../src/omr/printread.js';
 import { numberBars } from '../src/omr/printskeleton.js';
 import { borrowMeasures } from '../src/omr/secondreader.js';
 import { applyManyReadings, readingToText } from '../src/score/takt.js';
@@ -165,6 +166,33 @@ test('Haltebogen, Vorschlag und Punktierung über den Taktstrich', () => {
   assert.deepEqual(r.covered, [true, true]);
 });
 
+test('Haltebogen, der schon vor den Vorzeichen des nächsten Akkords endet', () => {
+  const b = melodie([2, 4]).strich(700).strich(1700);
+  vorzeichen(b, 0, 440, 1, 'C5'); vorzeichen(b, 0, 770, 1, 'A4', 'C5');
+  const [, c] = b.noten(0, 260, 'E5/4 C5/4', { viertel: 200 }); b.noten(0, 820, 'A4+C5/2');
+  b.push({ type: 'curve', x: c.x + 1.4 * S, y: c.y - 0.5 * S, x1: 762, y1: c.y - 0.5 * S, up: true });
+  const r = lies(b), tied = r.reads.map((x) => x.reading.staves[0].voices[0].filter((n) => n.tie !== 'none').map((n) => [n.pitch, n.tie]));
+  assert.deepEqual(tied, [[['C#5', 'start']], [['C#5', 'stop']]]);
+  assert.deepEqual(r.covered, [true, true]);
+});
+
+test('Sextole über beide Zeilen: Die 6 steht jenseits der Köpfe, aber genau über der Mitte', () => {
+  const b = new Blatt().zeit(170, 2, 4).strich(1000).strich(1700), mitte = (b.zeilen[0].top + 4 * S + b.zeilen[1].top) / 2, x = (i) => 260 + 50 * i, W = 1.25 * S;
+  const stiel = [];
+  ['A2', 'C3', 'E3', 'C5', 'E5', 'A5'].forEach((ton, i) => {
+    const k = i < 3 ? 1 : 0, y = b.y(k, ton), sx = k ? x(i) + W - 0.5 : x(i) + 0.5;
+    b.push({ type: 'head', shape: 'head', x: x(i), y, w: W, size: 4 * S }); b.linie(sx, y, sx, k ? mitte : mitte + 12); stiel.push(sx);
+    if (ton === 'A5') b.linie(x(i) - 4, b.zeilen[0].top - S, x(i) + W + 4, b.zeilen[0].top - S, 1.5);
+  });
+  for (const d of [0, 12]) b.push({ type: 'beam', x: stiel[0], y: mitte + d, x1: stiel[5], y1: mitte + d, w: stiel[5] - stiel[0], h: 8 });
+  b.push({ type: 'digit', value: 6, text: true, x: (stiel[0] + stiel[5]) / 2 - 5, y: b.zeilen[0].top - 3 * S, w: 10, size: 26 });
+  b.noten(0, 640, 'C5/4'); b.noten(1, 640, 'C3/4');
+  b.noten(0, 1040, 'C5/4 D5/4'); b.noten(1, 1040, 'C3/4 D3/4');
+  const r = lies(b);
+  assert.deepEqual(r.extracted.measures[0].notes.filter((n) => !n.rest && n.onset < 0.99).map((n) => Math.round(n.onset * 6)).sort(), [0, 1, 2, 3, 4, 5]);
+  assert.deepEqual(r.covered, [true, true]);
+});
+
 test('Bindebögen: auch von einem Ton zum selben Ton, wenn anderes dazwischen liegt; ein unklarer Bogen kostet die übrigen nicht', () => {
   const b = melodie([4, 4]).strich(900).strich(1700);
   const n = b.noten(0, 260, 'C5/4 D5/4 C5/4 E5/4', { hoch: false }), m = b.noten(0, 940, 'G4/4 F4/4 A4/4 A4/4', { hoch: true });
@@ -196,6 +224,41 @@ test('Überschneiden sich zwei Stimmen mit gleicher Halsrichtung, bleibt der Tak
   b.noten(0, 260, 'C5/2'); b.noten(0, 350, 'E5/2'); b.noten(1, 260, 'C3/4 D3/4 E3/4'); b.noten(0, 1040, 'C5/4 D5/4 E5/4'); b.noten(1, 1040, 'C3/2.');
   const r = lies(b);
   assert.deepEqual([r.covered, r.reads[0].doubt, !!r.reads[0].reading], [[false, true], 'crossing', true]);
+});
+
+test('Gehaltene Brechung: Jeder Ton des Laufs klingt bis zum Akkord weiter', () => {
+  const b = new Blatt().zeit(170, 4, 4).strich(1100).strich(1700), v = 400;
+  b.noten(0, 330, '[C5/32 E5/32 G5/32 B5/32]', { hoch: false, viertel: v });
+  // Dieselben Köpfe noch einmal mit Hals nach oben: jeder Wert reicht bis zum Ende der Gruppe
+  ['C5/8', 'E5/16.', 'G5/16', 'B5/32'].forEach((wort, i) => b.noten(0, 330 + (i * v) / 8, wort));
+  b.noten(0, 260, 'rest/8'); b.noten(0, 530, 'C5+E5+G5+B5/4'); b.noten(0, 800, 'C5+E5+G5+B5/2');
+  b.noten(1, 260, 'C3/4 D3/4 E3/2', { viertel: 270 }); b.noten(0, 1140, 'C5/1'); b.noten(1, 1140, 'C3/1');
+  const r = lies(b), at = (step) => r.extracted.measures[0].notes.filter((n) => n.staff === 0 && !n.rest && n.step === step && n.onset < 1).map((n) => [n.onset, n.dur]).sort((p, q) => p[1] - q[1]);
+  assert.deepEqual(r.reads[0].problems, []);
+  assert.deepEqual([at('C'), at('E'), at('G'), at('B')], [[[0.5, 0.125], [0.5, 0.5]], [[0.625, 0.125], [0.625, 0.375]], [[0.75, 0.125], [0.75, 0.25]], [[0.875, 0.125], [0.875, 0.125]]]);
+  assert.deepEqual(r.covered, [true, true]);
+});
+
+test('Klein gestochene Kadenz hinter einer Ganzen: Jede Note zählt, der Takt wird länger; ein kurzer Nachschlag nicht', () => {
+  const b = new Blatt().zeit(170, 4, 4).strich(1300).strich(1700);
+  b.noten(0, 260, 'A5/1'); b.noten(1, 260, 'G2+B2/1');
+  'G5 F5 E5 D5 F5 C5 B4 D5 A4 G4'.split(' ').forEach((t, i) => b.noten(0, 420 + 60 * i, `~${t}/8`)); b.noten(0, 1060, '~F4/4');
+  for (const [k, ton] of ['C5', 'C3'].entries()) b.noten(k, 1330, Array(8).fill(`${ton}/8`).join(' '));
+  const r = lies(b), m = r.extracted.measures[0];
+  assert.deepEqual(r.covered, [true, true]);
+  assert.deepEqual([m.free, m.lenBeats, m.notes.filter((n) => n.grace).length], [true, 10, 0]);
+  assert.deepEqual(m.notes.filter((n) => n.staff === 0 && !n.rest).map((n) => n.onset), [0, 4, 4.5, 5, 5.5, 6, 6.5, 7, 7.5, 8, 8.5, 9]);
+  assert.equal(r.extracted.measures[1].lenBeats, 4);
+  assert.deepEqual(r.placed[0].notes.filter((n) => !n.rest && n.check !== 'ok'), [], 'jede Note liegt auf ihrem Kopf');
+});
+
+test('Offener Takt: Köpfe, Werte und Hälse stehen trotzdem fest und gehen als Text an Claude', () => {
+  const b = melodie([3, 4]).strich(1000).strich(1700);
+  vorzeichen(b, 0, 400, 1, 'F5');
+  b.noten(0, 260, 'C5/2'); b.noten(0, 350, 'E5/2'); b.noten(0, 440, 'F5/8'); b.noten(0, 1040, 'C5/4 D5/4 E5/4');
+  const r = lies(b);
+  assert.deepEqual(r.covered, [false, true]);
+  assert.match(inkText(r.reads[0].ink), /^Staff 1: \d+% C5 half stem up; \d+% E5 half stem up; \d+% F#5 eighth stem up/);
 });
 
 test('Tremolo zwischen zwei Halben: Jede klingt halb so lang, wie sie aussieht', () => {
