@@ -32,6 +32,7 @@ export const ORTE = [
   ]],
   ['Eintragen', [
     ['Fingersatz', 'Eintragen, Ziffer wählen, Note antippen', 'G', 'tool:finger', 'piece', 'finger zahl'],
+    ['Fingersätze vorschlagen lassen', 'Eintragen: Fingersatz: Vorschlagen', '', 'tool:finger', 'score', 'automatisch vorschlag finger übernehmen wechsel berechnen'],
     ['Notiz, Lautstärke, Pedal, Zeichen', 'Eintragen: Notiz', 'N', 'tool:text', 'piece', 'schreiben annotieren text dynamik forte piano crescendo atem kreuz stempel zählen hand'],
     ['Stift und Marker', 'Eintragen: Stift', 'S', 'tool:ink', 'piece', 'zeichnen freihand farbe breite'],
     ['Eintrag ändern oder verschieben', 'Eintragen: Auswählen', 'A', 'tool:select', 'piece', 'löschen größe bearbeiten annotation'],

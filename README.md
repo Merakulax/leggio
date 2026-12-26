@@ -67,6 +67,7 @@ und Verfolgung bleiben am Laptop. Braucht Node.js und dasselbe WLAN. Details: [d
 | Blättern ~2 Schläge vor Seitenende (einstellbar), hält bei Unsicherheit, auch Rückwärts-Blättern bei Wiederholungen | ✅ |
 | Manuell blättern: Pfeiltasten, Bild↑↓, Leertaste, Klick, **Bluetooth-Pedal** | ✅ |
 | Fingersätze 1–5 und Textnotizen setzen, ziehen, bearbeiten, löschen; Autosave + JSON-Export | ✅ |
+| **Fingersätze vorschlagen** (Eintragen → Fingersatz → Vorschlagen): blasse Ziffern für beide Hände, antippen übernimmt; Eigenes und Gedrucktes bleibt stehen, der Rest richtet sich danach; offline, mit eingelesenen Noten | ✅ gleicher Finger wie im Druck: 67 % an zurückgehaltenen Stücken, kräftige Ziffern 77 % |
 | PDF: Seite ↔ Takt-Zuordnung von Hand oder per **Lernmodus** (einmal spielen und selbst blättern) | ✅ |
 | Blatt hell / sepia / dunkel, das Pult tritt beim Spielen zurück | ✅ |
 | **MIDI-Dateien** (.mid) laden: werden in MusicXML umgewandelt (Tonart geschätzt, 16tel-Raster) | ✅ |
@@ -176,6 +177,7 @@ node tools/texte.mjs          # Texte ohne englische Übersetzung finden
 ```
 
 Laufzeit-Abhängigkeiten: `vendor/` (pdf.js, Apache-2.0, mit Bilddecodern aus PDFium, OpenJPEG und qcms, Lizenzen in `vendor/pdfjs/wasm/`; OpenSheetMusicDisplay, BSD-3-Clause; qrcode-generator, MIT; Flügelaufnahmen Salamander Grand Piano V3 von Alexander Holm, CC BY 3.0, gekürzt, siehe `vendor/salamander/LICENSE.txt`; Schriften Instrument Sans, Old Standard TT und Noto Music, SIL OFL 1.1, Lizenzen in `vendor/fonts/`).
+Die Fingersatz-Gewichte `src/score/fingering.weights.js` stehen unter CC BY-SA 4.0, weil sie aus Mutopia-Ausgaben gelernt sind (Quellen: `docs/FINGERSATZ-QUELLEN.md`).
 Dazu serverseitig `@anthropic-ai/sdk` (nur für die optionale KI-Prüfung; `start.bat` installiert es). Demo-Stücke in `samples/` sind eigene Kompositionen.
 
 ## Bekannte Grenzen

@@ -1073,6 +1073,32 @@ export class PdfView {
     }).filter(Boolean);
   }
 
+  /**
+   * Ein Takt im Druck, zum Setzen von Ziffern an seine Noten. Längen in Tausendsteln der Seitenbreite, für jede Ansicht gleich.
+   * @returns {null | {page:number, ready:boolean, sp:number, staves:{top:number, bottom:number, spacing:number}[], x0:number, x1:number,
+   *   start:number, x:((beat:number, beats:number)=>number)|null, hit:(x0:number, y0:number, x1:number, y1:number)=>boolean,
+   *   anchor:(x:number, y:number, beat:number)=>object, point:(anchor:object)=>{x:number, y:number}}}  x fehlt, solange die Schläge im Druck nicht gesucht sind
+   */
+  noteSpace(mi) {
+    const L = this.layoutData, m = L?.measures[mi], s = m && L.systems[m.system];
+    if (!s) return null;
+    const ps = this.pageSizes[s.page - 1] || this.pageSizes[0], W = 1000, H = (W * ps.h) / ps.w, first = mi === this._firstOf(m.system);
+    return {
+      page: s.page, ready: !!this._ink(s.page), sp: s.spacing * H, x0: m.x0 * W, x1: m.x1 * W, start: (first ? Math.max(m.x0, s.headerX1) : m.x0) * W,
+      staves: (s.staves?.length ? s.staves : [s]).map((t) => ({ top: t.top * H, bottom: t.bottom * H, spacing: ((t.bottom - t.top) * H) / 4 })),
+      x: L.spots?.bars[mi] ? (beat, beats) => beatX(L, mi, beat, beats) * W : null,
+      hit: (x0, y0, x1, y1) => y0 < 0 || y1 > H || this._inked(s.page, x0 / W, y0 / H, x1 / W, y1 / H),
+      anchor: (x, y) => ({ mode: 'pdf', page: s.page, x: round4(x / W), y: round4(y / H) }),
+      point: (a) => ({ x: a.x * W, y: a.y * H }),
+    };
+  }
+  /** Gedruckte Fingersätze einer Seite, wie noteSpace gemessen (Mitte der Ziffer); leer bei Scans. sure = aus einer Notenschrift, sonst nur eine Zahl im Text. */
+  async printedFingers(page) {
+    const ps = this.pageSizes[page - 1], k = 1000 / ps.w, marks = await this.doc.marks(page).catch(() => []);
+    return marks.filter((g) => (g.type === 'finger' || g.type === 'number') && g.value >= 1 && g.value <= 5)
+      .map((g) => ({ value: g.value, sure: g.type === 'finger', x: (g.x + g.w / 2) * k, y: (g.type === 'number' ? g.y + g.h / 2 : g.y - 0.25 * g.size) * k, h: (g.type === 'number' ? g.h : 0.5 * g.size) * k }));
+  }
+
   /** Zeilenmodus: Platz für Akkordnamen über oder unter jeder Zeile lassen. true = es wird gerade neu umbrochen. */
   setChordRoom(place) {
     if ((place || null) === (this._chordRoom || null)) return false;

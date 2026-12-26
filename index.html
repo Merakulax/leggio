@@ -122,6 +122,13 @@
       <div class="g5 fingers" id="fingerPalette" aria-label="Finger wählen">
         <button class="key ink mid digit" data-digit="1">1</button><button class="key ink mid digit" data-digit="2">2</button><button class="key ink mid digit" data-digit="3">3</button><button class="key ink mid digit" data-digit="4">4</button><button class="key ink mid digit" data-digit="5">5</button>
       </div>
+      <div class="hints" id="fingerHints">
+        <button class="key two" id="btnHints" title="Leggio schlägt Fingersätze vor. Was schon dasteht, bleibt." aria-pressed="false"><span>Vorschlagen</span><small id="hintsText"></small></button>
+        <div class="hint-set" id="hintSet" hidden>
+          <div class="g2"><button class="key mid" data-hints="turn" title="Nur wo die Hand ihre Lage wechselt">Wechsel</button><button class="key mid" data-hints="all" title="Eine Ziffer an jede Note">Alle</button></div>
+          <button class="key mid" id="btnHintsTake" title="Alle Vorschläge übernehmen, die gerade zu sehen sind">Übernehmen</button>
+        </div>
+      </div>
       <div class="stamps" id="stampPalette" aria-label="Art der Notiz" data-group="dyn">
         <div class="g3" data-stamps="dyn">
           <button class="key ink mid stamp" data-kind="dynamic" data-value="pp" title="pianissimo">pp</button>

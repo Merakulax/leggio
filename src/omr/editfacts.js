@@ -98,6 +98,7 @@ export function gatherFacts({ reading, timeSig, fifths, pm, measure, img, marks 
     glyphs: !!marks.exact,
     exact: (h) => { if (marks.exact) return true; const e = exactStep(img, marks.staves[h.staff], h); return e.k === h.k && Math.abs(e.off) < 0.3; },
     rests: (staff, x) => (marks.staves[staff] ? middleSigns(img, marks.staves[staff], x, pm.box.x1 - 0.6 * marks.s).length : 0),
+    signsIn: (staff, x0, x1) => (marks.staves[staff] && x1 > x0 ? middleSigns(img, marks.staves[staff], x0, Math.min(x1, pm.box.x1 - 0.6 * marks.s)).length : 0),
     stem: (a, b) => stemBetween(img, marks.s, a, b),
     signAt: (staff, x, y) => sign(staff, x, y, [...heads, ...printed.filter((h) => h.clear)].filter((h) => h.x !== x || h.y !== y)),
   };

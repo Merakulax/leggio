@@ -137,6 +137,19 @@ export class AnnotationManager {
 
   add(item) { this._add({ id: newId(), ...item }); this.render(); }
 
+  /** Mehreres auf einmal eintragen, ein Schritt im Verlauf. Ein einzelner Eintrag bleibt ausgewählt: Die nächste Ziffer ändert ihn. */
+  take(items) {
+    if (!this.doc || !items.length) return;
+    const fresh = items.map((it) => ({ id: newId(), ...it }));
+    this.history.begin();
+    for (const it of fresh) this._add(it);
+    this.history.end();
+    this.onHistory();
+    this.render();
+    this.select(fresh.length === 1 ? fresh[0].id : null, true);
+    for (const it of fresh) this._flash(it.id);
+  }
+
   remove(id) {
     const it = this.items.find((x) => x.id === id);
     if (it) this._drop(it);
@@ -263,8 +276,10 @@ export class AnnotationManager {
     return best;
   }
 
-  select(id) {
+  /** @param {boolean} [quiet]  ohne die Leiste darüber, sie läge auf den nächsten Vorschlägen */
+  select(id, quiet = false) {
     this.selectedId = id;
+    this._quiet = quiet;
     for (const [eid, el] of this.elements) el.classList.toggle('selected', eid === id);
     this._placeBar();
   }
@@ -306,7 +321,7 @@ export class AnnotationManager {
   _placeBar() {
     const it = this._selected();
     const el = it && this.elements.get(it.id);
-    const r = el?.isConnected && !this._drag?.moved && !el.classList.contains('editing') ? (el.querySelector('path') || el).getBoundingClientRect() : null;
+    const r = el?.isConnected && !this._quiet && !this._drag?.moved && !el.classList.contains('editing') ? (el.querySelector('path') || el).getBoundingClientRect() : null;
     if (!r || r.right < 0 || r.left > innerWidth || r.bottom < 0 || r.top > innerHeight) { this.bar.hidden = true; return; }
     this.bar.hidden = false;
     this._barEdit.hidden = !['text', 'count', 'dynamic', 'hand', 'pedal'].includes(it.kind);
