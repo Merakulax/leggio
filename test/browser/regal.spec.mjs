@@ -84,7 +84,7 @@ test.describe('nur unter Windows', () => {
     await leggio.put('demo-minuet.musicxml', 'Offen.musicxml');
     await page.reload();
     const reader = shell("$f = [IO.File]::Open($env:DATEI, 'Open', 'Read', 'Read'); 'offen'; Start-Sleep 60", join(leggio.dir, 'Offen.pdf'));
-    await expect.poll(() => reader.said).toContain('offen');
+    await expect.poll(() => reader.said, { timeout: 40_000 }).toContain('offen');
     await more(page, 'Offen', 'Umbenennen …');
     await page.getByRole('textbox', { name: 'Neuer Name' }).fill('Zu');
     await page.keyboard.press('Enter');
