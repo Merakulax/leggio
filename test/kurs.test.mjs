@@ -56,7 +56,7 @@ test('Freie Stücke: Druck, Noten und Herkunft liegen bei', async () => {
   assert.ok(FREE.length >= 20);
   for (const f of FREE) {
     assert.ok(LEVELS[f.level], f.id);
-    assert.match(about, new RegExp(f.mutopia ? `\\| ${f.id} \\|.*\\| ${f.mutopia} \\|.*Public Domain` : `\\| ${f.id} \\|.*\\| CC0 \\|`), f.id);
+    assert.match(about, new RegExp(`\\| ${f.id} \\|.*\\| ${f.mutopia} \\|.*Public Domain`), f.id);
     assert.equal(readFileSync(new URL(`${f.id}.pdf`, dir)).subarray(0, 5).toString(), '%PDF-', f.id);
     const score = await loadScoreFile(readFileSync(new URL(`${f.id}.mxl`, dir)));
     assert.ok(score.performance.length > 40, f.id);
