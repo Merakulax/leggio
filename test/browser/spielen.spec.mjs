@@ -66,6 +66,29 @@ test('Blättern und Ansichten: Die Noten sind immer zu sehen', async ({ page, le
   await expect.poll(() => ink(page)).toBeGreaterThan(0.003);
 });
 
+test('Schwere Stelle: steht in der Liste, wird wiederholt, bis sie dreimal ohne Stocken geht', async ({ page, leggio }) => {
+  test.setTimeout(90_000);
+  await open(page, leggio);
+  await app(page, async () => {
+    const n = leggio.score.measures.length;
+    leggio.doc.practice = { n, bars: { ...Object.fromEntries(Array.from({ length: n }, (_, m) => [m, '000'])), 5: '011011' } };
+    (await import('/src/annot/storage.js')).saveAnnotationDoc(leggio.doc);
+  });
+  await page.reload();
+  await page.locator('#library .row', { hasText: 'Rondo' }).first().getByRole('button', { name: 'Öffnen', exact: true }).click();
+  await app(page, () => leggioApi.setFollowMode('ueben'));
+  await expect(page.locator('.hard-mark')).toBeVisible();
+  await page.locator('#btnHard').click();
+  await page.locator('#hardList').getByRole('button', { name: 'Takt 6' }).click();
+  await expect.poll(() => app(page, () => leggio.range)).toEqual([4, 6]);
+  await expect(page.locator('#drillNow')).toContainText('○○○');
+  await app(page, () => leggioApi.startListening('sim'));
+  await expect(page.locator('#drillAsk')).toContainText('Takt 6 sitzt.', { timeout: 60_000 });
+  await page.locator('#drillAsk').getByRole('button', { name: 'Fertig' }).click();
+  await expect.poll(() => app(page, () => leggio.range)).toBe(null);
+  await expect(page.locator('#drillNow')).toBeHidden();
+});
+
 test('Demo als Notensatz wird gesetzt und spielt', async ({ page }) => {
   await page.locator('#library .row', { hasText: 'Demo als Notensatz' }).getByRole('button', { name: 'Öffnen', exact: true }).click();
   await expect(page.locator('#stage svg:visible').first()).toBeVisible();
