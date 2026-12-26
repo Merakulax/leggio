@@ -2073,6 +2073,7 @@ export const EN = {
   'Einmal auf die Noten tippen, dann kommt der Ton aus diesem Tablet.': 'Tap the score once to hear the sound from this tablet.',
   'lautsprecher klang vorspielen simulator ausgabe': 'speaker audio playback simulator output',
   'Einmal in dieses Fenster klicken, dann ist der Laptop zu hören.': 'Click this window once to hear the laptop.',
+  'Dieser Rechner gibt keinen Ton aus. Ist ein Lautsprecher oder Kopfhörer angeschlossen?': 'This computer has no sound output. Are speakers or headphones connected?',
   'Der Laptop ist erst zu hören, wenn dort einmal jemand klickt. Oder du nimmst unter „Zuhören einstellen“ den Ton aus dem Tablet.': 'The laptop stays silent until someone clicks there once. Or choose sound from the tablet under “Listening setup”.',
   'Ein anderes Stück öffnen': 'Open another piece',
   'Stücke': 'Pieces',

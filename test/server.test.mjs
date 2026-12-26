@@ -1,7 +1,7 @@
 // Tests für lokalen Server, Werkstatt-API und Audiveris-Aufruf (ohne echtes Audiveris/Claude).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { chmod, mkdtemp, mkdir, writeFile, stat, readFile, symlink } from 'node:fs/promises';
+import { chmod, mkdtemp, mkdir, writeFile, stat, readFile, realpath, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { createServer as createNetServer } from 'node:net';
 import { get as httpGet } from 'node:http';
@@ -26,7 +26,7 @@ test('Host- und Origin-Prüfung', () => {
 });
 
 test('statische Pfade: versteckte Ordner, Groß-/Kleinschreibung, Präfix-Ausbruch, Symlinks', async () => {
-  const base = await mkdtemp(join(tmpdir(), 'leggio-srv-'));
+  const base = await realpath(await mkdtemp(join(tmpdir(), 'leggio-srv-'))); // unter Windows sonst als RUNNER~1
   const root = join(base, 'leggio');
   await mkdir(join(root, '.leggio'), { recursive: true });
   await mkdir(join(base, 'leggio-andere'), { recursive: true });

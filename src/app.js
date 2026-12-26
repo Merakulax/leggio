@@ -1647,6 +1647,14 @@ function setTabletSound(on) {
   host?.stateChanged();
 }
 
+/** Es spielt, aber der Browser gibt nichts aus: Firefox macht das ohne Lautsprecher so. */
+function tellSilent() {
+  if (!S.input?.sim || !(settings.simSound || S.input.aloud) || synthMod.canSound() || soundAway()) return;
+  const text = tr('Dieser Rechner gibt keinen Ton aus. Ist ein Lautsprecher oder Kopfhörer angeschlossen?');
+  toast(text, { error: true, ms: 8000 });
+  host?.note(text);
+}
+
 /** Was der Simulator falsch macht, je nach Einstellung */
 function simMistakes() {
   const e = settings.simErrors || 0;
@@ -1672,9 +1680,12 @@ async function createInput(kind, aloud = false) {
         if (soundAway()) synthMod.prepareSynth(); // falls das Tablet mitten im Stück verschwindet
         else if (audible()) {
           await synthMod.resumeSynth();
-          if (!synthMod.canSound()) { // vom Tablet aus gestartet, am Laptop hat noch niemand geklickt
-            toast(tr('Einmal in dieses Fenster klicken, dann ist der Laptop zu hören.'), { ms: 8000 });
-            host?.note(tr('Der Laptop ist erst zu hören, wenn dort einmal jemand klickt. Oder du nimmst unter „Zuhören einstellen“ den Ton aus dem Tablet.'));
+          if (!synthMod.canSound()) {
+            if (navigator.userActivation?.hasBeenActive) setTimeout(tellSilent, 3000); // manche Ausgabe braucht einen Moment
+            else { // vom Tablet aus gestartet, am Laptop hat noch niemand geklickt
+              toast(tr('Einmal in dieses Fenster klicken, dann ist der Laptop zu hören.'), { ms: 8000 });
+              host?.note(tr('Der Laptop ist erst zu hören, wenn dort einmal jemand klickt. Oder du nimmst unter „Zuhören einstellen“ den Ton aus dem Tablet.'));
+            }
           }
         }
         synthMod.setVolume(settings.simVolume);
