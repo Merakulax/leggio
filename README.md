@@ -33,7 +33,9 @@ Tablet die des Tablets.
 
 **Regal:** Die Startseite zeigt alle PDFs/MusicXML/MIDI aus dem Noten-Ordner `Dokumente\Leggio` (änderbar hinter dem
 Zahnrad): oben die zuletzt geöffneten, darunter alle, mit Suche. Eine Datei auf die Startseite ziehen legt eine Kopie in
-diesen Ordner; beim ersten Mal erklärt Leggio das und fragt. Eine **Mappe** ist ein Unterordner. Hinter den drei Punkten
+diesen Ordner; beim ersten Mal erklärt Leggio das und fragt. Kopierte MusicXML, etwa aus einem KI-Chat, nimmt Strg+V.
+Was ein anderes Programm in den Ordner speichert, erscheint nach ein paar Sekunden von selbst. Gehen in einer MusicXML
+Takte nicht auf, sind sie im Blatt markiert, die Liste steht hinter dem Stücktitel. Eine **Mappe** ist ein Unterordner. Hinter den drei Punkten
 am Stück stehen Umbenennen, In Mappe legen, Im Ordner zeigen und Löschen. Das ändert die echten Dateien, MusicXML neben
 der PDF inbegriffen. Vor dem Löschen fragt Leggio immer; Gelöschtes bleibt 30 Tage im Papierkorb. Eingelesene Noten
 landen als `.musicxml` neben der PDF. Fingersätze und Notizen sichert Leggio dort mit, im versteckten Unterordner

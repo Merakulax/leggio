@@ -42,6 +42,8 @@ export const ORTE = [
   ]],
   ['Noten', [
     ['Datei öffnen', 'Regal, oder ins Fenster ziehen', 'O', 'open', 'host', 'pdf musicxml midi laden'],
+    ['Kopierte MusicXML einfügen', 'Regal', 'Strg+V', '', 'host', 'chatgpt ki chat zwischenablage noten text paste'],
+    ['Takte, die nicht aufgehen', 'Stücktitel, wenn es welche gibt', '', '', 'score host', 'taktlänge fehler prüfen musicxml falsch'],
     ['Liedtext mit Akkorden einfügen', 'Regal, oben: „Liedtext mit Akkorden“', 'Strg+V', 'chords', 'host', 'akkorde songtext lied chords tabs transponieren kapo kapodaster mitlaufen kopieren gitarre'],
     ['Lied als Klaviernoten oder Liedblatt', 'Pult, oben, wenn ein Lied offen ist', '', 'song', 'song', 'tonart transponieren begleitung gebrochen viertel griffe text vorspielen'],
     ['Mehrere Stücke einlesen', 'Regal, über der Liste: „Stücke einlesen“', '', '', 'host server', 'nebenbei hintergrund warteschlange mehrere stapel erkennen parallel'],

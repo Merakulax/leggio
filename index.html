@@ -316,7 +316,7 @@
         <div><h1>Dein Regal</h1><p id="shelfInfo"></p></div>
         <div class="drop" id="dropCard">
           <svg class="i" aria-hidden="true"><use href="#i-out"/></svg>
-          <div><h2>Noten hier hineinziehen</h2><p>PDF, MusicXML oder MIDI, auch mehrere auf einmal</p></div>
+          <div><h2>Noten hier hineinziehen</h2><p>PDF, MusicXML oder MIDI, auch mehrere auf einmal. Kopierte MusicXML mit Strg+V.</p></div>
           <button class="key lift" id="btnOpenEmpty">Datei auswählen …</button>
         </div>
         <div class="drop song" id="songCard">
@@ -443,6 +443,12 @@
           <h3>Spielen</h3>
           <label class="key switch"><span>Ohne Wiederholungen</span><input type="checkbox" id="chkSkipRepeats"></label>
           <p class="say">Jeder Teil kommt einmal, von Klammern gilt die letzte.</p>
+        </section>
+        <section class="xml-only laptop-only" data-topic="bars" id="barsPanel" hidden>
+          <h3>Takte, die nicht aufgehen</h3>
+          <p class="say">Hier passen die Notenwerte nicht zur Taktart: + ist zu viel, − fehlt. Oft ist das ein Fehler in der Datei, manchmal auch so gewollt.</p>
+          <div class="off-bars" id="offBars"></div>
+          <label class="key switch"><span>Im Blatt markieren</span><input type="checkbox" id="chkOffBars"></label>
         </section>
         <section class="pdf-only laptop-only" data-topic="pages" id="pageMapPanel">
           <h3>Seitenanfänge</h3>

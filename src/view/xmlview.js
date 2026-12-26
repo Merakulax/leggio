@@ -49,6 +49,7 @@ export class XmlView {
     this.systems = [];           // [{ top, bottom, measures: [mi] }] (px)
     this.measures = [];          // mi → { x, w, top, bottom, sys, beats: [{beat, x}], totalBeats }
     this.highlight = null;
+    this.offBars = [];           // Takte, deren Länge nicht aufgeht: [{ mi, mark }]
     this.range = null;           // Übebereich [von, bis] (Taktindizes): der Rest tritt zurück
     this.labelFor = (mi) => String(mi + 1);
 
@@ -215,6 +216,7 @@ export class XmlView {
     }
     this._drawRange();
     this._drawHard();
+    this._drawOffBars();
     this.page = this.pages.length ? this.pageOfMeasure(keepMeasure) || 1 : 1;
     this.pager.setPanes(this.sheets.map((s) => s.pane), this.page - 1);
     this.opts.onRendered?.();
@@ -517,6 +519,28 @@ export class XmlView {
         if (inside[inside.length - 1] === b) { box('range-veil', m1.x + m1.w, y, this.width - m1.x - m1.w, h); box('range-mark to', m1.x + m1.w, my, null, mh, tr`bis ${this.labelFor(b)}`); }
       });
     });
+  }
+
+  /** Takte markieren, deren Länge nicht zur Taktart passt. @param {{mi:number, mark:string}[]} list */
+  setOffBars(list) {
+    this.offBars = list;
+    this._drawOffBars();
+  }
+
+  _drawOffBars() {
+    for (const el of this.viewport.querySelectorAll('.off-layer')) el.remove();
+    for (const { mi, mark } of this.offBars) {
+      const m = this.measures[mi], sheet = m && this.sheets[this.pageOfMeasure(mi) - 1];
+      if (!sheet) continue;
+      let layer = sheet.el.querySelector('.off-layer');
+      if (!layer) { layer = document.createElement('div'); layer.className = 'off-layer'; sheet.el.insertBefore(layer, sheet.hl); }
+      const d = document.createElement('div'), t = document.createElement('span');
+      d.className = 'off-bar';
+      Object.assign(d.style, { left: `${m.x}px`, top: `${m.top}px`, width: `${m.w}px`, height: `${m.bottom - m.top}px` });
+      t.textContent = mark;
+      d.append(t);
+      layer.append(d);
+    }
   }
 
   /** Gedruckte Akkordnamen ausblenden, solange die antippbaren (chordband.js) sie ersetzen. Unlesbares und N.C. bleiben stehen. */

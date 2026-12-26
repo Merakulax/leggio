@@ -484,7 +484,6 @@ export const EN = {
   // ---- Regal ----
   'Mehr zu „{0}“': 'More about “{0}”',
   'Dein Regal': 'Your shelf',
-  'PDF, MusicXML oder MIDI, auch mehrere auf einmal': 'PDF, MusicXML or MIDI, several at once if you like',
   'Datei auswählen …': 'Choose file …',
   'Stück suchen': 'Find a piece',
   'Papierkorb': 'Bin',
@@ -1659,7 +1658,7 @@ export const EN = {
   'ant auth login (vermutlich)': 'ant auth login (probably)',
   'Abgebrochen': 'Canceled',
   'Audiveris hat keine MusicXML exportiert (Seite nicht erkannt? Auflösung zu gering?). Details im Protokoll.': 'Audiveris did not export any MusicXML (page not recognized? resolution too low?). See the log for details.',
-  'Hinweis: {0} Sätze/Teile exportiert, der erste wird verwendet.': 'Note: exported {0} movements or parts, using the first one.',
+  'Hinweis: {0} Sätze gefunden, sie werden zu einer Partitur zusammengefügt.': 'Note: found {0} movements, joining them into one score.',
   'Zeitlimit ({0} min) überschritten': 'Time limit ({0} min) exceeded',
   'API-Schlüssel ungültig oder fehlt. Unter „Noten einlesen“ → Einstellungen eintragen (console.anthropic.com → API Keys).': 'The API key is invalid or missing. Enter it under “Recognize notes” → Settings (console.anthropic.com → API Keys).',
   'Zu viele Anfragen – kurz warten und erneut versuchen.': 'Too many requests. Wait a moment and try again.',
@@ -2194,4 +2193,21 @@ export const EN = {
   'Mehrere Stücke einlesen': 'Recognize several pieces',
   'Regal, über der Liste: „Stücke einlesen“': 'Shelf, above the list: “Recognize pieces”',
   'nebenbei hintergrund warteschlange mehrere stapel erkennen parallel': 'background queue several batch recognize parallel',
+
+  // ---- Noten von außen ----
+  'Neu im Regal: „{0}“': 'New on the shelf: “{0}”',
+  '{0} neue Stücke im Regal.': '{0} new pieces on the shelf.',
+  'Die MusicXML ist nicht vollständig, das Ende fehlt. Kopiere sie noch einmal ganz oder lade sie als Datei herunter.': 'The MusicXML is incomplete, its end is missing. Copy all of it again or download it as a file.',
+  'Eingefügte Noten': 'Pasted score',
+  'Ein Takt geht nicht auf. Er ist im Blatt markiert, mehr dazu hinter dem Stücktitel.': 'One bar does not add up. It is marked in the score; click the piece title for details.',
+  '{0} Takte gehen nicht auf. Sie sind im Blatt markiert, die Liste steht hinter dem Stücktitel.': '{0} bars do not add up. They are marked in the score; click the piece title for the list.',
+  'Takt {0}: {1}': 'Bar {0}: {1}',
+  'Takte, die nicht aufgehen': 'Bars that do not add up',
+  'Hier passen die Notenwerte nicht zur Taktart: + ist zu viel, − fehlt. Oft ist das ein Fehler in der Datei, manchmal auch so gewollt.': 'Here the note values do not fit the time signature: + is too much, − is missing. Often this is a mistake in the file, sometimes it is intended.',
+  'Stücktitel, wenn es welche gibt': 'Piece title, if there are any',
+  'Im Blatt markieren': 'Mark in the score',
+  'PDF, MusicXML oder MIDI, auch mehrere auf einmal. Kopierte MusicXML mit Strg+V.': 'PDF, MusicXML or MIDI, several at once if you like. Paste copied MusicXML with Ctrl+V.',
+  'Kopierte MusicXML einfügen': 'Paste copied MusicXML',
+  'chatgpt ki chat zwischenablage noten text paste': 'chatgpt ai chat clipboard notes text paste',
+  'taktlänge fehler prüfen musicxml falsch': 'bar length error check musicxml wrong',
 };

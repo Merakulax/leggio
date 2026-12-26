@@ -90,9 +90,9 @@ export function matchMeasures(extracted, pages, glyphs) {
   return { steps, map };
 }
 
-const el = (name, text = '', children = [], attrs = {}) => ({ name, attrs, children, text: String(text) });
-const kids = (n, name) => n.children.filter((c) => c.name === name);
-const value = (n, name) => kids(n, name)[0]?.text.trim();
+export const el = (name, text = '', children = [], attrs = {}) => ({ name, attrs, children, text: String(text) });
+export const kids = (n, name) => n.children.filter((c) => c.name === name);
+export const value = (n, name) => kids(n, name)[0]?.text.trim();
 
 /** Angaben eines weggefallenen Takts an den Anfang des nächsten setzen; was dort schon steht, geht vor. */
 function handOver(gone, next) {
@@ -101,22 +101,23 @@ function handOver(gone, next) {
   if (first) first.children.push(...mine.filter((c) => !first.children.some((o) => key(o) === key(c))));
   else if (mine.length) next.children.unshift(el('attributes', '', mine));
   if (first) first.children.sort((a, b) => ORDER.indexOf(a.name) - ORDER.indexOf(b.name));
+  if (gone.attrs.id && !next.attrs.id) next.attrs.id = gone.attrs.id; // Satzanfang, siehe movements.js
   const print = kids(gone, 'print')[0];
   if (print) { next.children = next.children.filter((c) => c.name !== 'print'); next.children.unshift(print); }
   const at = next.children.findLastIndex((c) => ['print', 'attributes'].includes(c.name)) + 1;
   next.children.splice(at, 0, ...gone.children.filter((c) => c.name === 'direction' || c.name === 'harmony'));
 }
-const ORDER = ['footnote', 'level', 'divisions', 'key', 'time', 'staves', 'part-symbol', 'instruments', 'clef', 'staff-details', 'transpose', 'for-part', 'directive', 'measure-style'];
+export const ORDER = ['footnote', 'level', 'divisions', 'key', 'time', 'staves', 'part-symbol', 'instruments', 'clef', 'staff-details', 'transpose', 'for-part', 'directive', 'measure-style'];
 
 /** Teilung, Taktart und Zeilenzahl aus einem <attributes> merken. */
-function noteAttributes(state, a) {
+export function noteAttributes(state, a) {
   state.divisions = Number(value(a, 'divisions')) || state.divisions; state.staves = Number(value(a, 'staves')) || state.staves;
   const t = kids(a, 'time')[0];
   if (t && Number(value(t, 'beats')) && Number(value(t, 'beat-type'))) state.time = [Number(value(t, 'beats')), Number(value(t, 'beat-type'))];
 }
 
 /** Inhalt eines Takts, in dem jede Zeile nur eine ganze Pause hat. */
-function fullRest({ divisions, time, staves }) {
+export function fullRest({ divisions, time, staves }) {
   const full = Math.round((divisions * time[0] * 4) / time[1]);
   return Array.from({ length: staves }, (_, k) => [
     ...(k ? [el('backup', '', [el('duration', full)])] : []),
