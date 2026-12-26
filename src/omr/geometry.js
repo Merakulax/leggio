@@ -33,6 +33,11 @@ export function assignMeasures(pages, xml) {
   const all = systems.flatMap((s) => s.boxes);
   const med = median(all.map((b) => b.x1 - b.x0));
   const log = [];
+  // Taktstriche aus der PDF und je gedrucktem Takt ein Takt der Partitur (printmeasures.js): Da gibt es nichts zu raten
+  if (all.length === M && systems.every((s) => s.sys.exact)) {
+    const boxes = systems.flatMap((s) => s.boxes.map((b) => ({ page: s.page, system: s.system, x0: b.x0, x1: b.x1 })));
+    return { boxes, pageMap: pageMapOf(boxes, pages.length), log: [tr('Taktstriche stehen in der PDF: jeder gedruckte Takt hat seinen Takt.')], exact: true, printed: true };
+  }
 
   // Kopf-Kästen (Schlüssel/Vorzeichen/Taktart vor einem Wiederholungsbeginn) erkennen
   const isHeader = (s) => {
@@ -138,7 +143,7 @@ function staffMap(xml, m, count) {
  *   `unread`: gedruckte Takte, zu denen es keinen gelesenen gibt; `before` = Index des nächsten gelesenen Takts
  */
 export function refineAssignment(xml, pages, images, assignment) {
-  if (!images?.length || !images.every(Boolean)) return assignment;
+  if (assignment.printed || !images?.length || !images.every(Boolean)) return assignment;
   const M = xml.measures.length;
   const boxes = [];
   const printed = readPrinted(images, pages);
@@ -294,7 +299,8 @@ export function layoutNotes(xml, pages, images, assignment) {
     const left = box.x0 + (firstInSystem ? headerSpaces(m, timeChanged || mi === 0) : 1.2) * s;
     const right = box.x1 - 1.0 * s;
     const len = m.lenBeats || m.nominalBeats || 4;
-    const toStaff = staffMap(xml, m, staves.length);
+    // Hat ein gedrucktes System weniger Zeilen als die Partitur, sind es deren erste; was in den übrigen steht, ist hier nicht gedruckt
+    const toStaff = staffMap(xml, m, staves.length) || (assignment.printed && staves.length < xml.staffCount ? (staff) => staff : null);
     const staffMismatch = !toStaff;
     // Spaltenmodell wie im Notenstich: alle Einsätze des Takts (über alle Zeilen) bilden Spalten,
     // eine Spalte ist umso breiter, je länger es bis zur nächsten dauert – aber nicht proportional
@@ -331,7 +337,8 @@ export function layoutNotes(xml, pages, images, assignment) {
       printed = sys.staffIdx.flatMap((k, staff) => print.pages[box.page - 1][k].filter((h) => h.x > from && h.x < box.x1 - 0.3 * s).map((h) => ({ ...h, staff })));
       const guess = cols.map((c) => colX.get(c) + 0.6 * s);
       const want = cols.map((c) => ({ onset: c, heads: m.notes.filter((n) => !n.grace && !n.rest && Math.round(n.onset * 960) / 960 === c)
-        .map((n) => ({ staff: toStaff(n.staff), k: stepBelowTop(n, n.clef || m.clefs[n.staff]), hollow: isHollow(n) })) }));
+        
+        .filter((n) => staves[toStaff(n.staff)]).map((n) => ({ staff: toStaff(n.staff), k: stepBelowTop(n, n.clef || m.clefs[n.staff]), hollow: isHollow(n) })) }));
       const { x } = alignColumns(want, printed, guess, s);
       cols.forEach((c, i) => {
         if (x[i] !== null) { colX.set(c, x[i] - 0.6 * s); anchored.add(c); return; }

@@ -17,6 +17,8 @@ const complete = (r) => !!r?.reading && !r.problems.length;
 const LENGTH_BAD = new Set(['over', 'short', 'voice', 'empty']);
 /** Eine Lesung, die den Takt nicht füllt, gilt nur, wo ein Teiltakt erklärt ist (Auftakt, Wiederholung, Schluss). Sonst fehlt ihr etwas. */
 const usable = (r, status) => complete(r) && !(r.end < r.total - 1e-6 && LENGTH_BAD.has(status));
+/** Alle Zeichen stimmen, nur die Dauern in der Datei sprengen den Takt (Audiveris schreibt eine Taktpause im 3/4 gern als vier Viertel). */
+const overlong = (r, status) => status === 'over' && Math.abs(r.end - r.total) < 1e-6;
 const restOnly = (d) => (d.from?.pitch ?? 'rest') === 'rest' && (d.to?.pitch ?? 'rest') === 'rest';
 
 /** Zu jedem Zeichen der Lesung die Note der Partitur; gleiche Zeile, Zählzeit und Tonstufe, Vorschläge der Reihe nach. */
@@ -88,6 +90,7 @@ export function comparePrintReadings(xmlText, extracted, reads, rhythm, cache = 
     const label = (n) => noteLabel({ alter: 0, ...m.notes.find((o) => !o.rest && placeOf(o) === placeOf(n)), ...n });
     for (const { a } of bows?.extra || []) lines.push(tr`Zeile ${a.staff + 1}: Bindebogen ab ${label(a)} steht nicht im Druck`);
     for (const { a } of bows?.missing || []) lines.push(tr`Zeile ${a.staff + 1}: Bindebogen ab ${label(a)} fehlt`);
+    if (!lines.length && overlong(reads[mi], status)) lines.push(tr('Die Dauern sind länger als der Takt'));
     const result = { same: !lines.length, lines, diff, before };
     cache.set(mi, { key, result });
     return result;
@@ -107,10 +110,11 @@ export function applyPrintReadings(xmlText, reads, measures, placed) {
     for (const mi of measures) {
       if (!usable(reads[mi], rhythm[mi]?.status)) continue;
       const before = currentReading(xml, extracted, mi), diff = changesOf(before, reads[mi], LENGTH_BAD.has(rhythm[mi]?.status));
-      if (!diff.length) continue;
+      const long = !diff.length && overlong(reads[mi], rhythm[mi]?.status);
+      if (!diff.length && !long) continue;
       const m = extracted.measures[mi];
-      if (!changed.has(mi)) changed.set(mi, { before, diff, lines: describeDiff(diff, { timeSig: m.timeSig, staffCount: extracted.staffCount }) });
-      xml = applyCorrection(xml, extracted, mi, reads[mi].reading).xml;
+      if (!changed.has(mi)) changed.set(mi, { before, diff, lines: long ? [tr('Die Dauern sind länger als der Takt')] : describeDiff(diff, { timeSig: m.timeSig, staffCount: extracted.staffCount }) });
+      xml = applyCorrection(xml, extracted, mi, reads[mi].reading, { rewrite: long }).xml;
       extracted = extractNotes(xml);
     }
   }
