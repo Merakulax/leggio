@@ -16,7 +16,8 @@
  *   der beim Ausschneiden mitgenommen wird; headerX1 = Ende von Schlüssel + Tonart am Systemanfang.
  * @typedef {{system:number, x0:number, x1:number}|null} LayoutMeasure   je Taktindex der Partitur
  * @typedef {{version:1, source:string, scoreKey:string, measureCount:number, pages:number,
- *   systems:LayoutSystem[], measures:LayoutMeasure[], log?:string[], spots?:BeatSpots}} MeasureLayout
+ *   bars?:number, exact?:boolean, systems:LayoutSystem[], measures:LayoutMeasure[], log?:string[], spots?:BeatSpots}} MeasureLayout
+ *   bars = Stand der Taktstrich-Suche (BARS_VERSION), exact = in jeder Zeile gleich viele Kästen wie Takte
  * @typedef {{version:number, bars:Array<Array<[number, number]>|null>}} BeatSpots
  *   je Takt [Schlag, x] der Einsätze im Druck (omr/beatspots.js), beides aufsteigend
  */
@@ -24,6 +25,8 @@
 import { tr } from '../i18n.js';
 
 export const LAYOUT_VERSION = 1;
+/** Erhöhen, wenn sich die Taktstrich-Suche ändert: Ältere Layouts sucht die Spielansicht dann einmal neu. */
+export const BARS_VERSION = 1;
 export const SPOTS_VERSION = 1;
 
 const r5 = (v) => Math.round(v * 1e5) / 1e5;
@@ -86,6 +89,8 @@ export function buildMeasureLayout(pages, assignment, extracted, meta = {}) {
   });
   return {
     version: LAYOUT_VERSION,
+    bars: BARS_VERSION,
+    exact: !!assignment?.exact,
     source: meta.source || 'berechnet',
     scoreKey: meta.scoreKey || '',
     measureCount: measures.length,
@@ -113,6 +118,18 @@ export function validLayout(layout, { measureCount, pageCount } = {}) {
     if (!Number.isFinite(m.x0) || !Number.isFinite(m.x1) || m.x1 <= m.x0) return false;
   }
   return layout.measures.some(Boolean);
+}
+
+/**
+ * Gespeichertes Layout aussuchen: das vom Einlesen (`own`) geht vor, außer die Spielansicht hat es schon neu gesucht (`cached`).
+ * Von Hand gerichtete Kästen (`edited`) bleiben immer.
+ * @returns {{layout:MeasureLayout|null, stale:boolean}}  stale = mit älterer Taktstrich-Suche entstanden, einmal neu suchen
+ */
+export function pickLayout(own, cached, edited = false) {
+  if (own && edited) return { layout: own, stale: false };
+  const layout = own && cached?.bars === BARS_VERSION && own.bars !== BARS_VERSION ? cached : own || cached || null;
+  // Ohne den Stand vom Einlesen ist nicht zu erkennen, ob jemand Kästen gerichtet hat
+  return { layout, stale: !!layout && layout.bars !== BARS_VERSION && (!!own || layout.source === 'berechnet') };
 }
 
 /** Wie viele Takte liegen im Bild? (Anteil 0..1) */

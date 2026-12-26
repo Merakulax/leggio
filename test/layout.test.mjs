@@ -6,7 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  buildMeasureLayout, validLayout, hitMeasure, pageMapFromLayout, flowRows, measureBoxes, measureRect, layoutCoverage, beatX, validSpots, SPOTS_VERSION,
+  buildMeasureLayout, validLayout, hitMeasure, pageMapFromLayout, flowRows, measureBoxes, measureRect, layoutCoverage, beatX, validSpots, SPOTS_VERSION, pickLayout, BARS_VERSION,
 } from '../src/score/layout.js';
 import { quarterBpm, convertTempo, defaultTempo, metronomeFromXml, naturalUnit, tempoLabel } from '../src/score/tempo.js';
 import { normalizeDoc, normalizeTempo } from '../src/annot/storage.js';
@@ -173,4 +173,17 @@ test('Markierung: läuft über die gedruckten Einsätze, ohne sie gleichmäßig 
   L.spots.bars[1][2][1] = 0.29;
   assert.ok(!validSpots(L), 'rückwärts');
   assert.ok(!validSpots({ ...L, spots: { version: SPOTS_VERSION, bars: [] } }));
+});
+
+test('Layout aussuchen: altes vom Einlesen einmal neu suchen, von Hand gerichtetes nie', () => {
+  const pages = fakePages(), now = buildMeasureLayout(pages, fakeAssignment(pages), extracted);
+  const { bars, ...old } = { ...now, source: 'einlesen' };
+  assert.equal(bars, BARS_VERSION);
+  assert.deepEqual(pickLayout(old, null), { layout: old, stale: true });
+  assert.deepEqual(pickLayout(old, now), { layout: now, stale: false });
+  assert.deepEqual(pickLayout(old, now, true), { layout: old, stale: false });
+  assert.deepEqual(pickLayout({ ...old, bars }, now).layout.source, 'einlesen');
+  assert.equal(pickLayout(null, old).stale, false, 'ohne Einlese-Stand unklar, ob gerichtet');
+  assert.equal(pickLayout(null, { ...old, source: 'berechnet' }).stale, true);
+  assert.deepEqual(pickLayout(null, null), { layout: null, stale: false });
 });

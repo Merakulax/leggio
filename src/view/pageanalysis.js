@@ -49,8 +49,9 @@ export async function analyzePdfLayout(pdf, xmlText, opts = {}) {
     for (let p = 1; p <= n; p++) {
       await opts.beforePage?.();
       if (opts.isCancelled?.()) return null;
-      const bitmap = await pdf.render(p, ANALYSIS_WIDTH / pdf.sizes[p - 1].w);
-      await analysis.call('page', [bitmap], [bitmap]);
+      const scale = ANALYSIS_WIDTH / pdf.sizes[p - 1].w, marks = await pdf.marks(p).catch(() => []); // ohne Zeichen zählt nur das Bild
+      const bitmap = await pdf.render(p, scale);
+      await analysis.call('page', [bitmap, scaleMarks(marks, scale)], [bitmap]);
       opts.onProgress?.(p, n);
     }
     if (opts.isCancelled?.()) return null;

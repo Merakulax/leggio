@@ -1,5 +1,6 @@
 // Der rechnende Teil der Takt-Suche: läuft im Worker, notfalls im Hauptthread.
 import { describePage } from '../omr/pieces.js';
+import { barsFromPrint } from '../omr/printbars.js';
 import { analyzePage, toGray } from '../omr/staffdetect.js';
 import { assignMeasures } from '../omr/geometry.js';
 import { createSpotter } from '../omr/beatspots.js';
@@ -11,10 +12,12 @@ export function createAnalysis() {
   const pages = [];
   let cutter = null, spotter = null;
   return {
-    /** Nächste Seite: Bild → Notenlinien, Systeme, Taktstriche */
-    page(bitmap) {
+    /** Nächste Seite: Bild → Notenlinien, Systeme, Taktstriche; `marks` = Zeichen der PDF in Bildpixeln, [] bei Scans */
+    page(bitmap, marks = []) {
       const { width, height } = bitmap;
-      pages.push(analyzePage({ data: toGray(pixels(bitmap), width, height), width, height }));
+      const found = analyzePage({ data: toGray(pixels(bitmap), width, height), width, height });
+      barsFromPrint(found, marks);
+      pages.push(found);
     },
     /** Notenzeilen, Überschriften und Schnittstellen einer Seite, um Stücke in einer großen PDF zu finden */
     describe(bitmap, texts) {
