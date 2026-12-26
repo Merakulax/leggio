@@ -8,6 +8,7 @@
  */
 
 import { checkRhythm } from '../score/rhythmcheck.js';
+import { fillEmpty } from './correct.js';
 import { assignMeasures, layoutNotes } from './geometry.js';
 import { extractNotes } from './notes.js';
 import { applyPrintReadings, comparePrintReadings } from './printapply.js';
@@ -33,6 +34,8 @@ export function readAlone(pages, glyphs) {
   // Ein Teiltakt hat im Druck einen Anlass: Auftakt, Schluss, Wiederholung oder Doppelstrich
   const signs = barSigns(pages, glyphs), partial = signs.map((b, mi) => !mi || mi === signs.length - 1 || b.start || b.end || b.double || signs[mi - 1].end || signs[mi - 1].double || signs[mi + 1].start);
   let reads = readPrint(extracted, pages, placed, glyphs, { partial });
+  // Erst alles auf einmal; danach gleicht applyPrintReadings nur noch ab, was sich erst neben den Nachbarn zeigt
+  xml = fillEmpty(xml, extracted, new Map(reads.flatMap((r, mi) => (r?.reading && !r.problems.length ? [[mi, r.reading]] : []))));
   xml = applyPrintReadings(xml, reads, extracted.measures.map((m) => m.index), placed).xml;
   ({ extracted, placed } = place());
   reads = readPrint(extracted, pages, placed, glyphs, { partial });

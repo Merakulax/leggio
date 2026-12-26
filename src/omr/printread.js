@@ -242,20 +242,21 @@ function exactStaff(st, marks, s) {
 }
 
 /** Zeilen der Köpfe eines Akkords: Zwischen zwei Zeilen entscheiden die Hilfslinien, und ein Akkord bleibt möglichst in einer Zeile. */
-function setStaves(pm, chord, marks, s) {
-  const can = chord.heads.map((h) => possibleStaves(pm, h, marks, s));
+function setStaves(pm, chord, flat, s) {
+  const can = chord.heads.map((h) => possibleStaves(pm, h, flat, s));
   const common = can[0].filter((k) => can.every((c) => c.includes(k)));
   chord.heads.forEach((h, i) => { h.staff = common.length ? common[0] : can[i][0]; });
   chord.staff0 = chord.heads[0].staff;
 }
-function possibleStaves(pm, h, marks, s) {
+/** @param {Array} flat  waagerechte Linien des Takts, darunter die Hilfslinien */
+function possibleStaves(pm, h, flat, s) {
   const need = pm.staves.map((st) => {
     const out = [];
     for (let y = st.top - s; y > h.y - 0.3 * s; y -= s) out.push(y);
     for (let y = st.bottom + s; y < h.y + 0.3 * s; y += s) out.push(y);
     return out;
   });
-  const has = (y) => marks.some((g) => g.type === 'line' && Math.abs(g.y - g.y1) < 0.05 * s && Math.abs(g.y - y) < 0.2 * s && g.x < h.x && g.x1 > h.x);
+  const has = (y) => flat.some((g) => Math.abs(g.y - y) < 0.2 * s && g.x < h.x && g.x1 > h.x);
   const ok = need.map((ys, i) => ({ i, n: ys.length, all: ys.every(has) })).filter((o) => o.all).sort((a, b) => a.n - b.n);
   return ok.length ? ok.map((o) => o.i) : [staffNear(pm, h.y)];
 }
@@ -475,7 +476,8 @@ export function readPrint(extracted, pages, placed, glyphs, { partial = null } =
     for (const g of [...slashes.apart, ...beat]) beside.add(g);
     const marks = sorted[pi][at.system].filter((g) => !slashes.apart.has(g) && !(beat.has(g) && g.type !== 'line'));
     const c = chordsOf(marks, pm, s, headSize, headWidth), problems = [...c.problems];
-    for (const k of c.chords) setStaves(pm, k, marks, s);
+    const flat = marks.filter((g) => g.type === 'line' && Math.abs(g.y - g.y1) < 0.05 * s && g.x1 > pm.box.x0 - 2 * s && g.x < pm.box.x1 + 2 * s);
+    for (const k of c.chords) setStaves(pm, k, flat, s);
     const t = findTuplets(marks, pm, c, s, compound(m));
     problems.push(...t.problems);
     // Eine einzelne Ganze Pause gilt für den ganzen Takt. Stehen in der Zeile auch Noten, schweigt nur eine zweite Stimme (etwa „nur beim 1. Mal“)

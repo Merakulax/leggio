@@ -273,7 +273,8 @@ export function glyphsFromOperators(list, OPS, viewport, fontName, fontOf = () =
   });
   // Ein ungedeutetes Zeichen trägt seine Lage selbst; `was` bekommt sie, falls es dabei bleibt
   for (const m of out) if (m.todo === 'glyph' && m.was) m.was = { ...m.was, x: m.x, y: m.y, w: m.w, size: m.size };
-  const all = resolveShapes(out, markOf, coded);
+  // Ein unbekannter Code aus dem Notenbereich in einer Schrift ohne ein einziges bekanntes Notenzeichen ist Beiwerk (etwa Stufenziffern einer Analyse)
+  const all = resolveShapes(out, markOf, coded).map((m) => (m.type === 'unknown' && m.code >= 0xe000 && !coded.get(m.font) ? { ...m, type: 'sign', name: 'foreign' } : m));
   return isLily ? lilyMarks(all) : tupletText(all);
 }
 
