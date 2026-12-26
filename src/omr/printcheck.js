@@ -7,25 +7,12 @@
  */
 
 import { applyEdits, replaceClefs } from './edit.js';
+import { barRepeats, bySystem } from './printlayers.js';
 import { yToPitch } from './staffdetect.js';
 
 export const keyAlter = (fifths, step) => (fifths > 0 && 'FCGDAEB'.slice(0, fifths).includes(step) ? 1 : fifths < 0 && 'BEADGCF'.slice(0, -fifths).includes(step) ? -1 : 0);
 const sameClef = (a, b) => a.sign === b.sign && a.line === b.line && (a.octaveChange || 0) === (b.octaveChange || 0);
 const median = (v) => [...v].sort((a, b) => a - b)[v.length >> 1];
-
-/** Zeichen den Systemen einer Seite zuordnen: das System mit der nächsten Notenzeile. */
-export function bySystem(page, glyphs) {
-  const out = page.systems.map(() => []);
-  for (const g of glyphs) {
-    let best = -1, d = Infinity;
-    page.systems.forEach((sys, i) => {
-      const dist = Math.max(sys.top - g.y, g.y - sys.bottom, 0);
-      if (dist < d) { d = dist; best = i; }
-    });
-    if (best >= 0 && d < 10 * page.systems[best].spacing) out[best].push(g);
-  }
-  return out;
-}
 
 /** Notenzeichen eines Systems und die übliche Kopfgröße des Stücks, für den Takt-Editor (glyphmarks.js). */
 export function systemGlyphs(pages, glyphs, page, system) {
@@ -71,6 +58,8 @@ export function comparePrint(extracted, pages, placed, glyphs) {
   const printed = running.map(() => []), wrongFrom = running.map(() => null);
   const complete = running.map(() => true); // jedes System der Zeile beginnt mit einem lesbaren Schlüssel
 
+  const repeats = barRepeats(placed, sorted);
+
   for (const pm of placed) {
     if (!pm.box || pm.status === 'staves') { prev = new Map(); if (pm.status === 'staves') complete.fill(false); continue; }
     const m = extracted.measures[pm.measureIndex], pi = pm.page - 1, sys = pages[pi].systems[pm.system], s = sys.spacing;
@@ -78,7 +67,8 @@ export function comparePrint(extracted, pages, placed, glyphs) {
     const here = sorted[pi][pm.system];
     const heads = here.filter((g) => g.type === 'head' && inBox(g.x + g.w / 2)).map((g) => ({ x: g.x + g.w / 2, y: g.y, small: g.size < 0.8 * size, note: null }));
     const signs = here.filter((g) => g.type === 'accidental' && g.x > pm.box.x0 - 0.5 * s && g.x < pm.box.x1);
-    const notes = pm.notes.filter((n) => !n.rest);
+    const again = repeats.get(pm.measureIndex); // Zeilen mit Wiederholungszeichen: Ihre Töne stehen anderswo
+    const notes = pm.notes.filter((n) => !n.rest && !again?.has(n.staff));
 
     // 1. Note ↔ Kopf: gleiche Höhe und nächste Lage, dann übrige in derselben Reihenfolge, wenn die Zahl stimmt
     const of = new Map(); // Note → { head, octaveSure }

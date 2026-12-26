@@ -8,7 +8,8 @@
 
 import { parseXML } from '../score/musicxml.js';
 import { replaceClefs, serializeXML } from './edit.js';
-import { bySystem, clefsOf } from './printcheck.js';
+import { clefsOf } from './printcheck.js';
+import { bySystem } from './printlayers.js';
 import { yToPitch } from './staffdetect.js';
 
 const FLATS = 'BEADGCF', SHARPS = 'FCGDAEB';

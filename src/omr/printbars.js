@@ -7,7 +7,7 @@
  */
 
 import { measuresFromBarlines } from './staffdetect.js';
-import { bySystem } from './printcheck.js';
+import { bySystem } from './printlayers.js';
 
 /** Senkrechte Linien und schmale Rechtecke, die alle Zeilen des Systems überdecken: [{ x, ends, exact }]. */
 function uprights(sys, staves, glyphs) {
@@ -17,11 +17,15 @@ function uprights(sys, staves, glyphs) {
     if (!line && !bar) continue;
     const x = (g.x + g.x1) / 2, y0 = line ? Math.min(g.y, g.y1) : g.y - g.h / 2, y1 = line ? Math.max(g.y, g.y1) : g.y + g.h / 2;
     const c = cols.find((o) => Math.abs(o.x - x) < 0.15 * s);
-    if (c) c.parts.push([y0, y1]); else cols.push({ x, parts: [[y0, y1]] });
+    if (c) { c.parts.push([y0, y1]); c.stroke = Math.max(c.stroke, g.stroke || 0); } else cols.push({ x, parts: [[y0, y1]], stroke: g.stroke || 0 });
   }
-  const near = (a, b) => Math.abs(a - b) < 0.25 * s;
-  return cols.filter((c) => staves.every((st) => c.parts.some(([a, b]) => a < st.top + 0.25 * s && b > st.bottom - 0.25 * s)))
-    .map((c) => ({ x: c.x, ends: c.parts.flat(), exact: c.parts.every(([a, b]) => staves.some((st) => near(a, st.top)) && staves.some((st) => near(b, st.bottom))) }));
+  const near = (a, b) => Math.abs(a - b) < 0.12 * s;
+  return cols.filter((c) => staves.every((st) => c.parts.some(([a, b]) => a < st.top + 0.25 * s && b > st.bottom - 0.25 * s))).map((c) => {
+    // In derselben Spalte kann über der Zeile noch ein Hals stehen
+    const own = c.parts.filter(([a, b]) => staves.some((st) => near(a, st.top)) && staves.some((st) => near(b, st.bottom)));
+    const exact = staves.every((st) => own.some(([a, b]) => a < st.top + 0.12 * s && b > st.bottom - 0.12 * s));
+    return { x: c.x, stroke: c.stroke, ends: (exact ? own : c.parts).flat(), exact };
+  });
 }
 
 /**
@@ -47,43 +51,78 @@ function stavesFromPrint(analysis, glyphs) {
   }
 }
 
+/** Übliche Strichstärke der Hälse einer Seite: senkrechte Linien, an deren Ende ein Kopf sitzt. */
+function stemStroke(analysis, near) {
+  const all = analysis.systems.flatMap((sys, i) => {
+    const s = sys.spacing, heads = near[i].filter((g) => g.type === 'head');
+    return near[i].filter((g) => g.type === 'line' && g.stroke && Math.abs(g.x1 - g.x) < 0.1 * s && Math.abs(g.y1 - g.y) > 1.5 * s
+      && heads.some((h) => Math.min(Math.abs(h.x - g.x), Math.abs(h.x + h.w - g.x)) < 0.3 * s && Math.min(Math.abs(g.y - h.y), Math.abs(g.y1 - h.y)) < 0.5 * s)).map((g) => g.stroke);
+  }).sort((a, b) => a - b);
+  return all.length ? all[all.length >> 1] : Infinity;
+}
+
 /**
  * Taktstriche und Takte einer Seitenanalyse berichtigen: Was keine Linie der PDF ist, fällt weg, was fehlt, kommt dazu.
  * Stehen die Striche nicht als Linien in der PDF (Scan, anderes Programm), bleibt alles, wie es ist.
  * @param {{systems:Array, staves:Array}} analysis  analyzePage(...), wird geändert
  * @param {Array} glyphs  readPageGlyphs(...)
- * @returns {number} geänderte Systeme
+ * @returns {number} geänderte Systeme; `sys.exact` = Taktstriche dieser Zeile stehen sicher fest
  */
 export function barsFromPrint(analysis, glyphs) {
   if (!glyphs.some((g) => g.type === 'head')) return 0;
   stavesFromPrint(analysis, glyphs);
-  const near = bySystem(analysis, glyphs);
+  const near = bySystem(analysis, glyphs), thin = stemStroke(analysis, near);
+  const drawn = analysis.systems.map((sys, i) => uprights(sys, sys.staffIdx.map((k) => analysis.staves[k]), near[i]));
+  // Sibelius zieht Taktstriche dicker als Hälse; sind sie in dieser PDF gleich dick, entscheidet die Lage
+  const strokes = drawn.flat().filter((l) => l.exact).map((l) => l.stroke).sort((a, b) => a - b), telling = strokes[strokes.length >> 1] > 1.1 * thin;
   const rows = analysis.systems.map((sys, i) => {
-    const s = sys.spacing, lines = uprights(sys, sys.staffIdx.map((k) => analysis.staves[k]), near[i]);
-    const drawn = (b) => lines.some((l) => Math.abs(l.x - b.x) < 0.6 * s);
-    return { sys, lines, drawn, all: sys.barlines.filter((b) => b.x > sys.x0 + s) };
-  });
-  // Schlüssel und Vorzeichnung am Zeilenanfang täuschen am häufigsten Striche vor und sagen nichts über die Linien
-  const bars = rows.flatMap((r) => r.all.filter((b) => b.x > r.sys.x0 + 9 * r.sys.spacing).map(r.drawn));
-  if (!bars.length || bars.filter(Boolean).length < 0.6 * bars.length) return 0;
-  let changed = 0;
-  for (const { sys, lines, drawn, all } of rows) {
-    const s = sys.spacing;
+    const s = sys.spacing, marks = near[i], lines = drawn[i];
     const heads = glyphs.filter((g) => g.type === 'head' && g.y > sys.top - 4 * s && g.y < sys.bottom + 4 * s);
-    // Ein Hals kann zufällig genau so lang sein wie die Notenzeile hoch ist; dann sitzt an einem Ende ein Kopf
-    const isStem = (l) => heads.some((h) => Math.min(Math.abs(h.x - l.x), Math.abs(h.x + h.w - l.x)) < 0.2 * s && l.ends.some((y) => Math.abs(y - h.y) < 0.6 * s));
+    const stems = marks.filter((g) => g.type === 'line' && Math.abs(g.x1 - g.x) < 0.1 * s && Math.abs(g.y1 - g.y) > 1.5 * s);
+    // Ein Hals kann zufällig genau so lang sein wie die Notenzeile hoch ist; dann sitzt an einem Ende ein Kopf.
+    // Steht ein Kopf dicht am Taktstrich, hat er daneben seinen eigenen Hals, näher als der Strich
+    const isStem = (l) => l.stroke <= 1.1 * thin && (telling || heads.some((h) => {
+      const side = (x) => Math.min(Math.abs(h.x - x), Math.abs(h.x + h.w - x));
+      return side(l.x) < 0.2 * s && l.ends.some((y) => Math.abs(y - h.y) < 0.6 * s)
+        && !stems.some((g) => Math.abs(g.x - l.x) > 0.02 * s && side(g.x) < side(l.x) && Math.min(Math.abs(g.y - h.y), Math.abs(g.y1 - h.y)) < 0.5 * s);
+    }));
+    const bars = lines.filter((l) => l.exact && !isStem(l)).sort((a, b) => a.x - b.x), end = bars.at(-1)?.x ?? -Infinity;
+    // Hinter dem letzten Strich steht höchstens eine Ankündigung für die nächste Zeile
+    const closed = Math.abs(end - sys.x1) < 1.2 * s || (end > sys.x0 + 2 * s && !marks.some((g) => MUSIC.has(g.type) && g.x > end));
+    return { sys, marks, bars, end, closed };
+  });
+  // Der Schluss der meisten Zeilen muss passen, sonst sind die Linien in dieser PDF etwas anderes
+  if (!rows.length || rows.filter((r) => r.closed).length < 0.6 * rows.length) return 0;
+  let changed = 0;
+  for (const { sys, marks, bars, end, closed } of rows) {
+    if (!closed) continue;
+    sys.exact = true;
+    const s = sys.spacing, before = JSON.stringify(sys.measures);
     // Dünne Notenlinien verliert das Bild mitunter vor dem Zeilenende; der letzte Strich der PDF sagt, wo es ist
-    const end = Math.max(...lines.filter((l) => l.exact && !isStem(l)).map((l) => l.x)), short = end > sys.x1 + 1.2 * s;
-    if (short) for (const o of [sys, ...sys.staffIdx.map((k) => analysis.staves[k])]) o.x1 = Math.max(o.x1, Math.round(end));
-    // Der Schluss jeder Zeile muss passen, sonst sind die Linien hier etwas anderes
-    if (!(Math.abs(end - sys.x1) < 1.2 * s)) continue;
-    const kept = all.filter((b) => drawn(b) && !lines.filter((l) => Math.abs(l.x - b.x) < 0.6 * s).every(isStem));
-    const fresh = lines.filter((l) => l.exact && l.x > sys.x0 + 2 * s && l.x < sys.x1 - 1.5 * s && !isStem(l) && !kept.some((b) => Math.abs(b.x - l.x) < 1.5 * s))
-      .filter((l, i, list) => !list.slice(0, i).some((o) => Math.abs(o.x - l.x) < 1.5 * s));
-    if (kept.length === all.length && !fresh.length && !short) continue;
-    sys.barlines = [...sys.barlines.filter((b) => b.x <= sys.x0 + s), ...kept, ...fresh.map((l) => ({ x: Math.round(l.x), width: 0.15 * s }))].sort((a, b) => a.x - b.x);
+    if (end > sys.x1 + 1.2 * s) for (const o of [sys, ...sys.staffIdx.map((k) => analysis.staves[k])]) o.x1 = Math.max(o.x1, Math.round(end));
+    // Doppelstriche und Wiederholungszeichen sind ein Strich; was das Bild über ihn weiß (Dicke, doppelt), bleibt
+    const single = bars.filter((l) => l.x > sys.x0 + 2 * s).filter((l, i, list) => !list.slice(0, i).some((o) => Math.abs(o.x - l.x) < 1.5 * s));
+    const found = (l) => sys.barlines.filter((b) => b.x > sys.x0 + s && Math.abs(b.x - l.x) < 0.6 * s).sort((a, b) => Math.abs(a.x - l.x) - Math.abs(b.x - l.x))[0];
+    sys.barlines = [...sys.barlines.filter((b) => b.x <= sys.x0 + s), ...single.map((l) => found(l) || { x: Math.round(l.x), width: 0.15 * s })].sort((a, b) => a.x - b.x);
     sys.measures = measuresFromBarlines(sys);
-    changed++;
+    dropHead(sys, marks);
+    // Vorzeichen und Schlüssel für die nächste Zeile hinter dem letzten Strich sind kein Takt
+    if (sys.measures.length > 1 && sys.measures.at(-1).x0 >= Math.round(end) - 1.5 * s) sys.measures = sys.measures.slice(0, -1);
+    if (JSON.stringify(sys.measures) !== before) changed++;
   }
   return changed;
+}
+
+/** Zeichen, die einen Takt ausmachen, im Unterschied zu Schlüssel, Vorzeichnung und Taktart. */
+const MUSIC = new Set(['head', 'rest', 'slash', 'cross', 'barrepeat', 'unknown']);
+/** Schlüssel, Vorzeichnung und Taktart vor einem Wiederholungszeichen sind kein Takt, auch wenn dahinter ein Strich steht. */
+function dropHead(sys, marks) {
+  const [first, next] = sys.measures, s = sys.spacing;
+  if (!next) return 0;
+  const inside = marks.filter((g) => g.x > first.x0 - s && g.x < first.x1 - 0.3 * s && g.y > sys.top - 8 * s && g.y < sys.bottom + 8 * s);
+  const head = inside.filter((g) => ['clef', 'accidental', 'time'].includes(g.type) && g.y > sys.top - 2 * s && g.y < sys.bottom + 2 * s);
+  // Ein leerer Takt hätte hinter der Vorzeichnung noch Platz
+  if (!head.length || inside.some((g) => MUSIC.has(g.type)) || first.x1 - Math.max(...head.map((g) => g.x + (g.w || 0))) > 3 * s) return 0;
+  sys.measures = sys.measures.slice(1);
+  return 1;
 }

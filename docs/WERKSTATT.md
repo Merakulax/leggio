@@ -269,11 +269,21 @@ liest sie beim Öffnen (`src/omr/pdfglyphs.js`) und gleicht jede Note damit ab (
   auch Lage neuer Noten und Umfang der 8va. Ausgenommen sind von Hand geänderte Takte, solche mit „Takt passt“ und
   Einträge mit „Kein Fehler“. Bindebögen kommen aus der PDF; bei geändertem Rhythmus werden Balken nach
   Zählzeiten neu gesetzt, Balken über beide Zeilen gehen verloren.
+- **Taktzählung zuerst** (`src/omr/printmeasures.js`): Jeder gedruckte Takt bekommt genau einen Takt der Partitur. Audiveris übersieht
+  Taktstriche, verschluckt Takte oder zählt Schlüssel und Taktart vor einem Wiederholungszeichen als Takt; danach passt keine Note mehr.
+  Korrekturen, Häkchen und Vorschläge ziehen mit um. Fiele dabei ein von Hand bearbeiteter Takt weg, bleibt alles, wie es ist.
+- **Vollständigkeit** (`src/omr/printcover.js`): Alle übrigen Prüfungen gehen von dem aus, was gelesen wurde, und finden nur Falsches.
+  Hier geht es vom Druck aus: Jedes Zeichen muss beim Lesen gebraucht worden sein oder einen bekannten anderen Zweck haben. Bleibt eines
+  übrig, ist der Takt offen („Unvollständig“), ebenso jeder Takt, der sich nicht ganz lesen lässt. Unbekannte Zeichen einer Notenschrift
+  gelten nie als Beiwerk (`nameGlyph`), und Hälse oder Hilfslinien ohne Kopf verraten Köpfe, die Leggio gar nicht sieht. Dazu kommen die
+  gedruckten Taktzahlen am Zeilenanfang. Anlass war eine zweite Stimme in kleinen Köpfen aus einer anderen Schrift, die niemand vermisste.
+- **Leadsheets** (`src/omr/printlayers.js`): Rhythmusstriche über der Zeile samt Hälsen, Balken und Pausen gehören zur Begleitung, Striche in der
+  Zeile sind Zeit ohne Töne, Wiederholungszeichen in der Zeile holen die Noten der Takte davor.
 - **Einzeln gemeldet** werden gedruckte Köpfe ohne Note, Noten ohne Kopf, Noten unter einer 8va, die noch in
   Druckhöhe eingetragen sind, und Töne, bei denen ein Haltebogen über den Taktstrich entscheidet.
 - **Wellenlinien** vor gebrochenen Akkorden (`src/omr/arpsigns.js`) kommen beim Schritt „Übernehmen“ dazu. Von 140 in
   drei Sibelius-PDFs trug Audiveris 84 ein, danach stehen alle 140 an ihrem Akkord. Enthält die PDF keine bekannten Wellenzeichen, bleibt, was Audiveris erkannt hat.
-- **Lautstärkezeichen, Gabeln, Akzente und Staccato** (`src/omr/loudsigns.js`) richten sich beim Schritt „Übernehmen“ nach der PDF:
+- **Lautstärkezeichen, Gabeln, Akzente und Staccato** (`src/omr/loudsigns.js`) richten sich gleich nach dem Erkennen nach der PDF:
   Was nicht gedruckt ist, fällt weg, was fehlt, kommt dazu. Audiveris erfindet mitunter ein p und übersieht Akzente. Das gilt nur für
   Seiten, deren Noten aus einer bekannten Notenschrift stammen. Akzente über Rhythmusstrichen gehören zur Begleitung und zählen nicht.
 - **Akkordsymbole** (`src/omr/chordsigns.js`) kommen gleich nach dem Einlesen dazu, denn weder Audiveris noch homr liefert sie:
@@ -295,6 +305,9 @@ liest sie beim Öffnen (`src/omr/pdfglyphs.js`) und gleicht jede Note damit ab (
 Ist dieser Abgleich möglich, ersetzt er die Pixelprüfung der Köpfe und Vorzeichen in der Prüfliste. Gelesen
 werden Schriften mit SMuFL-Belegung (Bravura, Leland …) und mit der alten Sonata-Belegung (Opus, Reprise, Maestro,
 Petrucci). Bei Scans, in Pfade umgewandelten Noten oder anderen Schriften bleibt es bei der Pixelprüfung.
+Dort lässt sich nicht nachzählen, ob etwas fehlt; die Zusammenfassung sagt das ausdrücklich.
+Gemessen an zwölf Leadsheets eines Bandes (Sibelius, Reprise): 1.376 Takte, davon 1.346 vollständig gelesen. Offen bleiben 29 Takte freies Spiel
+ohne gedruckten Rhythmus und einer, in dem fünf Schläge in einem 4/4-Takt stehen. Macht man die kleinen Köpfe zur Probe unbekannt, fallen 134 von 136 Takten auf.
 Gemessen bisher an vier Sibelius-PDFs (Opus): alle 43, 25, 53 und 34 Takte vollständig gelesen, je rund 0,1 s.
 Dazu eine Finale-PDF (Maestro, über PDFCreator gedruckt): alle 57 Takte. Enthält eine PDF gar keine lesbaren Bögen,
 bleiben die Halte- und Bindebögen der Erkennung stehen.
@@ -547,6 +560,9 @@ mit. Wer sie weitergeben will, fragt AICoevolution vorher nach einer Lizenz (z. 
 | `src/omr/arpsigns.js` | Wellenlinien vor gebrochenen Akkorden aus der PDF in die MusicXML schreiben |
 | `src/omr/loudsigns.js` | Lautstärkezeichen, Gabeln, Akzente und Staccato der MusicXML nach der PDF richten |
 | `src/omr/chordsigns.js` | Akkordsymbole aus der PDF in die MusicXML schreiben, Akkorde eines Takts ändern |
+| `src/omr/printmeasures.js` | Takte der Partitur den gedruckten Takten zuordnen, Korrekturen mit umziehen |
+| `src/omr/printlayers.js` | Zeichen den Systemen zuordnen, Begleitstriche und Wiederholungszeichen erkennen |
+| `src/omr/printcover.js` | Vollständigkeit: gedruckte Zeichen, die niemand gebraucht hat, und gedruckte Taktzahlen |
 | `src/omr/printbars.js` | Notenlinien, Zeilenende und Taktstriche nach den Linien der PDF richten |
 | `src/omr/correct.js` | Korrekturvorschlag: anwenden, Unterschied in Worten, lokale Prüfungen |
 | `src/score/takt.js` | „Lesung“ eines Takts (JSON) prüfen und in die MusicXML schreiben |
