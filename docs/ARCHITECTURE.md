@@ -380,6 +380,9 @@ Ziel: Der Hauptthread bleibt frei, solange jemand wischt, schreibt oder spielt.
 - **Seiten zeichnen:** `pdfhost.js` öffnet die PDF in einem eigenen Worker, in dem pdf.js komplett läuft. Heraus kommen
   fertige `ImageBitmap`s. Der eingebaute Weg von pdf.js reicht nicht: Dekodierte Scans laufen dort über den
   Hauptthread. Ohne `OffscreenCanvas` im Worker zeichnet dieselbe Klasse (`pdfpages.js`) im Hauptthread.
+- **Papier:** Über jedem Blatt liegt halb durchsichtig ein Papierkorn (`--grain`), darunter Holz (`--desk`); beide Kacheln zeichnet
+  `tools/papier.mjs`. Bewusst ohne `mix-blend-mode`, damit Wischen flüssig bleibt. Graues oder vergilbtes Papier in Scans macht
+  `whiten.js` beim Zeichnen weiß (Seite ÷ gemessene Papierfarbe, auch Schatten am Falz). Gelesen wird weiter aus der PDF selbst.
 - **Decoder:** `vendor/pdfjs/wasm/` (JBIG2, JPEG 2000, Farbprofile). Ohne sie bleiben viele gescannte PDFs weiß. Muss zur
   pdf.js-Version passen; beim Aktualisieren mit austauschen.
 - **Blättern:** `pager.js` legt alle Seiten in einen Scroll-Container mit `scroll-snap`. Wischen macht der Browser

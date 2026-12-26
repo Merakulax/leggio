@@ -2,6 +2,7 @@
 
 import { readPageGlyphs } from '../omr/pdfglyphs.js';
 import { loadPdfjs, openPdfDocument } from './pdfjs.js';
+import { whiten } from './whiten.js';
 
 const KEEP_PAGES = 4; // so viele Seiten behalten ihre dekodierten Bilder (ein Scan braucht leicht 30 MB)
 
@@ -48,7 +49,7 @@ export class PdfPages {
     await page.render({ canvas, viewport, background: 'rgb(255,255,255)', operationsFilter: skip && ((i) => !skip.has(i)) }).promise;
     this.recent = [num, ...this.recent.filter((n) => n !== num)];
     for (const old of this.recent.splice(KEEP_PAGES)) (await this.doc.getPage(old)).cleanup();
-    if (offscreen) return canvas.transferToImageBitmap();
+    if (offscreen) { whiten(canvas); return canvas.transferToImageBitmap(); }
     const bmp = await createImageBitmap(canvas);
     canvas.width = canvas.height = 0;
     return bmp;

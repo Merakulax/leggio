@@ -27,7 +27,7 @@ function writeMigrating(key, legacyKey, value) {
 }
 
 export const DEFAULT_SETTINGS = Object.freeze({
-  theme: 'light',          // 'light' | 'dark' | 'sepia'
+  theme: 'light',          // 'light' (Papier) | 'white' | 'sepia' | 'dark'
   fit: 'height',           // 'height' | 'width' | 'rows' (Takte in Zeilen neu umbrochen)
   spread: 'auto',          // 'auto' | 'single' | 'double' | 'triple'
   leadBeats: 2,

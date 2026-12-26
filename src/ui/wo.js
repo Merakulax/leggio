@@ -64,7 +64,7 @@ export const ORTE = [
     ['Tablet verbinden', 'Zahnrad', '', 'topic:app:tablet', 'host server', 'qr code koppeln wlan freigabe'],
     ['Ton aus dem Tablet', 'Zuhören einstellen', '', 'listenSetup', 'score', 'lautsprecher klang vorspielen simulator ausgabe'],
     ['Bildschirm bleibt an, Akku', 'Zahnrad', '', 'topic:app:screen', '', 'wachhalten ausgehen dunkel schlafen standby ladegerät strom'],
-    ['Blatt hell, sepia oder dunkel', 'Zahnrad', '', 'topic:app:sheet', '', 'farbe nacht thema papier'],
+    ['Blatt: Papier, weiß, sepia oder dunkel', 'Zahnrad', '', 'topic:app:sheet', '', 'farbe hell nacht thema hintergrund'],
     ['Sprache', 'Zahnrad', '', 'topic:app:lang', '', 'language english englisch deutsch german'],
     ['Vollbild', 'Zahnrad', 'V', 'fullscreen', '', 'ganzer bildschirm'],
     ['Taktrahmen und Fehlersuche', 'Zahnrad', 'D', 'topic:app:debug', '', 'debug kasten'],
