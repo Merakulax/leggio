@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { looseSigns, printedJumps, signsOf, writeSigns, writeTempo } from '../src/omr/signs.js';
+import { looseSigns, printedEndings, printedJumps, signsOf, takePrinted, writeSigns, writeTempo } from '../src/omr/signs.js';
 import { parseMusicXML, unfoldMeasureOrder } from '../src/score/musicxml.js';
 import { extractNotes } from '../src/omr/notes.js';
 import { buildSkeleton, playRuns, compressRanges, runText } from '../src/score/skeleton.js';
@@ -179,4 +179,24 @@ test('Sprünge als Wort im Druck: nächstes System, darin der nächste Takt; Tit
     { kind: 'fine', measureIndex: 20, text: 'Fine' }, { kind: 'dacapo', measureIndex: 20, text: 'D.C. al Fine' },
   ]);
   assert.deepEqual(printedJumps([{ num: 1 }], placed), []);
+});
+
+test('Segno, Coda und Klammern aus den Zeichen der PDF: D.S. al Coda wird gespielt', () => {
+  // Drei Zeilen zu vier Takten, Zeilenabstand 200, je Takt 200 breit; Notenzeile 40 hoch
+  const S = 10, at = (k) => ({ top: 200 + 200 * k, bottom: 240 + 200 * k });
+  const placed = Array.from({ length: 12 }, (_, i) => { const k = Math.floor(i / 4), st = { ...at(k), spacing: S }; return { measureIndex: i, page: 1, system: k, staves: [st], box: { x0: 100 + 200 * (i % 4), x1: 300 + 200 * (i % 4), ...at(k) } }; });
+  const text = (t, x0, y) => ({ text: t, x: x0 + 20, x0, x1: x0 + 40, y }), line = (x, x1, y) => ({ type: 'line', x, x1, y, y1: y }), sign = (type, x, y) => ({ type, x, y, w: 30 });
+  const page = {
+    num: 1, texts: [text('1.', 705, 160), text('2.', 305, 360), text('D.S. al Coda', 640, 555)],
+    // Klammer 1 über Takt 4 und, in der nächsten Zeile weiter, Takt 5; Klammer 2 nur über den Anfang von Takt 6
+    glyphs: [...[200, 240, 400, 440].map((y) => line(100, 900, y)), line(700, 900, 150), line(180, 298, 350), line(302, 360, 350), line(500, 700, 330), sign('segno', 310, 160), sign('coda', 860, 360), sign('coda', 690, 560)],
+  };
+  const jumps = printedJumps([page], placed), endings = printedEndings([page], placed);
+  assert.deepEqual(jumps.map((j) => [j.kind, j.measureIndex]), [['segno', 1], ['tocoda', 7], ['dalsegno', 10], ['coda', 11]]);
+  assert.deepEqual(endings, [{ numbers: [1], from: 3, to: 4 }, { numbers: [2], from: 5, to: 5 }]);
+  const xml = change(piece(12), (s) => { s[2].start = true; assert.ok(takePrinted(s, jumps, endings)); assert.ok(!takePrinted(s, jumps, endings)); });
+  assert.equal(order(xml), '1–5, 3, 6–11, 2–3, 6–8, 12');
+  // Fehlt ein Ziel, bleibt die Reihenfolge, wie sie ist, und Schritt 4 fragt
+  assert.ok(!takePrinted(signsOf(parseMusicXML(piece(12))), jumps.filter((j) => j.kind !== 'coda'), []));
+  assert.ok(!takePrinted(signsOf(parseMusicXML(piece(12))), jumps.filter((j) => j.kind !== 'segno'), []));
 });

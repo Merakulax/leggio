@@ -15,6 +15,7 @@ const SMUFL = new Map([
   ...Array.from({ length: 10 }, (_, d) => [0xe080 + d, `time:${d}`]), [0xe08a, 'time:common'], [0xe08b, 'time:cut'],
   [0xe510, 'ottava:1'], [0xe511, 'ottava:1'], [0xe512, 'ottava:1'], [0xe4c0, 'fermata:1'], [0xe4c1, 'fermata:-1'], [0xe4c4, 'fermata:1'], [0xe4c5, 'fermata:-1'], [0xe4c6, 'fermata:1'], [0xe4c7, 'fermata:-1'], [0xe51c, 'ottava:-1'], [0xe514, 'ottava:2'], [0xe515, 'ottava:2'],
   [0xeaa9, 'arpeggio:1'], [0xeaaa, 'arpeggio:-1'], [0xeaad, 'arpeggio:1'], [0xeaae, 'arpeggio:-1'],
+  [0xe047, 'segno'], [0xe048, 'coda'], [0x1d10b, 'segno'], [0x1d10c, 'coda'],
   [0xe062, 'F'], [0xe064, 'F-8'], [0xe065, 'F+8'], [0xe07c, 'F'], [0xe05c, 'C'], [0xe07b, 'C'],
 ]);
 /** Belegung von Sonata, die Opus (Sibelius), Maestro (Finale) und Petrucci übernommen haben: als Unicode und als Mac-Zeichencode. */
@@ -25,6 +26,7 @@ const SONATA = new Map([
   [0x2248, 'rest:16th'], [0xc5, 'rest:16th'], [0xae, 'rest:32nd'], [0xa8, 'rest:32nd'],
   [0x6a, 'flag:1'], [0x4a, 'flag:1'], [0x72, 'flag:2'], [0x52, 'flag:2'], [0x2e, 'dot'], [0x55, 'fermata:1'], [0x75, 'fermata:-1'],
   ...Array.from({ length: 10 }, (_, d) => [0x30 + d, `time:${d}`]), [0x63, 'time:common'], [0x43, 'time:cut'],
+  [0x25, 'segno'], [0xde, 'coda'], [0xfb01, 'coda'],
   [0x26, 'G'], [0x56, 'G-8'], [0x3f, 'F'], [0x42, 'C'],
 ]);
 /** Sibelius kann jede seiner Notenschriften gegen Opus tauschen, darum sind alle gleich belegt; geprüft an Opus und Reprise (Handschrift). */
@@ -33,6 +35,8 @@ const SONATA_FONT = new RegExp(`^(${SIBELIUS}|maestro|petrucci|sonata|engraver)(
 const SPECIAL_FONT = new RegExp(`^(${SIBELIUS})special`, 'i'), TEXT_FONT = new RegExp(`^(${SIBELIUS})text`, 'i'), CHORD_FONT = new RegExp(`^(${SIBELIUS})chords`, 'i');
 /** Sibelius setzt Punkte, Oktavzeichen und die Wellen der Arpeggios aus Opus Special, die Ziffern der N-tolen aus Opus Text. */
 const OPUS_SPECIAL = new Map([[0x2122, 'dot'], [0xaa, 'dot'], [0x201c, 'ottava:1'], [0xd2, 'ottava:1'], [0x220f, 'arpeggio:1'], [0xb8, 'arpeggio:1']]);
+/** Segno und Coda stehen bei Sibelius in der Textschrift; geprüft an Reprise. */
+const OPUS_TEXT = new Map([[0x24, 'segno'], [0xd8, 'coda']]);
 const ALTER = { dflat: -2, flat: -1, natural: 0, sharp: 1, dsharp: 2 };
 const LINE = { G: 2, F: 4, C: 3 };
 
@@ -42,17 +46,18 @@ export const isMusicFont = (fontName) => SPECIAL_FONT.test(bare(fontName)) || SO
 export const isChordFont = (fontName) => CHORD_FONT.test(bare(fontName));
 const bare = (fontName) => String(fontName || '').replace(/^[A-Z]{6}\+/, '');
 
-/** Zeichen einordnen: { type:'head'|'accidental'|'clef'|'rest'|'flag'|'dot'|'digit'|'ottava'|'fermata'|'arpeggio'|'time', … } oder null. */
+/** Zeichen einordnen: { type:'head'|'accidental'|'clef'|'rest'|'flag'|'dot'|'digit'|'ottava'|'fermata'|'arpeggio'|'time'|'segno'|'coda', … } oder null. */
 export function classifyGlyph(fontName, code) {
   const name = bare(fontName);
   let k = SMUFL.get(code);
   if (!k && code >= 0xf000 && code <= 0xf0ff && SONATA_FONT.test(name)) code -= 0xf000; // Symbolschrift unter Windows
   if (!k && SONATA_FONT.test(name)) k = SONATA.get(code);
   if (!k && SPECIAL_FONT.test(name)) k = OPUS_SPECIAL.get(code >= 0xf000 && code <= 0xf0ff ? code - 0xf000 : code);
+  if (!k && TEXT_FONT.test(name)) k = OPUS_TEXT.get(code);
   if (!k && code >= 0xe880 && code <= 0xe889) return { type: 'digit', value: code - 0xe880 };
   if (!k && TEXT_FONT.test(name) && code >= 0x30 && code <= 0x39) return { type: 'digit', value: code - 0x30 };
   if (!k) return null;
-  if (k === 'dot') return { type: 'dot' };
+  if (k === 'dot' || k === 'segno' || k === 'coda') return { type: k };
   const [group, value] = k.split(':');
   if (group === 'time') return /\d/.test(value) ? { type: 'time', value: Number(value) } : { type: 'time', symbol: value };
   if (value) return group === 'rest' ? { type: 'rest', duration: value } : { type: group, value: Number(value) };
