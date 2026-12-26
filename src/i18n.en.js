@@ -2042,6 +2042,13 @@ export const EN = {
   '{0} Akkorde aus der PDF übernommen.': '{0} chords taken from the PDF.',
   'Klammern und Sprünge aus der PDF übernommen. Schritt 4 zeigt, in welcher Reihenfolge gespielt wird.': 'Endings and jumps taken from the PDF. Step 4 shows the order in which it is played.',
   'Akkordsymbole: <b>{0}</b> in der Partitur, {1} in der PDF gelesen.': 'Chord symbols: <b>{0}</b> in the score, {1} read from the PDF.',
+  'Ton beim Vorspielen': 'Playback sound',
+  'Ton aus dem Tablet': 'Sound from the tablet',
+  'Spielt Leggio die Noten vor, klingt das Tablet statt des Laptops. Klang und Lautstärke stellst du am Laptop ein, am Tablet gelten zusätzlich dessen Lautstärketasten.': 'When Leggio plays the score, you hear it from the tablet instead of the laptop. Choose sound and volume on the laptop; the tablet’s own volume keys apply on top.',
+  'Einmal auf die Noten tippen, dann kommt der Ton aus diesem Tablet.': 'Tap the score once to hear the sound from this tablet.',
+  'lautsprecher klang vorspielen simulator ausgabe': 'speaker audio playback simulator output',
+  'Einmal in dieses Fenster klicken, dann ist der Laptop zu hören.': 'Click this window once to hear the laptop.',
+  'Der Laptop ist erst zu hören, wenn dort einmal jemand klickt. Oder du nimmst unter „Zuhören einstellen“ den Ton aus dem Tablet.': 'The laptop stays silent until someone clicks there once. Or choose sound from the tablet under “Listening setup”.',
 
   // ---- Tablet hört selbst zu ----
   'Wer hört zu?': 'Who listens?',

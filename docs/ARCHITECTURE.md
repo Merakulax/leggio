@@ -45,6 +45,7 @@ Follower kennt nur `NoteEvent`s und weiß über `source`/`confidence`, wie sehr 
 | `src/remote/*`, `tools/tablet.mjs` | Tablet im Heimnetz: Abgleich, Verbindung, eigener Server (Details: `docs/TABLET.md`) | Tablet |
 | `src/annot/*` | Fingersätze, Notizen, Stift-Striche, Rückgängig, Speicherung, Sicherung im Noten-Ordner | UI |
 | `src/ui/pult.js` | das Pult: was die eine Leiste gerade zeigt, Schublade „Zuhören“, Seiten hinter Stücktitel und Zahnrad | UI |
+| `src/ui/ruhe.js` | wann das Pult beim Spielen zurücktritt (Maus: Zeit, Finger: Tippen) | UI |
 | `src/ui/wo.js` | „Wo ist was?“: Verzeichnis aller Funktionen mit Ort und Taste | UI |
 | `src/library.js` | Regal, Daten: Dateien aus dem Noten-Ordner und Stücke im Browser zu einer Liste, Ablegen, Papierkorb | UI |
 | `src/ui/regal.js` | Regal, Oberfläche (Startseite): Suche, Mappen, Liste, Menü am Stück, Rückfragen | UI |
@@ -379,7 +380,8 @@ Ziel: Der Hauptthread bleibt frei, solange jemand wischt, schreibt oder spielt.
   nächstgelegene Annotation). Die Maus trifft genau und darf Vorhandenes in jedem Werkzeug anfassen. Bleibt der Finger
   beim Setzen liegen, zeigt `loupe.js` die Stelle vergrößert.
 - **Das Pult verdeckt und verschiebt keine Noten:** `#stage` steht fest neben (hochkant: über) `#pult`. In Ruhe werden
-  seine Tasten unsichtbar, der Platz bleibt frei. Nur die Schublade „Zuhören“ macht `#stage` schmaler, solange sie offen ist.
+  seine Tasten unsichtbar, der Platz bleibt frei. Wann das geschieht, entscheidet `src/ui/ruhe.js`: mit der Maus nach 2,5 s,
+  aber nie unter dem Zeiger; mit Finger und Stift nur durch Tippen in die Noten. Nur die Schublade „Zuhören“ macht `#stage` schmaler, solange sie offen ist.
 - **Kein secure context voraussetzen:** Das Tablet lädt die Seite über `http://192.168…`. Dort fehlen u. a.
   `getCoalescedEvents`, `crypto.randomUUID` und Wake Lock.
 
