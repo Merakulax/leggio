@@ -3,6 +3,7 @@
 
 import { lang, locale, marked, said, tr, translatePage } from '../i18n.js';
 import { hashBytes, loadSettings, loadAnnotationDoc, saveAnnotationDoc } from '../annot/storage.js';
+import { capxToMusicXML } from '../score/capella.js';
 import { extractMxl, parseMusicXML, unfoldMeasureOrder } from '../score/musicxml.js';
 import { checkRhythm, lengthMark } from '../score/rhythmcheck.js';
 import { buildSkeleton, changesText, runText } from '../score/skeleton.js';
@@ -826,6 +827,7 @@ async function openScoreFile(file) {
     const bytes = new Uint8Array(await file.arrayBuffer());
     let text, source;
     if (isMidi(bytes)) { text = midiToMusicXML(bytes, { title: stem(file.name) }); source = 'midi'; }
+    else if (/\.capx$/i.test(file.name) && bytes[0] === 0x50) { text = await capxToMusicXML(bytes); source = 'datei'; }
     else if (bytes[0] === 0x50 && bytes[1] === 0x4b) { text = await extractMxl(bytes); source = 'datei'; }
     else { text = new TextDecoder().decode(bytes); source = 'datei'; }
     setXml(text, source, file.name);

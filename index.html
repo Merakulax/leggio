@@ -352,7 +352,7 @@
         <div><h1>Dein Regal</h1><p id="shelfInfo"></p></div>
         <div class="drop" id="dropCard">
           <svg class="i" aria-hidden="true"><use href="#i-out"/></svg>
-          <div><h2>Noten hier hineinziehen</h2><p>PDF, MusicXML oder MIDI, auch mehrere auf einmal. Kopierte MusicXML mit Strg+V.</p></div>
+          <div><h2>Noten hier hineinziehen</h2><p>PDF, MusicXML, capella (.capx) oder MIDI, auch mehrere auf einmal. Kopierte MusicXML mit Strg+V.</p></div>
           <button class="key lift" id="btnOpenEmpty">Datei auswählen …</button>
         </div>
         <div class="drop song" id="songCard">
@@ -543,7 +543,7 @@
         </section>
         <section class="pdf-only laptop-only" data-topic="score">
           <h3>Noten zur PDF</h3>
-          <button class="key two" id="btnAttach"><span>MusicXML oder MIDI dazulegen …</span><small>falls du die Noten schon als Datei hast</small></button>
+          <button class="key two" id="btnAttach"><span>MusicXML, capella oder MIDI dazulegen …</span><small>falls du die Noten schon als Datei hast</small></button>
           <button class="key score-only only-tall" id="btnImprove">Noten prüfen</button>
         </section>
         <section data-topic="written">
@@ -572,7 +572,7 @@
         </section>
         <section class="laptop-only" data-topic="folder" id="libSettings">
           <h3>Noten-Ordner</h3>
-          <p class="say">Hier liegen deine PDFs, MusicXML- und MIDI-Dateien. Das Regal zeigt sie an, Unterordner sind Mappen. Eingelesene Noten kommen als .musicxml daneben. Umbenennen, Verschieben und Löschen im Regal ändern diese Dateien. Deine Fingersätze und Notizen sichert Leggio hier mit, im versteckten Ordner .leggio.</p>
+          <p class="say">Hier liegen deine PDFs, MusicXML-, capella- und MIDI-Dateien. Das Regal zeigt sie an, Unterordner sind Mappen. Eingelesene Noten kommen als .musicxml daneben. Umbenennen, Verschieben und Löschen im Regal ändern diese Dateien. Deine Fingersätze und Notizen sichert Leggio hier mit, im versteckten Ordner .leggio.</p>
           <div class="ask"><input type="text" id="inpLibDir" class="text" placeholder="z. B. C:\Users\…\Documents\Leggio" autocomplete="off" aria-label="Noten-Ordner"><button class="key" id="btnLibDir">Übernehmen</button></div>
         </section>
         <section data-topic="debug">
@@ -642,7 +642,7 @@
 
   <div id="toasts" class="toasts" aria-live="polite"></div>
 
-  <input type="file" id="fileInput" accept=".pdf,.musicxml,.xml,.mxl,.mid,.midi,application/pdf,audio/midi" multiple hidden>
+  <input type="file" id="fileInput" accept=".pdf,.musicxml,.xml,.mxl,.capx,.mid,.midi,application/pdf,audio/midi" multiple hidden>
   <input type="file" id="importInput" accept=".json,application/json" hidden>
 
   <script type="module" src="src/app.js"></script>

@@ -54,7 +54,7 @@ export const ORTE = [
     ['Eintragungen sichern oder löschen', 'Stücktitel', '', 'topic:piece:written', 'piece', 'export import backup annotationen entfernen alle'],
   ]],
   ['Noten', [
-    ['Datei öffnen', 'Regal, oder ins Fenster ziehen', 'O', 'open', 'host', 'pdf musicxml midi laden'],
+    ['Datei öffnen', 'Regal, oder ins Fenster ziehen', 'O', 'open', 'host', 'pdf musicxml capella capx midi laden'],
     ['Kopierte MusicXML einfügen', 'Regal', 'Strg+V', '', 'host', 'chatgpt ki chat zwischenablage noten text paste'],
     ['Freie Stücke', 'Regal: Freie Stücke', '', 'free', 'host', 'bibliothek klassik kostenlos gemeinfrei mutopia bach beethoven chopin noten holen'],
     ['Liedtext mit Akkorden einfügen', 'Regal, oben', 'Strg+V', 'chords', 'host', 'akkorde songtext lied chords tabs transponieren kapo kapodaster mitlaufen kopieren gitarre'],
@@ -64,7 +64,7 @@ export const ORTE = [
     ['Prüfen und verbessern', 'Leiste: Prüfen', '', 'read', 'pdf host', 'korrigieren fehler claude takte nachbessern'],
     ['Takte, die nicht aufgehen', 'Stücktitel, wenn es welche gibt', '', '', 'score host', 'taktlänge fehler prüfen musicxml falsch'],
     ['Seitenanfänge', 'Stücktitel', '', 'topic:piece:pages', 'pdf host', 'seitenzuordnung takte seite beginnt lernen'],
-    ['Noten zur PDF dazulegen', 'Stücktitel', '', 'topic:piece:score', 'pdf host', 'musicxml midi verbinden'],
+    ['Noten zur PDF dazulegen', 'Stücktitel', '', 'topic:piece:score', 'pdf host', 'musicxml capella capx midi verbinden'],
     ['Stück suchen', 'Regal, Suchfeld', '', 'search', 'host', 'finden titel liste sortieren'],
     ['Umbenennen, in Mappe legen', 'Regal, drei Punkte', '', '', 'host', 'ordnen ordner verschieben titel name'],
     ['Stück löschen, zurückholen', 'Regal, drei Punkte', '', '', 'host', 'entfernen weg wiederherstellen papierkorb'],

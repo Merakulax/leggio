@@ -58,7 +58,7 @@ translatePage();
 async function tryImport(path) {
   try { return await import(path); } catch (e) { console.warn(`Modul ${path} nicht verfügbar:`, e.message); return null; }
 }
-const [busMod, xmlMod, followMod, turnMod, simMod, audioMod, midiMod, writerMod, omrStore, synthMod, libMod] = await Promise.all([
+const [busMod, xmlMod, followMod, turnMod, simMod, audioMod, midiMod, writerMod, omrStore, synthMod, libMod, capMod] = await Promise.all([
   tryImport('./core/bus.js'),
   tryImport('./score/musicxml.js'),
   tryImport('./follow/hands.js'),
@@ -70,6 +70,7 @@ const [busMod, xmlMod, followMod, turnMod, simMod, audioMod, midiMod, writerMod,
   tryImport('./omr/store.js'),      // eingelesene Noten (IndexedDB)
   tryImport('./input/synth.js'),    // Klang für den Simulator
   tryImport('./library.js'),        // Stücke im Regal und ihre Dateien
+  tryImport('./score/capella.js'),  // capella-Datei → MusicXML
 ]);
 
 /** Minimaler Ersatz-Bus, falls src/core/bus.js fehlt (gleiche Schnittstelle). */
@@ -208,10 +209,16 @@ async function readFileItem(file) {
   let kind = null;
   if (head.startsWith('%PDF') || /\.pdf$/i.test(name)) kind = 'pdf';
   else if (head.startsWith('MThd') || /\.midi?$/i.test(name)) kind = 'midi';
+  else if (/\.capx$/i.test(name)) kind = 'capx';
   else if (head.startsWith('PK') || /\.mxl$/i.test(name)) kind = 'mxl';
   else if (/\.(musicxml|xml)$/i.test(name) || head.startsWith('<')) kind = 'xml';
   else if (buf[0] === 0xef || buf[0] === 0xfe || buf[0] === 0xff) kind = 'xml';
   return { kind, name, bytes: buf };
+}
+
+function sayUnknown(items) {
+  const old = items.find((i) => /\.cap$/i.test(i.name));
+  toast(old ? tr`„${old.name}“ ist im alten capella-Format (.cap). Speichere die Datei in capella als .capx oder MusicXML.` : tr`Unbekanntes Format: ${items.map((i) => i.name).join(', ')}`, { error: true, ms: old ? 8000 : undefined });
 }
 
 async function openFiles(fileList, { attachXml = false, libPath = null, fresh = false } = {}) {
@@ -235,9 +242,9 @@ async function openFiles(fileList, { attachXml = false, libPath = null, fresh = 
   }
   if (libPath && items[0]) items[0].libPath = libPath; // erste Datei stammt aus dem Noten-Ordner
   const unknown = items.filter((i) => !i.kind);
-  if (unknown.length) toast(tr`Unbekanntes Format: ${unknown.map((u) => u.name).join(', ')}`, { error: true });
+  if (unknown.length) sayUnknown(unknown);
   const pdf = items.find((i) => i.kind === 'pdf');
-  const xml = items.find((i) => i.kind === 'xml' || i.kind === 'mxl');
+  const xml = items.find((i) => ['xml', 'mxl', 'capx'].includes(i.kind));
   if (pdf && xml) return loadScore({ pdf, xml });
   if (pdf) {
     // PDF allein: mit geladener Partitur verbinden, wenn sie offenbar zum selben Stück gehört
@@ -257,6 +264,7 @@ async function xmlTextFrom(item) {
     if (!xmlMod?.extractMxl) throw new Error(marked('MXL wird nicht unterstützt (musicxml.js fehlt)'));
     return xmlMod.extractMxl(item.bytes);
   }
+  if (item.kind === 'capx') return capMod.capxToMusicXML(item.bytes);
   // UTF-16 mit BOM berücksichtigen
   const b = item.bytes;
   if (b[0] === 0xff && b[1] === 0xfe) return new TextDecoder('utf-16le').decode(b);
@@ -611,7 +619,7 @@ async function takeIn(fileList) {
   try { items = await Promise.all(files.map(readFileItem)); } catch (e) { toast(tr`Datei konnte nicht gelesen werden: ${said(e)}`, { error: true }); return; }
   const good = items.filter((i) => i.kind);
   if (!lib || !good.length || (S.kind === 'pdf' && !good.some((i) => i.kind === 'pdf'))) { openFiles(files); return; }
-  if (good.length < items.length) toast(tr`Unbekanntes Format: ${items.filter((i) => !i.kind).map((u) => u.name).join(', ')}`, { error: true });
+  if (good.length < items.length) sayUnknown(items.filter((i) => !i.kind));
   if (localStorage.getItem('leggio.ablage') !== '1') {
     const answer = await askStore(lib.dir);
     if (answer === 'folder') { pult.topic('app', 'folder'); return; }

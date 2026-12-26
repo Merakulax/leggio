@@ -32,6 +32,7 @@ Follower kennt nur `NoteEvent`s und weiß über `source`/`confidence`, wie sehr 
 | `src/score/passes.js` | Durchgänge eines Takts, Ablauf ohne Wiederholungen | Following |
 | `src/score/musicxml.js` | MusicXML-Text → Score-Modell | Following |
 | `src/score/playorder.js` | Spielreihenfolge: Klammern und gedruckte Sprünge deuten, Wiederholungen auffalten | Following |
+| `src/score/capella.js` | capella-Datei (`.capx`, CapXML) → MusicXML-Text; ohne DOM. Takte, Haltebögen und Wiederholungen werden dabei erschlossen, weil capella Zeilen statt Takte speichert. Offen: Ob die Tonhöhe unter einer Oktavlinie (`octaveClef`) schon versetzt ist, war an keiner echten Datei zu prüfen | Import |
 | `src/score/midifile.js`, `src/score/writer.js` | MIDI-Datei → neutrale Noten → MusicXML | Import |
 | `src/omr/*` | Werkstatt: Notenlinien-/Taktstrich-Erkennung, Takt↔Seite, Overlay, Pixel-Abgleich, Edits, IndexedDB | Import |
 | `einlesen.html`, `werkstatt.css` | Werkstatt-Oberfläche (Details: `docs/WERKSTATT.md`) | Import |
