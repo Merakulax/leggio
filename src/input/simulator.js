@@ -81,6 +81,7 @@ const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
  * @property {()=>number} [now]         Uhr (Standard performance.now)
  * @property {(ev:Object)=>void} [onEvent] zusätzlich zu bus.emit
  * @property {()=>void} [onEnd]
+ * @property {()=>void} [onPlan]        neu geplant: `ahead` beginnt von vorn
  */
 
 export class ScoreSimulator {
@@ -97,6 +98,7 @@ export class ScoreSimulator {
     this._timer = null;
     this._queue = [];
     this._qi = 0;
+    this._ai = 0;
     this.now = opts.now || nowMs;
     /** Index im performance-Array des zuletzt gespielten Anschlags (für Tests/Anzeige) */
     this.perfIndex = -1;
@@ -303,11 +305,22 @@ export class ScoreSimulator {
     // Beginnt das Stück mit einem gebrochenen Akkord oder Vorschlag, liegt dessen erster Ton vor dem Schlag
     const late = t0 - (this._queue[0]?.time ?? t0);
     if (late > 0) for (const e of this._queue) e.time += late;
-    this._qi = 0;
+    this._qi = this._ai = 0;
     this.playing = true;
+    this.opts.onPlan?.();
     this._tick();
     return this;
   }
+
+  /** Was bis `until` zu spielen ist und hier noch nicht abgeholt wurde, für eine Ausgabe, die im Voraus planen muss. */
+  ahead(until) {
+    const from = this._ai;
+    while (this.playing && this._ai < this._queue.length && this._queue[this._ai].time < until) this._ai++;
+    return this._queue.slice(from, this._ai);
+  }
+
+  /** `ahead` erst ab jetzt */
+  skipAhead() { this._ai = this._qi; }
 
   /** Tempo oder Spielweise ändern; laufende Wiedergabe setzt am nächsten Anschlag fort. */
   setTempo(bpm, steady = this.opts.steady, swing = this.opts.swing) {

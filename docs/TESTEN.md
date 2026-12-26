@@ -121,6 +121,8 @@ Code von Hand eingeben), am Laptop ein Stück öffnen. Darauf achten:
   berühren, der Punkt an der Sonne im Pult bleibt gelb. Falls er ausgeht: Sonne antippen, die Uhrzeit dort, Modell, Browser und Version notieren.
 - Tablet mit der Seitentaste ausschalten, am Laptop ein paar Seiten weiterspielen, wieder einschalten: Steht sofort die richtige Seite da?
 - Fingersatz auf dem Tablet setzen: erscheint er am Laptop? „Hier bin ich“ und Zuhören/Stopp vom Tablet aus.
+- **Ton aus dem Tablet:** „Zuhören einstellen“ → „Ton aus dem Tablet“, dann als Eingabe „Simulator“ starten. Ist der Rhythmus sauber, passt die
+  Markierung zum Ton? Auch mit Bluetooth-Kopfhörer oder -Box am Tablet. Knackt es oder fehlen Töne?
 - WLAN am Tablet kurz aus und wieder an: Anzeige „getrennt“, danach geht es von selbst weiter.
 - **Im WLAN eines Repeaters:** QR-Code dort neu scannen. Klappt es nicht, „Das Tablet findet den Laptop nicht?“ öffnen, die IP-Adresse des
   Tablets eintippen und das Ergebnis notieren. Danach dasselbe mit dem „Mobilen Hotspot“ von Windows.
