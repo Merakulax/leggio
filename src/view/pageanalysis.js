@@ -97,8 +97,9 @@ export async function analyzeBeatSpots(pdf, xmlText, layout, opts = {}) {
     for (const p of new Set(layout.systems.map((s) => s.page))) {
       await opts.beforePage?.();
       if (opts.isCancelled?.()) return null;
-      const bitmap = await pdf.render(p, ANALYSIS_WIDTH / pdf.sizes[p - 1].w);
-      await analysis.call('spotPage', [p, bitmap], [bitmap]);
+      const scale = ANALYSIS_WIDTH / pdf.sizes[p - 1].w, marks = scaleMarks(await pdf.marks(p).catch(() => []), scale);
+      const bitmap = await pdf.render(p, scale);
+      await analysis.call('spotPage', [p, bitmap, marks], [bitmap]);
     }
     return opts.isCancelled?.() ? null : await analysis.call('spotEnd', []);
   } finally {

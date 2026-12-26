@@ -33,9 +33,9 @@ export function createAnalysis() {
     cutEnd() { return cutter.finish(); },
     /** Wo die Schläge im Druck stehen (beatspots.js), genauso Seite für Seite */
     spotStart(layout, xmlText) { spotter = createSpotter(layout, extractNotes(xmlText)); },
-    spotPage(num, bitmap) {
+    spotPage(num, bitmap, marks) {
       const { width, height } = bitmap;
-      spotter.page(num, { data: toGray(pixels(bitmap), width, height), width, height });
+      spotter.page(num, { data: toGray(pixels(bitmap), width, height), width, height }, marks);
     },
     spotEnd() { return spotter.finish(); },
     /** Takte der MusicXML auf die gefundenen Kästen verteilen */

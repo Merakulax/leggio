@@ -412,10 +412,11 @@ Von Hand geht es so:
 | 1 bis 7, `.` | Notenwert von 64tel bis Ganze; ein Punkt, zwei Punkte, keiner |
 | `0` | Pause daraus machen; bei Pausen: ausblenden oder zeigen (Füllpause, steht nicht im Druck) |
 | ↑/↓, mit Umschalt | eine Stufe, eine Oktave (oder den Kopf senkrecht ziehen) |
+| ausgewählten oder roten Kopf waagerecht ziehen | nur die Lage im Bild ändern, Ton und Zählzeit bleiben; rastet auf einem freien gedruckten Kopf ein |
 | `T` | Haltebogen zur nächsten Note, auch über den Taktstrich; noch einmal nimmt ihn weg |
 | `S` | Bindebogen vom ersten zum letzten ausgewählten Ton; bei nur einem Ton bis in den nächsten Takt. Noch einmal nimmt ihn weg |
 | `N`, Entf | Note ins Bild setzen, löschen |
-| orangen Kopf anklicken | gedruckte, nicht gelesene Note ergänzen |
+| orangen Kopf anklicken | gedruckte, nicht gelesene Note ergänzen; steht dieselbe Note rot daneben, rückt sie dorthin |
 | Strg+Z, Strg+Y | zurück, wieder vor |
 | Leertaste | Takt anhören, noch einmal hält an; während einer Vorschau klingt der Vorschlag |
 | Enter, Umschalt+Enter | übernehmen, übernehmen und weiter zum nächsten Takt |
@@ -423,6 +424,11 @@ Von Hand geht es so:
 N-tolen, Vorzeichen, Schlüssel, 8va und 8vb, Vorschlagsnoten und Stimmen haben Knöpfe. „Vorschlagsnote“ nimmt der Auswahl ihre
 eigene Zeit, noch ein Klick gibt sie zurück; „Stimme“ legt sie in eine andere Stimme derselben Zeile. 8va gilt für die
 ausgewählten Noten: Die Köpfe bleiben, die Töne klingen eine Oktave höher; noch ein Klick nimmt die Linie weg. Geschrieben wird erst beim Übernehmen.
+
+**Lage der Noten im Bild.** Bei exportierten PDFs nimmt `layoutNotes` die Köpfe aus den Zeichen der Datei, auch die hohlen.
+Früher suchte es sie im Bild: Hinter Schlüssel, Vorzeichnung oder Taktart konnte ein Kreuz als Kopf gelten, und eine lange
+Note lag daneben, obwohl sie richtig gelesen war. Bei Scans bleibt es bei der Bildsuche. Von Hand verschobene Noten tragen
+in der MusicXML `relative-x="0"` neben `default-x` (`src/omr/places.js`) und werden nicht mehr gesucht.
 
 **Anhören und Blinken.** „Anhören“ spielt den Takt, wie er gerade im Editor steht, „Vorher“ den Stand der Partitur; was
 klingt, leuchtet im Bild und im Streifen auf. Gespielt wird die Lesung selbst (`src/omr/listen.js`) im Stücktempo, ohne
