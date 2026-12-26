@@ -68,6 +68,12 @@ test('Eine nur aus zu langen Takten geschlossene Taktart verschwindet, eine echt
   assert.equal(trueTimes(...piece([[c, 4], [two, 2], [two, 2], [c, 4]]), () => null), null);
 });
 
+test('Schon bekannte Längen aus einer anderen Lesung entscheiden über die Taktart mit', () => {
+  const list = piece([[[4, 4], 4], [[11, 8], 5.5], [[11, 8], 5.5]]);
+  assert.equal(trueTimes(...list, () => null), null);
+  assert.deepEqual(trueTimes(...list, () => null, new Map([[1, 4], [2, 4]])).map((x) => x.beats), [4]);
+});
+
 test('Farbige Eintragungen verschwinden aus dem Lesebild, Druck und Bleistift bleiben', () => {
   const colors = [[0, 0, 0], [0, 0, 0], [255, 255, 255], [20, 60, 230], [120, 118, 110], [245, 238, 215]], rgba = new Uint8ClampedArray(colors.flatMap((c) => [...c, 255])), gray = toGray(rgba, 6, 1);
   const g = withoutColor(rgba, gray);

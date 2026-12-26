@@ -1079,6 +1079,8 @@ export const EN = {
   '{0} offen: {1} kritisch, {2} kurz ansehen, {3} sicher': '{0} open: {1} critical, {2} quick look, {3} safe',
   'Den sicheren übernehmen': 'Apply the safe one',
   'Alle {0} sicheren übernehmen': 'Apply all {0} safe ones',
+  'Alle {0} übernehmen': 'Apply all {0}',
+  'Auch die kritischen. Ein Strg+Z nimmt alle zurück': 'Including the critical ones. One Ctrl+Z undoes them all',
   'und {0} weitere': 'and {0} more',
   'Im Blatt und mit allen Bildern zeigen': 'Show in the sheet and with all pictures',
   'Takt {0} geändert. Strg+Z nimmt es zurück.': 'Changed bar {0}. Ctrl+Z undoes it.',

@@ -249,7 +249,7 @@ setzt Leggio solche Takte neu zusammen: Je Stimme entstehen alle Lesungen, die d
 (`COST`), und es gewinnt die billigste, bei der untereinander Gedrucktes zugleich klingt. Gesucht wird nur in Takten, die nicht
 aufgehen oder in denen das nicht stimmt. Übernommen wird nur, was danach ganz zum Bild passt und keine fast gleich gute zweite
 Lesung hat (`ACCEPT`), und nur, wenn mindestens drei Takte des Stücks neue Triolen bekommen. 3/8, 6/8 und Ähnliches bleiben außen
-vor, ebenso Takte, an denen schon jemand gearbeitet hat. Das dauert je Stück etwa 5 bis 10 Sekunden; Strg+Z nimmt alles zurück.
+vor, ebenso Takte, an denen schon jemand gearbeitet hat oder zu denen ein Vorschlag von Claude offen ist. Das dauert je Stück etwa 5 bis 10 Sekunden; Strg+Z nimmt alles zurück.
 
 Gemessen gegen die MIDI-Dateien von Mutopia, jeweils homr allein und danach. „Abstände“ = richtige Zeit zwischen zwei Anschlägen:
 
@@ -431,7 +431,8 @@ zuerst. Jeder ist eingestuft (`trust` in `src/omr/correct.js`):
 Claudes Selbsteinschätzung kann nur herabstufen. Die Prozentzahl daneben ist der Fehlerverdacht des Takts
 vor und nach der Korrektur ([VERDACHT.md](VERDACHT.md)). Er ist an Lesefehlern von homr angepasst, übersieht
 einen großen Teil der Fehler und ist **keine Trefferquote der Vorschläge**. „Alle sicheren übernehmen“
-schreibt sie in einem Schritt, ein Strg+Z nimmt alle zurück. Stufe und Entscheidung (übernommen, abgelehnt,
+schreibt sie in einem Schritt, „Alle übernehmen“ auch die übrigen; ein Strg+Z nimmt alle zurück. An einem Scan (Arabesque 1, Sonnet 5.6, mittel)
+waren alle 11 als kritisch eingestuften Vorschläge besser als die Lesung davor, 7 davon fehlerlos. Die Einstufung ist bei Scans also zu streng. Stufe und Entscheidung (übernommen, abgelehnt,
 bearbeitet) stehen im Prüfbericht unter `corrections`; daraus lässt sich später eine echte Quote rechnen.
 
 **Taktlänge sehen.** Geht ein Takt nicht auf, steht rechts oben am Taktkasten in Rot, wie viel fehlt

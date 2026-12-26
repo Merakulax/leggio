@@ -26,7 +26,7 @@ import { writeClefs } from './clefmarks.js';
 import { JUMPS, looseSigns, printedEndings, printedJumps, signsOf, takePrinted, writeSigns, writeTempo } from './signs.js';
 import { proposalsHtml } from './proposalexport.js';
 import { rhythmStrip } from './rhythmstrip.js';
-import { applyCorrection, assess, changedNoteIds, findNote, completeTuplets, currentReading, describeChanges, describeDiff, diffReadings, fingerprint, onsets, trust, VALUE_NAME } from './correct.js';
+import { applyCorrection, assess, changedNoteIds, findNote, completeTuplets, currentReading, describeChanges, describeDiff, diffReadings, fingerprint, onsets, quarters, trust, VALUE_NAME } from './correct.js';
 import { readingToText, validateReading } from '../score/takt.js';
 import { transcriptionToMusicXML } from './transcription.js';
 import { getEntry, listEntries, putEntry } from './store.js';
@@ -1652,6 +1652,8 @@ function correctByItself() {
   return count;
 }
 
+/** Länge einer Lesung in Vierteln: die längste Stimme. */
+const lengthOf = (reading) => Math.max(0, ...reading.staves.flatMap((s) => s.voices.map((v) => v.reduce((a, n) => a + (n.chord ? 0 : quarters(n)), 0))));
 /**
  * Einmal je Stück nach dem Erkennen oder Öffnen eines Scans: Triolen ohne gedruckte 3 ergänzen (scanfix.js). Rechnet
  * Sekunden, darum mit Pausen für die Oberfläche; solange ist S.busy gesetzt. Strg+Z nimmt es zurück.
@@ -1659,11 +1661,12 @@ function correctByItself() {
  */
 async function fixScan(show, free = async () => {}) {
   if (S.scanDone || S.autoOff || S.print || !S.rhythm || S.source !== 'homr') return; // so liest nur homr
-  const old = S.extracted;
+  // Offene Vorschläge von Claude haben Geld gekostet und sind oft besser: Diese Takte bleiben, wie sie sind
+  const old = S.extracted, open = [...S.proposals].filter(([mi, p]) => !p.applied && old.measures[mi] && measurePrint(mi) === p.print).map(([mi]) => mi);
   let last = performance.now(), r;
   const pause = async (done) => { if (performance.now() - last < 40) return; show(done); await sleep(0); await free(); last = performance.now(); };
   try {
-    r = await restoreTriplets({ xmlText: S.xmlText, extracted: old, placed: S.placed, pages: S.adjPages, images: S.pages.map((p) => p.gray), assignment: S.assignment, rhythm: S.rhythm, skip: (mi) => S.reviewed.has(mi) || !!lastChange(mi) || byHand(mi), pause });
+    r = await restoreTriplets({ xmlText: S.xmlText, extracted: old, placed: S.placed, pages: S.adjPages, images: S.pages.map((p) => p.gray), assignment: S.assignment, rhythm: S.rhythm, skip: (mi) => S.reviewed.has(mi) || !!lastChange(mi) || byHand(mi), keep: (mi) => open.includes(mi), known: new Map(open.map((mi) => [mi, lengthOf(S.proposals.get(mi).reading)])), pause });
     if (S.extracted !== old) return; // inzwischen ist etwas anderes geladen
     S.scanDone = true;
     if (r.changed.size || r.times.length) {
@@ -1675,10 +1678,11 @@ async function fixScan(show, free = async () => {}) {
         S.corrections.push({ measureIndex: mi, measure: m.number, at, source: 'bild', how: 'von selbst', changes: [...(r.times.includes(mi) ? [tr`Taktart ${m.timeSig.join('/')} gilt weiter`] : []), ...describeDiff(diff, { timeSig: m.timeSig, staffCount: now.staffCount })], before: readingToText(before), after: readingToText(reading) });
       }
       for (const mi of r.times) if (!r.changed.has(mi)) S.corrections.push({ measureIndex: mi, measure: now.measures[mi].number, at, source: 'bild', how: 'von selbst', changes: [tr`Taktart ${now.measures[mi].timeSig.join('/')} gilt weiter`] });
-      S.xmlText = r.xml;
+      S.xmlText = r.xml; S.extracted = now;
       evalCache.clear();
+      for (const mi of open) S.proposals.set(mi, { ...S.proposals.get(mi), print: measurePrint(mi) }); // die Taktart kann eine andere sein
       recompute(); updateInspector();
-      toast(tr`Leggio hat in ${r.changed.size} Takten Triolen und Pausen nach dem Bild berichtigt. Strg+Z nimmt alles zurück.`, { ms: 7000 });
+      if (r.changed.size) toast(tr`Leggio hat in ${r.changed.size} Takten Triolen und Pausen nach dem Bild berichtigt. Strg+Z nimmt alles zurück.`, { ms: 7000 });
     }
     saveSoon({ beside: false });
   } catch (e) { console.warn('Triolen im Scan:', e); }
@@ -2862,10 +2866,10 @@ function acceptProposal(mi, { stay = false } = {}) {
   } catch (e) { toast(said(e), { error: true }); }
 }
 
-/** Alle als sicher eingestuften Vorschläge in einem Schritt übernehmen (ein Strg+Z nimmt alle zurück). */
-function acceptSure() {
+/** Offene Vorschläge in einem Schritt übernehmen, nur die sicheren oder alle (ein Strg+Z nimmt alle zurück). */
+function acceptMany(all) {
   if (S.busy) return;
-  const list = proposalViews().filter((x) => x.v?.trust.level === 'sure');
+  const list = proposalViews().filter((x) => x.v && (all || x.v.trust.level === 'sure'));
   if (!list.length) return;
   const old = { xml: S.xmlText, ex: S.extracted };
   pushUndo();
@@ -2903,6 +2907,10 @@ function renderOverview() {
   $('#ovSure').hidden = !sure;
   $('#ovSure').disabled = S.busy;
   $('#ovSure').textContent = sure === 1 ? tr('Den sicheren übernehmen') : tr`Alle ${sure} sicheren übernehmen`;
+  const usable = all.filter((x) => x.v).length;
+  $('#ovAll').hidden = usable < 2 || usable === sure;
+  $('#ovAll').disabled = S.busy;
+  $('#ovAll').textContent = tr`Alle ${usable} übernehmen`;
   $('#ovExport').hidden = !all.length;
   $('#ovExportCritical').hidden = !of('critical').length || of('critical').length === all.length;
   $('#ovBody').innerHTML = all.length ? `<div class="ov-grid">${['critical', 'look', 'sure'].flatMap(of).map(ovCard).join('')}</div>` : `<p class="ov-empty">${tr('Alle Vorschläge sind entschieden.')}</p>`;
@@ -2924,7 +2932,7 @@ $('#dlgOverview').addEventListener('click', (e) => {
   if (e.target.closest('[data-close]') || e.target.id === 'dlgOverview') { $('#dlgOverview').hidden = true; return; }
   const act = e.target.closest('[data-ov]')?.dataset.ov;
   if (!act) return;
-  if (act === 'sure') { acceptSure(); renderOverview(); return; }
+  if (act === 'sure' || act === 'all') { acceptMany(act === 'all'); renderOverview(); return; }
   if (act === 'export' || act === 'exportCritical') { exportProposals(act === 'exportCritical'); return; }
   const mi = Number(e.target.closest('[data-mi]').dataset.mi), it = openProposals().find((i) => i.measureIndex === mi);
   if (!it) return;

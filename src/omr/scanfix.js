@@ -35,9 +35,9 @@ function readingOf(xmlText, extracted, mi) {
  * Takte so lang wie nach der vorigen Taktart, oder geht mit ihr alles deutlich leichter auf, gilt sie weiter.
  * @returns {Array<{measureIndex:number, beats:number, type:number}>|null} alle gültigen Taktarten, null = nichts zu ändern
  */
-export function trueTimes(measures, rhythm, look) {
+export function trueTimes(measures, rhythm, look, known = new Map()) {
   /** Wie viele Takte sind so, wie sie gelesen sind, in jeder Zeile genau so lang? */
-  const fits = (from, to, q) => rhythm.measures.slice(from, to).filter((m) => { const ends = new Map(); for (const v of m.voices) ends.set(v.staff, Math.max(ends.get(v.staff) || 0, v.end)); return ends.size && [...ends.values()].every((e) => Math.abs(e - q) < 1e-3); }).length;
+  const fits = (from, to, q) => rhythm.measures.slice(from, to).filter((m, i) => { if (known.has(from + i)) return Math.abs(known.get(from + i) - q) < 1e-3; const ends = new Map(); for (const v of m.voices) ends.set(v.staff, Math.max(ends.get(v.staff) || 0, v.end)); return ends.size && [...ends.values()].every((e) => Math.abs(e - q) < 1e-3); }).length;
   const times = measures.flatMap((m, mi) => (mi && m.timeSig.join() === measures[mi - 1].timeSig.join() ? [] : [{ measureIndex: mi, beats: m.timeSig[0], type: m.timeSig[1] }]));
   const out = times.slice(0, 1);
   for (const [i, t] of times.entries()) {
@@ -55,12 +55,14 @@ export function trueTimes(measures, rhythm, look) {
 }
 
 /**
- * @param {{xmlText:string, extracted:object, placed:Array, pages:Array, images:Array, assignment:object, rhythm:object, skip?:(mi:number)=>boolean, pause?:(done:number)=>Promise<void>}} o
+ * @param {{xmlText:string, extracted:object, placed:Array, pages:Array, images:Array, assignment:object, rhythm:object, skip?:(mi:number)=>boolean, keep?:(mi:number)=>boolean, known?:Map<number, number>, pause?:(done:number)=>Promise<void>}} o
  *   placed = layoutNotes, pages = Seitenanalysen, rhythm = checkRhythm; skip: Takte, an denen jemand gearbeitet hat;
+ *   keep: Takte, die mitzählen, aber nicht geändert werden;
+ *   known: Taktlängen in Vierteln, die schon eine andere Lesung ergeben hat (offene Vorschläge von Claude);
  *   pause: wird nach jedem Takt abgewartet, done = Anteil 0..1
  * @returns {Promise<{xml:string, changed:Map<number, {before:object, reading:object, diff:Array}>, times:Array<number>}>} times: Takte mit entfernter Taktart
  */
-export async function restoreTriplets({ xmlText, extracted, placed, pages, images, assignment, rhythm, skip = () => false, pause = async () => {} }) {
+export async function restoreTriplets({ xmlText, extracted, placed, pages, images, assignment, rhythm, skip = () => false, keep = () => false, known = new Map(), pause = async () => {} }) {
   const none = { xml: xmlText, changed: new Map(), times: [] }, count = extracted.measures.length;
   if (!extracted.measures.some((m) => binary(m.timeSig))) return none;
   const cache = new Map();
@@ -80,7 +82,7 @@ export async function restoreTriplets({ xmlText, extracted, placed, pages, image
   const look = (mi, timeSig) => { const f = factsOf(mi); return f && solveRhythm(makeContext({ ...f, timeSig })); };
 
   for (let mi = 0; mi < count; mi++) { factsOf(mi); await pause((0.8 * (mi + 1)) / count); }
-  const times = trueTimes(extracted.measures, rhythm, look), found = new Map();
+  const times = trueTimes(extracted.measures, rhythm, look, known), found = new Map();
   let k = 0;
   for (const [mi, m] of extracted.measures.entries()) {
     await pause(0.8 + (0.2 * mi) / count);
@@ -96,6 +98,7 @@ export async function restoreTriplets({ xmlText, extracted, placed, pages, image
   }
   if ([...found.values()].filter((r) => r.triplets).length < ACCEPT.measures) return none;
   let xml = times ? writeHeads(xmlText, extracted, { times, keys: [], clefs: [] }) : xmlText;
+  for (const mi of [...found.keys()]) if (keep(mi)) found.delete(mi);
   for (const [mi, { reading }] of found) xml = writeClefs(applyCorrection(xml, extracted, mi, reading).xml, mi, reading);
   return { xml, changed: found, times: times ? extracted.measures.filter((m, mi) => mi && m.timeSig.join() !== extracted.measures[mi - 1].timeSig.join() && !times.some((t) => t.measureIndex === mi)).map((m) => m.index) : [] };
 }
