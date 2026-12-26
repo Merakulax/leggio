@@ -339,6 +339,28 @@
       </div>
       <label class="slide"><span>Vorlauf</span><input type="range" id="rngLead" min="0" max="8" step="0.5"><output id="valLead"></output></label>
     </section>
+    <section class="tablet-only">
+      <h3>Wer hört zu?</h3>
+      <div class="g2" id="earRow">
+        <button class="key mid" data-ear="laptop">Laptop</button>
+        <button class="key mid" data-ear="tablet">Dieses Tablet</button>
+      </div>
+      <div id="earReady" hidden>
+        <p class="say">Das Tablet hört und blättert selbst, der Ton bleibt auf dem Gerät. Der Laptop darf in einem anderen Raum stehen. Leg das Tablet nah ans Klavier und lass das Mikrofon frei.</p>
+        <label class="slide"><span>Empfindlichkeit</span><input type="range" id="rngEarSens" min="0" max="1" step="0.05"><output id="valEarSens"></output></label>
+        <p class="say" id="earFilter"></p>
+      </div>
+      <div id="earSetup" hidden>
+        <p class="say">Chrome gibt das Mikrofon für Adressen im Heimnetz erst nach einer Einstellung frei. Nur im eigenen WLAN machen: Die Verbindung ist nicht verschlüsselt.</p>
+        <ol>
+          <li>Kopiere die Adresse des Laptops:<div class="copy"><input id="inpEarAddr" readonly aria-label="Adresse des Laptops"><button class="key lift mid" data-copy="#inpEarAddr">Kopieren</button></div></li>
+          <li>Öffne in Chrome einen neuen Tab mit dieser Seite:<div class="copy"><input id="inpEarFlag" readonly value="chrome://flags/#unsafely-treat-insecure-origin-as-secure" aria-label="Einstellungsseite"><button class="key lift mid" data-copy="#inpEarFlag">Kopieren</button></div></li>
+          <li>Füge die Adresse des Laptops in das Textfeld bei „Insecure origins treated as secure“ ein und stelle daneben auf „Enabled“.</li>
+          <li>Tippe unten auf „Relaunch“, öffne Leggio wieder und tippe auf „Zuhören“. Erlaube dann das Mikrofon.</li>
+        </ol>
+        <p class="say">Bekommt der Laptop eine andere Adresse, ist das noch einmal nötig.</p>
+      </div>
+    </section>
     <section class="with-tablet">
       <h3>Ton beim Vorspielen</h3>
       <label class="key switch"><span>Ton aus dem Tablet</span><input type="checkbox" id="chkTabletSound"></label>

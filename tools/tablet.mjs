@@ -410,6 +410,7 @@ export function createTabletShare({ root, cfgDir, port, serveStatic, readBody, a
       if (m.refuse === true) out.refuse = true;
       toHost(out);
     } else if (m.t === 'view' && piece && m.piece === piece.id) toHost({ t: 'view', piece: piece.id, range: cleanRange(m.range), byHand: m.byHand === true });
+    else if (m.t === 'ear' && piece && m.piece === piece.id && Number.isInteger(m.perfIndex) && m.perfIndex >= -1) toHost({ t: 'ear', piece: piece.id, on: m.on === true, perfIndex: m.perfIndex, skip: m.skip === true });
     else if (m.t === 'doc') {
       // Ohne Laptop nicht annehmen: das Tablet behält die Änderung und schickt sie später erneut
       const out = host && piece && host.piece === piece.id && applyDoc(m, TABLET_FIELDS);

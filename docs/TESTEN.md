@@ -164,6 +164,11 @@ E-Piano per USB anschließen, **vor** dem Browser einschalten, dann „Zuhören 
 Wird das Gerät erkannt? Kommen Töne an? Funktioniert das Haltepedal? Was passiert beim Aus- und
 Einstecken während der Sitzung? Sollte deutlich stabiler folgen als das Mikrofon.
 
+### Das Tablet hört selbst zu
+Am Tablet in Chrome „Zuhören einstellen“ → „Wer hört zu?“ → „Dieses Tablet“, den Schritten folgen, dann „Zuhören“ und spielen.
+Darauf achten: Folgt die Anzeige so gut wie mit dem Laptop, auch bei leisen Stellen und im Bass? Steht unter „Empfindlichkeit“ ein
+Hinweis, dass Android den Ton filtert? Laptop in ein anderes Zimmer stellen oder das WLAN kurz ausschalten: Läuft es weiter?
+
 ### D. Eigene MIDI-Datei
 PDF **und** passende .mid zusammen ins Fenster ziehen (oder nur die .mid). Darauf achten: Stimmen
 Tonart und Taktart? Sind rechte und linke Hand sinnvoll getrennt? Notenwerte sind geschätzt, daher

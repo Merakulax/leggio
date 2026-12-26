@@ -31,6 +31,7 @@ const api = async (path, opts = {}) => {
  * @param {(perfIndex:number, skip:boolean) => void} app.onJump
  * @param {(m:{mode?:string, range?:number[]|null, refuse?:boolean}) => void} app.onFollow  Mithören einstellen
  * @param {(range:number[]|null, byHand:boolean) => void} app.onTabletView  was das Tablet zeigt; null = kein Tablet mehr
+ * @param {(m:{on:boolean, perfIndex?:number, skip?:boolean}) => void} app.onEar  ein Tablet hört selbst zu und ist an dieser Stelle
  * @param {(on:boolean) => void} app.onSound      Ton aus dem Tablet an/aus
  * @param {(n:number) => void} app.onTablets      so viele Tablets sind jetzt verbunden
  * @param {object} app.settings               tabletShelf: Tablet darf Stücke öffnen
@@ -48,6 +49,9 @@ export function createHost(app) {
   const hashOf = new Map(); // Kennung → Datei-Hash der zuletzt gemeldeten Stücke; beim Wechsel ist app.getPiece() dem Tablet voraus
   let seen = null; // was das Tablet zuletzt gezeigt hat; es meldet das nach einer Unterbrechung hier nicht von selbst neu
 
+  /** Kein Tablet mehr da */
+  const gone = () => { app.onTabletView(null, false); app.onEar({ on: false }); };
+
   /** Das offene Stück, falls es das ist, das unter `pid` gemeldet wurde. */
   function pieceOf(pid) {
     const p = pid && pid === pieceId ? app.getPiece() : null;
@@ -62,14 +66,14 @@ export function createHost(app) {
       get streamUrl() { return `/api/tablet/stream?host=${id}${published && pieceId ? `&piece=${pieceId}` : ''}`; },
       sendUrl: `/api/tablet/msg?host=${id}`,
       onMessage,
-      onDown: () => { if (tablets) app.onTabletView(null, false); count(0); renderChip(); },
+      onDown: () => { if (tablets) gone(); count(0); renderChip(); },
     });
     link.open();
   }
 
   function disconnect() {
     link?.close(); link = null;
-    if (tablets) app.onTabletView(null, false);
+    if (tablets) gone();
     count(0); published = false;
     keepAwake(false, 'tablet');
     renderChip();
@@ -96,6 +100,7 @@ export function createHost(app) {
     else if (m.t === 'jump') { if (pieceOf(m.piece)) app.onJump(m.perfIndex, m.skip); }
     else if (m.t === 'follow') { if (pieceOf(m.piece)) app.onFollow(m); }
     else if (m.t === 'view') { if (pieceOf(m.piece)) app.onTabletView(seen = m.range, m.byHand); }
+    else if (m.t === 'ear') { if (published && pieceOf(m.piece)) app.onEar(m); }
     else if (m.t === 'doc') {
       const p = pieceOf(m.piece);
       if (!p) { lateDoc(m); return; }
@@ -152,7 +157,7 @@ export function createHost(app) {
 
   function setTablets(n) {
     if (n > tablets) app.toast(tr('Tablet verbunden.'), { ms: 2500 });
-    if (tablets && !n) app.onTabletView(null, false);
+    if (tablets && !n) gone();
     count(n || 0);
     if (!tablets) seen = null;
     keepAwake(tablets > 0, 'tablet'); // sonst geht der Laptop mitten im Stück schlafen

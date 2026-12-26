@@ -369,6 +369,9 @@ test('Tablet-Server: Freigabe, Kopplung, Umfang, Nachrichten', { timeout: 20000 
   assert.deepEqual(await host.next('follow'), { t: 'follow', piece: 'p1', mode: 'hier', range: [3, 8] });
   await send({ t: 'view', piece: 'p1', range: [0, 11], byHand: true });
   assert.deepEqual(await host.next('view'), { t: 'view', piece: 'p1', range: [0, 11], byHand: true });
+  await send({ t: 'ear', piece: 'p1', on: true, perfIndex: 'x' });
+  await send({ t: 'ear', piece: 'p1', on: true, perfIndex: 5, extra: 1 });
+  assert.deepEqual(await host.next('ear'), { t: 'ear', piece: 'p1', on: true, perfIndex: 5, skip: false });
   await send({ t: 'doc', piece: 'p1', patch: { from: 't', n: 1, set: [item('b')], fields: { layout: { boese: 1 } } } });
   const d = await host.next('doc');
   assert.deepEqual([d.patch.set[0].id, d.patch.fields], ['b', undefined]);
@@ -430,7 +433,7 @@ test('Laptop: Regal fürs Tablet nur mit Schalter, ohne Pfade, und nur Angeboten
   const { createHost } = await import('../src/remote/host.js');
   const nop = () => {}, settings = { tabletShelf: false }, opened = [];
   createHost({
-    settings, saveSettings: nop, getPiece: () => null, getState: () => ({}), onTabletView: nop, onTablets: nop, toast: nop,
+    settings, saveSettings: nop, getPiece: () => null, getState: () => ({}), onTabletView: nop, onEar: nop, onTablets: nop, toast: nop,
     listPieces: async () => [
       { key: 'h1', piece: { path: 'Bach/Menuett.pdf' }, name: 'Menuett', folder: 'Bach', kind: 'score', at: 5 },
       { key: 'h2', piece: { path: 'Lied.pdf' }, name: 'Lied', folder: '', kind: 'image', at: 9 },
