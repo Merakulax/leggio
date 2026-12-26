@@ -540,6 +540,12 @@ export function bottomLineDiatonic(clef = { sign: 'G', line: 2 }) {
  */
 function stretch(u, f) { return u > 4 ? 4 + (u - 4) * f : u < 0 ? u * f : u; }
 
+/** Druckstelle k (halbe Linienabstände unter der obersten Linie) → Pixel unter der obersten Linie. */
+export const stepOffset = (k, st) => stretch(k / 2, st.ledger || 1) * st.spacing;
+
+/** Umkehrung: y → Druckstelle, ungerundet. */
+export const stepAt = (st, y) => 2 * stretch((y - st.top) / st.spacing, 1 / (st.ledger || 1));
+
 /** y-Position (Pixel) einer Tonhöhe auf einer Notenzeile. */
 export function pitchToY(staff, step, octave, clef) {
   const u = (diatonic(step, octave) - bottomLineDiatonic(clef)) / 2;

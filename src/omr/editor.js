@@ -17,7 +17,7 @@ import { addSlur, bowCurve, curvePath, dropSlurs, followSlurs, slursIn } from '.
 import { applyShown, openPoints, signDiffs } from './editcheck.js';
 import { onsets, parsePitch, quarters } from './correct.js';
 import { tupletSpans } from './rhythmstrip.js';
-import { staffAt } from './staffdetect.js';
+import { staffAt, stepAt, stepOffset } from './staffdetect.js';
 import { nameOf } from './chordsigns.js';
 import { chordName, isGerman, readChord } from '../score/chords.js';
 import { quarterText } from '../score/rhythmcheck.js';
@@ -270,12 +270,17 @@ export function createEditor({ begin, render, onAccept, onNext, toast, hear, hus
   /** Kopf senkrecht ziehen: Er rastet auf den Stufen ein, bei einem gedruckten Kopf in der Spalte auf diesem. Ausgewählte gehen mit. */
   function pull(p) {
     const { n, staff } = drag.grab, { ctx } = ed.now, { s } = ed.view, q = ctx.pos.get(n.u), k0 = E.stepOf(n.pitch, n.clef);
-    const st = staffAt(ed.staves[staff - 1], q.x), half = (st.bottom - st.top) / 8, y = q.y + p.y - drag.from.y;
-    const h = ed.free.find((o) => o.staff === staff - 1 && Math.abs(o.x - q.x) < 1.3 * s && Math.abs(o.y - y) < 0.75 * s), k = h ? h.k : k0 + Math.round((y - q.y) / half), by = k0 - k;
-    drag.to = !by ? null : drag.pull.length > 1 ? E.moveSteps(ed.reading, ed.sel, by, ed.fifths) : E.mapNotes(ed.reading, ed.sel, () => ({ pitch: R.pitchOfHead(ctx, { staff: staff - 1, x: q.x, y: h ? h.y : st.top + k * half, k }).pitch }));
+    const st = staffAt(ed.staves[staff - 1], q.x), y = q.y + p.y - drag.from.y;
+    const h = ed.free.find((o) => o.staff === staff - 1 && Math.abs(o.x - q.x) < 1.3 * s && Math.abs(o.y - y) < 0.75 * s), k = h ? h.k : k0 + Math.round(stepAt(st, y) - stepAt(st, q.y)), by = k0 - k;
+    drag.to = !by ? null : drag.pull.length > 1 ? E.moveSteps(ed.reading, ed.sel, by, ed.fifths) : E.mapNotes(ed.reading, ed.sel, () => ({ pitch: R.pitchOfHead(ctx, { staff: staff - 1, x: q.x, y: h ? h.y : st.top + stepOffset(k, st), k }).pitch }));
     // Den Ton gibt es im Akkord schon: dort lässt sich der Kopf nicht ablegen
     if (drag.to && drag.pull.length === 1) { const { pitch } = E.find(drag.to, n.u).n; if (E.groups(ed.reading.staves.find((o) => o.staff === staff).voices[drag.grab.voice]).some((g) => g.notes.some((o) => o.u === n.u) && g.notes.some((o) => o.u !== n.u && o.pitch === pitch))) drag.to = null; }
-    ed.ghost = drag.pull.map((x) => { const o = ctx.pos.get(x.n.u); return o ? ledgers(staffAt(ed.staves[x.staff - 1], o.x), E.stepOf(x.n.pitch, x.n.clef) - by, o.x) + head(o.x, o.y - by * half, 'ghost', x.n.grace ? 0.65 : 1) : ''; }).join('');
+    ed.ghost = drag.pull.map((x) => {
+      const o = ctx.pos.get(x.n.u);
+      if (!o) return '';
+      const at = staffAt(ed.staves[x.staff - 1], o.x), a = E.stepOf(x.n.pitch, x.n.clef), b = a - by;
+      return ledgers(at, b, o.x) + head(o.x, o.y + stepOffset(b, at) - stepOffset(a, at), 'ghost', x.n.grace ? 0.65 : 1);
+    }).join('');
     const to = drag.to && E.find(drag.to, n.u).n.pitch;
     $('#edSel').textContent = to ? `${R.name(n.pitch)} → ${R.name(to)}${drag.pull.length > 1 ? tr`, ${drag.pull.length - 1} weitere mit` : ''}` : describe(drag.grab);
     draw();
@@ -335,8 +340,8 @@ export function createEditor({ begin, render, onAccept, onNext, toast, hear, hus
     const value = ins.value === 'auto' ? null : { duration: ins.value, dots: ins.dots, tuplet: 0 };
     if (near) { const t = R.takeHead(ctx, near, value); return { ...t, x: near.x, y: near.y }; }
     const st = ed.staves.map((s) => staffAt(s, p.x)), gap = (s) => Math.max(s.top - p.y, p.y - s.bottom, 0);
-    const i = st.reduce((b, s, j) => (gap(s) < gap(st[b]) ? j : b), 0), half = (st[i].bottom - st[i].top) / 8;
-    const k = Math.round((p.y - st[i].top) / half), y = st[i].top + k * half;
+    const i = st.reduce((b, s, j) => (gap(s) < gap(st[b]) ? j : b), 0);
+    const k = Math.round(stepAt(st[i], p.y)), y = st[i].top + stepOffset(k, st[i]);
     const { pitch, clef } = R.pitchOfHead(ctx, { staff: i, x: p.x, y, k }), o = R.onsetAt(ctx, i + 1, p.x);
     let v = value || (o.like ? { duration: o.like.duration, dots: o.like.dots, tuplet: o.like.tuplet } : { duration: 'quarter', dots: 0, tuplet: 0 });
     // In eine Gruppe gesetzte Noten gehören dazu
@@ -369,9 +374,9 @@ export function createEditor({ begin, render, onAccept, onNext, toast, hear, hus
   }
   /** Hilfslinien für die Druckstelle k. */
   function ledgers(st, k, x) {
-    const s = ed.view.s, half = (st.bottom - st.top) / 8;
+    const s = ed.view.s;
     let out = '';
-    for (let i = k < 0 ? -2 : 10; k < 0 ? i >= k : i <= k; i += k < 0 ? -2 : 2) out += `<path class="ledger" d="M${x - s} ${st.top + i * half}h${2 * s}"/>`;
+    for (let i = k < 0 ? -2 : 10; k < 0 ? i >= k : i <= k; i += k < 0 ? -2 : 2) out += `<path class="ledger" d="M${x - s} ${st.top + stepOffset(i, st)}h${2 * s}"/>`;
     return out;
   }
   function ghost(p) {

@@ -5,7 +5,7 @@
  */
 
 import { ledgered } from './printmarks.js';
-import { staffAt } from './staffdetect.js';
+import { staffAt, stepAt } from './staffdetect.js';
 
 /**
  * @param {Array} list Zeichen dieses Systems (systemGlyphs in printcheck.js)
@@ -14,7 +14,7 @@ import { staffAt } from './staffdetect.js';
  * @returns {{printed:Array, hollow:Array, small:Array, clefs:Array, cues:Array, signs:Array<{x:number, y:number, alter:number}>}}
  */
 export function glyphMarks(list, size, { img, staves, s, box }) {
-  const step = (staff, x, y) => { const st = staffAt(staves[staff], x); return Math.round((8 * (y - st.top)) / (st.bottom - st.top)); };
+  const step = (staff, x, y) => Math.round(stepAt(staffAt(staves[staff], x), y));
   /** Zeile eines Kopfs: Zwischen zwei Zeilen entscheiden die Hilfslinien, sonst der Abstand. */
   const place = (x, y) => {
     const c = staves.map((_, staff) => { const k = step(staff, x, y); return { staff, k, far: Math.max(-k, k - 8, 0) }; }).sort((a, b) => a.far - b.far);

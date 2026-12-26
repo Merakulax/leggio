@@ -10,7 +10,7 @@
 
 import { readAccidental } from './accnet.js';
 import { accidentalPatch } from './inkcheck.js';
-import { staffAt } from './staffdetect.js';
+import { staffAt, stepOffset } from './staffdetect.js';
 
 const DARK = 128;
 const dark = (img, x, y) => x >= 0 && y >= 0 && x < img.width && y < img.height && img.data[y * img.width + x] < DARK;
@@ -201,7 +201,6 @@ export function clefMarks(img, st, x0, x1, templates, min = 0.67) {
 
 // --- Köpfe -------------------------------------------------------------------------------------
 
-const offset = (k, st) => { const u = k / 2, f = st.ledger || 1; return (u > 4 ? 4 + (u - 4) * f : u < 0 ? u * f : u) * st.spacing; };
 /**
  * Genaue Höhe eines gefüllten Kopfs, gemessen an den Linien direkt neben ihm: Auf Scans sind Zeilen wellig, und
  * Hilfslinien stehen weiter auseinander als gerechnet. printedHeads liegt dann leicht eine Stufe daneben.
@@ -305,10 +304,10 @@ export function hollowHeads(img, st, x0, x1, [k0, k1] = [-7, 15]) {
   for (let cx = Math.ceil(x0 + 0.5 * s); cx <= x1 - 0.5 * s; cx += 2) {
     const top = staffAt(st, cx).top;
     for (let k = k0; k <= k1; k++) {
-      const cy = Math.round(top + offset(k, st));
+      const cy = Math.round(top + stepOffset(k, st));
       if (cy < 2 * s || cy > img.height - 2 * s) continue;
       // Linien im Loch: dunkle Stellen, die senkrecht nicht dicker als eine Linie sind
-      const rows = [k - 2, k - 1, k, k + 1, k + 2].filter((l) => l % 2 === 0).map((l) => top + offset(l, st));
+      const rows = [k - 2, k - 1, k, k + 1, k + 2].filter((l) => l % 2 === 0).map((l) => top + stepOffset(l, st));
       const free = (x, y) => {
         if (!dark(img, x, y)) return true;
         if (!rows.some((r) => Math.abs(r - y) <= (st.lineThickness || 1) / 2 + 1.2)) return false;
@@ -430,14 +429,14 @@ export function smallHeads(img, staves, s, x0, x1, printed, notes = []) {
   staves.forEach((st, staff) => {
     // Außerhalb der Zeile steht ein echter Kopf auf oder über einer Hilfslinie
     const line = (k, x) => (k >= -1 && k <= 9) || (() => {
-      const reach = Math.round(0.5 * s), y = Math.round(staffAt(st, x).top + offset(k < 0 ? -2 : 10, st));
+      const reach = Math.round(0.5 * s), y = Math.round(staffAt(st, x).top + stepOffset(k < 0 ? -2 : 10, st));
       for (let yy = y - 3; yy <= y + 3; yy++) { let n = 0; for (let xx = Math.round(x) - reach; xx <= x + reach; xx++) if (D(xx, yy)) n++; if (n >= 1.6 * reach) return true; }
       return false;
     })();
     for (let x = Math.ceil(x0 + 0.5 * s); x < x1 - 0.5 * s; x++) {
       const top = staffAt(st, x).top;
       for (let k = staff ? -7 : -12; k <= (staff === staves.length - 1 ? 19 : 14); k++) for (let e = -Math.floor(0.24 * s); e <= 0.24 * s; e++) {
-        const y = Math.round(top + offset(k, st)) + e; // kleine Köpfe sitzen selten genau auf der Stufe
+        const y = Math.round(top + stepOffset(k, st)) + e; // kleine Köpfe sitzen selten genau auf der Stufe
         if (!D(x, y) || printed.some((h) => Math.abs(h.x - x) < 1.1 * s && Math.abs(h.y - y) < 0.9 * s)) continue;
         let n = 0, c = 0;
         for (let dy = -Math.round(0.2 * s); dy <= 0.2 * s; dy++) for (let dx = -Math.round(0.28 * s); dx <= 0.28 * s; dx++) if (((dx * 0.92 - dy * 0.39) / (0.31 * s)) ** 2 + ((dy * 0.92 + dx * 0.39) / (0.2 * s)) ** 2 <= 1) { n++; if (D(x + dx, y + dy)) c++; }

@@ -117,8 +117,9 @@ export function drawOverlay(ctx, placed, opts = {}) {
       // Hilfslinien
       ctx.strokeStyle = rgba(col, alpha * 0.9);
       ctx.lineWidth = Math.max(1, s * 0.1);
-      for (let ly = staff.top - s; ly >= n.y - s * 0.26; ly -= s) line(ctx, n.x - s * 0.95, ly, n.x + s * 0.95, ly);
-      for (let ly = staff.bottom + s; ly <= n.y + s * 0.26; ly += s) line(ctx, n.x - s * 0.95, ly, n.x + s * 0.95, ly);
+      const gap = s * (staff.ledger || 1);
+      for (let ly = staff.top - gap; ly >= n.y - s * 0.26; ly -= gap) line(ctx, n.x - s * 0.95, ly, n.x + s * 0.95, ly);
+      for (let ly = staff.bottom + gap; ly <= n.y + s * 0.26; ly += gap) line(ctx, n.x - s * 0.95, ly, n.x + s * 0.95, ly);
       // Kopf (Ellipse, leicht gedreht wie im Notenstich), hohl für Halbe/Ganze
       const hollow = ['half', 'whole', 'breve'].includes(n.note?.type);
       ctx.beginPath();
