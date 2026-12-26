@@ -40,6 +40,7 @@ import { applyPatch } from './remote/docsync.js';
 import { SoundFeed } from './remote/sound.js';
 import { keepAwake } from './remote/awake.js';
 import { createScreenUi } from './ui/wach.js';
+import { offBars, pastedScore } from './score/incoming.js';
 import { clipTexts, findSong, handPaste, loadSongs, saveSong } from './chords/store.js';
 import { inKey, newEntry, turnKey } from './chords/song.js';
 import { LANGS, lang, setLang, onLang, num, tr, marked, said, translatePage } from './i18n.js';
@@ -296,6 +297,7 @@ async function loadScore({ pdf, xml, xmlKeep = false, pageMapDefault = null, dem
     destroyView();
     S.score = score; S.xmlText = xmlText; S.song = song;
     S.files = { pdf: pdfFile, xml: xmlFile };
+    S.offBars = [];
     S.libPath = pdf ? libPath : null;
     S.state = null; S.heardNote = false; S.lastClick = null; S.range = null; tabletView = null;
 
@@ -349,6 +351,7 @@ async function loadScore({ pdf, xml, xmlKeep = false, pageMapDefault = null, dem
       S.doc = remote ? normalizeDoc(remote, xmlFile) : loadAnnotationDoc(xmlFile.hash, xmlFile.name);
       await view.load(xmlText, xml?.name?.replace(/\.[^.]+$/, ''));
       if (token !== S.pending) return;
+      if (score && !remote && !song && !demo && !/\.midi?$/i.test(xml?.name)) checkBars();
     }
     annots.setDoc(S.doc);
     setupFollower();
@@ -369,6 +372,45 @@ async function loadScore({ pdf, xml, xmlKeep = false, pageMapDefault = null, dem
     if (token === S.pending) body.classList.remove('loading');
   }
 }
+
+// ---- Taktlängen: Takte, die nicht aufgehen, im Notensatz markieren ----
+
+const BARS_KEY = 'leggio.taktlaengen', BARS_MAX = 500;
+/** Hash der Noten → 'seen' (schon gemeldet) oder 'off' (nicht markieren) */
+function barNotes() { try { return JSON.parse(localStorage.getItem(BARS_KEY)) || {}; } catch { return {}; } }
+function setBarNote(value) {
+  const { hash } = S.files.xml, { [hash]: _, ...rest } = barNotes();
+  try { localStorage.setItem(BARS_KEY, JSON.stringify(Object.fromEntries([...Object.entries(rest), [hash, value]].slice(-BARS_MAX)))); } catch { /* voll: gilt dann nur jetzt */ }
+}
+function checkBars() {
+  try { S.offBars = offBars(S.xmlText); } catch (e) { console.warn('Taktlängen:', e.message); return; }
+  const n = S.offBars.length;
+  if (!n) return;
+  const known = barNotes()[S.files.xml.hash];
+  if (known !== 'off') S.view.setOffBars(S.offBars);
+  if (known) return;
+  setBarNote('seen');
+  toast(n === 1 ? tr('Ein Takt geht nicht auf. Er ist im Blatt markiert, mehr dazu hinter dem Stücktitel.') : tr`${n} Takte gehen nicht auf. Sie sind im Blatt markiert, die Liste steht hinter dem Stücktitel.`, { ms: 8000 });
+}
+function renderOffBars() {
+  const list = S.offBars || [];
+  $('#barsPanel').hidden = !list.length;
+  if (!list.length) return;
+  $('#chkOffBars').checked = barNotes()[S.files.xml.hash] !== 'off';
+  $('#offBars').replaceChildren(...list.map((m) => {
+    const b = document.createElement('button');
+    b.className = 'key mid';
+    b.textContent = tr`Takt ${m.number}: ${m.mark}`;
+    b.title = m.reason;
+    b.onclick = () => { pult.close(); manualShow(S.view.pageOfMeasure(m.mi)); };
+    return b;
+  }));
+}
+$('#chkOffBars').onchange = (e) => {
+  e.target.blur();
+  setBarNote(e.target.checked ? 'seen' : 'off');
+  S.view.setOffBars(e.target.checked ? S.offBars : []);
+};
 
 async function attachScoreToPdf(xml) {
   try {
@@ -426,7 +468,7 @@ function showEmpty() {
   stopListening();
   destroyView();
   hidePassMenu();
-  S.kind = 'empty'; S.song = null; S.score = null; S.doc = null; S.follower = null; S.turner = null;
+  S.kind = 'empty'; S.offBars = []; S.song = null; S.score = null; S.doc = null; S.follower = null; S.turner = null;
   S.layout = null; S.layoutStatus = 'none'; S.layoutError = ''; S.layoutJob = null; S.tempo = null; S.lastClick = null;
   S.libPath = null; S.state = null; S.range = null; S.ask = -1; tabletView = null;
   updateFollowUi(true);
@@ -552,7 +594,7 @@ async function takeIn(fileList) {
     localStorage.setItem('leggio.ablage', '1');
   }
   let pieces;
-  try { pieces = await libMod.storeFiles(good, lib.files, hashBytes); } catch (e) { toast(tr`Ins Regal legen ging nicht: ${said(e)}`, { error: true, ms: 6000 }); refreshLibrary(); return; }
+  try { pieces = await shelf.store(() => libMod.storeFiles(good, lib.files, hashBytes)); } catch (e) { toast(tr`Ins Regal legen ging nicht: ${said(e)}`, { error: true, ms: 6000 }); refreshLibrary(); return; }
   if (pieces.some((p) => p.kept)) toast(tr('Im Noten-Ordner liegen schon Noten zu dieser PDF. Sie bleiben unverändert.'), { ms: 6000 });
   if (pieces.length === 1) {
     toast(pieces[0].known ? tr`„${pieces[0].name}“ steht schon im Regal.` : tr`„${pieces[0].name}“ steht jetzt im Regal.`);
@@ -592,6 +634,7 @@ function updateTitle() {
   document.title = `${t} – Leggio`;
   body.classList.toggle('has-score', !!S.score);
   updateSongUi();
+  renderOffBars();
   const n = S.score?.measures.length;
   $('#pieceInfo').textContent = [
     S.kind === 'pdf' ? `PDF, ${pagesText(S.view.pageCount)}` : S.song ? tr('Lied') : tr('Notensatz'),
@@ -2490,6 +2533,7 @@ const updateLangUi = () => $$('#langRow button').forEach((b) => press(b, b.lang 
 updateLangUi();
 onLang(() => {
   updateLangUi();
+  if (S.offBars?.length) S.offBars = offBars(S.xmlText);
   if (S.view) updateTitle();
   passShown = -1;
   showRest();
@@ -2789,11 +2833,15 @@ window.addEventListener('drop', (e) => {
   takeIn(e.dataTransfer.files);
 });
 
-// Im Regal eingefügter Text: ein Lied mit Akkorden? Dann weiter auf der Seite „Akkorde“
+// Im Regal eingefügt: kopierte Dateien und MusicXML kommen ins Regal, ein Lied mit Akkorden geht weiter auf der Seite „Akkorde“
 window.addEventListener('paste', async (e) => {
   if (TABLET || S.kind !== 'empty' || /INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return;
+  if (e.clipboardData.files.length) { e.preventDefault(); takeIn(e.clipboardData.files); return; }
   const texts = clipTexts(e.clipboardData);
   if (!texts.length) return;
+  const score = pastedScore(texts);
+  if (score?.cut) { toast(tr('Die MusicXML ist nicht vollständig, das Ende fehlt. Kopiere sie noch einmal ganz oder lade sie als Datei herunter.'), { error: true, ms: 7000 }); return; }
+  if (score) { takeIn([new File([score.xml], `${score.title || tr('Eingefügte Noten')}.musicxml`)]); return; }
   const { bestOf, countChords } = await import('./chords/sheet.js');
   const best = bestOf(texts);
   if (!best || countChords(best.song) < 2) { toast(tr('In dem eingefügten Text sind keine Akkorde zu finden.'), { error: true }); return; }
@@ -2850,6 +2898,8 @@ if (shelf) runQueue({ idle: (long) => !S.listening && (!long || S.kind === 'empt
 refreshLibrary();
 backup?.syncAll();
 window.addEventListener('focus', refreshLibrary);
+// Leggio neben einem anderen Fenster: Was dort in den Noten-Ordner gespeichert wird, steht gleich im Regal
+if (shelf) setInterval(() => { if (S.kind === 'empty' && !document.hidden) shelf.poll().catch((e) => console.warn(e)); }, 3000);
 // Noten-Ordner in den Einstellungen (nur mit Node-Server)
 if (!TABLET) fetch('/api/status', { headers: { 'X-Leggio': '1' } }).then((r) => (r.ok ? r.json() : null)).then((st) => {
   chords.setClaude(!!st?.claude?.configured);

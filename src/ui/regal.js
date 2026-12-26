@@ -6,7 +6,7 @@
  */
 
 import {
-  byName, fetchLibrary, fetchLibraryFile, fillHashes, listPieces, loadRecent, loadTrash, markTrash, movePiece, moveRecent,
+  arrivals, byName, fetchLibrary, fetchLibraryFile, fillHashes, listPieces, loadRecent, loadTrash, markTrash, movePiece, moveRecent,
   purgePiece, restorePiece, revealLibrary, saveNewFile, stem, trashPiece, TRASH_DAYS,
 } from '../library.js';
 import { lang, locale, onLang, said, tr } from '../i18n.js';
@@ -105,16 +105,37 @@ export function createShelf(els, h) {
 
   // ---- Laden ----
 
-  let run = 0;
-  async function refresh() {
+  let run = 0, busy = 0, known = null; // known: der Noten-Ordner beim letzten Blick
+  const own = new Set(); // hat Leggio selbst hineingelegt
+  async function refresh(got = fetchLibrary()) {
     const mine = ++run;
-    const [lib, stored] = await Promise.all([fetchLibrary(), h.store?.listEntries ? h.store.listEntries().catch(() => []) : []]);
+    const [lib, stored] = await Promise.all([got, h.store?.listEntries ? h.store.listEntries().catch(() => []) : []]);
     if (mine !== run) return;
     take(lib, lib?.files, stored);
     if (!lib) return;
+    announce(lib);
     const files = await fillHashes(lib.files);
     if (mine === run && files !== lib.files) take(lib, files, stored);
     if (mine === run) await sweep();
+  }
+  /** Sagen, was von außen dazugekommen ist: In der Liste nach Namen fiele es nicht auf. */
+  function announce(lib) {
+    const fresh = known?.dir === lib.dir && !busy ? arrivals(known.files, lib.files).filter((f) => !own.has(f.path)) : [];
+    known = lib;
+    if (fresh.length) h.toast(fresh.length === 1 ? tr`Neu im Regal: „${stem(fresh[0].name)}“` : tr`${fresh.length} neue Stücke im Regal.`, { ms: 6000 });
+  }
+  /** Regelmäßig, solange das Regal zu sehen ist: neu lesen, wenn sich im Noten-Ordner etwas getan hat. */
+  async function poll() {
+    const wait = () => busy || menu.matches(':popover-open') || document.querySelector('dialog[open]');
+    if (!known || wait()) return;
+    const lib = await fetchLibrary();
+    const print = (l) => JSON.stringify([l.dir, l.files.map((f) => [f.path, f.size, f.mtime])]);
+    if (lib && !wait() && print(lib) !== print(known)) await refresh(lib);
+  }
+  /** Leggio legt selbst Stücke ab: nicht als neu melden. @param {() => Promise<{path:string}[]>} fn */
+  async function store(fn) {
+    busy++;
+    try { const list = await fn(); for (const p of list) own.add(p.path); return list; } finally { busy--; }
   }
   function take(lib, files, stored) {
     const gone = loadTrash();
@@ -329,8 +350,11 @@ export function createShelf(els, h) {
 
   /** Ausführen, Fehler zeigen, Regal neu lesen. */
   async function act(fn, done) {
-    try { const text = await fn(); if (text || done) h.toast(text || done); } catch (e) { h.toast(said(e), { error: true, ms: 6000 }); }
-    await refresh();
+    busy++;
+    try {
+      try { const text = await fn(); if (text || done) h.toast(text || done); } catch (e) { h.toast(said(e), { error: true, ms: 6000 }); }
+      await refresh();
+    } finally { busy--; }
   }
   /** Der Browser merkt sich Pfade zu eingelesenen Stücken und zum Band, aus dem sie stammen. */
   async function follow(from, to) {
@@ -435,7 +459,7 @@ export function createShelf(els, h) {
   place();
   onLang(() => { state = ''; });
 
-  return { refresh, queueChanged, /** @param {string[]} hashes  eben ins Regal gelegt */ offerReading(hashes) { return readMany(unread().filter((p) => hashes.includes(p.hash))); }, async list() { await refresh(); return pieces; }, focusSearch() { search.focus(); }, showAll() { folder = null; inBin = false; search.value = ''; if (state) draw(); els.scroll.scrollTop = 0; } };
+  return { refresh, poll, store, queueChanged, /** @param {string[]} hashes  eben ins Regal gelegt */ offerReading(hashes) { return readMany(unread().filter((p) => hashes.includes(p.hash))); }, async list() { await refresh(); return pieces; }, focusSearch() { search.focus(); }, showAll() { folder = null; inBin = false; search.value = ''; if (state) draw(); els.scroll.scrollTop = 0; } };
 }
 
 // ---- Vorschau der ersten Seite: erst wenn sie zu sehen ist, eine nach der anderen ----

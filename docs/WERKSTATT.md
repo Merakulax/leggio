@@ -324,6 +324,10 @@ liest sie beim Öffnen (`src/omr/pdfglyphs.js`) und gleicht jede Note damit ab (
   Die Tonart gilt je Stimme, weil Klarinetten und Hörner eine andere Vorzeichnung haben (`staffFifths`), auch bei Wechseln in der Zeile. Tremolostriche sind keine Balken; die
   Note behält ihren Wert, das Tremolo selbst steht nicht in der Lesung. Gemessen an sechs Orchestersätzen (Ausschnitte, 11 bis 20 Zeilen): 135 von 135
   Takten stimmen in allen Zeilen, vorher 105. Zehn Streichquartette: 617 von 717, vorher 464; offen ist vor allem, was Audiveris gar nicht erkennt.
+- **Mehrere Sätze in einer PDF** (`src/omr/movements.js`): Audiveris schreibt je Satz eine eigene Datei. Leggio hängt sie aneinander und zählt die Takte durch.
+  Stimmen, die in einem Satz schweigen, bekommen dort Pausen. Am Satzanfang steht `id="satz-2"` am Takt: Wiederholungen und Da capo bleiben in
+  ihrem Satz, und die gedruckten Taktzahlen dürfen neu anfangen. homr kennt keine Sätze, dort fehlt diese Angabe. Gemessen an zwei ganzen Quartetten:
+  Mozart KV 157 (3 Sätze) 377 von 378, Haydn op. 64 Nr. 5 (4 Sätze) 461 von 464 Takten ganz richtig, vorher kam nur der erste Satz an.
 - **PDFs von macOS** ziehen alle fünf Notenlinien in einem Pfad; `pdfglyphs.js` zerlegt ihn.
 - **LilyPond** (`src/omr/lilypond.js`; die meisten freien Noten, etwa von Mutopia): Die Zeichencodes sind in jeder Datei andere, nur die
   Namen in der eingebetteten Schrift sagen, was ein Zeichen ist. LilyPond zeichnet vieles doppelt, Hälse als Rechtecke, Taktstriche und
@@ -634,6 +638,7 @@ mit. Wer sie weitergeben will, fragt AICoevolution vorher nach einer Lizenz (z. 
 | `src/omr/loudsigns.js` | Lautstärkezeichen, Gabeln, Akzente und Staccato der MusicXML nach der PDF richten |
 | `src/omr/chordsigns.js` | Akkordsymbole aus der PDF in die MusicXML schreiben, Akkorde eines Takts ändern |
 | `src/omr/printmeasures.js` | Takte der Partitur den gedruckten Takten zuordnen, Korrekturen mit umziehen |
+| `src/omr/movements.js` | mehrere Sätze zu einer Partitur zusammenfügen |
 | `src/omr/printlayers.js` | Zeichen den Systemen zuordnen, Begleitstriche und Wiederholungszeichen erkennen |
 | `src/omr/printcover.js` | Vollständigkeit: gedruckte Zeichen, die niemand gebraucht hat, und gedruckte Taktzahlen |
 | `src/omr/printbars.js` | Notenlinien, Zeilenende und Taktstriche nach den Linien der PDF richten |

@@ -144,7 +144,7 @@ export function createApi(root, { cfgDir = configDir(), tablet = null, anthropic
         timer = setTimeout(() => { job.timedOut = true; job.kill?.(); }, OMR_TIMEOUT_MS);
         const results = job.results = await work(job, dir);
         if (job.cancelled) throw new Error('Abgebrochen');
-        if (results.length > 1) job.log.push(tr`Hinweis: ${results.length} Sätze/Teile exportiert, der erste wird verwendet.`);
+        if (results.length > 1) job.log.push(tr`Hinweis: ${results.length} Sätze gefunden, sie werden zu einer Partitur zusammengefügt.`);
         job.state = 'done';
       } catch (e) {
         job.state = 'error';

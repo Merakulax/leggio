@@ -191,4 +191,17 @@ export function listPieces(files, stored, recent, { trash = [], gone = {} } = {}
   for (const d of DEMOS) out.push({ ...d, folder: '', name: tr(d.name), at: recent.find((x) => x.demo === d.demo)?.at || 0, notes: true, open: 0 });
   return out.sort((a, b) => b.at - a.at || !!a.demo - !!b.demo || byName(a, b));
 }
+/**
+ * Stücke, die seit dem letzten Blick von außen in den Noten-Ordner gekommen sind. Umbenanntes und Verschobenes zählt nicht,
+ * Noten neben einer PDF auch nicht.
+ * @param {object[]} before  aus fetchLibrary
+ * @param {object[]} now
+ */
+export function arrivals(before, now) {
+  const old = new Set(before.map((f) => f.path)), here = new Set(now.map((f) => f.path));
+  const same = (f) => `${f.size}|${f.mtime}`;
+  const moved = new Set(before.filter((f) => !here.has(f.path)).map(same));
+  const belongs = new Set(now.flatMap((f) => (f.kind === 'pdf' ? f.beside || [f.score] : [])));
+  return now.filter((f) => !old.has(f.path) && !belongs.has(f.path) && !moved.has(same(f)));
+}
 export const byName = (a, b) => a.name.localeCompare(b.name, 'de', { numeric: true });

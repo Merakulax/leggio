@@ -18,7 +18,7 @@ import { readTempoWord } from './tempomap.js';
 
 const NAMED_ENTITIES = { lt: '<', gt: '>', amp: '&', quot: '"', apos: "'" };
 
-function decodeEntities(s) {
+export function decodeEntities(s) {
   if (s.indexOf('&') < 0) return s;
   return s.replace(/&(#x[0-9a-fA-F]+|#[0-9]+|[A-Za-z][A-Za-z0-9]*);/g, (m, body) => {
     if (body[0] === '#') {
@@ -293,6 +293,7 @@ export function parseMusicXML(text, opts = {}) {
     let number = String(mi + 1);
     let implicit = false;
     let endHold = false, sectionEnd = false;
+    const movement = partMeasures[0]?.[mi]?.attrs.id?.startsWith('satz-');
 
     for (let pi = 0; pi < parts.length; pi++) {
       const mNode = partMeasures[pi][mi];
@@ -503,7 +504,7 @@ export function parseMusicXML(text, opts = {}) {
     const ending = openEnding ? openEnding.slice() : null;
     const m = {
       index: mi, number, startBeat, beats, timeSig: timeSig.slice(),
-      implicit,
+      implicit, ...(movement ? { movement } : {}),
       repeat: { forward: info.repeatForward, backward: info.repeatBackward, times: info.times },
       ending, endingGroup: ending ? endingGroup : -1, endingEnd: !!(ending && info.endingStop),
       jump: {
@@ -600,8 +601,17 @@ export function unfoldMeasureOrder(measures, opts = {}) {
   return unfoldSteps(measures, opts).map((s) => s.measureIndex);
 }
 
-/** Like unfoldMeasureOrder, but marks measures played after a jump: `after: 'dacapo' | 'dalsegno'`. */
+/**
+ * Like unfoldMeasureOrder, but marks measures played after a jump: `after: 'dacapo' | 'dalsegno'`.
+ * Every movement (`movement` at its first measure) is played on its own: repeats and jumps never leave it.
+ */
 export function unfoldSteps(measures, opts = {}) {
+  const starts = measures.flatMap((m, i) => (!i || m.movement ? [i] : []));
+  if (starts.length < 2) return unfoldMovement(measures, opts);
+  return starts.flatMap((from, k) => unfoldMovement(measures.slice(from, starts[k + 1]), opts).map((s) => ({ ...s, measureIndex: s.measureIndex + from })));
+}
+
+function unfoldMovement(measures, opts) {
   const M = measures.length;
   const order = [];
   const maxLen = opts.maxPerformedMeasures || Math.max(2000, M * 20);
