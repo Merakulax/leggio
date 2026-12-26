@@ -1,6 +1,7 @@
 /**
  * Leggio – eingefügte Lieder, nur in diesem Browser gespeichert (localStorage, Schlüssel leggio.songs).
- * Sie verlassen ihn nicht: kein Noten-Ordner, kein Export. Nur ein gekoppeltes Tablet zeigt die Klaviernoten, solange sie offen sind. Auch die Zwischenablage wandert so vom Regal
+ * Sie verlassen ihn nicht: kein Noten-Ordner, kein Export. Nur ein gekoppeltes Tablet zeigt die Klaviernoten, solange sie offen sind,
+ * und die Titel, wenn es Stücke öffnen darf. Auch die Zwischenablage wandert so vom Regal
  * auf die Seite „Akkorde“ (takePaste).
  */
 import { marked } from '../i18n.js';
