@@ -9,7 +9,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { parseMusicXML } from '../src/score/musicxml.js';
-import { uebe, miss, fasse, PROFILE } from './uebung.mjs';
+import { uebe, miss, fasse, profil } from './uebung.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -36,7 +36,7 @@ async function rechne({ follower, opts, antwort, aufgaben }) {
   let score = null;
   for (const a of aufgaben) {
     if (a.datei !== datei) { datei = a.datei; score = parseMusicXML(readFileSync(datei, 'utf8')); }
-    const sess = uebe(score, { seed: a.seed, profil: PROFILE[a.profil], quelle: a.quelle, minuten: a.minuten });
+    const sess = uebe(score, { seed: a.seed, profil: profil(a.profil), quelle: a.quelle, minuten: a.minuten });
     out.push({ ...a, r: miss(score, sess, new mod.ScoreFollower(score, opts), { antwort }) });
   }
   return out;
@@ -70,10 +70,10 @@ else if (isMainThread && process.argv[1] && resolve(process.argv[1]) === fileURL
   const erg = Object.fromEntries(zeilen.map(([n, xs]) => [n, fasse(xs.map((x) => x.r))]));
   if (process.argv.includes('--json')) console.log(JSON.stringify(erg));
   else {
-    const spalten = [['aerger', 'Ärger'], ['falschGeblaettert', 'fBlätt'], ['fehlspruenge', 'fSprung'], ['falscheSeite', 'fSeite%'], ['daneben', 'daneb%'], ['nahMedian', 'nah s'], ['nah80', 'nah80 s'], ['nahVerpasst', 'nahX%'], ['weitMedian', 'weit s'], ['weitVerpasst', 'weitX%'], ['gefragt', 'gefragt'], ['falschGefragt', 'falschG'], ['nNah', 'nNah', 0], ['nWeit', 'nWeit', 0]];
+    const spalten = [['aerger', 'Ärger'], ['falschGeblaettert', 'fBlätt'], ['fehlspruenge', 'fSprung'], ['falscheSeite', 'fSeite%'], ['daneben', 'daneb%'], ['nahMedian', 'nah s'], ['nah80', 'nah80 s'], ['nahVerpasst', 'nahX%'], ['weitMedian', 'weit s'], ['weitVerpasst', 'weitX%'], ['gefragt', 'gefragt'], ['falschGefragt', 'falschG'], ['nNah', 'nNah', 0], ['nWeit', 'nWeit', 0], ['pauseWeg', 'pWeg%'], ['nPausen', 'nPause', 0]];
     console.log(`${files.length} Stücke (${korpus ? split : 'Demo'}), ${Math.round(erg.GESAMT.minuten)} min Üben, ${((performance.now() - t0) / 1000).toFixed(0)} s`);
-    console.log(''.padEnd(16) + spalten.map(([, n]) => n.padStart(9)).join(''));
-    for (const [n, e] of Object.entries(erg)) console.log(n.padEnd(16) + spalten.map(([k, , d = 1]) => (Number.isFinite(e[k]) ? e[k].toFixed(d) : '–').padStart(9)).join(''));
+    console.log(''.padEnd(24) + spalten.map(([, n]) => n.padStart(9)).join(''));
+    for (const [n, e] of Object.entries(erg)) console.log(n.padEnd(24) + spalten.map(([k, , d = 1]) => (Number.isFinite(e[k]) ? e[k].toFixed(d) : '–').padStart(9)).join(''));
     console.log('fBlätt/fSprung = falsch geblättert / falsch gesprungen je 10 min; fSeite/daneb = Zeitanteil falsche Seite / mehr als 1 Takt daneben;\nnah/weit = Sekunden, bis ein gewollter Neuansatz gefunden ist (Median, 80 %, X = bis zum nächsten gar nicht).');
   }
 }
