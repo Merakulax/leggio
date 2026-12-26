@@ -11,6 +11,7 @@ import { checkRhythm } from '../score/rhythmcheck.js';
 import { assignMeasures, layoutNotes } from './geometry.js';
 import { extractNotes } from './notes.js';
 import { applyPrintReadings, comparePrintReadings } from './printapply.js';
+import { barSigns } from './printbars.js';
 import { uncovered } from './printcover.js';
 import { readHeads, writeHeads } from './printhead.js';
 import { readPrint } from './printread.js';
@@ -29,10 +30,12 @@ export function readAlone(pages, glyphs) {
   let { extracted, placed } = place();
   const heads = readHeads(extracted, pages, placed, glyphs);
   if (heads) { xml = writeHeads(xml, extracted, heads); ({ extracted, placed } = place()); }
-  let reads = readPrint(extracted, pages, placed, glyphs);
+  // Ein Teiltakt hat im Druck einen Anlass: Auftakt, Schluss, Wiederholung oder Doppelstrich
+  const signs = barSigns(pages, glyphs), partial = signs.map((b, mi) => !mi || mi === signs.length - 1 || b.start || b.end || b.double || signs[mi - 1].end || signs[mi - 1].double || signs[mi + 1].start);
+  let reads = readPrint(extracted, pages, placed, glyphs, { partial });
   xml = applyPrintReadings(xml, reads, extracted.measures.map((m) => m.index), placed).xml;
   ({ extracted, placed } = place());
-  reads = readPrint(extracted, pages, placed, glyphs);
+  reads = readPrint(extracted, pages, placed, glyphs, { partial });
   const diff = comparePrintReadings(xml, extracted, reads, checkRhythm(xml)), open = uncovered(extracted, pages, placed, glyphs, reads);
   return { xml, extracted, placed, reads, left: open, covered: diff.map((d, mi) => !!d?.same && !open[mi].length) };
 }

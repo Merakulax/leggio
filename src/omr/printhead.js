@@ -83,6 +83,7 @@ export function readHeads(extracted, pages, placed, glyphs) {
   const wrong = new Set(), wrongFrom = printed.map(() => null);
   let complete = true, timesClear = true, last = null, tail = 0, lineKeys = [];
 
+  const blank = !extracted.measures.some((m) => m.notes.some((n) => !n.rest)); // leere Partitur (printskeleton.js): Ihre Tonart sagt nichts
   const rowsOf = (list, part) => list.slice(part.firstStaff, part.firstStaff + part.staves);
   const readKey = (mi, k) => extracted.measures[mi].staffFifths[k];
   /** Tonart, die nach den Einträgen bis hierher in der Datei gilt, je Zeile. Eine Berichtigung wirkt weiter, bis die nächste kommt. */
@@ -143,7 +144,7 @@ export function readHeads(extracted, pages, placed, glyphs) {
     tail = Math.max(start, ...marks.filter((g) => ['head', 'rest'].includes(g.type) && g.x > start && g.x < m.box.x1).map((g) => g.x + g.w));
     // Tonartwechsel mitten in der Zeile. Oft steht vor der ersten Note nur ihr Vorzeichen; darum müssen ihn alle Zeilen zeigen
     if (!first) {
-      const to = music + 0.5 * s, other = lineKeys.some((key, k) => key !== null && key !== readKey(mi, k)), all = m.staves.every((st) => signature(marks, st, from, to));
+      const to = music + 0.5 * s, other = !blank && lineKeys.some((key, k) => key !== null && key !== readKey(mi, k)), all = m.staves.every((st) => signature(marks, st, from, to));
       if (other || all) for (const part of extracted.parts) {
         const rows = rowsOf(m.staves, part);
         if (!rows.every((st) => signature(marks, st, from, to))) continue;

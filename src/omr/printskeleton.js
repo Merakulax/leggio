@@ -7,6 +7,7 @@
  * Läuft ohne DOM.
  */
 
+import { barSigns } from './printbars.js';
 import { bySystem } from './printlayers.js';
 import { serializeXML } from './edit.js';
 import { el, fullRest } from './printmeasures.js';
@@ -31,7 +32,7 @@ export function partsOf(page, sys, marks) {
 /**
  * @param {Array} pages   Seiten wie für layoutNotes
  * @param {Array<Array>} glyphs  readPageGlyphs je Seite
- * @returns {string|null} MusicXML, in der jede Zeile jedes Takts eine Pause hat; null, wenn die Taktstriche nicht feststehen
+ * @returns {string|null} MusicXML, in der jede Zeile jedes Takts eine Pause hat, mit Wiederholungszeichen und Doppelstrichen; null, wenn die Taktstriche nicht feststehen
  */
 export function skeletonFromPrint(pages, glyphs) {
   const systems = pages.flatMap((page, pi) => page.systems.map((sys, si) => ({ page, pi, sys, si })));
@@ -39,14 +40,17 @@ export function skeletonFromPrint(pages, glyphs) {
   const full = systems.reduce((a, b) => (b.sys.staffIdx.length > a.sys.staffIdx.length ? b : a));
   const parts = partsOf(full.page, full.sys, bySystem(full.page, glyphs[full.pi] || [])[full.si]);
   const bars = systems.flatMap(({ si, sys }, i) => sys.measures.map((_, k) => ({ system: i > 0 && k === 0, page: i > 0 && k === 0 && si === 0 })));
-  const time = [4, 4];
+  const time = [4, 4], signs = barSigns(pages, glyphs);
+  const barline = (location, style, repeat) => el('barline', '', [el('bar-style', style), ...(repeat ? [el('repeat', '', [], { direction: repeat })] : [])], { location });
   const root = el('score-partwise', '', [
     el('part-list', '', parts.map((_, p) => el('score-part', '', [el('part-name')], { id: `P${p + 1}` }))),
     ...parts.map((staves, p) => el('part', '', bars.map((b, mi) => el('measure', '', [
       ...(b.system ? [el('print', '', [], b.page ? { 'new-page': 'yes' } : { 'new-system': 'yes' })] : []),
       ...(mi ? [] : [el('attributes', '', [el('divisions', 1), el('key', '', [el('fifths', 0)]), el('time', '', [el('beats', time[0]), el('beat-type', time[1])]), ...(staves > 1 ? [el('staves', staves)] : []),
         ...Array.from({ length: staves }, (_, k) => el('clef', '', [el('sign', 'G'), el('line', 2)], staves > 1 ? { number: String(k + 1) } : {}))])]),
+      ...(signs[mi].start ? [barline('left', 'heavy-light', 'forward')] : []),
       ...fullRest({ divisions: 1, time, staves }),
+      ...(signs[mi].end || signs[mi].double ? [barline('right', signs[mi].end || signs[mi].final ? 'light-heavy' : 'light-light', signs[mi].end && 'backward')] : []),
     ], { number: String(mi + 1) })), { id: `P${p + 1}` })),
   ], { version: '3.1' });
   return serializeXML(root);
