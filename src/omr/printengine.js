@@ -50,7 +50,10 @@ export function readAlone(pages, glyphs, { texts = [] } = {}) {
   xml = fillEmpty(xml, extracted, new Map(reads.flatMap((r, mi) => (r?.reading && !r.problems.length ? [[mi, r.reading]] : []))));
   xml = applyPrintReadings(xml, reads, extracted.measures.map((m) => m.index), placed).xml;
   ({ extracted, placed } = place());
-  takeHeads({ allClefs: true }); // Schlüsselwechsel hinter der letzten Note oder mitten im Takt finden ihre Stelle erst zwischen den Noten
+  // Schlüsselwechsel hinter der letzten Note oder mitten im Takt finden ihre Stelle erst zwischen den Noten. Zweimal: Unter dem
+  // falschen Schlüssel liegt eine Note im Bild daneben, und der Wechsel geriete hinter sie
+  takeHeads({ allClefs: true });
+  takeHeads({ allClefs: true });
   xml = numberBars(xml, extracted, printedNumbers(pages.map((analysis, i) => ({ analysis, texts: texts[i] })), placed));
   ({ extracted, placed } = place());
   reads = readPrint(extracted, pages, placed, glyphs, { partial });

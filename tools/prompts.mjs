@@ -117,7 +117,7 @@ export const CORRECT_SCHEMA = {
 
 const CLEF_EN = (c) => `${{ G: 'treble', F: 'bass', C: 'C' }[c?.sign] || c?.sign || 'unknown'}${c?.line && !(c.sign === 'G' && c.line === 2) && !(c.sign === 'F' && c.line === 4) ? ` on line ${c.line}` : ''}${c?.octaveChange ? ` (octave ${c.octaveChange > 0 ? '+' : ''}${c.octaveChange})` : ''}`;
 
-export function correctPrompt({ style, number, timeSig, keyFifths = 0, clefs = [], current, findings = [], prev, next, header, overlay }) {
+export function correctPrompt({ style, number, timeSig, keyFifths = 0, clefs = [], current, findings = [], prev, next, header, overlay, printed }) {
   const s = STYLE_HINTS[style] || STYLE_HINTS.engraved;
   const key = keyFifths ? `${Math.abs(keyFifths)} ${keyFifths > 0 ? 'sharp(s)' : 'flat(s)'}` : 'no sharps or flats';
   return [
@@ -131,6 +131,10 @@ export function correctPrompt({ style, number, timeSig, keyFifths = 0, clefs = [
     '',
     `Current machine transcription of measure ${number} (may contain errors):\n${current}`,
     findings.length ? `\nEarlier checks flagged this measure (hints, may be false alarms):\n${findings.map((f) => `- ${f}`).join('\n')}` : '',
+    printed ? [
+      '\nRead directly from the PDF file, not from the image: every printed chord and rest of this measure, left to right (position in the measure, pitches, printed value, stem direction). Pitches and note values here are reliable, except that a note tied from an earlier one keeps that note\'s accidental; tuplets are not marked. What is still open is how these symbols fit together in time.', printed,
+      'Use each listed notehead exactly once and add no others. A head listed twice at the same position with opposite stems belongs to two voices. If the time does not add up, keep all printed heads and lower "confidence".',
+    ].join('\n') : '',
     prev ? `\nPrevious measure in the transcription (context only):\n${prev}` : '',
     next ? `\nNext measure in the transcription (context only):\n${next}` : '',
     '',

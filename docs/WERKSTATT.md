@@ -154,6 +154,9 @@ selbst als farbig und alles bleibt. Schwarz oder grau Geschriebenes bleibt im Le
     aufgeht, aber unwahrscheinlich aussieht: ein Takt, der länger ist als die Taktart, und zwei Stimmen gleicher Halsrichtung, die sich überschneiden.
   - **Leere Takte füllt ein Leseprogramm**, wenn eines installiert ist und mehr als ein halbes Prozent der Takte offen ist (`borrowMeasures`). Diese Takte
     bleiben zur Prüfung stehen. Passt dessen Lesung insgesamt besser zum Druck, gilt sie ganz.
+  - **Gehaltene Brechungen** (jeder Ton des Laufs trägt einen zweiten Hals und klingt bis zum Ende der Gruppe weiter) werden zu Lauf und liegenden
+    Tönen (`heldBreaks`). Eine **klein gestochene Kadenz** hinter dem letzten gewöhnlichen Zeichen, ab acht Noten, ist keine Verzierung: Ihre Noten
+    zählen mit gedrucktem Wert, und der Takt wird um sie länger.
   - **Taktnummern** sind die gedruckten: Der Auftakt ist 0, geteilte Takte zählen einmal, und die Zahlen am Zeilenanfang haben das letzte Wort
     (`numberBars`). Weitere Sätze zählen weiter, sonst gäbe es jede Nummer mehrmals.
   - Stehen Notenzeilen oder Taktstriche nicht sicher in der PDF (Scan, ungewohnter Satz), liest wie bisher Audiveris oder homr.
@@ -462,6 +465,9 @@ Für Takte mit offenem Befund (von Claude, Pixel- oder Taktlängen-Prüfung) lie
 Das passiert nach der KI-Prüfung von selbst (abschaltbar) oder über „Nur Korrekturen vorschlagen“. Claude
 bekommt den Ausschnitt mit blauen Marken an den Taktgrenzen, die bisherigen Noten und den Befund,
 und liefert den ganzen Takt als „Lesung“ (Schema in `src/score/takt.js`).
+
+Kommt die PDF aus einem Notensatzprogramm, bekommt Claude die gedruckten Köpfe, Werte und Hälse des Takts als feste Vorgabe (`inkText`) und
+muss nur noch ordnen, was wann klingt. Danach zählt Leggio nach: Passt der Vorschlag schlechter zum Druck als der jetzige Stand, verwirft es ihn.
 
 **An der MusicXML ändert sich nichts, bevor der Vorschlag bestätigt ist.** Die Karte in der Prüfliste zeigt:
 - die Änderungen in Worten („Zeile 1, Zählzeit 1: fis'' statt h'“),

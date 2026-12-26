@@ -42,6 +42,13 @@ test('Exportierte PDF: Steht auf der Höhe kein Kopf, gilt die Note nicht als ge
   assert.notEqual(at(layoutNotes(xml, [page], [paper()], asg, [[glyph('half', 180, 3)]])).G4[1], 'ok');
 });
 
+test('Exportierte PDF: Vorschlagsnoten liegen auf ihren kleinen Köpfen', () => {
+  const grace = (step, octave) => `<note><grace/><pitch><step>${step}</step><octave>${octave}</octave></pitch><voice>1</voice><type>16th</type></note>`;
+  const xml = extractNotes(score(`${grace('E', 4)}${grace('C', 5)}${note('G', 5, 'half', 3, 1)}`)), small = (x, k) => ({ ...glyph('head', x, k), size: 32 });
+  const marks = [small(150, 8), small(172, 3), glyph('half', 210, -1), glyph('head', 600, 0), glyph('head', 650, 0)];
+  assert.deepEqual(at(layoutNotes(xml, [page], [paper()], asg, [marks])), { G5: [210, 'ok'], E4: [150, 'ok'], C5: [172, 'ok'] });
+});
+
 test('Zwei Stimmen auf demselben Ton: jede bekommt ihren eigenen Kopf', () => {
   const xml = extractNotes(score(`${note('B', 4, 'quarter', 1, 1)}<backup><duration>1</duration></backup>${note('B', 4, 'half', 3, 2)}`));
   const xs = layoutNotes(xml, [page], [paper()], asg, [[glyph('head', 200, 4), glyph('half', 213, 4)]])[0].notes.map((n) => Math.round(n.x)).sort();
