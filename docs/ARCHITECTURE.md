@@ -44,6 +44,7 @@ Follower kennt nur `NoteEvent`s und weiß über `source`/`confidence`, wie sehr 
 | `src/follow/follower.js` | `ScoreFollower` | Following |
 | `src/follow/practice.js` | `PracticeLog`, `hardPlaces`, `Drill`: mitzählen, wo es beim Üben hakt (docs/MITHOEREN.md, „Schwere Stellen“) | Following |
 | `src/turn/pageturner.js` | Blätterlogik (Seiten-Mapping, Vorlauf, Halten bei Unsicherheit) | Following |
+| `src/turn/face*.js`, `src/ui/facecam.js` | Blättern mit der Kamera: Kopf schnellen, zwinkern | UI |
 | `src/view/*` | PDF-Ansicht (pdf.js), MusicXML-Ansicht (OSMD), Layout | UI |
 | `src/remote/*`, `tools/tablet.mjs` | Tablet im Heimnetz: Abgleich, Verbindung, eigener Server (Details: `docs/TABLET.md`) | Tablet |
 | `src/annot/*` | Fingersätze, Notizen, Stift-Striche, Rückgängig, Speicherung, Sicherung im Noten-Ordner | UI |
@@ -307,6 +308,23 @@ Regel: Liegt die nächste gespielte Stelle auf einer anderen Seite (auch rückw�
 und fehlen bis dahin ≤ `leadBeats` Schläge (bei geschätztem Tempo), wird geblättert – nur bei
 `confidence ≥ minConfidence` und nicht `lost`. Nie zu früh. Manuelles Blättern hat Vorrang (Sperre
 einige Sekunden). Bei Zwei-Seiten-Ansicht zählt das Seitenpaar.
+
+### Blättern mit der Kamera (`src/turn/facegestures.js`)
+
+`facecamera.js` öffnet die Kamera und schickt höchstens 20 Bilder je Sekunde an `face.worker.js`. Der Worker findet das Gesicht
+(MediaPipe Face Landmarker 1.5.0) und gibt nur vier Zahlen zurück: Drehung, Nicken, Lidspalte rechts und links. `FaceGestures.see(face, now)`
+macht daraus −1, 0 oder 1, und die App ruft `manualTurn`. Danach hält sich das automatische Blättern zurück wie nach dem Pedal.
+
+- **Kopf:** Ausschlag ab 18° (Mitte der Empfindlichkeit) gegen die gelernte Ruhehaltung und zurück in höchstens 1 s. Ausgelöst wird bei der
+  halben Rückkehr: Ein ruhiger Blick zur Seite zählt so nicht. Geht es dabei stark nach unten, war es ein Blick auf die Tasten.
+- **Zwinkern:** eine Lidspalte deutlich kleiner als sonst, die andere offen, 230 ms lang. Die Lidspalten kommen aus den Landmarken: Die
+  fertigen Werte `eyeBlinkLeft/Right` des Modells zeigen ein einzelnes geschlossenes Auge zu schwach (0,2 statt 0,5 bei beiden).
+- Die Kamera geht nie von selbst an, auch nicht nach einem Neustart. Verliert sie das Gesicht, wird das Zeichen im Pult rot, auch in Ruhe.
+- **`vendor/mediapipe/`:** Programm und Modell liegen gepackt (`.gz`) bei, der Worker packt sie aus. Zum Erneuern aus `@mediapipe/tasks-vision`
+  `vision_bundle.mjs`, `wasm/vision_wasm_module_internal.*`, `LICENSE`, `NOTICE` nehmen, das Modell ist `face_landmarker/float16/1`. Gerechnet wird
+  auf dem Prozessor, aber Bilder nimmt die Bibliothek nur über WebGL an. Ohne WebGL sagt Leggio das.
+- **Gemessen** an einem gerenderten Kopf (`test/fixtures/kopf/`), nicht an Menschen: rund 19 ms je Bild am Desktop. Ungemessen: Licht im Konzert,
+  Brille, echtes Spielen, Tablet.
 
 ### AudioNoteDetector (`src/input/detector.js`)
 
