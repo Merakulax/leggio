@@ -199,7 +199,7 @@ export function looseSigns(signs) {
 
 const PRINTED = [
   ['tocoda', /^(?:(?:go )?to(?: the)?|zu[rm]) (?:coda|outro|ending|schluss)$/i], ['coda', /^(?:coda|outro|ending|schluss)$/i],
-  ['dacapo', /^(?:d\. ?c\.|da capo\b)/i], ['dalsegno', /^(?:d\. ?s\.|dal segno\b)/i], ['fine', /^fine$/i],
+  ['dacapo', /^(?:d\. ?c\.|da capo\b)/i], ['dalsegno', /^(?:d\. ?s\.|dal segno\b)/i], ['fine', /^fine\.?$/i],
 ];
 
 /** Der Takt, zu dem etwas auf der Seite gehört: erst das nächste System, darin der Takt. */

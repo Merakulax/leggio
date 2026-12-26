@@ -100,7 +100,7 @@ Erledigtes steht in `leggio.kurs`; vom Simulator Gespieltes zählt nicht. Gesper
 
 **Freies Stück dazunehmen.** Nur Ausgaben, die selbst Public Domain sind: Dass der Komponist lange tot ist, reicht nicht. PDF einlesen,
 gegen die MIDI-Datei der Ausgabe vergleichen, Abweichungen am Druck klären, `<id>.pdf` und `<id>.mxl` ablegen, Zeile in
-`src/learn/free.js` und in `HERKUNFT.md`. `test/kurs.test.mjs` prüft, dass alles zusammenpasst.
+`src/learn/free.js` und in `HERKUNFT.md`. Eigener Notensatz hat keine Mutopia-Nummer und steht in `HERKUNFT.md` im eigenen Abschnitt. `test/kurs.test.mjs` prüft, dass alles zusammenpasst.
 
 ### Eintragungen sichern (`src/annot/backup.js`)
 
