@@ -222,6 +222,9 @@ ein Schild) öffnet rechts den Takt: Wiederholung beginnt oder endet hier, wie o
 Fine. Jede Änderung steht sofort in der MusicXML (`writeSigns` in `src/omr/signs.js`, in allen Stimmen) und lässt sich
 zurücknehmen. Fehlt einem Zeichen sein Gegenstück, etwa das Ende zu einer Wiederholung, sagt Leggio das (`looseSigns`).
 
+Bei PDFs aus einem Notensatzprogramm trägt Leggio Klammern (`printedEndings`), Segno, Coda, D.S. und D.C. (`printedJumps`) nach
+dem Erkennen selbst ein, einmal je Stück und nur, wenn jeder Sprung sein Ziel hat (`takePrinted`). Strg+Z nimmt es zurück, was
+man selbst setzt, bleibt. Nach einem D.S. oder D.C. gilt die übliche Lesart: Wiederholungen nicht noch einmal, gleich die letzte Klammer.
 Sprünge stehen oft nur als Wort im Druck („D.C. al Fine“, „To Coda“, „(to Outro)“ und „(Outro)“) und fehlen nach dem Erkennen.
 Steht so ein Wort im Text der PDF und würde es die Reihenfolge ändern, nennt Schritt 4 die Stelle und baut den Sprung auf
 Wunsch ein (`printedJumps`). Ein „To Coda“ ohne D.C. und D.S. gilt beim letzten Mal in der Wiederholung, die es umschließt

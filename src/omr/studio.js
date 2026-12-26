@@ -22,7 +22,7 @@ import * as synth from '../input/synth.js';
 import { compareBows, describeSlurs, slursOf, writeSlurs } from './bows.js';
 import { gatherFacts, readMarks } from './editfacts.js';
 import { writeClefs } from './clefmarks.js';
-import { JUMPS, looseSigns, printedJumps, signsOf, writeSigns, writeTempo } from './signs.js';
+import { JUMPS, looseSigns, printedEndings, printedJumps, signsOf, takePrinted, writeSigns, writeTempo } from './signs.js';
 import { proposalsHtml } from './proposalexport.js';
 import { rhythmStrip } from './rhythmstrip.js';
 import { applyCorrection, assess, changedNoteIds, findNote, completeTuplets, currentReading, describeChanges, describeDiff, diffReadings, fingerprint, onsets, trust, VALUE_NAME } from './correct.js';
@@ -78,6 +78,7 @@ const S = {
   score: null,          // parseMusicXML: Takte mit Wiederholungen und Sprüngen, Spielreihenfolge
   tempoText: '',        // Text der ersten Notenseite, für eine gedruckte Metronomangabe (pages[].texts: Textstücke mit Lage)
   skeleton: null,       // buildSkeleton: Taktgerüst (Takte, Taktart, Tonart, Wiederholungen, Systeme)
+  orderTaken: false, // Klammern und Sprünge sind aus der PDF übernommen oder von Hand gesetzt
   skeletonConfirmed: null, // { signature, at } – von Hand bestätigtes Gerüst
   issues: [],           // siehe makeIssue
   issueState: new Map(),// key → 'open' | 'done' | 'ignored'
@@ -670,7 +671,7 @@ async function openPdf(file, { whole = false, libPath, fromBand = false } = {}) 
       S.corrections = saved.review?.corrections || [];
       for (const [k, v] of saved.review?.issueState || []) S.issueState.set(k, v);
       S.savedXml = saved.xml;
-      S.autoOff = !!saved.review?.autoOff;
+      S.autoOff = !!saved.review?.autoOff; S.orderTaken = !!saved.review?.orderTaken;
       if (!setXml(saved.xml, saved.source || 'gespeichert', saved.sourceName || '', { keepReview: true })) toast(tr`Gespeicherter Stand vom ${new Date(saved.updated).toLocaleString(locale())} geladen.`, { ms: 5000 });
     }
   } catch (e) {
@@ -939,7 +940,7 @@ function setXml(text, source, name = '', { keepReview = false } = {}) {
   let fresh = false;
   if (!keepReview) {
     S.undo = []; S.edited = new Set(); S.reviewed = new Set(); S.issueState = new Map();
-    S.kiReviewed = new Set(); S.skeletonConfirmed = null; S.autoOff = false;
+    S.kiReviewed = new Set(); S.skeletonConfirmed = null; S.autoOff = false; S.orderTaken = false;
     S.proposals = new Map(); S.fixNotes = new Map(); S.corrections = []; S.fixFailed = 0; evalCache.clear();
     S.boxEdits = { ignore: new Set(), merge: new Set() };
     if (source !== 'ki') S.claudeIssues = [];
@@ -952,6 +953,7 @@ function setXml(text, source, name = '', { keepReview = false } = {}) {
   const had = countChords(extractNotes(text)), chords = countChords(S.extracted);
   if (chords && !had) toast(chords === 1 ? tr('1 Akkord aus der PDF übernommen.') : tr`${chords} Akkorde aus der PDF übernommen.`, { ms: 6000 });
   const corrected = correctByItself();
+  takeOrder(corrected > 0);
   updateButtons();
   if (fresh && !corrected) saveSoon({ beside: false }); // die Datei im Noten-Ordner ändert erst eine Korrektur oder das Übernehmen
   return corrected;
@@ -1217,11 +1219,34 @@ function changeSigns(edit) {
   let xml;
   try { xml = writeSigns(S.xmlText, signs); } catch (e) { toast(said(e), { error: true }); return; }
   pushUndo();
+  S.orderTaken = true;
+  setSigns(xml);
+  saveSoon();
+}
+
+function setSigns(xml) {
   S.xmlText = xml;
   try { S.rhythm = checkRhythm(xml); } catch (e) { S.rhythm = null; console.warn('Taktlängen-Prüfung:', e); }
   readSkeleton();
   rebuildIssues(); renderSkeleton(); draw();
-  saveSoon();
+}
+
+/**
+ * Klammern, Segno, Coda und D.S. aus der PDF übernehmen, einmal je Stück: Was man danach von Hand ändert oder zurücknimmt, bleibt.
+ * @param {boolean} sameStep  gehört zum Schritt davor, Strg+Z nimmt beides zurück
+ */
+function takeOrder(sameStep) {
+  if (S.orderTaken || S.autoOff || !S.score || !ownReading()) return;
+  try {
+    const signs = signsOf(S.score);
+    if (!takePrinted(signs, printedJumps(S.pages, S.placed), printedEndings(S.pages, S.placed))) return;
+    const xml = writeSigns(S.xmlText, signs);
+    if (!sameStep) pushUndo();
+    S.orderTaken = true;
+    setSigns(xml);
+    saveSoon({ beside: false });
+    toast(tr('Klammern und Sprünge aus der PDF übernommen. Schritt 4 zeigt, in welcher Reihenfolge gespielt wird.'), { ms: 7000 });
+  } catch (e) { console.warn('Klammern und Sprünge aus der PDF:', e); }
 }
 
 $('#signPick').addEventListener('toggle', (e) => { if (e.target.id === 'signMore') moreSigns = e.target.open; }, true);
@@ -2910,7 +2935,7 @@ async function save({ quiet = false, beside = true } = {}) {
       boxEdits: { ignore: [...S.boxEdits.ignore], merge: [...S.boxEdits.merge] }, claudeIssues: S.claudeIssues,
       open: S.issues.filter((i) => i.state === 'open').length,
       skeleton: S.skeletonConfirmed,
-      kiReviewed: [...S.kiReviewed], autoOff: S.autoOff,
+      kiReviewed: [...S.kiReviewed], autoOff: S.autoOff, orderTaken: S.orderTaken,
       proposals: [...S.proposals], corrections: S.corrections,
       rhythm: S.rhythm ? S.rhythm.summary : null,
     },
