@@ -81,9 +81,14 @@ test('Zeichen: Gedrucktes ohne Wirkung wird benutzt statt verdoppelt, Fremdes bl
     1: ['<direction placement="above"><direction-type><segno/></direction-type></direction>'],
     5: ['', '<direction placement="above"><direction-type><words>D.S. al Fine</words></direction-type><direction-type><dynamics><f/></dynamics></direction-type><sound dalsegno="segno" dynamics="90"/></direction>'],
   });
-  assert.equal(order(xml), '1–6, 1–6'); // ohne Segno von vorn
-  const out = change(xml, (s) => { s[1].segno = true; });
-  assert.equal(order(out), '1–6, 2–6');
+  assert.equal(order(xml), '1–6, 2–6'); // das Zeichen allein genügt
+  const bare = piece(6, { 5: ['', '<direction placement="above"><direction-type><words>D.S.</words></direction-type></direction>'] });
+  assert.equal(order(bare), '1–6'); // wohin, steht nirgends
+  const set = change(bare, (s) => { s[1].segno = true; s[5].dalsegno = true; });
+  assert.equal(order(set), '1–6, 2–6');
+  assert.equal((set.match(/D\.S\./g) || []).length, 1);
+  const out = change(xml, (s) => { s[1].segno = false; s[2].segno = true; });
+  assert.equal(order(out), '1–6, 3–6');
   assert.equal((out.match(/<segno\/>/g) || []).length, 1);
   const gone = change(out, (s) => { s[5].dalsegno = false; });
   assert.equal(order(gone), '1–6');
