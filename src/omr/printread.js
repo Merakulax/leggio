@@ -68,7 +68,11 @@ function chordsOf(marks, pm, s, headSize, headWidth) {
   const barline = (l) => pm.staves.some((st) => Math.min(l.y, l.y1) < st.top + 0.1 * s && Math.max(l.y, l.y1) > st.bottom - 0.1 * s) && (Math.abs(l.x - pm.box.x0) < 0.4 * s || Math.abs(l.x - pm.box.x1) < 0.4 * s);
   const stems = marks.filter((g) => g.type === 'line' && Math.abs(g.x - g.x1) < 0.05 * s && Math.abs(g.y - g.y1) > 1.2 * s && inBox(g.x) && !barline(g))
     .map((g) => ({ x: g.x, top: Math.min(g.y, g.y1), bottom: Math.max(g.y, g.y1), heads: [], g }));
-  const beams = marks.filter((g) => g.type === 'beam' && g.x1 > x0 && g.x < pm.box.x1 + 0.5 * s && g.h < 1.2 * s);
+  const bars = marks.filter((g) => g.type === 'beam' && g.x1 > x0 && g.x < pm.box.x1 + 0.5 * s && g.h < 1.2 * s);
+  // Tremolostrich: kurz und quer durch die Mitte über einen Hals. Ein Balken, auch ein halber, fängt an seinem Hals an.
+  // Die Note behält ihren Wert; dass sie wiederholt wird, steht nicht in der Lesung
+  const crosses = (g, t) => { const w = g.x1 - g.x, y = (g.y + g.y1) / 2; return t.x > g.x + 0.25 * w && t.x < g.x1 - 0.25 * w && y > t.top && y < t.bottom; };
+  const strokes = bars.filter((g) => g.x1 - g.x < 1.7 * s && stems.some((t) => crosses(g, t))), beams = bars.filter((g) => !strokes.includes(g));
   // Balken gewöhnlicher Noten; auch wenn der Takt mehr dünne Balken von Vorschlägen hat
   const heights = beams.map((b) => b.h), thick = median(beams.length ? heights.filter((h) => h > 0.85 * Math.max(...heights)) : [0]);
   const beamY = (b, x) => b.y + ((b.y1 - b.y) * (x - b.x)) / (b.x1 - b.x || 1);
@@ -195,6 +199,7 @@ function chordsOf(marks, pm, s, headSize, headWidth) {
   for (const g of groups) { g.sort((a, b) => a.x - b.x); for (const c of g) c.group = g; }
   // Alles, was hier verstanden wurde; den Rest zeigt printcover.js
   const used = new Set([...colon, ...marks.filter((g) => g.type === 'dot' && staccato(g))]);
+  for (const g of strokes) used.add(g);
   for (const c of chords) for (const g of [...c.heads.map((h) => h.g), c.stem?.g, ...c.beams, c.flag, ...c.dotMarks]) if (g) used.add(g);
   for (const r of rests) used.add(r.g), r.dotMarks.forEach((g) => used.add(g));
   return { chords, main, grace: chords.filter((c) => c.small), rests, groups, beams, heads, problems, used };
@@ -519,7 +524,7 @@ export function readPrint(extracted, pages, placed, glyphs) {
       const key = `${h.staff}|${p.step}${p.octave}`;
       h.key = key; h.step = p.step; h.octave = p.octave + (ott ? ott.value : 0); h.shift = ott ? ott.value : 0; h.signed = !!sign;
       if (sign) { inForce.set(key, sign.alter); c.used.add(sign); }
-      h.alter = inForce.get(key) ?? keyAlter(m.keyFifths || 0, p.step);
+      h.alter = inForce.get(key) ?? keyAlter(m.staffFifths?.[h.staff] ?? m.keyFifths ?? 0, p.step);
       h.carried = inForce.has(key);
     };
     [...c.heads].sort((a, b) => a.x - b.x).forEach(pitchOf);

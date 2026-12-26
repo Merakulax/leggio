@@ -78,3 +78,41 @@ test('Tonartwechsel mitten in der Zeile gilt nur, wenn er gedruckt ist', () => {
   assert.equal(keys([sharp(320, 100), sharp(320, 210)]), undefined, 'Kreuz in beiden Zeilen: ein Wechsel');
   assert.deepEqual(extractNotes(writeHeads(xml, extractNotes(xml), heads(xml, print()))).measures.map((m) => m.keyFifths), [-1, -1]);
 });
+
+test('Steht der Tonartwechsel vor dem Taktstrich, gilt er ab dem nächsten Takt', () => {
+  const sharp = (x, y) => ({ type: 'accidental', alter: 1, x, y, w: 8, size: 40 });
+  // Audiveris setzt den Wechsel einen Takt zu früh
+  const three = [[0, 200], [200, 400], [400, 600]].map(([a, b], measureIndex) => ({ ...placed[0], measureIndex, box: box(a, b) }));
+  const xml = score({ time: [12, 8], top: ['G', 2] }).replace('<measure number="2">', '<measure number="2"><attributes><key><fifths>1</fifths></key></attributes>').replace('</part>', `${bar(3)}</part>`);
+  const glyphs = [[...print()[0].filter((g) => g.x < 400), head(300, 115), head(300, 215), sharp(370, 100), sharp(370, 210), head(500, 115), head(500, 215)]];
+  const h = readHeads(extractNotes(xml), pages, three, glyphs);
+  assert.deepEqual(extractNotes(writeHeads(xml, extractNotes(xml), h)).measures.map((m) => m.keyFifths), [-1, -1, 1]);
+});
+
+test('Liest Audiveris beim Tonartwechsel die falsche Tonart, gilt die gedruckte; nur Auflösungszeichen heißt keine Vorzeichen', () => {
+  const sign = (alter, x, y) => ({ type: 'accidental', alter, x, y, w: 8, size: 40 }), natural = [sign(0, 310, 120), sign(0, 310, 230)];
+  const xml = score({ time: [12, 8], top: ['G', 2] }).replace('<measure number="2">', '<measure number="2"><attributes><key><fifths>3</fifths></key></attributes>');
+  const fifths = (extra) => extractNotes(writeHeads(xml, extractNotes(xml), heads(xml, print({ extra })))).measures.map((m) => m.keyFifths);
+  assert.deepEqual(fifths([...natural, sign(1, 325, 100), sign(1, 325, 210)]), [-1, 1]);
+  assert.deepEqual(fifths(natural), [-1, 0]);
+});
+
+/** Zwei Stimmen zu je einer Zeile, Klarinette mit eigener Vorzeichnung. */
+const duo = (a, b, second = [a, b]) => { const part = (id, fifths, next) => `<part id="${id}">${[fifths, next].map((f, i) => `<measure number="${i + 1}">${!i || f !== fifths ? `<attributes><divisions>1</divisions><key><fifths>${f}</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>` : ''}${note('C', 5, 1).replace('<staff>1</staff>', '')}</measure>`).join('')}</part>`; return `<score-partwise><part-list><score-part id="P1"><part-name/></score-part><score-part id="P2"><part-name/></score-part></part-list>${part('P1', a, second[0])}${part('P2', b, second[1])}</score-partwise>`; };
+const duoPrint = (...extra) => [[clef('G', 2, 5, 130), clef('G', 2, 5, 230), head(100, 115), head(100, 215), head(400, 115), head(400, 215), ...extra]];
+
+test('Jede Stimme bekommt ihre eigene Vorzeichnung (transponierende Instrumente)', () => {
+  const sharp = (x, y) => ({ type: 'accidental', alter: 1, x, y, w: 8, size: 40 }), glyphs = duoPrint(flat(30, 120), sharp(30, 200));
+  const keys = (xml) => extractNotes(xml).measures.map((m) => m.staffFifths);
+  assert.equal(heads(duo(-1, 1), glyphs), null, 'verschieden und richtig');
+  const xml = duo(-1, -1), h = heads(xml, glyphs), out = writeHeads(xml, extractNotes(xml), h);
+  assert.deepEqual(h.keys, [{ measureIndex: 0, fifths: 1, part: 1 }]);
+  assert.deepEqual(keys(out), [[-1, 1], [-1, 1]]);
+  assert.equal(heads(out, glyphs), null);
+});
+
+test('Ohne Vorzeichnung ist ein Vorzeichen vor der ersten Note keine Tonart', () => {
+  const sharp = { type: 'accidental', alter: 1, x: 85, y: 200, w: 8, size: 40 };
+  const glyphs = [[...duoPrint()[0].filter((g) => g.x !== 100), head(100, 115), head(100, 200), sharp]];
+  assert.equal(heads(duo(0, 0), glyphs), null);
+});
