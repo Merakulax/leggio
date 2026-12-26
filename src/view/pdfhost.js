@@ -37,11 +37,20 @@ class RemotePages {
   destroy() { this.worker?.terminate(); this.worker = null; this._fail('PDF geschlossen'); }
 }
 
+/**
+ * So lange darf der Worker brauchen, bis pdf.js darin läuft. Firefox bleibt selten für immer stehen, wenn der Worker seinen eigenen
+ * startet, während ein anderer (ein Vorschaubild im Regal) gerade endet; ohne Frist stünde dann ewig „Lade …“ da.
+ */
+const START_MS = 5000;
+
 function openRemote(bytes) {
   return new Promise((resolve, reject) => {
     const worker = new Worker(new URL('./pdfhost.worker.js', import.meta.url), { type: 'module' });
-    worker.onerror = (e) => { worker.terminate(); reject(new Error(e.message || 'PDF-Worker startet nicht')); };
+    const late = setTimeout(() => { worker.terminate(); reject(Object.assign(new Error('PDF-Worker startet nicht'), { late: true })); }, START_MS);
+    worker.onerror = (e) => { clearTimeout(late); worker.terminate(); reject(new Error(e.message || 'PDF-Worker startet nicht')); };
     worker.onmessage = (e) => {
+      clearTimeout(late);
+      if (e.data.started) return;
       if (e.data.sizes) { resolve(new RemotePages(worker, e.data)); return; }
       worker.terminate();
       reject(new Error(e.data.error || 'PDF-Worker startet nicht'));
@@ -58,7 +67,7 @@ function openRemote(bytes) {
  */
 export async function openPdf(bytes) {
   if (typeof Worker !== 'undefined' && typeof OffscreenCanvas !== 'undefined') {
-    try { return await openRemote(bytes); } catch (e) { console.warn('PDF wird im Hauptthread gezeichnet:', e.message); }
+    try { return await openRemote(bytes).catch((e) => { if (e.late) return openRemote(bytes); throw e; }); } catch (e) { console.warn('PDF wird im Hauptthread gezeichnet:', e.message); }
   }
   return PdfPages.open(bytes);
 }

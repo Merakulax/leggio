@@ -2,6 +2,7 @@
 // Worker bekommt es Ersatz für das, was es davon wirklich braucht.
 
 import { PdfPages } from './pdfpages.js';
+import { loadPdfjs } from './pdfjs.js';
 
 const workerDocument = {
   fonts: self.fonts, // eingebettete Schriften
@@ -42,6 +43,8 @@ self.onmessage = async (e) => {
   try {
     if (open) {
       if (!self.fonts) throw new Error('keine Schriften im Worker');
+      await loadPdfjs();
+      self.postMessage({ started: true }); // ab hier darf es dauern, siehe START_MS in pdfhost.js
       pages = await PdfPages.open(open, { ownerDocument: workerDocument, FilterFactory: NoFilters, BinaryDataFactory: Fetcher });
       self.postMessage({ sizes: pages.sizes });
       return;

@@ -7,12 +7,12 @@
 import { ledgered } from './printmarks.js';
 import { staffAt, stepAt } from './staffdetect.js';
 
-/** Zeile und Stufe eines gedruckten Kopfs: Zwischen zwei Zeilen entscheiden die Hilfslinien, sonst der Abstand. */
+/** Zeile und Stufe eines gedruckten Kopfs: Zwischen zwei Zeilen entscheiden die Hilfslinien, sonst (und ohne Bild) der Abstand. */
 export function headPlace(img, staves) {
   const step = (staff, x, y) => Math.round(stepAt(staffAt(staves[staff], x), y));
   return (x, y) => {
     const c = staves.map((_, staff) => { const k = step(staff, x, y); return { staff, k, far: Math.max(-k, k - 8, 0) }; }).sort((a, b) => a.far - b.far);
-    const { staff, k } = c.find((o) => o.far <= 1) || c.find((o) => ledgered(img, staves[o.staff], o.k, x)) || c[0];
+    const { staff, k } = c.find((o) => o.far <= 1) || (img && c.find((o) => ledgered(img, staves[o.staff], o.k, x))) || c[0];
     return { staff, k };
   };
 }

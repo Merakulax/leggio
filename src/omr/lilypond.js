@@ -2,72 +2,16 @@
  * Leggio – Notenzeichen aus PDFs von LilyPond (etwa alle Noten der Mutopia).
  *
  * Die Notenschrift Emmentaler (früher Feta) hat in jeder PDF eine andere Belegung, der Zeichencode sagt also nichts.
- * Verlässlich sind nur die Namen der Zeichen („noteheads.s2“), und die stehen in der eingebetteten Schrift selbst.
+ * Verlässlich sind nur die Namen der Zeichen („noteheads.s2“), und die stehen in der eingebetteten Schrift selbst (fontoutline.js).
  * Auch gezeichnet wird anders: Hälse und Hilfslinien sind schmale Rechtecke, jedes doppelt (Füllung und Rand), und
  * Ziffern der N-tolen und „8va“ stehen in einer gewöhnlichen kursiven Textschrift. Läuft ohne DOM.
  */
 
-const FONT = /^(emmentaler|feta|parmesan)/i;
+const FONT = /^(PFA)?(emmentaler|feta|parmesan)/i; // „PFAEmmentaler“ heißt sie nach dem Umweg über PostScript
 export const isLilyFont = (name) => FONT.test(name);
 
-const DIGITS = 17, LETTERS = 66, CUSTOM = 391; // Nummern der Standardnamen in CFF: „zero“, „a“, erster eigener Name
-
-/** Namen der Zeichen aus einer eingebetteten Schrift (OpenType mit CFF, wie pdf.js sie erzeugt): Zeichen → Name. */
-export function glyphNames(data) {
-  const out = new Map();
-  if (!data?.length) return out;
-  const v = new DataView(data.buffer, data.byteOffset, data.byteLength), u8 = (o) => v.getUint8(o), u16 = (o) => v.getUint16(o), tables = {};
-  for (let i = 0; i < u16(4); i++) { const o = 12 + 16 * i; tables[String.fromCharCode(u8(o), u8(o + 1), u8(o + 2), u8(o + 3))] = v.getUint32(o + 8); }
-  const cff = tables['CFF '], cmap = tables.cmap;
-  if (cff === undefined || cmap === undefined) return out;
-
-  const index = (o) => { // INDEX: Anzahl, Breite der Abstände, Abstände, Daten
-    const n = u16(o);
-    if (!n) return { at: () => null, n, end: o + 2 };
-    const size = u8(o + 2), off = (i) => { let r = 0; for (let k = 0; k < size; k++) r = r * 256 + u8(o + 3 + i * size + k); return r; }, base = o + 2 + (n + 1) * size;
-    return { n, at: (i) => [base + off(i), base + off(i + 1)], end: base + off(n) };
-  };
-  const tops = index(index(cff + u8(cff + 2)).end), strings = index(tops.end);
-  // Aus dem Kopf der Schrift zählen nur die Lage der Namensliste (15) und der Umrisse (17)
-  const top = {}, [from, to] = tops.at(0);
-  for (let o = from, args = []; o < to;) {
-    const b = u8(o++);
-    if (b <= 21) { top[b === 12 ? 1200 + u8(o++) : b] = args; args = []; } else if (b === 28) { args.push(v.getInt16(o)); o += 2; } else if (b === 29) { args.push(v.getInt32(o)); o += 4; } else if (b === 30) { while ((u8(o) & 15) !== 15 && u8(o) >> 4 !== 15) o++; o++; args.push(NaN); } else if (b <= 246) args.push(b - 139); else if (b <= 250) args.push((b - 247) * 256 + u8(o++) + 108); else args.push(-(b - 251) * 256 - u8(o++) - 108);
-  }
-  if (!(top[15]?.[0] > 2) || !top[17] || top[1230]) return out; // Standardliste oder Schrift ohne Namen
-  const count = u16(cff + top[17][0]), sids = [0];
-  let o = cff + top[15][0];
-  const format = u8(o++);
-  while (sids.length < count) {
-    const first = u16(o); o += 2;
-    let more = 0;
-    if (format) { more = format === 1 ? u8(o) : u16(o); o += format; }
-    for (let k = 0; k <= more; k++) sids.push(first + k);
-  }
-  const text = ([a, b]) => { let s = ''; for (let k = a; k < b; k++) s += String.fromCharCode(u8(k)); return s; };
-  const nameOf = (sid) => {
-    if (sid >= DIGITS && sid < DIGITS + 10) return String(sid - DIGITS);
-    if (sid >= LETTERS && sid < LETTERS + 26) return String.fromCharCode(97 + sid - LETTERS);
-    return sid >= CUSTOM && sid - CUSTOM < strings.n ? text(strings.at(sid - CUSTOM)) : '';
-  };
-  let names = sids.map(nameOf);
-  if (count > 1 && !sids[1]) {
-    // pdf.js schreibt die Liste um eine Stelle verschoben; der letzte Name fehlt darin und ist der einzige ungenutzte
-    names = [...names.slice(1), Array.from({ length: strings.n }, (_, i) => (sids.includes(i + CUSTOM) ? '' : text(strings.at(i)))).find((n) => /^[a-z]+\.\S+$/.test(n)) || ''];
-  }
-
-  for (let i = 0; i < u16(cmap + 2); i++) {
-    const t = cmap + v.getUint32(cmap + 8 + 8 * i);
-    if (u16(t) !== 4) continue;
-    const n = u16(t + 6), end = t + 14, start = end + n + 2, delta = start + n, range = delta + n;
-    for (let k = 0; k < n; k += 2) for (let c = u16(start + k); c <= u16(end + k) && c < 0xffff; c++) {
-      const r = u16(range + k), g = r ? u16(range + k + r + 2 * (c - u16(start + k))) : c;
-      const name = g || !r ? names[(g + u16(delta + k)) & 0xffff] : '';
-      if (name) out.set(String.fromCharCode(c), name);
-    }
-  }
-  return out;
-}
+/** Zeichenname, den nur die Notenschrift von LilyPond hat. Er verrät sie auch unter fremdem Namen. */
+export const isLilyName = (name) => /^(noteheads|accidentals|rests|flags|clefs|timesig|scripts|dots|pedal|brackettips|arrowheads)[.-]/.test(name);
 
 const RESTS = ['rest:whole', 'rest:half', 'rest:quarter', 'rest:eighth', 'rest:16th', 'rest:32nd', 'rest:64th'];
 const NAMES = new Map(Object.entries({
@@ -116,28 +60,71 @@ export function lilyText(fontName, text) {
   return /ita|obli/i.test(fontName) && /^\d{1,2}$/.test(t) ? { type: 'digit', value: Number(t), text: true } : null;
 }
 
+/** Übriger Text: gerade gesetzte Zahlen, die in anderen Programmen eine N-tole bezeichnen können, und Wörter. */
+export const plainText = (text) => (/^\s*\d{1,2}\s*$/.test(text) ? { type: 'digit', value: Number(text), text: true, upright: true } : text.trim() ? { type: 'word', text: true } : null);
+
 const median = (v) => [...v].sort((a, b) => a - b)[v.length >> 1];
+
+/**
+ * Auch andere Programme setzen die Zahl einer N-tole oft in einer Textschrift (MuseScore 4 von Haus aus). Als Text sieht sie aus wie
+ * eine Taktnummer oder ein Fingersatz; darum gilt sie nur zwischen den Hälften einer Klammer oder, wenn sie kursiv ist, an einem Balken.
+ */
+export function tupletText(marks) {
+  const sizes = marks.filter((g) => g.type === 'head').map((g) => g.size), s = sizes.length ? median(sizes) / 4 : 0, texts = marks.filter((g) => g.text), rest = marks.filter((g) => !g.text);
+  if (!s) return rest;
+  const lines = rest.filter((g) => g.type === 'line' && !g.dashed && Math.abs(g.x1 - g.x) > 0.5 * s && Math.abs(g.y1 - g.y) < 0.5 * Math.abs(g.x1 - g.x)), beams = rest.filter((g) => g.type === 'beam');
+  const beside = (a, b) => a !== b && Math.abs(a.y - b.y) < 0.4 * s && Math.max(a.x - b.x - b.w, b.x - a.x - a.w) < 1.2 * s;
+  const numbers = [];
+  for (const g of texts.filter((o) => o.type === 'digit').sort((a, b) => a.x - b.x)) {
+    const last = numbers.findLast((n) => Math.abs(n.y - g.y) < 0.1 * s && g.x - n.x - n.w < 0.3 * s);
+    if (last) { last.value = last.value * 10 + g.value; last.w = g.x + g.w - last.x; last.parts.push(g); } else numbers.push({ ...g, parts: [g] });
+  }
+  for (const { text, upright, parts, ...g } of numbers) {
+    if (g.value < 2 || g.value > 32) continue;
+    const y = g.y - 0.5 * s, x = g.x + g.w / 2;
+    const left = lines.some((l) => Math.abs(l.y1 - y) < 0.9 * s && l.x1 < g.x + 0.3 * s && g.x - l.x1 < 1.6 * s), right = lines.some((l) => Math.abs(l.y - y) < 0.9 * s && l.x > g.x + g.w - 0.3 * s && l.x - g.x - g.w < 1.6 * s);
+    if (left && right) { rest.push(g); continue; }
+    if (upright || texts.some((o) => !parts.includes(o) && beside(o, g))) continue; // „2 Pédales“
+    // maybe: geht die Gruppe damit nicht auf, war es keine N-tole
+    if (beams.some((b) => x > b.x - 0.3 * s && x < b.x1 + 0.3 * s && Math.abs(b.y + ((b.y1 - b.y) * (x - b.x)) / (b.x1 - b.x || 1) - y) < 4 * s)) rest.push({ ...g, maybe: true });
+  }
+  return rest;
+}
 
 /** Zeichen einer LilyPond-Seite in die Form bringen, die alle anderen Programme liefern. */
 export function lilyMarks(marks) {
   const sizes = marks.filter((g) => g.type === 'head').map((g) => g.size);
-  if (!sizes.length) return marks;
+  if (!sizes.length) return marks.filter((g) => g.type !== 'word' && !g.upright);
   const size = median(sizes), s = size / 4; // die Schrifthöhe ist immer vier Zwischenräume
-  const seen = new Map(), out = [];
+  const out = [];
   for (const g of marks) {
     let m = g;
+    if (g.upright || g.type === 'word') continue; // LilyPond setzt die Zahlen der N-tolen kursiv
     if (g.type === 'time' && g.value !== undefined) {
       if (g.size < 0.85 * size) { out.push({ ...g, type: 'finger' }); continue; } // Fingersatz
       m = { ...g, y: g.y - s }; // Ziffern stehen auf der Linie, gemeint ist ihre Mitte
     } else if (g.type === 'arpeggio') m = { ...g, y1: g.y - g.size / 4 };
-    else if (g.type === 'beam') {
-      const w = g.x1 - g.x;
-      if (w < 0.3 * s && g.h > 2 * w) { const x = (g.x + g.x1) / 2; m = { type: 'line', x, x1: x, y: g.y - g.h / 2, y1: g.y + g.h / 2, dashed: false, stroke: w + (g.stroke || 0) }; } else if (g.h < 0.28 * s && w > 2 * g.h) m = { type: 'line', x: g.x, y: g.y, x1: g.x1, y1: g.y1, dashed: false, stroke: g.h + (g.stroke || 0) };
-    }
     // Zwei Stimmen auf demselben Ton setzen Vorzeichen und Fähnchen doppelt an dieselbe Stelle
     if ((g.type === 'accidental' || g.type === 'flag') && out.some((o) => o.type === g.type && o.value === g.value && o.alter === g.alter && Math.abs(o.x - g.x) < 0.06 * s && Math.abs(o.y - g.y) < 0.06 * s)) continue;
     // Ein kleines Vorzeichen über einem Triller gehört zur Verzierung, nicht zu einer Note
     if (g.type === 'accidental' && g.size < 0.9 * size && marks.some((o) => o.type === 'sign' && /^scripts\./.test(o.name) && Math.abs(o.x + o.w / 2 - g.x - g.w / 2) < 0.8 * s && Math.abs(o.y - g.y) < 3 * s)) m = { ...g, type: 'sign', name: 'ornament-accidental' };
+    out.push(m);
+  }
+  return octaves(drawnLines(out, s), s);
+}
+
+/**
+ * Linien und Balken aus Programmen, die alles als Fläche zeichnen: Schmale Rechtecke werden Linien, doppelt Gezeichnetes (Füllung und
+ * Rand) zählt einmal, Stücke von Hals zu Hals und von Zeile zu Zeile werden wieder ein Balken und ein Strich.
+ */
+export function drawnLines(marks, s) {
+  const seen = new Map(), out = [];
+  for (const g of marks) {
+    let m = g;
+    if (g.type === 'beam') {
+      const w = g.x1 - g.x;
+      if (w < 0.3 * s && g.h > 2 * w) { const x = (g.x + g.x1) / 2; m = { type: 'line', x, x1: x, y: g.y - g.h / 2, y1: g.y + g.h / 2, dashed: false, stroke: w + (g.stroke || 0) }; } else if (g.h < 0.28 * s && w > 2 * g.h) m = { type: 'line', x: g.x, y: g.y, x1: g.x1, y1: g.y1, dashed: false, stroke: g.h + (g.stroke || 0) };
+    }
     if (m.type === 'line' || m.type === 'beam') {
       const column = Math.round(m.x / s), near = [-1, 0, 1].flatMap((d) => seen.get(column + d) || []);
       const twin = near.find((o) => ['x', 'y', 'x1', 'y1'].every((k) => Math.abs(o[k] - m[k]) < 0.06 * s));
@@ -147,7 +134,7 @@ export function lilyMarks(marks) {
     }
     out.push(m);
   }
-  return octaves(joined(wholeBeams(out, s), s), s);
+  return joined(wholeBeams(out, s), s);
 }
 
 /** Ältere Fassungen zeichnen einen Balken in Stücken von Hals zu Hals; hier wird er wieder einer. */

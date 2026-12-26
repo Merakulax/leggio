@@ -78,6 +78,16 @@
         <label class="field"><span>Was für Noten sind das?</span>
           <select class="sel" id="selStyle"></select>
         </label>
+        <div class="warn-box look" id="yourLook" role="group" aria-labelledby="yourLookTitle" hidden>
+          <h3 id="yourLookTitle">Hier hilft dein Blick</h3>
+          <p>Kommt davon etwas vor? Audiveris findet es nur, wenn du es ankreuzt.</p>
+          <label class="check"><input type="checkbox" data-look="smallHeads smallBeams"> Klein gedruckte Noten</label>
+          <label class="check"><input type="checkbox" data-look="fingerings"> Fingersatz-Ziffern</label>
+          <label class="check"><input type="checkbox" data-look="implicitTuplets"> Triolen ohne gedruckte „3“</label>
+          <label class="check"><input type="checkbox" data-look="tremolos"> Tremolo-Striche</label>
+          <label class="check"><input type="checkbox" data-look="chordNames"> Akkordsymbole (Cmaj7, F#m …)</label>
+          <div id="askScan" hidden><p>Oder Claude sieht nach. Dafür gehen Ausschnitte von bis zu 4 Seiten an Claude.</p><button class="btn" id="btnAskScan">Claude nachsehen lassen</button></div>
+        </div>
         <p class="say" id="srcSay"></p>
         <p class="say warn-box" id="omrMissing" hidden>Audiveris ist nicht installiert oder wurde nicht gefunden.
           <a href="https://github.com/Audiveris/audiveris/releases" target="_blank" rel="noopener">Audiveris herunterladen</a>,
@@ -161,7 +171,7 @@
         <div class="dropzone" id="dropzone">
           <p class="lead">PDF hierher ziehen</p>
           <p class="say">Leggio liest die Noten daraus. Du prüfst, was unsicher ist, und danach blättert Leggio diese PDF beim Spielen selbst um.</p>
-          <p class="say">Alles läuft auf diesem Rechner. Nur wenn du Claude fragst, gehen Bildausschnitte an Claude.</p>
+          <p class="say">Gelesen wird auf diesem Rechner. Bildausschnitte gehen an Claude, wenn du Claude fragst, und bei Scans vor Audiveris, falls ein Claude-Schlüssel hinterlegt ist.</p>
         </div>
       </div>
     </div>
@@ -217,7 +227,7 @@
       <header><h2>Erkennung einstellen</h2><button class="btn icon" data-shut aria-label="Schließen"><svg class="i" aria-hidden="true"><use href="#i-close"/></svg></button></header>
       <div class="side-body">
         <label class="field" id="readerField" hidden>Wer liest die Noten?
-          <select class="sel" id="selReader"><option value="">automatisch: Scans homr, sonst Audiveris</option><option value="homr">homr</option><option value="audiveris">Audiveris</option></select>
+          <select class="sel" id="selReader"><option value="">automatisch</option><option value="pdf">nur direkt aus der PDF</option><option value="audiveris">Audiveris</option><option value="homr">homr</option></select>
         </label>
         <p class="say" id="homrSwitches" hidden>homr liest ohne Häkchen. Die Liste unten gilt nur für Audiveris.</p>
         <p class="say" data-once="switches">Audiveris sucht manches nur, wenn es eingeschaltet ist, ab Werk zum Beispiel keine Vorschlagsnoten und keinen Fingersatz. Setz ein Häkchen bei allem, was in deinen Noten vorkommt.</p>
@@ -228,7 +238,7 @@
           <p class="say" id="swStatus">Noch nicht geprüft.</p>
           <button class="btn" id="btnPrescan" disabled title="Claude schaut auf bis zu 4 Seiten und erkennt Merkmale">Claude schauen lassen</button>
           <label class="field">Modell dafür <select class="sel" id="selPrescanModel"></select></label>
-          <label class="check"><input type="checkbox" id="chkAutoPrescan"> bei jeder neuen PDF von selbst</label>
+          <label class="check"><input type="checkbox" id="chkAutoPrescan"> bei Scans von selbst, bevor Audiveris liest</label>
         </details>
       </div>
     </section>

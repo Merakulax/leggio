@@ -9,7 +9,7 @@
 import { measuresFromBarlines } from './staffdetect.js';
 import { bySystem } from './printlayers.js';
 
-/** Senkrechte Linien und schmale Rechtecke, die alle Zeilen des Systems überdecken: [{ x, ends, exact }]. */
+/** Senkrechte Linien und schmale Rechtecke, die alle Zeilen des Systems überdecken: [{ x, stroke, width, ends, exact }]. */
 function uprights(sys, staves, glyphs) {
   const s = sys.spacing, cols = [];
   for (const g of glyphs) {
@@ -17,14 +17,16 @@ function uprights(sys, staves, glyphs) {
     if (!line && !bar) continue;
     const x = (g.x + g.x1) / 2, y0 = line ? Math.min(g.y, g.y1) : g.y - g.h / 2, y1 = line ? Math.max(g.y, g.y1) : g.y + g.h / 2;
     const c = cols.find((o) => Math.abs(o.x - x) < 0.15 * s);
-    if (c) { c.parts.push([y0, y1]); c.stroke = Math.max(c.stroke, g.stroke || 0); } else cols.push({ x, parts: [[y0, y1]], stroke: g.stroke || 0 });
+    const width = line ? g.stroke || 0 : g.x1 - g.x;
+    if (c) { c.parts.push([y0, y1]); c.stroke = Math.max(c.stroke, g.stroke || 0); c.width = Math.max(c.width, width); } else cols.push({ x, parts: [[y0, y1]], stroke: g.stroke || 0, width });
   }
-  const near = (a, b) => Math.abs(a - b) < 0.12 * s;
+  const near = (a, b) => Math.abs(a - b) < 0.12 * s, edge = (y) => staves.some((st) => near(y, st.top) || near(y, st.bottom));
   return cols.filter((c) => staves.every((st) => c.parts.some(([a, b]) => a < st.top + 0.25 * s && b > st.bottom - 0.25 * s))).map((c) => {
-    // In derselben Spalte kann über der Zeile noch ein Hals stehen
-    const own = c.parts.filter(([a, b]) => staves.some((st) => near(a, st.top)) && staves.some((st) => near(b, st.bottom)));
+    // In derselben Spalte kann über der Zeile noch ein Hals stehen. Ein Taktstrich reicht von Rand zu Rand einer Zeile, auch in
+    // mehreren Stücken und bis in die nächste Zeile hinein (MuseScore zieht ihn von der obersten Linie zur obersten Linie darunter)
+    const own = c.parts.filter(([a, b]) => edge(a) && edge(b));
     const exact = staves.every((st) => own.some(([a, b]) => a < st.top + 0.12 * s && b > st.bottom - 0.12 * s));
-    return { x: c.x, stroke: c.stroke, ends: (exact ? own : c.parts).flat(), exact };
+    return { x: c.x, stroke: c.stroke, width: c.width, ends: (exact ? own : c.parts).flat(), exact };
   });
 }
 
@@ -69,7 +71,7 @@ function stemStroke(analysis, near) {
  * @returns {number} geänderte Systeme; `sys.exact` = Taktstriche dieser Zeile stehen sicher fest
  */
 export function barsFromPrint(analysis, glyphs) {
-  if (!glyphs.some((g) => g.type === 'head')) return 0;
+  if (!glyphs.some((g) => g.type === 'head' || g.type === 'rest')) return 0;
   stavesFromPrint(analysis, glyphs);
   const near = bySystem(analysis, glyphs), thin = stemStroke(analysis, near);
   const drawn = analysis.systems.map((sys, i) => uprights(sys, sys.staffIdx.map((k) => analysis.staves[k]), near[i]));
@@ -81,7 +83,8 @@ export function barsFromPrint(analysis, glyphs) {
     const stems = marks.filter((g) => g.type === 'line' && Math.abs(g.x1 - g.x) < 0.1 * s && Math.abs(g.y1 - g.y) > 1.5 * s);
     // Ein Hals kann zufällig genau so lang sein wie die Notenzeile hoch ist; dann sitzt an einem Ende ein Kopf.
     // Steht ein Kopf dicht am Taktstrich, hat er daneben seinen eigenen Hals, näher als der Strich
-    const isStem = (l) => l.stroke <= 1.1 * thin && (telling || heads.some((h) => {
+    // Dicke Striche sind nie ein Hals: Ältere LilyPond-Ausgaben setzen „:||:“ aus zwei dicken ohne dünnen
+    const isStem = (l) => l.width < 0.3 * s && l.stroke <= 1.1 * thin && (telling || heads.some((h) => {
       const side = (x) => Math.min(Math.abs(h.x - x), Math.abs(h.x + h.w - x));
       return side(l.x) < 0.2 * s && l.ends.some((y) => Math.abs(y - h.y) < 0.6 * s)
         && !stems.some((g) => Math.abs(g.x - l.x) > 0.02 * s && side(g.x) < side(l.x) && Math.min(Math.abs(g.y - h.y), Math.abs(g.y1 - h.y)) < 0.5 * s);
@@ -111,6 +114,35 @@ export function barsFromPrint(analysis, glyphs) {
     if (JSON.stringify(sys.measures) !== before) changed++;
   }
   return changed;
+}
+
+/**
+ * Was an den Taktstrichen steht: Wiederholungspunkte, Doppelstrich, Schlussstrich. Nur für Zeilen mit sicheren Strichen.
+ * @param {Array} pages  Seitenanalysen nach barsFromPrint
+ * @param {Array<Array>} glyphs  readPageGlyphs(...) je Seite
+ * @returns {Array<{start:boolean, end:boolean, double:boolean, final:boolean}>} je gedrucktem Takt: Wiederholung beginnt, Wiederholung
+ *   endet, Doppelstrich dahinter, Schlussstrich dahinter
+ */
+export function barSigns(pages, glyphs) {
+  return pages.flatMap((page, pi) => {
+    const near = bySystem(page, glyphs[pi] || []);
+    return page.systems.flatMap((sys, si) => {
+      const s = sys.spacing, staves = sys.staffIdx.map((k) => page.staves[k]), lines = uprights(sys, staves, near[si]).filter((l) => l.exact).sort((a, b) => a.x - b.x);
+      const dots = near[si].filter((g) => g.type === 'dot').map((g) => ({ x: g.x + g.w / 2, y: g.y })), colons = [];
+      for (const st of staves) for (const a of dots) for (const b of dots) {
+        if (Math.abs(a.x - b.x) < 0.1 * s && Math.abs(b.y - a.y - s) < 0.2 * s && Math.abs((a.y + b.y) / 2 - (st.top + st.bottom) / 2) < 0.35 * s) colons.push(a.x);
+      }
+      // Die Punkte stehen neben dem Strich, an dem die Wiederholung endet (davor) oder beginnt (dahinter)
+      const beside = colons.map((x) => ({ x, line: lines.filter((l) => Math.abs(l.x - x) < 1.8 * s).sort((a, b) => Math.abs(a.x - x) - Math.abs(b.x - x))[0] })).filter((c) => c.line);
+      return sys.measures.map((m) => {
+        const last = lines.filter((l) => l.x > m.x1 - 1.2 * s && l.x < m.x1 + 1.5 * s);
+        return {
+          start: beside.some((c) => c.x > c.line.x && Math.abs(c.line.x - m.x0) < 2 * s), end: beside.some((c) => c.x < c.line.x && Math.abs(c.line.x - m.x1) < 2 * s),
+          double: last.length > 1, final: last.length > 1 && last.at(-1).width > 0.3 * s && last.at(-1).width > 1.8 * last[0].width,
+        };
+      });
+    });
+  });
 }
 
 /** Zeichen, die einen Takt ausmachen, im Unterschied zu Schlüssel, Vorzeichnung und Taktart. */

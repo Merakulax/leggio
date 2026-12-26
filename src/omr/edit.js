@@ -60,13 +60,12 @@ function keyAlter(fifths, step) {
   return 0;
 }
 
-/** Aktuelle Tonart vor einem Takt (letztes <key><fifths> davor oder darin). */
-function fifthsAt(part, measure) {
+/** Aktuelle Tonart einer Zeile vor einem Takt (letztes <key><fifths> davor oder darin; mit number nur für diese Zeile). */
+function fifthsAt(part, measure, staff) {
   let f = 0;
   for (const m of part.children.filter((c) => c.name === 'measure')) {
-    for (const a of m.children.filter((c) => c.name === 'attributes')) {
-      const k = child(a, 'key');
-      const fi = k && child(k, 'fifths');
+    for (const a of m.children.filter((c) => c.name === 'attributes')) for (const k of a.children.filter((c) => c.name === 'key')) {
+      const fi = (k.attrs.number || staff) === staff && child(k, 'fifths');
       if (fi) f = parseInt(fi.text, 10) || 0;
     }
     if (m === measure) break;
@@ -81,7 +80,7 @@ function fifthsAt(part, measure) {
 function alterInEffect(part, measure, note, step, octave) {
   const staffOf = (n) => child(n, 'staff')?.text.trim() || '1';
   const staff = staffOf(note);
-  let alter = keyAlter(fifthsAt(part, measure), step);
+  let alter = keyAlter(fifthsAt(part, measure, staff), step);
   for (const n of measure.children) {
     if (n === note) break;
     if (n.name !== 'note' || staffOf(n) !== staff) continue;

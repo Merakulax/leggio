@@ -1,5 +1,5 @@
 /**
- * Leggio – Lautstärkezeichen und Artikulation aus der PDF: p, mf, sfz, Gabeln, Akzente, Staccato.
+ * Leggio – Lautstärkezeichen, Artikulation und Verzierungen aus der PDF: p, mf, sfz, Gabeln, Akzente, Staccato, Triller.
  *
  * Audiveris erfindet mitunter ein p, wo keines steht, und übersieht Akzente. In einer PDF aus einem Notensatzprogramm
  * steht jedes Zeichen mit genauer Lage; hier fällt weg, was nicht gedruckt ist, und kommt dazu, was fehlt. Läuft ohne DOM.
@@ -12,8 +12,14 @@ import { serializeXML } from './edit.js';
 const el = (name, attrs = {}, children = [], text = '') => ({ name, attrs, children, text: String(text) });
 const kids = (n, name) => (n ? n.children.filter((c) => c.name === name) : []);
 const SIGN = /^(?:p{1,6}|m[pf]|f{1,6}|pf|s?f{1,2}p{1,2}|s?f{1,2}z(?:p{1,2})?|sf|rfz?)$/;
-/** Name in <articulations> → Zeichenart; andere (Tenuto, Atemzeichen …) bleiben unberührt */
-const ARTICULATION = { accent: 'accent', 'strong-accent': 'strong-accent', staccato: 'staccato', staccatissimo: 'staccato' };
+/** Name in <articulations> → Zeichenart. Was hier fehlt (Atemzeichen …), bleibt unberührt; Tenuto kommt dazu, fällt aber nicht weg */
+const ARTICULATION = { accent: 'accent', 'strong-accent': 'strong-accent', staccato: 'staccato', staccatissimo: 'staccato', tenuto: 'tenuto' };
+/** Beiwerk, das über und unter Noten steht (pdfglyphs.js, lilypond.js) → Namen in <articulations> und <ornaments> */
+const TOUCH = { tenuto: ['tenuto'], 'scripts.tenuto': ['tenuto'], portato: ['tenuto', 'staccato'], 'scripts.uportato': ['tenuto', 'staccato'], 'scripts.dportato': ['tenuto', 'staccato'], staccatissimo: ['staccatissimo'], 'scripts.ustaccatissimo': ['staccatissimo'], 'scripts.dstaccatissimo': ['staccatissimo'],
+  trill: ['trill-mark'], 'scripts.trill': ['trill-mark'], turn: ['turn'], 'scripts.turn': ['turn'], 'scripts.reverseturn': ['inverted-turn'],
+  'scripts.mordent': ['mordent'], 'scripts.prall': ['inverted-mordent'] }; // „mordent“ von shapemarks.js kann beides sein und zählt darum nicht
+/** Verzierungen stehen in <ornaments>; sie kommen dazu, fallen aber nicht weg */
+const ORNAMENT = new Set(['trill-mark', 'turn', 'inverted-turn', 'mordent', 'inverted-mordent']);
 
 /** Buchstaben einer Notenschrift („m“, „f“) zu Zeichen verbinden. */
 function dynamicsOn(glyphs, s) {
@@ -88,13 +94,12 @@ export function readLoudness(extracted, pages, placed) {
     /** Steht links davon auf gleicher Höhe ein Kopf, den der Punkt verlängern könnte? */
     const lengthens = (g) => mine.some((m) => m.notes.some((n) => n.x < g.x && g.x - n.x < 2.5 * s0 && Math.abs(n.y - g.y) < 0.8 * s0));
     // Akzente und Punkte stehen genau über oder unter ihrem Kopf, Verlängerungspunkte daneben
-    for (const g of glyphs.filter((q) => ['accent', 'strong-accent', 'staccato', 'dot'].includes(q.type))) {
-      const x = g.x + g.w / 2, best = mine.flatMap((m) => m.notes.filter((n) => !n.rest && !n.note.grace && !n.note.hidden && Math.abs(n.x - x) < (g.type.endsWith('accent') ? 0.8 : 0.45) * s0).map((n) => ({ m, n, d: Math.abs(n.y - g.y) })))
+    for (const g of glyphs.filter((q) => ['accent', 'strong-accent', 'staccato', 'dot'].includes(q.type) || (q.type === 'sign' && TOUCH[q.name]))) {
+      const x = g.x + g.w / 2, best = mine.flatMap((m) => m.notes.filter((n) => !n.rest && !n.note.grace && !n.note.hidden && Math.abs(n.x - x) < (g.type.endsWith('accent') || ORNAMENT.has(TOUCH[g.name]?.[0]) ? 0.8 : 0.45) * s0).map((n) => ({ m, n, d: Math.abs(n.y - g.y) })))
         .filter((c) => c.d > 0.6 * s0 && c.d < (g.type.endsWith('accent') ? 9 : lengthens(g) ? 3 : 7) * s0).sort((a, b) => a.d - b.d)[0];
       // Akzente über Rhythmusstrichen gelten der Begleitung, nicht der Melodie darunter
       if (!best || glyphs.some((q) => q.type === 'slash' && Math.abs(q.x + q.w / 2 - x) < 1.8 * s0 && Math.abs(q.y - g.y) < best.d + 2 * s0)) continue;
-      const kind = g.type === 'dot' ? 'staccato' : g.type, id = best.n.id;
-      if (!touches.some((t) => t.noteId === id && t.kind === kind)) touches.push({ measureIndex: best.m.measureIndex, noteId: id, kind });
+      for (const kind of TOUCH[g.name] || [g.type === 'dot' ? 'staccato' : g.type]) if (!touches.some((t) => t.noteId === best.n.id && t.kind === kind)) touches.push({ measureIndex: best.m.measureIndex, noteId: best.n.id, kind });
     }
   });
   return { dynamics, words, wedges, touches, sure };
@@ -169,18 +174,21 @@ export function writeLoudness(xmlText, { dynamics, words, wedges, touches, sure 
         for (const x of [...a.children]) {
           const kind = ARTICULATION[x.name];
           if (!kind) continue;
-          if (printed.has(kind)) printed.delete(kind); else drop(a, x);
+          const same = [...printed].find((k) => ARTICULATION[k] === kind);
+          if (same) printed.delete(same); else if (kind !== 'tenuto') drop(a, x);
         }
         if (!a.children.length) nt.children = nt.children.filter((c) => c !== a);
       }
+      for (const kind of [...printed]) if (ORNAMENT.has(kind) && chord.some((n) => kids(n, 'notations').some((nt) => kids(nt, 'ornaments').some((o) => kids(o, kind).length)))) printed.delete(kind);
       for (const kind of printed) {
         let nt = kids(chord[0], 'notations')[0];
         if (!nt) {
           const at = chord[0].children.findIndex((c) => ['lyric', 'play', 'listen'].includes(c.name));
           chord[0].children.splice(at < 0 ? chord[0].children.length : at, 0, nt = el('notations'));
         }
-        let a = kids(nt, 'articulations')[0];
-        if (!a) nt.children.push(a = el('articulations'));
+        const holder = ORNAMENT.has(kind) ? 'ornaments' : 'articulations';
+        let a = kids(nt, holder)[0];
+        if (!a) nt.children.push(a = el(holder));
         a.children.push(el(kind)); changed++;
       }
       for (const note of chord) note.children = note.children.filter((c) => c.name !== 'notations' || c.children.length);
