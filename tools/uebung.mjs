@@ -30,6 +30,24 @@ export const PROFILE = {
   },
 };
 
+/**
+ * Zusätze zu einem Profil, angehängt mit „+“ (`profil('anfang+pausen')`). Ohne Zusatz bleiben die Sitzungen, wie sie waren.
+ * rhythmus: je Anschlag zu früh/zu spät (Versatz) und zu kurz/zu lang (verschiebt alles Folgende).
+ * pause: je Takt; danach geht es meist an Ort und Stelle weiter, sonst beim Taktanfang oder ein, zwei Takte davor.
+ */
+export const ZUSATZ = {
+  rhythmus: { rhythmus: 0.35 },
+  rhythmusstark: { rhythmus: 0.8 },
+  pausen: { pause: 0.08, pauseMs: [6000, 60000] },
+  geraeusche: { stille: { audio: 0.05, zimmer: 0.3 } }, // zu `pausen`: Töne je Sekunde, die das Mikrofon in der Stille erfindet
+  atem: { pause: 0.08, pauseMs: [300, 300] }, // Kontrolle: dieselben Stellen und Töne wie bei `pausen`, nur ohne das Warten
+};
+export function profil(name) {
+  const [p, ...z] = name.split('+');
+  for (const x of [PROFILE[p], ...z.map((k) => ZUSATZ[k])]) if (!x) throw new Error(`Unbekanntes Profil „${name}“`);
+  return Object.assign({}, PROFILE[p], ...z.map((k) => ZUSATZ[k]));
+}
+
 /** Was zwischen Klavier und Follower schiefgeht. `zimmer`: Laptop-Mikrofon im Raum, deutlich schlechter als der Synth-Test. */
 export const QUELLEN = {
   midi: null,
@@ -66,6 +84,8 @@ export function uebe(score, o = {}) {
   const page = (i) => pageForMeasure(pageMap, perf[i].measureIndex);
   const int = (a, b) => a + Math.floor(rand() * (b - a + 1));
   const between = (a, b) => a + (b - a) * rand();
+  const rand2 = rng((o.seed ?? 1) * 104729 + 7); // eigene Zufallsfolge für die Zusätze
+  const pausen = [];
 
   const schritte = [];
   const spruenge = [];
@@ -73,6 +93,10 @@ export function uebe(score, o = {}) {
   let drift = 1;
   let hand = 0; // 0 beide, 1 rechts, -1 links
   let sprung = null;
+  let pause = null;
+  const anzahl = new Array(M).fill(0);
+  for (const k of ord) anzahl[k]++;
+  const anschlaege = (k) => anzahl[k];
   const send = (pitch, time, truth, extra) => {
     let p = pitch;
     let conf = 1;
@@ -90,6 +114,7 @@ export function uebe(score, o = {}) {
     // der erste gehörte Ton an der neuen Stelle startet die Uhr
     const neu = sprung && !extra?.geist && !extra?.fremd ? { sprung } : null;
     if (neu) { sprung.time = time; sprung = null; }
+    if (pause && !extra?.geist && !extra?.fremd) { extra = { ...extra, pause }; pause.time = time; pause = null; }
     schritte.push({
       ev: { type: 'on', pitch, velocity: 80, time, source: Q ? 'audio' : 'midi', confidence }, time, truth, ...extra, ...neu,
     });
@@ -109,7 +134,23 @@ export function uebe(score, o = {}) {
   let schleife = null; // { von, bis, rest }
   while (t < ende) {
     const taktStart = i === first[ord[i]];
-    if (taktStart) {
+    if (P.pause && !sprung && rand2() < P.pause / anschlaege(ord[i])) {
+      // Noten lesen: lange nichts, dann weiter
+      const x = rand2();
+      const w = rand2();
+      const lang = P.pauseMs[0] * (P.pauseMs[1] / P.pauseMs[0]) ** rand2();
+      const k = ord[i];
+      const nach = x < 0.6 ? i : x < 0.8 ? first[k] : first[Math.max(0, k - (w < 0.6 ? 1 : 2))];
+      const je = P.stille?.[o.quelle] || 0;
+      if (je) for (let x2 = t + 1500 - Math.log(1 - rand2()) * 1000 / je; x2 < t + lang - 500; x2 -= Math.log(1 - rand2()) * 1000 / je) {
+        schritte.push({ ev: { type: 'on', pitch: 40 + Math.floor(rand2() * 48), velocity: 40, time: x2, source: 'audio', confidence: 0.3 + 0.3 * rand2() }, time: x2, truth: i, geist: true });
+      }
+      t += lang;
+      pause = { ms: lang, von: i, nach };
+      pausen.push(pause);
+      i = nach;
+    }
+    if (taktStart && i === first[ord[i]]) {
       const k = ord[i];
       if (rand() < 0.12) hand = rand() < P.haende ? (rand() < 0.5 ? 1 : -1) : 0;
       if (!schleife && k + 3 < M && rand() < P.schleife) schleife = { von: k, bis: Math.min(M - 1, k + int(1, 4)), rest: int(2, 5) };
@@ -144,9 +185,16 @@ export function uebe(score, o = {}) {
     if (hand) ps = ps.filter((p) => (hand > 0 ? p >= 60 : p < 60));
     if (ps.length && rand() < P.stocken) t += between(...P.stockenMs);
     const spread = ps.length > 1 ? (rand() < 0.15 ? 250 : 50) : 0;
+    const weiter = i + 1 < perf.length ? Math.min(6000, (perf[i + 1].perfBeat - pe.perfBeat) * 60000 / ((score.tempoBpm || 100) * P.tempo * drift)) : 0;
+    let versatz = 0;
+    let laenge = 1;
+    if (P.rhythmus) {
+      if (rand2() < P.rhythmus) versatz = (rand2() - 0.5) * 0.7 * weiter; // zu früh oder zu spät, das Folgende bleibt
+      if (rand2() < P.rhythmus) laenge = rand2() < 0.5 ? 0.35 + 0.45 * rand2() : 1.25 + 1.25 * rand2(); // zu kurz oder zu lang
+    }
     for (const p of ps) {
       if (rand() < P.fehlt) continue;
-      const at = t + rand() * spread;
+      const at = t + versatz + rand() * spread;
       if (rand() < P.falsch) {
         send(p + daneben(), at, i);
         if (rand() < P.korrigiert) { const c = between(200, 900); send(p, at + c, i); t += c; }
@@ -156,11 +204,11 @@ export function uebe(score, o = {}) {
     drift = Math.max(0.5, Math.min(1.6, drift * Math.exp((rand() - 0.5) * P.tempoDrift)));
     const bpm = (score.tempoBpm || 100) * P.tempo * drift;
     if (i + 1 >= perf.length) { t += between(2000, 5000); schleife = null; i = springe(i, 0, 'weit'); continue; }
-    t += Math.min(6000, (perf[i + 1].perfBeat - pe.perfBeat) * 60000 / bpm);
+    t += laenge * Math.min(6000, (perf[i + 1].perfBeat - pe.perfBeat) * 60000 / bpm);
     if (ps.length && rand() < P.stottern) { t += between(150, 800); i = Math.max(0, i - int(0, 2)); } else i++;
   }
   schritte.sort((a, b) => a.time - b.time);
-  return { schritte, spruenge, endTime: t, pageMap };
+  return { schritte, spruenge, pausen, endTime: t, pageMap };
 }
 
 /**
@@ -183,7 +231,7 @@ export function miss(score, sess, follower, { antwort = true } = {}) {
   let truth = 0;
   let last = f.state.measureIndex;
   let offen = null;
-  const r = { ms: 0, falschGeblaettert: 0, fehlspruenge: 0, falscheSeiteMs: 0, danebenMs: 0, gefragt: 0, falschGefragt: 0, spruenge: [], tics: 0 };
+  const r = { ms: 0, falschGeblaettert: 0, fehlspruenge: 0, falscheSeiteMs: 0, danebenMs: 0, gefragt: 0, falschGefragt: 0, spruenge: [], pausen: [], tics: 0 };
   const near = (a, b, d) => Math.abs(a - b) <= d;
   const ahead = (i) => { // Seiten, auf denen es gleich weitergeht
     const s = new Set([page(perf[i].measureIndex)]);
@@ -213,6 +261,8 @@ export function miss(score, sess, follower, { antwort = true } = {}) {
     const x = turner.update(f.state);
     if (x && x.page !== shown) { if (!ok.has(x.page)) r.falschGeblaettert++; show(x.page, false); }
   };
+  let vorPause = false; // stimmte die Stelle beim letzten gespielten Ton?
+  let nachPause = null; // die ersten Töne nach einer langen Pause
   let clock = sess.schritte.length ? sess.schritte[0].time - 200 : 0;
   const start = clock;
   const TICK = 50;
@@ -228,13 +278,25 @@ export function miss(score, sess, follower, { antwort = true } = {}) {
     while (clock + TICK < s.time) { clock += TICK; tick(); }
     if (s.blaettern) { turner.notifyManualTurn(s.blaettern, s.time); show(s.blaettern, true); continue; }
     truth = s.truth;
+    if (s.pause) {
+      // nur wo die Stelle vor der Pause stimmte
+      if (vorPause) r.pausen.push(nachPause = { weg: false, gefragt: false, toene: 0 });
+      else nachPause = null;
+    }
     if (s.sprung) {
+      nachPause = null;
       schliessen();
       if (!near(perf[truth].measureIndex, f.state.measureIndex, 1)) offen = { s: s.sprung };
     }
     f.onNote(s.ev);
     r.tics++;
     check();
+    if (!s.geist) vorPause = near(f.state.measureIndex, perf[truth].measureIndex, 1);
+    if (nachPause) {
+      if (!near(f.state.measureIndex, perf[truth].measureIndex, 2)) nachPause.weg = true;
+      if ((f.suggestion ?? -1) >= 0) nachPause.gefragt = true;
+      if (++nachPause.toene >= 16) nachPause = null;
+    }
   }
   schliessen();
   r.dauer = clock - start;
@@ -264,6 +326,9 @@ export function fasse(rs) {
     nNah: nah.length, nWeit: weit.length, minuten: ms / 60000,
     gefragt: sum('gefragt') * je10, falschGefragt: sum('falschGefragt') * je10,
   };
+  const pausen = rs.flatMap((r) => r.pausen);
+  out.nPausen = pausen.length;
+  out.pauseWeg = 100 * pausen.filter((p) => p.weg).length / (pausen.length || NaN);
   // Eine Zahl zum Vergleichen: falsches Blättern stört am meisten, dann falsches Springen, dann falsch stehen
   out.aerger = 2 * out.falschGeblaettert + out.fehlspruenge + 0.5 * out.falscheSeite + 0.5 * out.daneben;
   return out;

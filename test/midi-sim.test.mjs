@@ -187,6 +187,37 @@ test('ScoreSimulator: Fehlerraten, Akkordstreuung, Audio-Modus, Determinismus', 
   assert.ok(drift.at(-1).time !== new ScoreSimulator(big, null).generate().filter((e) => e.type === 'on').at(-1).time);
 });
 
+test('ScoreSimulator: Rhythmusfehler und Lesepausen lassen Töne und Reihenfolge, wie sie sind', () => {
+  const sc = demoScore();
+  const performance = [], performanceMeasures = [];
+  for (let r = 0; r < 20; r++) {
+    for (const p of sc.performance) performance.push({ ...p, perfBeat: p.perfBeat + r * 16 });
+    for (const m of new Set(sc.performance.map((p) => p.measureIndex))) performanceMeasures.push({ measureIndex: m, perfBeat: r * 16 + sc.measures[m].startBeat });
+  }
+  const big = { ...sc, performance, performanceMeasures };
+  const gen = (o) => new ScoreSimulator(big, null, { wrongNoteRate: 0.1, seed: 3, ...o }).generate();
+  const ons = (evs) => evs.filter((e) => e.type === 'on');
+  const starts = (evs) => { const t = []; for (const e of ons(evs)) t[e.perfIndex] ??= e.time; return t; };
+  const seq = (evs) => ons(evs).map((e) => `${e.perfIndex}:${e.pitch}`).sort().join(' ');
+  const plain = gen({}), uneven = gen({ rhythmErrorRate: 0.42 }), wild = gen({ rhythmErrorRate: 1 }), reading = gen({ readPauseRate: 0.2 });
+  for (const evs of [uneven, wild, reading]) {
+    assert.equal(seq(evs), seq(plain), 'dieselben Töne');
+    const t = starts(evs);
+    for (let i = 1; i < t.length; i++) assert.ok(t[i] > t[i - 1], `Reihenfolge bei ${i}`);
+  }
+  const gaps = (evs) => starts(evs).slice(1).map((x, i, a) => x - (i ? a[i - 1] : starts(evs)[0]));
+  const ref = gaps(plain), off = (evs) => gaps(evs).filter((g, i) => Math.abs(g / ref[i] - 1) > 0.1).length / ref.length;
+  assert.ok(off(uneven) > 0.4 && off(uneven) < off(wild), `${off(uneven)} ${off(wild)}`);
+  const waits = gaps(reading).map((g, i) => g - ref[i]).filter((d) => d > 1);
+  const bars = performanceMeasures.length;
+  assert.ok(waits.length > 0.08 * bars && waits.length < 0.35 * bars, `${waits.length} Pausen in ${bars} Takten`);
+  assert.ok(waits.every((d) => d >= 4999 && d <= 25001));
+  // Töne enden vor der Pause, nicht erst danach
+  let down = null, longest = 0;
+  for (const e of reading) { if (e.type === 'on') down = e.time; else longest = Math.max(longest, e.time - down); }
+  assert.ok(longest < 5000, `${longest}`);
+});
+
 test('ScoreSimulator.start: Echtzeit-Wiedergabe auf den Bus', async () => {
   const bus = makeBus();
   const sc = repeatScore();
