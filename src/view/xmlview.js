@@ -52,6 +52,7 @@ export class XmlView {
     this.measures = [];          // mi → { x, w, top, bottom, sys, beats: [{beat, x}], totalBeats }
     this.highlight = null;
     this.offBars = [];           // Takte, deren Länge nicht aufgeht: [{ mi, mark }]
+    this.hidden = [];            // weggelassene Notenzeilen („Stimme/Zeile“, siehe score/voices.js)
     this.range = null;           // Übebereich [von, bis] (Taktindizes): der Rest tritt zurück
     this.labelFor = (mi) => String(mi + 1);
 
@@ -169,6 +170,7 @@ export class XmlView {
     }
     this.effectiveZoom = zoom;
     this.osmd.Zoom = zoom;
+    this.osmd.Sheet.Instruments.forEach((part, pi) => part.Staves.forEach((s, k) => { s.Visible = !this.hidden.includes(`${pi}/${k + 1}`); }));
     this.osmdHost.style.width = `${width}px`;
     this.width = width;
     this.osmd.render();
@@ -249,7 +251,7 @@ export class XmlView {
       sysIndex.set(sys, i);
     });
     gs.MeasureList.forEach((staves, mi) => {
-      const list = (staves || []).filter(Boolean);
+      const list = (staves || []).filter((m) => m?.isVisible()); // ausgeblendete Zeilen stehen weiter in der Liste, ohne Platz im Blatt
       if (!list.length) return;
       const first = list[0];
       const sys = first.ParentMusicSystem;
@@ -474,6 +476,13 @@ export class XmlView {
     if (!force && String(range) === String(this.range)) return;
     this.range = range || null;
     this._drawRange();
+  }
+
+  /** Notenzeilen weglassen und neu setzen. Die Noten selbst bleiben, wie sie sind. @param {string[]} lines */
+  setHidden(lines) {
+    if (String(lines) === String(this.hidden)) return;
+    this.hidden = lines;
+    this.render();
   }
 
   /** Stimmen hervorheben, wie in pdfview.js. */

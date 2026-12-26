@@ -1,8 +1,8 @@
 /**
- * Leggio – Stimmen eines Stücks: wie sie heißen, welche beim Vorspielen schweigen und welche hervortreten.
+ * Leggio – Stimmen eines Stücks: wie sie heißen, welche beim Vorspielen schweigen, hervortreten oder im Blatt fehlen.
  *
  * Eine Stimme ist hier eine Notenzeile („Stimme/Zeile“ wie in `events[].lines`): am Klavier jede Hand, im Quartett jedes
- * Instrument. Die Wahl steht im Dokument des Stücks: `voices: { mute: [Zeile …], front: [Zeile …] }`. Läuft ohne DOM.
+ * Instrument. Die Wahl steht im Dokument des Stücks: `voices: { mute: [Zeile …], front: [Zeile …], hide: [Zeile …] }`. Läuft ohne DOM.
  */
 import { marked, tr } from '../i18n.js';
 
@@ -36,8 +36,17 @@ export function voicesOf(score) {
 /** Geprüfte Wahl aus Datei oder Netz; null = nichts gewählt. */
 export function normalizeVoices(v) {
   const list = (x) => [...new Set(Array.isArray(x) ? x.filter((l) => typeof l === 'string' && /^\d{1,2}\/\d{1,2}$/.test(l)) : [])].sort();
-  const mute = list(v?.mute), front = list(v?.front);
-  return mute.length || front.length ? { mute, front } : null;
+  const mute = list(v?.mute), front = list(v?.front), hide = list(v?.hide);
+  return mute.length || front.length || hide.length ? { mute, front, hide } : null;
+}
+
+/**
+ * Welche Zeilen im eigenen Notensatz fehlen. Eine bleibt immer stehen, sonst wäre das Blatt leer.
+ * @param {{line:string}[]} voices  aus voicesOf  @param {ReturnType<typeof normalizeVoices>} choice
+ */
+export function hiddenLines(voices, choice) {
+  const lines = voices.map((v) => v.line).filter((l) => choice?.hide.includes(l));
+  return lines.length < voices.length ? lines : [];
 }
 
 /**
@@ -47,7 +56,7 @@ export function normalizeVoices(v) {
  */
 export function voicing(choice) {
   const own = normalizeVoices(choice);
-  if (!own) return null;
+  if (!own?.mute.length && !own?.front.length) return null;
   const quiet = new Set(own.mute), front = new Set(own.front.filter((l) => !quiet.has(l)));
   const say = (lines) => {
     const heard = lines.filter((l) => !quiet.has(l));

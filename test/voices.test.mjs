@@ -4,7 +4,7 @@ import { normalizeDoc } from '../src/annot/storage.js';
 import { ScoreSimulator } from '../src/input/simulator.js';
 import { SoundFeed } from '../src/remote/sound.js';
 import { parseMusicXML } from '../src/score/musicxml.js';
-import { normalizeVoices, voicesOf } from '../src/score/voices.js';
+import { hiddenLines, normalizeVoices, voicing, voicesOf } from '../src/score/voices.js';
 import { pale } from '../src/view/voiceveil.js';
 
 const note = (step, octave, duration, more = '') => `<note><pitch><step>${step}</step><octave>${octave}</octave></pitch><duration>${duration}</duration>${more}</note>`;
@@ -88,9 +88,9 @@ test('Stumme Töne gehen auch nicht ans Tablet', () => {
 test('Die Wahl übersteht Speichern und wird geprüft', () => {
   assert.equal(normalizeVoices({ mute: [], front: [] }), null);
   assert.equal(normalizeVoices('x'), null);
-  assert.deepEqual(normalizeVoices({ mute: ['0/2', '0/2', 5, '<b>'] }), { mute: ['0/2'], front: [] });
+  assert.deepEqual(normalizeVoices({ mute: ['0/2', '0/2', 5, '<b>'] }), { mute: ['0/2'], front: [], hide: [] });
   const file = { hash: 'h', name: 'n' };
-  assert.deepEqual(normalizeDoc({ file, items: [], voices: { mute: ['0/2'], front: [] } }, file).voices, { mute: ['0/2'], front: [] });
+  assert.deepEqual(normalizeDoc({ file, items: [], voices: { mute: ['0/2'], front: [] } }, file).voices, { mute: ['0/2'], front: [], hide: [] });
   assert.equal('voices' in normalizeDoc({ file, items: [], voices: 7 }, file), false);
 });
 
@@ -99,4 +99,13 @@ test('Blasse Streifen: alles außer der gewählten Zeile, unklare Systeme bleibe
   assert.deepEqual(pale(staves, { on: [2], of: 4 }, 0, 90, 1), [[4, 42], [62, 90]]);
   assert.deepEqual(pale(staves, { on: [0, 3], of: 4 }, 0, 90, 1), [[22, 62]]);
   assert.deepEqual(pale(staves.slice(1), { on: [2], of: 4 }, 0, 90, 1), []);
+});
+
+test('Ausgeblendetes fehlt nur im Blatt, und eine Zeile bleibt immer stehen', () => {
+  const two = [{ line: '0/1' }, { line: '0/2' }], hide = (...lines) => normalizeVoices({ hide: lines });
+  assert.deepEqual(hiddenLines(two, hide('0/2')), ['0/2']);
+  assert.deepEqual(hiddenLines(two, hide('0/1', '0/2')), []);
+  assert.deepEqual(hiddenLines(two, hide('5/1')), []);
+  assert.deepEqual(hiddenLines(two, null), []);
+  assert.equal(voicing(hide('0/2')), null);
 });

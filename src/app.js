@@ -32,7 +32,7 @@ import { createChords } from './ui/chords.js';
 import { createFingers } from './ui/fingers.js';
 import { countsIn, patternOf } from './chords/grooves.js';
 import { backingOf } from './score/backing.js';
-import { MOST_VOICES, normalizeVoices, voicesOf } from './score/voices.js';
+import { hiddenLines, MOST_VOICES, normalizeVoices, voicesOf } from './score/voices.js';
 import { createVoicePanel } from './ui/voicepanel.js';
 import { printedChords } from './score/harmony.js';
 import { extractNotes } from './omr/notes.js';
@@ -360,6 +360,7 @@ async function loadScore({ pdf, xml, xmlKeep = false, pageMapDefault = null, dem
       if (!remote) await fetchBackup(xmlFile.hash);
       if (token !== S.pending) return;
       S.doc = remote ? normalizeDoc(remote, xmlFile) : loadAnnotationDoc(xmlFile.hash, xmlFile.name);
+      view.hidden = voiceChoice().hidden;
       await view.load(xmlText, xml?.name?.replace(/\.[^.]+$/, ''));
       if (token !== S.pending) return;
       if (score && !remote && !song && !demo && !lesson && !/\.midi?$/i.test(xml?.name)) checkBars();
@@ -1355,23 +1356,29 @@ function updateRepeatsUi() {
   $('#chkSkipRepeats').checked = $('#chkSkipHere').checked = !!S.score?.skipRepeats;
 }
 
-// ---- Einzelne Stimmen stumm oder hervorgehoben (score/voices.js); steht im Dokument des Stücks ----
+// ---- Einzelne Stimmen stumm, hervorgehoben oder ausgeblendet (score/voices.js); steht im Dokument des Stücks ----
 
-const voicePanel = createVoicePanel({ list: $('#voiceList'), mine: $('#voiceMine'), reset: $('#btnVoicesReset'), say: $('#voiceSay') }, (choice) => {
+const voicePanel = createVoicePanel({ list: $('#voiceList'), mine: $('#voiceMine'), reset: $('#btnVoicesReset'), hiding: $('#voiceHiding'), say: $('#voiceSay') }, (choice) => {
   if (!S.score || !S.doc) return;
   if (choice) S.doc.voices = choice; else delete S.doc.voices;
   saveNow();
   updateVoices();
 });
+/** Hände oder Instrumente des Stücks und was für sie gilt; `some`: Es gibt etwas zu wählen */
+function voiceChoice() {
+  const all = voicesOf(S.score), some = all.length > 1 && all.length <= MOST_VOICES, choice = some ? normalizeVoices(S.doc?.voices) : null;
+  return { all, some, choice, hidden: S.kind === 'xml' ? hiddenLines(all, choice) : [] }; // eine PDF ist ein festes Bild
+}
 /** Reiter, Notenblatt und laufendes Vorspielen auf die Wahl des Stücks bringen. */
 function updateVoices() {
-  const all = voicesOf(S.score), some = all.length > 1 && all.length <= MOST_VOICES, choice = some ? normalizeVoices(S.doc?.voices) : null;
+  const { all, some, choice, hidden } = voiceChoice();
   body.classList.toggle('has-voices', some);
   if (!some && pult.drawer === 'voices') pult.openDrawer(null);
-  const on = all.flatMap((v, i) => (choice?.front.includes(v.line) ? [i] : []));
-  S.view?.setFront(on.length && on.length < all.length ? { on, of: all.length } : null);
+  const seen = all.filter((v) => !hidden.includes(v.line)), on = seen.flatMap((v, i) => (choice?.front.includes(v.line) ? [i] : []));
+  S.view?.setHidden?.(hidden);
+  S.view?.setFront(on.length && on.length < seen.length ? { on, of: seen.length } : null);
   const systems = S.kind === 'pdf' && on.length ? S.layout?.systems || [] : [], odd = systems.filter((s) => s.staves?.length !== all.length).length;
-  voicePanel(some ? all : [], choice, odd ? tr`In ${odd} von ${systems.length} Notensystemen findet Leggio nicht alle Stimmen im Druck. Dort bleibt alles gleich kräftig.` : '');
+  voicePanel(some ? all : [], choice, S.kind === 'xml', odd ? tr`In ${odd} von ${systems.length} Notensystemen findet Leggio nicht alle Stimmen im Druck. Dort bleibt alles gleich kräftig.` : '');
   updateSoundUi();
   S.input?.sim?.setVoices(choice);
 }

@@ -51,7 +51,7 @@ Follower kennt nur `NoteEvent`s und weiß über `source`/`confidence`, wie sehr 
 | `src/remote/*`, `tools/tablet.mjs` | Tablet im Heimnetz: Abgleich, Verbindung, eigener Server (Details: `docs/TABLET.md`) | Tablet |
 | `src/annot/*` | Fingersätze, Notizen, Stift-Striche, Rückgängig, Speicherung, Sicherung im Noten-Ordner | UI |
 | `src/ui/pult.js` | das Pult: was die eine Leiste gerade zeigt, Schublade (Mikrofon, Klang, Stimmen, Probelauf, Kamera), Seiten hinter Stücktitel und Zahnrad | UI |
-| `src/score/voices.js`, `src/ui/voicepanel.js`, `src/view/voiceveil.js` | einzelne Stimmen stumm oder hervorgehoben: Namen und Klang, Reiter „Stimmen“, Schleier im Blatt | UI |
+| `src/score/voices.js`, `src/ui/voicepanel.js`, `src/view/voiceveil.js` | einzelne Stimmen stumm, hervorgehoben oder ausgeblendet: Namen und Klang, Reiter „Stimmen“, Schleier im Blatt | UI |
 | `src/ui/ruhe.js` | wann das Pult beim Spielen zurücktritt (Maus: Zeit, Finger: Tippen) | UI |
 | `src/ui/hardplaces.js` | „Schwere Stellen“: Liste im Pult, eine Stelle wiederholen; markiert mit `src/view/hardmark.js` | UI |
 | `src/ui/wo.js` | „Aufbau“: Verzeichnis aller Funktionen mit Ort und Taste | UI |
@@ -290,7 +290,7 @@ Anschläge `{ beat, end, written, pitches }` in der Spielfolge, `null` heißt: n
 ### Stimmen (`src/score/voices.js`)
 
 Eine Stimme ist eine Notenzeile (`„Stimme/Zeile“` wie in `events[].lines`): am Klavier jede Hand, im Quartett jedes Instrument. Die Wahl
-steht im Dokument des Stücks, `voices: { mute: ['0/2'], front: ['0/1'] }`, und geht auch vom Tablet aus.
+steht im Dokument des Stücks, `voices: { mute: ['0/2'], front: ['0/1'], hide: [] }`, und geht auch vom Tablet aus.
 
 - **Stumm** fehlt nur im Klang. Der Simulator plant die Töne weiter und markiert sie mit `mute: true`, denn der Follower braucht sie,
   damit die Stelle auch durch lange Pausen läuft. Wer Töne hörbar macht, muss `mute` auslassen (`app.js`, `SoundFeed`).
@@ -300,6 +300,9 @@ steht im Dokument des Stücks, `voices: { mute: ['0/2'], front: ['0/1'] }`, und 
 - **Namen** stehen in `score.parts` (`name`, `staves`, `clef`). Vier namenlose Stimmen mit den Schlüsseln G G C F gelten als Streichquartett.
 - **Im Blatt** legt `src/view/voiceveil.js` einen Schleier über die anderen Zeilen, aber nur in Systemen, die so viele Zeilen haben wie das
   Stück Stimmen. Sonst (weggelassene leere Zeilen) ist unklar, welche welche ist; der Reiter sagt, wie viele das betrifft.
+- **Ausgeblendet** fehlt die Zeile im eigenen Notensatz (`XmlView.setHidden`, über die Sichtbarkeit in OSMD), der Klang bleibt. Die
+  MusicXML ändert sich nicht, sonst verschöben sich die Zeilennummern. In der PDF gibt es das nicht, sie ist ein festes Bild.
+  Eine Zeile bleibt immer stehen (`hiddenLines`).
 - Mehr als sechs Stimmen (`MOST_VOICES`): kein Reiter. Für Orchester fehlt die Zuordnung der Zeilen und ein Reiter, der nicht rollt.
 
 ### Begleitmuster für eingefügte Lieder (`src/chords/grooves.js`)

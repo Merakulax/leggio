@@ -38,7 +38,7 @@ export const ORTE = [
     ['Schneller mitspringen', 'Mikrofon', '', 'drawer:mic', 'score', 'folgen stufe springen mithören'],
     ['Klang und Lautstärke', 'Klang', '', 'drawer:sound', 'score host', 'flügel e-piano ausgabe lautsprecher laut leise dynamik forte crescendo pedal lebendig'],
     ['Begleitung zu Akkordnamen', 'Klang', '', 'drawer:sound', 'score host', 'leadsheet griff gebrochen akkorde mitspielen'],
-    ['Stimmen stumm schalten oder hervorheben', 'Klang: Stimmen', '', 'drawer:voices', 'voices', 'instrument hand linke rechte allein begleiten muten solo quartett streicher mitspielen'],
+    ['Stimmen stumm schalten, hervorheben oder ausblenden', 'Klang: Stimmen', '', 'drawer:voices', 'voices', 'instrument hand linke rechte allein begleiten muten solo quartett streicher mitspielen verstecken entfernen leere notenzeile weglassen'],
     ['Ton aus dem Tablet', 'Klang', '', 'drawer:sound', 'score', 'lautsprecher vorspielen ausgabe'],
     ['Mithören ohne Klavier ausprobieren', 'Mikrofon: Probelauf', '', 'drawer:trial', 'score host', 'simulator simulieren testen spielfehler fehler falsche töne rhythmus pausen'],
   ]],

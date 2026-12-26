@@ -1,4 +1,4 @@
-// Einzelne Stimmen: stumm beim Vorspielen, hervorgehoben im Blatt, gemerkt je Stück.
+// Einzelne Stimmen: stumm beim Vorspielen, hervorgehoben oder ausgeblendet im Blatt, gemerkt je Stück.
 import { expect, test } from './buehne.mjs';
 
 const open = async (page, leggio, pdf = true) => {
@@ -16,7 +16,7 @@ test('Linke Hand stumm: Nur die rechte klingt, und die Stelle läuft weiter', as
   test.setTimeout(60_000);
   await open(page, leggio);
   await voices(page);
-  await expect(page.locator('#voiceList .voice > span')).toHaveText(['Rechte Hand', 'Linke Hand']);
+  await expect(page.locator('#voiceList .voice > span')).toHaveText(['', 'Stumm', 'Hervorheben', 'Rechte Hand', 'Linke Hand']); // in der PDF kein „Ausblenden“
   await page.locator('[data-mute="0/2"]').click();
   await expect(page.locator('#soundText')).toHaveText('1 stumm');
   await page.evaluate(() => { window.played = []; leggio.bus.subscribe((e) => { if (e.type === 'on') window.played.push(!!e.mute); }); });
@@ -55,4 +55,25 @@ test('Hervorheben ohne PDF, im eigenen Notensatz', async ({ page, leggio }) => {
   await voices(page);
   await page.locator('[data-front="0/2"]').click();
   expect(await veils(page)).toBeGreaterThan(3);
+});
+
+test('Ausblenden: Die Zeile fehlt im Notensatz, Takte und Stelle stimmen weiter', async ({ page, leggio }) => {
+  test.setTimeout(60_000);
+  await open(page, leggio, false);
+  const sheet = () => page.evaluate(() => ({ staves: [...new Set(leggio.view.systems.map((s) => s.staves.length))], bars: leggio.view.measures.filter(Boolean).length }));
+  const { staves, bars } = await sheet();
+  expect(staves).toEqual([2]);
+  await voices(page);
+  await page.locator('[data-hide="0/1"]').click();
+  await expect.poll(sheet).toEqual({ staves: [1], bars });
+  await expect(page.locator('[data-hide="0/2"]')).toBeDisabled(); // die letzte bleibt stehen
+  await page.locator('#btnPlay').click();
+  await expect.poll(() => page.evaluate(() => leggio.state?.measureIndex ?? 0), { timeout: 20_000 }).toBeGreaterThan(2);
+  await expect(page.locator('.hl-layer.on .hl-measure')).toBeVisible();
+  await page.locator('#btnPlay').click();
+  await open(page, leggio, false);
+  expect(await sheet()).toEqual({ staves: [1], bars }); // gemerkt
+  await voices(page);
+  await page.locator('[data-mine="0/1"]').click(); // wer sie spielt, will sie sehen
+  await expect.poll(sheet).toEqual({ staves, bars });
 });

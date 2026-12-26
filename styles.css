@@ -119,9 +119,11 @@ body.tablet :is(.laptop-only, .host-side) { display: none !important; }  /* Date
 }
 .g2, .g3, .g4, .g5 { display: grid; gap: 2px; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); }
 .g2 { --n: 2; } .g3 { --n: 3; } .g4 { --n: 4; } .g5 { --n: 5; }
-.voice { display: grid; gap: 2px; grid-template-columns: minmax(0, 1fr) auto auto; }
+.voice { display: grid; gap: 2px; grid-template-columns: minmax(84px, 1fr) repeat(var(--switches, 2), minmax(0, 88px)); }
 .voice > span { display: flex; align-items: center; min-height: var(--h); padding: 4px 12px; background: var(--key); overflow: hidden; text-overflow: ellipsis; }
-.voice > .key { width: auto; padding-inline: 14px; }
+.voice > .key { width: auto; justify-content: center; padding: 0; }
+.voice.head > span { justify-content: center; min-height: 0; padding: 0; background: none; font-size: 13px; line-height: 20px; color: var(--muted); overflow: visible; }
+@media (max-width: 480px) { .voice > span { padding-inline: 8px; } .voice.head > span { font-size: 11px; } }
 .stack { display: flex; flex-direction: column; gap: 2px; }
 .split { display: flex; gap: 2px; }
 .split > .mid { flex: none; width: 40px; }

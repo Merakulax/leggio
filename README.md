@@ -63,7 +63,7 @@ und Verfolgung bleiben am Laptop. Braucht Node.js und dasselbe WLAN. Details: [d
 | **Vorspielen, laut und leise**: p, f, Gabeln, cresc./dim., Akzente, Staccato und Pedal, wie sie in den Noten stehen; das Pult zeigt, welches Zeichen gerade gilt. Ohne Zeichen klingt alles gleich laut. Abschaltbar unter „Klang“ | ✅ |
 | **Lebendig spielen** (ab Werk aus): Oberstimme tritt etwas hervor, Anschläge nicht maschinengenau, auch wo keine Zeichen stehen | ✅ |
 | **Akkorde mitspielen**: Stehen über der Melodie nur Akkordnamen (Leadsheet), spielt Leggio Bass und Griff dazu, leiser und abschaltbar | ✅ |
-| **Einzelne Stimmen** (Klang → Stimmen): je Hand oder Instrument stumm beim Vorspielen oder hervorgehoben, dann lauter und im Blatt kräftig, während die anderen blasser werden; „Ich spiele selbst“ macht beides. Für Klavier und bis zu sechs Stimmen, noch nicht für Orchester | ✅ |
+| **Einzelne Stimmen** (Klang → Stimmen): je Hand oder Instrument stumm beim Vorspielen oder hervorgehoben, dann lauter und im Blatt kräftig, während die anderen blasser werden; „Ich spiele selbst“ macht beides. Ohne PDF, im eigenen Notensatz, lassen sich Zeilen auch ausblenden. Für Klavier und bis zu sechs Stimmen, noch nicht für Orchester | ✅ |
 | **Gebrochene Akkorde** (Wellenlinie) beim Vorspielen von unten nach oben; fehlende Wellenlinien kommen aus der PDF | ✅ |
 | **Swing beim Vorspielen**: Achtel oder Sechzehntel, leicht, triolisch oder hart; aus den Noten oder je Stück gewählt (aufs Tempo tippen) | ✅ |
 | Blättern ~2 Schläge vor Seitenende (einstellbar), hält bei Unsicherheit, auch Rückwärts-Blättern bei Wiederholungen | ✅ |
