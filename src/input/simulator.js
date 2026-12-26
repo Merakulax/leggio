@@ -45,6 +45,8 @@ const GRACE_MS = 90;
 const ROLL_MS = 65;
 /** Streuung im Akkord; gemessen: die Hälfte aller Akkorde liegt binnen 14 ms */
 const FINGER_MS = 8;
+/** Anteil der Länge, den ein Ton der Begleitung klingt */
+const BACKING_LEGATO = 0.95;
 const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
 
 /**
@@ -53,6 +55,8 @@ const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
  * @property {{style?:string, ratio?:number}} [swing]  Spielweise statt der gedruckten, siehe score/swing.js
  * @property {boolean} [flat=false]     p, f, Akzente, Staccato und Pedal der Partitur auslassen
  * @property {boolean} [lively=false]   Oberstimme hervorheben, Töne nicht maschinengenau anschlagen (score/expression.js)
+ * @property {Object[]|null} [backing]  Begleitung aus den Akkordnamen (score/backing.js); geht nur an onBacking, nie an den bus
+ * @property {(ev:Object)=>void} [onBacking]
  * @property {boolean} [steady=false]   Tempowechsel und Fermaten der Partitur auslassen
  * @property {number} [tempoDrift=0]    relative Zufallsdrift des Tempos pro Schlag (z.B. 0.02)
  * @property {number} [rubato=0]        Amplitude einer langsamen Tempowelle (z.B. 0.15 = ±15 %)
@@ -239,8 +243,38 @@ export class ScoreSimulator {
       if (last && last.time > s.on.time) last.time = s.on.time;
       down.set(s.on.pitch, s.off);
     }
+    if (o.backing?.length) out.push(...this._backing(strikes, { from: beat0, to: end < perf.length ? perf[end].perfBeat : sc.totalPerfBeats ?? Infinity, timeAt: (beat) => timeAt(beat, start), touch, vel0, lively }));
     // Note-offs vor gleichzeitigem Neuanschlag desselben Tons
     out.sort((a, b) => a.time - b.time || (a.type === 'off' ? -1 : 1) - (b.type === 'off' ? -1 : 1));
+    return out;
+  }
+
+  /**
+   * Begleitung zu den schon geplanten Tönen, mit `backing: true` markiert. Beginnt das Spiel mitten in einem Akkord, klingt
+   * er gleich mit. Töne, die die Melodie gerade hält, fehlen; schlägt sie einen an, gibt die Begleitung ihn frei.
+   */
+  _backing(strikes, { from, to, timeAt, touch, vel0, lively }) {
+    const out = [], hand = makeRng((this.opts.seed ?? 1) + 104729), source = this.opts.source || 'sim';
+    const close = Math.max(...strikes.map((s) => s.off.time));
+    const tune = new Map();
+    for (const s of strikes) tune.set(s.on.pitch, [...(tune.get(s.on.pitch) || []), s]);
+    const sounding = new Map(); // Ton → sein letztes Ende
+    for (const b of this.opts.backing) {
+      if (b.beat >= to - 1e-6 || b.end <= from + 1e-6) continue;
+      const on = timeAt(Math.max(b.beat, from)), off = Math.min(close, on + (timeAt(Math.min(b.end, to)) - on) * BACKING_LEGATO);
+      const level = vel0 + (touch ? touch.velocity({ writtenBeat: b.written }, 0) - NEUTRAL : 0);
+      for (const pitch of b.pitches) {
+        const time = on + (lively ? clamp(hand.normal() * FINGER_MS, 0, 1.5 * FINGER_MS) : 0), mine = tune.get(pitch) || [];
+        if (mine.some((s) => s.on.time < time + 30 && s.off.time > time)) continue;
+        const stop = Math.min(off, ...mine.filter((s) => s.on.time > time).map((s) => s.on.time));
+        if (stop - time < 40) continue;
+        const last = sounding.get(pitch);
+        if (last && last.time > time) last.time = time;
+        const end = { type: 'off', pitch, velocity: 0, time: stop, source, confidence: 1, backing: true };
+        out.push({ type: 'on', pitch, velocity: clamp(Math.round(level), 1, 127), time, source, confidence: 1, backing: true }, end);
+        sounding.set(pitch, end);
+      }
+    }
     return out;
   }
 
@@ -266,6 +300,9 @@ export class ScoreSimulator {
     this._replan({ tempoBpm: bpm, steady, swing: swing && { ...swing } }, old / bpm);
   }
 
+  /** Begleitung wechseln oder weglassen (null), auch mitten im Spiel. */
+  setBacking(backing) { this._replan({ backing }, 1); }
+
   /** Zeichen der Noten auslassen (`flat`) oder lebendig spielen (`lively`), auch mitten im Spiel. */
   setStyle({ flat = this.opts.flat, lively = this.opts.lively }) {
     if (!!flat !== !!this.opts.flat || !!lively !== !!this.opts.lively) this._replan({ flat, lively }, 1);
@@ -276,7 +313,7 @@ export class ScoreSimulator {
     Object.assign(this.opts, opts);
     if (!this.playing) return;
     // Was schon klingt, wird nicht noch einmal angeschlagen
-    const last = this._queue.findLast((e, i) => i < this._qi && e.type === 'on')?.perfIndex ?? -1;
+    const last = this._queue.findLast((e, i) => i < this._qi && e.type === 'on' && !e.backing)?.perfIndex ?? -1;
     const next = this._queue.find((e, i) => i >= this._qi && e.type === 'on' && e.perfIndex > last);
     if (!next) return; // der letzte Anschlag klingt nur noch aus
     const first = this._queue.find((e, i) => i >= this._qi && e.type === 'on' && (e === next || e.sim === 'grace'));
@@ -299,15 +336,16 @@ export class ScoreSimulator {
       const open = new Map();
       for (let i = 0; i < this._qi; i++) {
         const e = this._queue[i];
-        if (e.type === 'on') open.set(e.pitch, (open.get(e.pitch) || 0) + 1);
-        else open.set(e.pitch, (open.get(e.pitch) || 0) - 1);
+        const key = e.backing ? -e.pitch : e.pitch; // Töne der Begleitung getrennt zählen
+        open.set(key, (open.get(key) || 0) + (e.type === 'on' ? 1 : -1));
       }
-      for (const [p, n] of open) if (n > 0) this._send({ type: 'off', pitch: p, velocity: 0, time: t, source: this.opts.source || 'sim', confidence: 1 });
+      for (const [p, n] of open) if (n > 0) this._send({ type: 'off', pitch: Math.abs(p), velocity: 0, time: t, source: this.opts.source || 'sim', confidence: 1, ...(p < 0 && { backing: true }) });
     }
     this.playing = false;
   }
 
   _send(e) {
+    if (e.backing) { this.opts.onBacking?.(e); return; }
     if (e.type === 'on' && e.perfIndex !== undefined) this.perfIndex = e.perfIndex;
     if (this.bus && this.bus.emit) this.bus.emit(e);
     if (this.opts.onEvent) this.opts.onEvent(e);

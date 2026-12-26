@@ -25,6 +25,7 @@ Follower kennt nur `NoteEvent`s und weiß über `source`/`confidence`, wie sehr 
 | `src/input/detector.js` | `AudioNoteDetector`, rein rechnend, in Node testbar | Pipeline |
 | `src/input/simulator.js` | spielt ein Score-Modell als NoteEvents ab (Tempo, Fehler) | Pipeline |
 | `src/score/dynamics.js` | Laut und leise, Akzente, Staccato, Pedal für den Simulator | Following |
+| `src/score/backing.js` | Leadsheets: Bass und Griffe aus den Akkordnamen | Following |
 | `src/score/expression.js` | Lebendig spielen: kleine Zugaben, wo nichts gedruckt ist | Following |
 | `src/score/swing.js` | Swing: Angaben lesen, Zeitachse für den Simulator | Following |
 | `src/score/tempomap.js` | Tempowechsel und Fermaten → Zeitachse für den Simulator | Following |
@@ -195,6 +196,19 @@ Gemessen an (n)ASAP (Klavieraufnahmen, Note für Note der Partitur zugeordnet; n
 fast nur Klassik: Der oberste Ton ist im Mittel 11 Stufen lauter als die linke Hand und 8 lauter als die übrige rechte. In 83 % der Takte
 ist die obere Linie die lautere. Die Zahlen oben stammen aus der einen Hälfte der Stücke. An der anderen steigt der Zusammenhang mit der
 gespielten Lautstärke von 0,36 (nur gedruckte Zeichen) auf 0,47. Betonte Taktanfänge ließen sich nicht nachweisen und fehlen deshalb.
+
+### Akkorde mitspielen (`src/score/backing.js`)
+
+In einem Leadsheet stehen über der Melodie nur Akkordnamen. `backingOf(score, printedChords(extractNotes(xml)), pattern)` macht daraus
+Anschläge `{ beat, end, written, pitches }` in der Spielfolge, `null` heißt: nichts zu tun.
+
+- Links der Basston (e bis dis'), rechts höchstens vier Töne um a, in der Umkehrung mit dem kürzesten Weg vom vorigen Griff.
+- `held`: ein Anschlag je Akkord und Takt; `beats`: der Griff auf jede Zählzeit (6/8 in punktierten Vierteln); `broken`: Achtel nacheinander.
+- Nichts wird doppelt gespielt: Hat mehr als ein Viertel der Takte eine zweite Zeile oder Akkorde aus drei Tönen, gibt es keine Begleitung.
+  Sonst schweigt sie in Takten mit zweiter Zeile und unter einzelnen ausgeschriebenen Akkorden. Nach N.C. ist Pause.
+- Der Simulator plant sie nach der Melodie (`opts.backing`), mit Tempo, Swing und p/f der Stelle. Einen Ton, den die Melodie hält, lässt er weg.
+- Diese Töne tragen `backing: true` und gehen nur an `opts.onBacking`, nie an den Bus: Follower und Anzeige merken nichts davon.
+- Der Anschlagrhythmus ist eine Auslegung. Rhythmusstriche und Wiederholungszeichen über den Noten liest Leggio nicht.
 
 ### Swing (`src/score/swing.js`)
 
