@@ -34,6 +34,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
   sensitivity: 0.5,
   input: 'sim',            // 'audio' | 'midi' | 'sim'
   tabletMic: false,        // Tablet: selbst zuhören statt des Laptops
+  cameraGesture: 'head',   // Blättern mit der Kamera: 'head' (Kopf drehen) | 'wink' (zwinkern); an ist sie nie von selbst
+  cameraSensitivity: 0.5,
   audioDeviceId: '',
   audioDeviceLabel: '',    // Name des Mikrofons (findet es wieder, falls sich die ID ändert)
   midiInputId: '',

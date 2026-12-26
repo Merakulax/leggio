@@ -41,6 +41,7 @@ import { createTabletShelf } from './ui/tabletregal.js';
 import { applyPatch } from './remote/docsync.js';
 import { SoundFeed } from './remote/sound.js';
 import { keepAwake } from './remote/awake.js';
+import { createFaceCam } from './ui/facecam.js';
 import { createScreenUi } from './ui/wach.js';
 import { offBars, pastedScore } from './score/incoming.js';
 import { clipTexts, findSong, handPaste, loadSongs, saveSong } from './chords/store.js';
@@ -2707,7 +2708,9 @@ bindRange('#rngSens', '#valSens', 'sensitivity', (v) => `${Math.round(v * 100)} 
 function canHear() { return window.isSecureContext && !!navigator.mediaDevices?.getUserMedia; }
 function showEarSetup() {
   for (const b of $$('#earRow [data-ear]')) press(b, (b.dataset.ear === 'tablet') === settings.tabletMic);
-  $('#earSetup').hidden = !settings.tabletMic || canHear();
+  const camera = !!faceCam?.blocked; // auch die Kamera braucht die Chrome-Einstellung; die Schritte stehen dort, wo man sie gerade will
+  $(camera ? '#camSection' : '#earSection').append($('#earSetup'));
+  $('#earSetup').hidden = canHear() || !(settings.tabletMic || camera);
   $('#earReady').hidden = !settings.tabletMic || !canHear();
   $('#inpEarAddr').value = location.origin;
   const got = S.ear && S.input?.obj?.stream?.getAudioTracks()[0]?.getSettings?.();
@@ -2725,6 +2728,15 @@ for (const b of $$('#earSetup [data-copy]')) b.onclick = () => {
   inp.blur();
   toast(ok ? tr('Kopiert.') : tr('Kopieren ging nicht. Halte den Finger auf das Feld und wähle „Kopieren“.'), { ms: 2500 });
 };
+let faceCam = null;
+faceCam = createFaceCam({
+  settings, persist: persistSettings, tablet: TABLET, toast,
+  turn: (dir) => { if (!pult.more) manualTurn(dir); },
+  awake: (on) => keepAwake(on, 'camera'),
+  open: () => pult.openDrawer(true),
+  changed: () => { if (TABLET) showEarSetup(); },
+});
+bindRange('#rngCam', '#valCam', 'cameraSensitivity', (v) => `${Math.round(v * 100)} %`, () => faceCam.apply());
 bindRange('#rngEarSens', '#valEarSens', 'sensitivity', (v) => `${Math.round(v * 100)} %`, () => S.input?.obj?.setSensitivity?.(settings.sensitivity));
 bindRange('#rngSimVol', '#valSimVol', 'simVolume', (v) => `${Math.round(v * 100)} %`, () => synthMod?.setVolume(settings.simVolume));
 $('#chkSimSound').checked = settings.simSound;

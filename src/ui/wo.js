@@ -23,6 +23,7 @@ export const ORTE = [
     ['Von selbst umblättern, Vorlauf', 'Zuhören einstellen', '', 'listenSetup', 'score', 'automatisch blättern'],
     ['Takt markieren', 'Zuhören einstellen', '', 'listenSetup', 'score', 'markierung hervorheben'],
     ['Blättern', 'Pfeile im Pult, Pedal, Wischen', '← →', '', 'piece', 'umblättern fußpedal seite'],
+    ['Mit Kopfbewegung oder Zwinkern blättern', 'Zuhören einstellen: Mit der Kamera umblättern', '', 'listenSetup', 'piece', 'kamera gesicht auge kopf drehen nicken geste konzert freihändig'],
     ['Seiten nebeneinander', 'Ansicht', '', 'view', 'pdf', 'doppelseite zwei drei'],
     ['Ganze Höhe, ganze Breite, Zeilen', 'Ansicht', '', 'view', 'pdf', 'größe einpassen umbrechen'],
     ['Größer und kleiner', 'Ansicht, Strg + Mausrad, zwei Finger', '+ −', 'view', 'piece', 'zoom'],
