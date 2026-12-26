@@ -8,7 +8,7 @@
  *   ohne Kopplung   GET  /            Seite mit Code-Eingabe
  *                   GET  /k/<token>   Link aus dem QR-Code → koppeln
  *                   POST /pair        sechsstelliger Code → koppeln
- *   mit Kopplung    GET  /            index.html als Tablet-Ansicht; dazu ihre Stylesheets, src/, vendor/
+ *   mit Kopplung    GET  /            index.html als Tablet-Ansicht; dazu ihre Stylesheets, src/, vendor/, icons/
  *                   GET  /tablet/stream                  Position, Annotationen … (eine JSON-Zeile je Nachricht)
  *                   GET  /tablet/file/<stück>/<pdf|xml>  das gerade geöffnete Stück, sonst keines
  *                   POST /tablet/msg                     Vorspielen, Zuhören, „Hier bin ich“, Annotationen, Tempo;
@@ -384,7 +384,7 @@ export function createTabletShare({ root, cfgDir, port, serveStatic, readBody, a
         html(200, page.replace('<head>', '<head>\n  <meta name="leggio-role" content="tablet">'));
         return;
       }
-      if (isGet && (STYLES.includes(path) || /^\/(src|vendor)\//.test(path)) && !/%|\\|\.\./.test(path)) { await serveStatic(root, req, res, path); return; }
+      if (isGet && (STYLES.includes(path) || /^\/(src|vendor|icons)\//.test(path)) && !/%|\\|\.\./.test(path)) { await serveStatic(root, req, res, path); return; }
       text(404, say('Nicht gefunden'));
     } catch (e) {
       if (!res.headersSent) text(e.status || 500, say(e.status ? e.message : marked('Fehler'))); else res.destroy();
