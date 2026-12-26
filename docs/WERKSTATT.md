@@ -18,7 +18,7 @@ immer nur der Schritt, der dran ist**, das Wichtigste zuerst. Einzelheiten öffn
 | Schritt | Was man dort wissen und tun muss | Einen Klick weiter |
 |---|---|---|
 | 1 PDF | PDF öffnen oder hineinziehen; bei langen PDFs: Welches Stück? | Nur ein Stück daraus einlesen |
-| 2 Erkennen | Was für Noten sind das? Dann erkennen | Erkennung einstellen (Leser, Audiveris-Schalter, Vorabscan), Andere Wege (eigene MusicXML oder MIDI, KI-Abschrift für Handschrift), Protokoll |
+| 2 Erkennen | Was für Noten sind das? Beim Scan ohne Claude: Was kommt darin vor? Dann erkennen | Erkennung einstellen (Leser, Audiveris-Schalter, Vorabscan), Andere Wege (eigene MusicXML oder MIDI, KI-Abschrift für Handschrift), Protokoll |
 | 3 Prüfen | Wie viele Stellen sind offen, und die nächste davon | Claude prüfen lassen, So wurde verglichen (Pixel-Abgleich), Ansicht und Tasten |
 | 4 Übernehmen | Stimmen Spielreihenfolge und Tempo? Dann in Leggio öffnen | Nein, ändern (Wiederholungen und Sprünge), Taktgerüst mit allen Eckdaten, Als Datei sichern (MusicXML, Prüfbericht) |
 
@@ -159,19 +159,35 @@ selbst als farbig und alles bleibt. Schwarz oder grau Geschriebenes bleibt im Le
   und Leggio berichtigt danach nach der PDF. Wer liest, lässt sich je Stück unter „Erkennung einstellen“ umstellen.
   Der Browser schickt die Seitenbilder, die Leggio selbst auswertet (`/api/homr`); homr liest sie nacheinander,
   `mergePages` verbindet die Seiten. Findet homr auf einer Seite keine Noten, auf der Leggio Notenlinien sieht,
-  bricht die Erkennung mit der Seitenzahl ab, statt Takte wegzulassen. Der Vorabscan entfällt, homr hat keine Schalter.
+  bricht die Erkennung mit der Seitenzahl ab, statt Takte wegzulassen.
+  Einzelne Takte lässt homr trotzdem mitunter still weg, meist den ersten einer Zeile; mit ihm fehlen Schlüssel und Vorzeichen,
+  und die ganze Zeile steht falsch da. Zeilen, in denen Leggio im Bild mehr Takte zählt oder die als einzige der Seite in einer
+  anderen Tonart stehen, bekommt homr deshalb noch einmal allein, erst in voller Größe, dann auf 90 % (`tools/reread.mjs`).
+  Übernommen wird das nur, wenn es den Grund beseitigt. Gemessen: Mondscheinsonate, 1. Satz, 69 statt 67 von 69 Takten, gefundene
+  Töne 85,7 → 96,0 %; Arabesque 1 und 2 je ein fehlender Takt zurück; fünf andere Stücke unverändert. Je Zeile kostet es 2 bis 5 Sekunden. Der Vorabscan entfällt, homr hat keine Schalter.
   Gemessen an der ersten Seite von 48 Trainingsstücken: Bei Scans stimmen mit homr 83 % der Takte, mit Audiveris 18 %
   ab Werk und 29 % mit angepassten Einstellungen. Ein Teil dieser Stücke stammt aus den Liedern, mit denen homr
   trainiert wurde, bei neuen Noten kann der Abstand also kleiner sein. homr liest keine Oktavierungslinien (8va) und keine
   Metronomangaben.
+- **Audiveris und homr zusammen** (`src/omr/secondreader.js`): Stehen nach Audiveris weniger als 80 % der gedruckten Takte genau so
+  in der Partitur, wie Leggio sie aus der PDF liest, liest auch homr, und Leggio behält die Lesung mit dem größeren Anteil. Scheitert
+  Audiveris ganz, liest homr allein. Immer beide laufen zu lassen lohnt nicht, denn homr braucht je Seite rund eine halbe Minute
+  auf allen Kernen. Das gilt nur für PDFs mit lesbaren Notenzeichen, denn bei Scans fehlt der Maßstab, und nur, wenn unter
+  „Erkennung einstellen“ kein Leser gewählt ist. Abbrechen behält die erste Lesung. Beim Einlesen nebenbei gilt dasselbe; wer das Stück
+  inzwischen bearbeitet hat, behält seinen Stand. Gemessen: Brahms op. 51/1 1 → 51 von 51 Takten ganz richtig, bei Schubert D 810 bleibt
+  Audiveris (homr erfand dort rund 100 Takte). Alle anderen Teststücke, auch 8 für Klavier, liegen über der Schwelle und werden so schnell gelesen wie
+  bisher. homr kennt keine Sätze: Gewinnt es bei einer PDF mit mehreren, gelten sie als ein Stück.
 - **Erkennungs-Schalter (Vorabscan):** Audiveris sucht manche Zeichen nur, wenn ein „Processing
   switch“ an ist; ab Werk aus sind u. a. *Small heads* und *Small beams* (Vorschlags- und
   Stichnoten), *Fingerings*, *Tremolos*, *Cross heads*, *Chord names*. Darum fehlten z. B.
-  Vorschlags-Sechzehntel durchgehend. Nach dem Laden einer PDF schaut Claude (Standard: Haiku 5.5,
-  einstellbar) auf bis zu 4 Seiten, in Streifen von höchstens 1100 px Höhe bei voller
-  Analysebreite, damit kleine Köpfe nicht weggerechnet werden, und meldet je Merkmal
-  vorhanden/Konfidenz/Fundstelle (`/api/prescan`, `tools/prescan.mjs`). Eingeschaltet wird bei
-  Konfidenz „mittel“ oder „hoch“; „unsicher“ steht nur als Hinweis da. Die Schalter stehen in
+  Vorschlags-Sechzehntel durchgehend. Ist ein Claude-Schlüssel hinterlegt, schaut Claude (Standard:
+  Haiku 5.5, einstellbar) bei Scans von selbst nach, bevor Audiveris liest. Wer das bei privaten oder
+  geschützten Noten nicht will, schaltet es unter „Erkennung einstellen“ ab. Hat Claude nicht geschaut
+  (kein Schlüssel, abgeschaltet, Fehler), fragt der Kasten „Hier hilft dein Blick“ in Schritt 2 den
+  Menschen; seine Häkchen sind dieselben Schalter. Claude bekommt bis zu 4 Seiten,
+  in Streifen von höchstens 1100 px Höhe bei voller Analysebreite, damit kleine Köpfe nicht weggerechnet
+  werden, und meldet je Merkmal vorhanden/Konfidenz/Fundstelle (`/api/prescan`, `tools/prescan.mjs`).
+  Eingeschaltet wird bei Konfidenz „mittel“ oder „hoch“; „unsicher“ steht nur als Hinweis da. Die Schalter stehen in
   Schritt 2 unter „Erkennung einstellen“, mit Herkunft (Claude / Standard / von Hand) und Begründung,
   und lassen sich ankreuzen; Handänderungen und Ergebnis werden je PDF im Browser gemerkt. War der
   Vorabscan einmal da, klappt sein Kasten zu: Was er gefunden hat, zeigen dann die Häkchen.
@@ -255,12 +271,14 @@ Gemessen gegen die MIDI-Dateien von Mutopia, jeweils homr allein und danach. „
 
 | Stück | Abstände | Takte ohne Abweichung |
 |---|---|---|
-| Debussy, Arabesque 1, Scan (Durand) mit blauen Eintragungen | 74,6 → 92,3 % | 43 → 62 von 107 |
-| dieselbe, sauberer Druck | 91,0 → 94,8 % | 68 → 78 von 107 |
-| Debussy, Arabesque 2 (nicht zum Einstellen benutzt) | 91,7 → 96,5 % | 79 → 82 von 109 |
-| Clair de lune, Für Elise, Mondschein 1 und 2, op. 49/2, Erlkönig (nicht zum Einstellen benutzt) | unverändert | unverändert |
+| Debussy, Arabesque 1, Scan (Durand) mit blauen Eintragungen | 74,6 → 95,2 % | 43 → 66 von 107 |
+| dieselbe, sauberer Druck | 91,0 → 95,1 % | 68 → 80 von 107 |
+| Debussy, Arabesque 2 (nicht zum Einstellen benutzt) | 91,7 → 98,0 % | 79 → 89 von 110 |
+| Clair de lune, Für Elise, Mondschein 2, op. 49/2, Erlkönig (nicht zum Einstellen benutzt) | unverändert | unverändert |
 
-Im Scan sind 35 Takte besser und 3 schlechter geworden (65, 90, 93). Offen bleiben vor allem Takte, in denen eine Stimme über beide Zeilen läuft.
+Eine Figur darf dabei zwischen den Zeilen wechseln (`crossings`): Sie wird dann als eine Folge gelesen, neben der die übrigen Stimmen
+der Zeile liegen. Offen bleiben im Scan vor allem Takte mit übersehenem Schlüssel oder mehreren wechselnden Stimmen.
+Die Zahlen enthalten das Nachlesen einzelner Zeilen (oben bei homr); die Mondscheinsonate, 1. Satz, gewinnt nur dadurch (49 → 54 von 69).
 
 **Spielreihenfolge** (`playRuns` in `src/score/skeleton.js`): Schritt 4 fragt vor dem Übernehmen, ob die Spielreihenfolge
 mit dem Druck übereinstimmt. Sie steht dort in Worten („Takt 1 bis 20“, „noch einmal Takt 5 bis zum Schluss“), und über den
@@ -366,7 +384,7 @@ liest sie beim Öffnen (`src/omr/pdfglyphs.js`) und gleicht jede Note damit ab (
   „Swing“, „Shuffle“ und „Straight“ kommen ebenso hinein, dazu `<sound><swing>` für andere Programme.
 - **Claude** wird nur noch nach Takten gefragt, die sich nicht vollständig aus der PDF lesen lassen. Offene Vorschläge
   zu Takten, in denen Partitur und PDF übereinstimmen, fallen weg. Sehen mindestens 60 % der Takte falsch aus, warnt Leggio vor dem Lauf.
-- **Der Vorabscan** läuft hier nicht von selbst. Seine Vorschläge für kleine Köpfe und Balken gelten nicht: Audiveris hält damit
+- **Der Vorabscan** läuft hier nicht. Seine Vorschläge für kleine Köpfe und Balken gelten nicht: Audiveris hält damit
   Taktart-Ziffern für Vorschlagsnoten und verliert Schlüssel und Takte. Von Hand lassen sie sich weiter einschalten.
 
 Ist dieser Abgleich möglich, ersetzt er die Pixelprüfung der Köpfe und Vorzeichen in der Prüfliste. Gelesen
@@ -648,6 +666,7 @@ mit. Wer sie weitergeben will, fragt AICoevolution vorher nach einer Lizenz (z. 
 | `src/omr/store.js` | Ablage im Browser (IndexedDB) |
 | `src/score/midifile.js`, `src/score/writer.js` | MIDI lesen, MusicXML schreiben (inkl. Akkordsymbole) |
 | `tools/api.mjs`, `tools/prompts.mjs`, `tools/audiveris.mjs`, `tools/homr.mjs` | lokale API, Prompts/Schemata, Aufruf von Audiveris und homr |
+| `tools/reread.mjs`, `tools/graypng.mjs` | Zeilen, in denen homr etwas übersehen hat, einzeln nachlesen; Ausschnitte aus Seitenbildern |
 | `tools/omr-batch.mjs` | viele PDFs auf einmal erkennen |
 | `tools/prescan.mjs`, `src/omr/prescan.js`, `tools/eval-prescan.mjs` | Vorabscan: Merkmale → Audiveris-Schalter, Seitenstreifen, Messstand |
 | `src/score/rhythmcheck.js` | Taktlängen-Prüfung |
