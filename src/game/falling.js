@@ -287,12 +287,20 @@ const BLACK = new Set([1, 3, 6, 8, 10]);
 export const isBlack = (pitch) => BLACK.has(pitch % 12);
 
 /**
- * Die Klaviatur unter der Bahn: ganze Oktaven um den Tonumfang, mindestens zwei.
+ * Die Klaviatur unter der Bahn: ganze Oktaven um den Tonumfang, mindestens zwei. Ist Platz, kommen Oktaven dazu, abwechselnd
+ * unten und oben, bis zum ganzen Klavier: So bleiben die Tasten schmal, und man erkennt die eigene Klaviatur wieder.
+ * @param {number} [room]  so viele weiße Tasten passen hin
  * @returns {{keys:Map<number, {x:number, w:number, black:boolean}>, width:number, white:number}}  x und w in weißen Tasten
  */
-export function keyboardFor(low, high) {
+export function keyboardFor(low, high, room = 0) {
   let a = Math.max(21, low - (low % 12)), b = Math.min(108, high + (11 - (high % 12)));
   while (b - a < 23) { if (a > 36) a -= 12; if (b - a < 23) b += 12; }
+  const whites = (from, to) => { let n = 0; for (let p = from; p <= to; p++) if (!isBlack(p)) n++; return n; };
+  for (let down = a - 21 > 108 - b, stuck = 0; stuck < 2; down = !down) {
+    const from = down ? Math.max(21, a - 12) : a, to = down ? b : Math.min(108, b + 12);
+    if ((from === a && to === b) || whites(from, to) > room) { stuck++; continue; }
+    a = from; b = to; stuck = 0;
+  }
   const keys = new Map();
   let white = 0;
   for (let p = a; p <= b; p++) {

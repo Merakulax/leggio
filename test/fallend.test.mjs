@@ -6,6 +6,7 @@ import { parseMusicXML } from '../src/score/musicxml.js';
 import { songToMusicXML } from '../src/chords/piano.js';
 import { newEntry } from '../src/chords/song.js';
 import { bestOf } from '../src/chords/sheet.js';
+import { film, handTones, PALETTES, pairOf, tooClose } from '../src/ui/fallfarben.js';
 import { buildTrack, FallingGame, handLines, keyboardFor, staffLines, starsOf } from '../src/game/falling.js';
 
 const minuet = parseMusicXML(readFileSync(new URL('../samples/demo-minuet.musicxml', import.meta.url), 'utf8'));
@@ -180,4 +181,26 @@ test('Klaviatur: ganze Oktaven, mindestens zwei, nie über das Klavier hinaus', 
   assert.equal(all.keys.size, 88);
   assert.equal(all.white, 52);
   assert.deepEqual([starsOf(1), starsOf(0.8), starsOf(0.5), starsOf(0.2)], [3, 2, 1, 0]);
+});
+
+test('Klaviatur: Ist Platz, kommen Oktaven dazu, aber nie mehr, als passen', () => {
+  assert.equal(keyboardFor(60, 64, 53).white, 52);
+  for (const room of [16, 30, 45]) {
+    const { keys, white } = keyboardFor(60, 64, room);
+    assert.ok(white <= room && white > room - 9, `${white} von ${room}`);
+    assert.ok(keys.has(60) && keys.has(64) && ![...keys.values()][0].black);
+  }
+  assert.equal(keyboardFor(24, 100, 10).white, keyboardFor(24, 100).white); // was vorkommt, ist immer da
+});
+
+test('Farben: Vorschläge lassen sich unterscheiden, auch bei Rot-Grün-Schwäche, und Licht wird nie weiß', () => {
+  for (const [name, [right, left]] of Object.entries(PALETTES)) assert.ok(!tooClose(right, left), name);
+  assert.ok(tooClose('#e0843f', '#d0803f'));
+  assert.ok(tooClose('#4d74f2', '#7a5cf0')); // Blau und Violett: für manche Augen dasselbe
+  for (const hex of [...Object.values(PALETTES).flat(), '#000000', '#ffffff', '#ff0000']) for (const tone of Object.values(handTones(hex))) {
+    const hot = film(tone, 50);
+    assert.ok(hot.every((v) => v >= 0 && v <= 255.001) && Math.min(...hot) < 235, `${hex} ${hot}`);
+  }
+  assert.equal(handTones('#123456'), handTones('#123456')); // dieselben Objekte, daran hängt das vorgemalte Licht
+  assert.deepEqual(pairOf({ colors: 'own', right: '#111111', left: '#222222' }), ['#111111', '#222222']);
 });

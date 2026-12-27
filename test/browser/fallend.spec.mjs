@@ -144,3 +144,37 @@ test('Fallende Tasten: so breit wie am Klavier, einstellbar und gemerkt; was dan
   expect((await geo()).white).toBeCloseTo(set.white, 3);
   expect((await geo()).x0).toBeCloseTo(set.x0, 0);
 });
+
+test('Fallende Tasten: Aussehen wählen, dahinter läuft das Stück, und die Wahl bleibt', async ({ page }) => {
+  await demo(page);
+  await page.locator('#btnFalling').click();
+  await begin(page);
+  await tap(page);
+  await page.locator('#fallLookTop').click(); // mitten im Spiel: hält an
+  await expect(page.locator('#fallLook')).toBeVisible();
+  const done = (await stats(page)).done, look = () => app(page, () => leggioApi.falling.look);
+  const shot = () => page.locator('#fall canvas').screenshot();
+  const first = await shot();
+  await expect.poll(async () => first.equals(await shot())).toBe(false);
+  await page.locator('[data-fall-fx="smoke"]').click();
+  await page.locator('[data-fall-colors="gold"]').click();
+  expect(await look()).toMatchObject({ style: 'glut', sparks: true, smoke: false, colors: 'gold' });
+  await page.locator('[data-fall-colors="own"]').click(); // beginnt bei dem, was zu sehen ist
+  expect(await look()).toMatchObject({ colors: 'own', right: '#e8b33c', left: '#9364f0' });
+  await expect(page.locator('#fallAlike')).toBeHidden();
+  await page.locator('#fallLeft').fill('#e8a03c');
+  await expect(page.locator('#fallAlike')).toBeVisible();
+  await page.locator('[data-fall-style="schlicht"]').click();
+  await expect(page.locator('#fallFx')).toBeHidden();
+  await page.locator('#fallLookDone').click();
+  await expect(page.locator('#fallHead')).toHaveText('Angehalten');
+  await page.locator('#fallGo').click(); // die Ansicht hat am Spiel nichts geändert
+  await expect(page.locator('#fall')).toHaveAttribute('data-state', 'play');
+  expect((await stats(page)).done).toBe(done);
+  await tap(page);
+  expect((await stats(page)).done).toBe(done + 1);
+
+  await page.reload();
+  await demo(page);
+  expect(await look()).toMatchObject({ style: 'schlicht', smoke: false, colors: 'own', left: '#e8a03c' });
+});

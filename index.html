@@ -683,6 +683,7 @@
       <div class="fall-bar" id="fallBar" aria-hidden="true"><i></i></div>
       <b id="fallStreak"></b>
       <span class="fall-meter" id="fallMeter" title="So laut hört Leggio dich"><svg class="i s" aria-hidden="true"><use href="#i-ear"/></svg><span><i></i></span></span>
+      <button class="key quiet" id="fallLookTop" aria-label="Aussehen"><svg class="i" aria-hidden="true"><use href="#i-eye"/></svg><span>Aussehen</span></button>
       <button class="key" id="fallPause"><span>Anhalten</span><kbd>Leertaste</kbd></button>
     </header>
     <p class="fall-sung" id="fallSung" hidden><b></b> <span></span></p>
@@ -690,7 +691,7 @@
     <div class="fall-help"><p id="fallSay" role="status"></p><button class="key lift" id="fallSkip" hidden title="Diese Stelle auslassen (→)">Überspringen</button></div>
     <div class="fall-card" id="fallCard" role="group" aria-labelledby="fallHead">
       <h2 id="fallHead">Fallende Tasten</h2>
-      <p id="fallIntro">Die Noten fallen auf die Tasten zu. Spiel jede, wenn sie unten ankommt. Die schmalen in der kräftigen Farbe sind schwarze Tasten.</p>
+      <p id="fallIntro">Die Noten fallen auf die Tasten zu. Spiel jede, wenn sie unten ankommt. Die schmalen, dunkleren sind schwarze Tasten.</p>
       <div id="fallResult" hidden>
         <div class="fall-stars" id="fallStars" role="img"></div>
         <p class="fall-share" id="fallShare"></p>
@@ -708,12 +709,26 @@
         <div class="g3" role="group" aria-label="Womit"><button class="key mid" data-fall-input="audio">Klavier</button><button class="key mid" data-fall-input="midi">E-Piano</button><button class="key mid" data-fall-input="screen">Bildschirm</button></div></div>
       <div class="fall-row"><span>Größe</span>
         <div class="g2" role="group" aria-label="Größe"><button class="key two" data-fall-size=""><span>Alles im Bild</span><small>jede Taste, die vorkommt</small></button><button class="key two" data-fall-size="real"><span>Wie am Klavier</span><small>fürs Tablet auf den Tasten</small></button></div></div>
-      <button class="key mid" id="fallFitOpen" hidden>Breite und Stelle einstellen</button>
+      <div class="fall-more"><button class="key mid" id="fallFitOpen" hidden>Breite und Stelle einstellen</button><button class="key mid" id="fallLookOpen">Aussehen: Effekte und Farben …</button></div>
       <p class="say" id="fallInputSay"></p>
       <p class="say" id="fallRange" hidden></p>
       <p class="say" id="fallTrouble" role="alert"></p>
       <button class="key mid" id="fallScreen" hidden>Am Bildschirm spielen</button>
       <div class="fall-go"><button class="key mid" id="fallSecond" hidden></button><button class="key mid lit" id="fallGo"><span>Los</span></button></div>
+    </div>
+    <!-- Aussehen: dahinter läuft das Stück zur Ansicht weiter -->
+    <div class="fall-look" id="fallLook" role="group" aria-label="Aussehen" hidden>
+      <div class="fall-row"><span>Stil</span>
+        <div class="g2" role="group" aria-label="Stil"><button class="key two" data-fall-style="glut"><span>Glut und Rauch</span><small>die Taste zündet die Note</small></button><button class="key two" data-fall-style="schlicht"><span>Klassisch</span><small>schlichte Flächen, ganz ruhig</small></button></div></div>
+      <div class="fall-row" id="fallFx"><span>Effekte</span>
+        <div class="g3" role="group" aria-label="Effekte"><button class="key mid" data-fall-fx="sparks">Funken</button><button class="key mid" data-fall-fx="smoke">Rauch</button><button class="key mid" data-fall-fx="glow">Lichtschein</button></div></div>
+      <p class="say" id="fallSlow" hidden>Es hat geruckelt, darum lässt Leggio gerade Effekte weg. Schalte einen aus und wieder ein, um es noch einmal zu versuchen.</p>
+      <div class="fall-row"><span>Farben</span>
+        <div class="fall-colors" role="group" aria-label="Farben"><button class="key" data-fall-colors="glut"><span>Kupfer und Grün</span></button><button class="key" data-fall-colors="gold"><span>Gold und Violett</span></button><button class="key" data-fall-colors="mohn"><span>Mohn und Enzian</span></button><button class="key" data-fall-colors="rose"><span>Rosé und Moos</span></button><button class="key" data-fall-colors="mond"><span>Mondlicht</span></button><button class="key" data-fall-colors="own"><span>Eigene …</span></button></div></div>
+      <div class="fall-row" id="fallOwn" hidden><span>Eigene</span>
+        <div class="g2"><label class="key"><input type="color" id="fallLeft"><span>Linke Hand</span></label><label class="key"><input type="color" id="fallRight"><span>Rechte Hand</span></label></div></div>
+      <p class="say" id="fallAlike" hidden>Die beiden Farben sind sich ähnlich. Dann sind die Hände schwer zu unterscheiden.</p>
+      <div class="fall-go"><button class="key mid lit" id="fallLookDone">Fertig</button></div>
     </div>
     <!-- Gezeichnete Tasten so breit machen wie die echten darunter -->
     <div class="fall-fit" id="fallFit" role="group" aria-label="Breite und Stelle einstellen" hidden>
