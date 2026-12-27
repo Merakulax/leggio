@@ -72,7 +72,7 @@ Am Tablet oben links **„Noten fotografieren“**. Es öffnet sich die Kamera-A
 
 1. Leggio sucht das Blatt und zieht es gerade. Sitzt der Rand falsch: **„Ecken anpassen“** und die vier Punkte auf die Ecken ziehen.
    Es warnt, wenn die Noten zu klein oder unscharf sind.
-2. **„Noch ein Foto“** für weitere Seiten, Namen eintragen, **„An den Laptop schicken“**.
+2. **„Nächste Seite“** für weitere Seiten, Namen eintragen, **„An den Laptop schicken“**.
 3. Der Laptop legt eine PDF in den Noten-Ordner und liest sie nebenbei ein. Das Bild lässt sich gleich öffnen, die Noten kommen nach.
 
 Statt der Kamera geht auch ein Bild aus der Galerie oder eine PDF vom Tablet.

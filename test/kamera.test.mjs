@@ -77,6 +77,16 @@ test('Lesung eines Streifens: der richtige Takt, sonst lieber keiner', () => {
   assert.equal(barFrom(score(tune.slice(2, 5)), strip, 2, wrong).problem, 'shifted', 'das sind die Takte daneben');
 });
 
+test('Vorzeichen am Zeilenanfang übersehen: Es gilt die Tonart des Stücks, außer der Anfang ist selbst auf dem Foto', () => {
+  const inG = (x) => x.replace('<fifths>0', '<fifths>1'), sharp = (x) => x.replaceAll('<step>F</step>', '<step>F</step><alter>1</alter>');
+  const bars = [['F4', 'G4', 'A4', 'F4'], ['G4', 'F5', 'E4', 'D4']], now = sharp(inG(score(bars))), seen = score(bars), strip = { bars: [0, 1] };
+  const right = (s) => s.reading.staves[0].voices[0].map((n) => n.pitch);
+  assert.deepEqual(right(barFrom(seen, strip, 1, now)), ['G4', 'F#5', 'E4', 'D4']);
+  assert.deepEqual(right(barFrom(seen, { ...strip, start: true }, 1, now)), ['G4', 'F5', 'E4', 'D4']);
+  const natural = seen.replace(/(<octave>5<\/octave><\/pitch><duration>1<\/duration><voice>1<\/voice><type>quarter<\/type>)/, '$1<accidental>natural</accidental>');
+  assert.deepEqual(right(barFrom(natural, strip, 1, now)), ['G4', 'F5', 'E4', 'D4'], 'gedrucktes Auflösungszeichen bleibt');
+});
+
 test('Übernehmen ändert nur diesen Takt und behält das Takt-Layout', async () => {
   const wrong = score(swap(2, ['C4', 'C4', 'C4', 'C4'])), right = score(tune), reading = currentReading(right, extractNotes(right), 2);
   assert.ok(compareBar(wrong, 2, reading).lines.length);

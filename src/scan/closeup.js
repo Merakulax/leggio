@@ -114,7 +114,8 @@ const SHEET = [1800, 1200];
  * @param {(i:number) => boolean} [o.sameAsStart]  Gelten vor diesem Takt noch Schlüssel und Vorzeichen des Zeilenanfangs? Sonst kommt
  *   alles davor von der Seite, damit der Wechsel zu sehen ist
  * @param {boolean} [o.alone]  nur diesen Takt mit Zeilenkopf statt der ganzen Zeile
- * @returns {{img:object, first:number, count:number}} first: Takt der Zeile, mit dem das Bild beginnt, count: wie viele darauf sind
+ * @returns {{img:object, first:number, count:number, start:boolean}} first: Takt der Zeile, mit dem das Bild beginnt, count: wie viele
+ *   darauf sind, start: Schlüssel und Vorzeichen am Zeilenanfang stammen vom Foto
  */
 export function readingStrip({ page, photo, place, boxes, index, headerX1, sameAsStart = () => true, alone = false }) {
   const { sys, at } = place, s = photo.staves[sys.staffIdx[0]].spacing, k = READ / s;
@@ -130,5 +131,5 @@ export function readingStrip({ page, photo, place, boxes, index, headerX1, sameA
   img.data = new Uint8Array(img.width * img.height).fill(255);
   if (head) cut(page.img, page.sys.x0 - 1.5 * ps, from, page.sys.top - AROUND * ps, page.sys.top - AROUND * ps + tall / pk, pk, img, edge, edge);
   cut(photo.img, x0, x1, y0, y1, k, img, edge + head, edge);
-  return { img, first: lead ? 0 : a, count: z - (lead ? 0 : a) + 1 };
+  return { img, first: lead ? 0 : a, count: z - (lead ? 0 : a) + 1, start };
 }

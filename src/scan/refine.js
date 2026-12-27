@@ -3,8 +3,10 @@
  * Hier steht, was dabei ohne Oberfläche passiert. Ohne DOM (Node und Browser).
  */
 import { analyzePage } from '../omr/staffdetect.js';
-import { applyCorrection, currentReading, describeChanges, diffReadings } from '../omr/correct.js';
+import { applyCorrection, currentReading, describeChanges, diffReadings, parsePitch } from '../omr/correct.js';
 import { extractNotes } from '../omr/notes.js';
+import { keyAlter } from '../omr/printcheck.js';
+import { pitchName } from '../omr/readingedit.js';
 import { readingToText } from '../score/takt.js';
 import { locate, readingStrip } from './closeup.js';
 
@@ -28,7 +30,8 @@ function shrink(img, n) {
  * @param {object} o.layout  Takt-Layout des Stücks (score/layout.js)
  * @param {number} o.mi
  * @param {string} o.xml     die Partitur bisher
- * @returns {{strips:{img:object, bars:number[], lines:object[]}[]}|{problem:string}}  bars: welche Takte auf dem Streifen sind
+ * @returns {{strips:{img:object, bars:number[], lines:object[], start:boolean}[]}|{problem:string}}  bars: welche Takte auf dem Streifen sind,
+ *   start: Der Zeilenanfang ist mit auf dem Foto
  */
 export function prepareBar({ page, photo, layout, mi, xml }) {
   const box = layout.measures[mi], line = box && layout.systems[box.system];
@@ -51,7 +54,7 @@ export function prepareBar({ page, photo, layout, mi, xml }) {
   const cut = (alone) => {
     const strip = readingStrip({ page: { img: page, sys, staves: seen.staves }, photo: near, place, boxes, index: row.indexOf(mi), headerX1: line.headerX1 * W, sameAsStart, alone });
     const lines = analyzePage(strip.img).systems.map(({ top, bottom, spacing, staffIdx }) => ({ top, bottom, spacing, measures: strip.count, staves: staffIdx.length }));
-    return { img: strip.img, bars: row.slice(strip.first, strip.first + strip.count), lines };
+    return { img: strip.img, bars: row.slice(strip.first, strip.first + strip.count), lines, start: strip.start };
   };
   const strips = [cut(false)];
   if (strips[0].bars.length > 1) strips.push(cut(true));
@@ -68,18 +71,35 @@ function shared(a, b) {
 }
 
 /**
+ * Kommt der Zeilenanfang von der unscharfen Seite, übersieht homr darauf leicht ein Vorzeichen, und jeder Ton ohne eigenes Zeichen
+ * wird falsch. Dann gilt die Tonart, die im Stück steht.
+ */
+function inKey(reading, { notes, staffFifths }, fifths) {
+  const printed = new Set(notes.filter((n) => n.accidental).map((n) => `${n.staff + 1}${n.step}${n.octave}`));
+  const staves = reading.staves.map((s) => {
+    const is = staffFifths[s.staff - 1] ?? 0, want = fifths[s.staff - 1] ?? 0;
+    if (is === want) return s;
+    return { ...s, voices: s.voices.map((v) => v.map((n) => {
+      const p = n.pitch === 'rest' ? null : parsePitch(n.pitch);
+      return p && p.alter === keyAlter(is, p.step) && !printed.has(`${s.staff}${p.step}${p.octave}`) ? { ...n, pitch: pitchName({ ...p, alter: keyAlter(want, p.step) }) } : n;
+    })) };
+  });
+  return { ...reading, staves };
+}
+
+/**
  * Den Takt aus dem holen, was homr vom Streifen gelesen hat. Zählt homr die Takte anders, ist nicht sicher, welcher es ist.
  * Und passen die Töne viel besser zu den Takten daneben, sitzen die Taktkästen der Seite falsch: Dann ist hier ein anderer
  * Takt zu sehen als der, den Leggio ändern würde.
  * @param {string} xml     homrs Lesung
- * @param {{bars:number[]}} strip
+ * @param {{bars:number[], start?:boolean}} strip
  * @param {string} now     die Partitur bisher
  * @returns {{reading:object}|{problem:'count'|'shifted'}} Lesung, Zeilen durchgezählt wie in correct.js
  */
-export function barFrom(xml, { bars }, mi, now) {
+export function barFrom(xml, { bars, start = false }, mi, now) {
   const extracted = extractNotes(xml), score = extractNotes(now);
   if (extracted.measures.length !== bars.length || extracted.staffCount !== score.staffCount) return { problem: 'count' };
-  const fresh = bars.map((_, i) => currentReading(xml, extracted, i)), old = new Map();
+  const fresh = bars.map((b, i) => (start ? (r) => r : (r) => inKey(r, extracted.measures[i], score.measures[b].staffFifths))(currentReading(xml, extracted, i))), old = new Map();
   const at = (i) => { if (!old.has(i)) old.set(i, currentReading(now, score, i)); return old.get(i); };
   const fit = (d) => { const s = bars.flatMap((b, i) => (score.measures[b + d] ? [shared(fresh[i], at(b + d))] : [])), all = s.reduce((n, x) => n + x[1], 0); return s.length === bars.length && all ? s.reduce((n, x) => n + x[0], 0) / all : 0; };
   if (Math.max(...[-2, -1, 1, 2].map(fit)) > fit(0) + 0.25) return { problem: 'shifted' };
