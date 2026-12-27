@@ -1,0 +1,134 @@
+/** Leggio – Tests für „Fallende Tasten“ (src/game/falling.js): Bahn aus den Noten, Warten, Treffen im Tempo, Mikrofon. */
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { parseMusicXML } from '../src/score/musicxml.js';
+import { songToMusicXML } from '../src/chords/piano.js';
+import { newEntry } from '../src/chords/song.js';
+import { bestOf } from '../src/chords/sheet.js';
+import { buildTrack, FallingGame, keyboardFor, staffLines, starsOf } from '../src/game/falling.js';
+
+const minuet = parseMusicXML(readFileSync(new URL('../samples/demo-minuet.musicxml', import.meta.url), 'utf8'));
+/** Kurze Bahn von Hand: je Griff Zeit und Töne, eine Zeile „0/1“ rechts, „0/2“ links */
+const trackOf = (...groups) => ({
+  groups: groups.map(([t, mine, other = []], i) => ({ t, perfIndex: i, measureIndex: i, notes: [...mine.map((pitch) => ({ pitch, t, dur: 400, line: '0/1', mine: true, state: '' })), ...other.map((pitch) => ({ pitch, t, dur: 400, line: '0/2', mine: false, state: '' }))] })),
+  bars: [], end: groups.at(-1)[0] + 1000,
+});
+const play = (track, opts) => { const said = [], game = new FallingGame(track, { ...opts, on: (name, x) => said.push([name, x.pitch ?? x.note.pitch, x.grade].filter((v) => v !== undefined).join(' ')) }); game.advance(0); return { game, said }; };
+/** Bild für Bild bis zur Uhrzeit `to` */
+const run = (game, from, to) => { for (let t = from; t <= to; t += 10) game.advance(t); };
+
+test('Bahn: jeder Anschlag der Spielfolge, Wiederholungen eingerechnet, im gewählten Tempo', () => {
+  const full = buildTrack(minuet), half = buildTrack(minuet, { speed: 0.5 });
+  assert.equal(full.groups.length, minuet.performance.length);
+  assert.equal(full.bars.length, minuet.performanceMeasures.length);
+  assert.equal(full.groups[0].t, half.groups[0].t, 'die erste Note fällt immer gleich lange');
+  const span = (t) => t.groups.at(-1).t - t.groups[0].t;
+  assert.ok(Math.abs(span(half) / span(full) - 2) < 1e-6);
+  assert.ok(Math.abs(full.groups[1].t - full.groups[0].t - 60000 / minuet.tempoBpm) < 1);
+});
+
+test('Bahn: nur eine Hand, nur der Übebereich', () => {
+  const [right, left] = staffLines(minuet);
+  assert.deepEqual([right, left], ['0/1', '0/2']);
+  const track = buildTrack(minuet, { line: left, range: [2, 3] });
+  assert.deepEqual([...new Set(track.groups.map((g) => g.measureIndex))], [2, 3]);
+  for (const n of track.groups.flatMap((g) => g.notes)) assert.equal(n.mine, n.line === left);
+  assert.equal(buildTrack(minuet, { range: [900, 901] }).groups.length, 0);
+});
+
+test('Wartet: hält an der Note, auch ein Akkord nacheinander zählt, erst dann geht es weiter', () => {
+  const { game, said } = play(trackOf([1000, [60, 64], [36]], [1500, [65]]));
+  run(game, 0, 3000);
+  assert.equal(game.pos, 1000);
+  assert.ok(game.standing > 1900);
+  assert.deepEqual(said, [], 'die andere Hand wartet mit');
+  game.press({ pitch: 60, time: 3000 });
+  run(game, 3000, 3200);
+  assert.equal(game.pos, 1000);
+  game.press({ pitch: 64, time: 3200 });
+  assert.deepEqual(said, ['hit 60 exact', 'hit 64 exact', 'pass 36']);
+  run(game, 3200, 3500);
+  assert.ok(game.pos > 1000);
+});
+
+test('Wartet: falsche Taste und langes Stehen sind Stocken, die Suche nach dem ersten Griff nicht', () => {
+  const { game, said } = play(trackOf([100, [60]], [200, [62]], [300, [64]], [400, [65]]));
+  run(game, 0, 5000);
+  game.press({ pitch: 60, time: 5000 });                 // lange gesucht, aber am Anfang
+  run(game, 5000, 5300);
+  game.press({ pitch: 61, time: 5300 }); game.press({ pitch: 62, time: 5310 });
+  run(game, 5310, 7500);
+  game.press({ pitch: 64, time: 7500 });                 // zu lange gestanden
+  run(game, 7500, 7700);
+  game.press({ pitch: 65, time: 7700 });
+  assert.ok(said.includes('wrong 61'));
+  assert.deepEqual({ ...game.stats }, { total: 4, done: 4, good: 2, wrong: 1, streak: 1, best: 1 });
+  run(game, 7700, 9700);
+  assert.ok(game.over);
+});
+
+test('Wartet: wer schneller spielt, wird eingeholt; Überspringen bringt weiter', () => {
+  const { game } = play(trackOf([1000, [60]], [1600, [62]], [2200, [64]]));
+  run(game, 0, 500);
+  game.press({ pitch: 60, time: 500 });
+  run(game, 510, 700);
+  assert.ok(game.pos > 1000, `Bahn bei ${game.pos}`);
+  game.skip();
+  assert.equal(game.current.notes[0].pitch, 64);
+  assert.equal(game.stats.good, 1);
+});
+
+test('Im Tempo: genau, daneben, verpasst und falsch', () => {
+  const { game, said } = play(trackOf([1000, [60]], [1500, [62]], [2000, [64]]), { mode: 'flow' });
+  run(game, 0, 1020);
+  game.press({ pitch: 60, time: 1020 });
+  run(game, 1030, 1380);
+  game.press({ pitch: 62, time: 1380 });
+  game.press({ pitch: 70, time: 1380 });
+  run(game, 1390, 3100);
+  assert.deepEqual(said, ['hit 60 exact', 'hit 62 good', 'wrong 70', 'miss 64']);
+  assert.ok(game.over);
+  assert.equal(game.share, 0.5, 'die falsche Taste zählt dagegen');
+});
+
+test('Im Tempo: angehalten vergeht keine Zeit, und es zählt der Anschlag, nicht die Meldung', () => {
+  const { game, said } = play(trackOf([1000, [60]]), { mode: 'flow', ear: true });
+  run(game, 0, 500);
+  game.pause();
+  run(game, 90_000, 90_700);
+  assert.equal(game.pos, 1200);
+  game.press({ pitch: 60, time: 90_510 });
+  assert.deepEqual(said, ['hit 60 exact']);
+});
+
+test('Mikrofon: ein Teil des Akkords reicht, Nachzügler und Obertöne schaden nicht', () => {
+  const { game } = play(trackOf([100, [48, 60, 64, 67]], [600, [48, 60]]), { ear: true });
+  run(game, 0, 300);
+  game.press({ pitch: 79, time: 300 });
+  game.press({ pitch: 60, time: 300 }); game.press({ pitch: 67, time: 305 });
+  assert.equal(game.next, 1);
+  run(game, 310, 900);
+  game.press({ pitch: 48, time: 310 }); // tiefer Ton des ersten Griffs, spät gemeldet
+  assert.equal(game.next, 1);
+  assert.equal(game.stats.wrong, 0);
+});
+
+test('Lied aus einem Songtext: Jede Lage des Akkords gilt, ein anderer Akkord nicht', () => {
+  const entry = newEntry(bestOf(['Testlied\n\n[Verse]\nC           G\nHeute regnet es im Garten\nAm          F\nmorgen kommt die Sonne wieder\n']));
+  const track = buildTrack(parseMusicXML(songToMusicXML(entry)));
+  const { game } = play(track, { anyOctave: true });
+  run(game, 0, 3000);
+  for (const pitch of [65, 69, 60]) game.press({ pitch, time: 3000 }); // F-Dur: nur das C passt
+  assert.equal(game.next, 0);
+  for (const pitch of [76, 79]) game.press({ pitch, time: 3100 }); // Rest von C-Dur, eine Oktave höher
+  assert.equal(game.next, 1);
+});
+
+test('Klaviatur: ganze Oktaven, mindestens zwei, nie über das Klavier hinaus', () => {
+  assert.equal(keyboardFor(60, 64).white, 14);
+  const all = keyboardFor(21, 108);
+  assert.equal(all.keys.size, 88);
+  assert.equal(all.white, 52);
+  assert.deepEqual([starsOf(1), starsOf(0.8), starsOf(0.5), starsOf(0.2)], [3, 2, 1, 0]);
+});

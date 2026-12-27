@@ -1,0 +1,488 @@
+/**
+ * Leggio – „Fallende Tasten“: die Noten fallen als Balken auf eine Klaviatur, gespielt wird, was unten ankommt.
+ * Hier stehen Bild und Bedienung; was als getroffen gilt, entscheidet src/game/falling.js.
+ *
+ * Eine Karte in der Mitte ist zugleich Start, Pause und Ergebnis: Eingestellt wird nur dort, beim Spielen ist nichts im Weg.
+ */
+import { NoteBus } from '../core/bus.js';
+import { buildTrack, FallingGame, keyboardFor, placeChords, staffLines, starsOf } from '../game/falling.js';
+import { lang, onLang, tr } from '../i18n.js';
+import { chordName, noteName } from '../score/chords.js';
+
+const SHOWN_MS = 2600;     // so viel Bahn ist über den Tasten zu sehen
+const FLASH_MS = 450, SPARK_MS = 550, WORD_MS = 700;
+const HELP_MS = 1500, STUCK_MS = 6000; // so lange steht die Bahn, bis Hilfe kommt, und bis man die Note auslassen kann
+const BEST_KEY = 'leggio.fallend', BEST_MAX = 300;
+/** Je Notenzeile: Balken über weißen Tasten, über schwarzen, Schrift darauf. Rechts Licht, links Blau, wie überall im Pult */
+const COLORS = [['#f2b54b', '#c9851c', '#15120d'], ['#8faaff', '#5c7de0', '#0d1330'], ['#7fd6a4', '#3f9a68', '#0b2015'], ['#f0a3c0', '#b8638a', '#2a0f1c']];
+const RED = '#ff8a75', GREEN = '#a8f0c4', GREY = '#575044';
+const STEPS = [['C', 0], ['C', 1], ['D', 0], ['E', -1], ['E', 0], ['F', 0], ['F', 1], ['G', 0], ['A', -1], ['A', 0], ['B', -1], ['B', 0]];
+
+/**
+ * @param {HTMLElement} box  #fall
+ * @param {object} app
+ * @param {() => object|null} app.piece  { score, title, key, bpm, range, from, steady, swing, song, german, chords } des offenen Stücks
+ * @param {object} app.settings           `settings.falling` gehört diesem Modul
+ * @param {() => void} app.persist
+ * @param {(measureIndex:number) => string} app.label
+ * @param {{kind:string, can:boolean}[]} app.inputs  'audio' | 'midi' | 'screen'
+ * @param {(kind:string, bus:object) => Promise<{stop:() => void}>} app.listen  wirft einen Fehler mit fertigem Text
+ * @param {object|null} app.synth
+ * @param {() => Promise<void>} app.sound  Klang bereit machen
+ * @param {(on:boolean) => void} app.onOpen
+ */
+export function createFalling(box, app) {
+  const $ = (s) => box.querySelector(s), canvas = $('canvas'), g2 = canvas.getContext('2d');
+  const calm = matchMedia('(prefers-reduced-motion: reduce)');
+  const bus = new NoteBus();
+  const own = { mode: 'wait', speed: 0.75, input: '', ...app.settings.falling };
+  let piece = null, lines = [], line = null;   // line: nur diese Hand, null = alle
+  let game = null, track = null, chords = [], board = null;
+  let state = '';          // '' zu | 'card' | 'starting' | 'play'
+  let cardIs = 'start';    // 'start' | 'pause' | 'end'
+  let begun = 0;           // Stelle im Ablauf, an der dieses Spiel begann
+  let whole = true;        // … und seitdem lief es durch, ohne dass die Bahn neu gebaut wurde
+  let changed = false;     // in der Pause etwas umgestellt: neue Bahn ab dem Takt, in dem man steht
+  let input = null, turn = 0, raf = 0, resumeAt = 0;
+  let size = { w: 0, h: 0 }, geo = null, first = 0;
+  let flashes = [], sparks = [], words = [];
+  const down = new Map();    // Taste → wie oft gerade gedrückt
+  const fingers = new Map(); // Zeiger auf der gezeichneten Klaviatur → Ton
+  let ringing = [];          // Töne der anderen Hand: { pitch, end }
+
+  const save = () => { app.settings.falling = { ...own }; app.persist(); };
+  const nameOf = (pitch) => { const [step, alter] = STEPS[pitch % 12]; return noteName({ step, alter }, piece?.german ?? lang() === 'de'); };
+  const inputNow = () => { const can = (k) => app.inputs().find((i) => i.kind === k)?.can; return [own.input, app.settings.input, 'screen'].find((k) => k && can(k)); };
+  const colorOf = (l) => COLORS[Math.max(0, lines.indexOf(l)) % COLORS.length];
+  const percent = (x) => `${Math.round(x * 100)} %`;
+
+  // ---- Auf und zu ----
+
+  function open() {
+    piece = app.piece();
+    if (!piece || state) return false;
+    lines = staffLines(piece.score);
+    line = null; begun = 0; game = null;
+    state = 'card';
+    box.hidden = false;
+    app.onOpen(true);
+    measure();
+    preview(0);
+    showCard('start');
+    raf = requestAnimationFrame(frame);
+    return true;
+  }
+  function close() {
+    if (!state) return;
+    turn++;
+    halt();
+    state = ''; game = track = piece = null;
+    cancelAnimationFrame(raf);
+    box.hidden = true;
+    app.onOpen(false);
+  }
+  /** Eingabe und Ton aus, das Bild bleibt */
+  function halt() {
+    input?.stop(); input = null;
+    for (const r of ringing) app.synth?.noteOff(r.pitch);
+    for (const p of fingers.values()) app.synth?.noteOff(p);
+    ringing = []; fingers.clear(); down.clear();
+    game?.pause();
+  }
+
+  function lay(from) {
+    track = buildTrack(piece.score, { bpm: piece.bpm, speed: own.speed, line, range: piece.range, from, steady: piece.steady, swing: piece.swing });
+    // Die Klaviatur richtet sich nach allem, was zu sehen ist, und bleibt beim Wechsel der Hand stehen
+    board = keyboardFor(track.low, track.high);
+    chords = placeChords(track, piece.chords);
+    flashes = []; sparks = []; words = []; first = 0;
+    fit();
+  }
+  /** Hinter der Karte liegt schon die Bahn, die gleich kommt */
+  function preview(from) {
+    lay(from);
+    game = new FallingGame(track, { mode: own.mode });
+  }
+
+  // ---- Karte ----
+
+  const press = (b, on) => b.setAttribute('aria-pressed', String(on));
+  function showCard(kind, trouble = '') {
+    cardIs = kind;
+    $('#fallCard').hidden = false;
+    box.dataset.state = 'card';
+    $('#fallTrouble').textContent = trouble;
+    renderCard();
+    $('#fallGo').focus({ preventScroll: true });
+  }
+  function renderCard() {
+    if (!piece) return;
+    const { score, range } = piece, end = cardIs === 'end', paused = cardIs === 'pause';
+    $('#fallHead').textContent = end ? (own.mode === 'wait' ? tr('Geschafft!') : tr('Zu Ende!')) : paused ? tr('Angehalten') : tr('Fallende Tasten');
+    $('#fallIntro').hidden = cardIs !== 'start';
+    $('#fallResult').hidden = !end;
+    for (const b of box.querySelectorAll('[data-fall-mode]')) press(b, b.dataset.fallMode === own.mode);
+    for (const b of box.querySelectorAll('[data-fall-speed]')) press(b, Number(b.dataset.fallSpeed) === own.speed);
+    $('#fallHands').hidden = lines.length !== 2;
+    if (lines.length === 2) for (const b of box.querySelectorAll('[data-fall-hand]')) press(b, (lines[b.dataset.fallHand] ?? null) === line);
+    const kind = inputNow(), can = new Map(app.inputs().map((i) => [i.kind, i.can]));
+    for (const b of box.querySelectorAll('[data-fall-input]')) { b.hidden = !can.has(b.dataset.fallInput); b.disabled = !can.get(b.dataset.fallInput); press(b, b.dataset.fallInput === kind); }
+    $('#fallInputSay').textContent = { audio: tr('Leggio hört dein Klavier über das Mikrofon.'), midi: tr('Dein E-Piano ist mit einem USB-Kabel verbunden.'), screen: tr('Zum Ausprobieren ohne Klavier: Tipp die Tasten unten im Bild an.') }[kind];
+    $('#fallRange').hidden = !range;
+    if (range) $('#fallRange').textContent = range[0] === range[1] ? tr`Nur Takt ${app.label(range[0])}, dein Übebereich.` : tr`Nur Takt ${app.label(range[0])} bis ${app.label(range[1])}, dein Übebereich.`;
+    $('#fallGo span').textContent = paused ? tr('Weiterspielen') : end ? tr('Noch einmal') : tr('Los');
+    // Zweite Taste: von vorn, ab der Stelle im Blatt, oder langsamer
+    const here = barStart(piece.from), second = $('#fallSecond');
+    const slower = end && game.share < 0.8 && own.speed > 0.5;
+    second.hidden = !(paused || slower || (cardIs === 'start' && !range && here > 0));
+    second.textContent = paused ? tr('Von vorn') : slower ? tr('Langsamer noch einmal') : tr`Ab Takt ${app.label(score.performance[here]?.measureIndex ?? 0)}`;
+    if (end) renderResult();
+  }
+  function renderResult() {
+    const { stats, share } = game, stars = starsOf(share), wait = own.mode === 'wait';
+    $('#fallStars').replaceChildren(...[0, 1, 2].map((i) => Object.assign(document.createElement('i'), { textContent: '★', className: i < stars ? 'on' : '' })));
+    $('#fallStars').setAttribute('aria-label', stars === 1 ? tr('1 von 3 Sternen') : tr`${stars} von 3 Sternen`);
+    $('#fallShare').textContent = wait ? tr`${percent(share)} ohne Stocken` : tr`${percent(share)} getroffen`;
+    const more = [];
+    if (stats.best > 1) more.push(wait ? tr`Längste Serie: ${stats.best} Griffe am Stück` : tr`Längste Serie: ${stats.best} Töne am Stück`);
+    if (stats.wrong) more.push(stats.wrong === 1 ? tr('1 falsche Taste') : tr`${stats.wrong} falsche Tasten`);
+    if (record.say) more.push(record.say);
+    $('#fallMore').replaceChildren(...more.map((t) => Object.assign(document.createElement('li'), { textContent: t })));
+  }
+
+  let record = { say: '' };
+  /** Rekord je Stück, Spielart, Hand und Tempo; nur wer von vorn bis hinten durch ist */
+  function keepRecord() {
+    record = { say: '' };
+    if (begun > 0 || !whole || piece.range || !piece.key) return;
+    const what = [own.mode, line || '', own.speed].join('|'), now = Math.round(game.share * 100);
+    let all = {};
+    try { all = JSON.parse(localStorage.getItem(BEST_KEY)) || {}; } catch { /* unlesbar: neu anfangen */ }
+    const { [piece.key]: mine = {}, ...rest } = all, before = mine[what];
+    if (before !== undefined) record.say = now > before ? tr`Neuer Rekord, vorher ${percent(before / 100)}` : tr`Dein Rekord: ${percent(before / 100)}`;
+    if (before !== undefined && now <= before) return;
+    try { localStorage.setItem(BEST_KEY, JSON.stringify(Object.fromEntries([...Object.entries(rest), [piece.key, { ...mine, [what]: now }]].slice(-BEST_MAX)))); } catch { /* voll: dann ohne Rekord */ }
+  }
+
+  /** Erster Anschlag des gespielten Takts, in dem Stelle `i` liegt */
+  function barStart(i) {
+    const { performance: perf, performanceMeasures: bars } = piece.score, bar = bars.findLast((b) => b.perfBeat <= (perf[i]?.perfBeat ?? 0) + 1e-6);
+    return Math.max(0, perf.findIndex((p) => p.perfBeat >= (bar?.perfBeat ?? 0) - 1e-6));
+  }
+
+  function choose(change) {
+    Object.assign(own, change);
+    save();
+    changed = true;
+    if (cardIs === 'start') preview(0);
+    if (cardIs === 'end') { cardIs = 'start'; preview(0); }
+    $('#fallTrouble').textContent = '';
+    renderCard();
+  }
+
+  // ---- Spielen ----
+
+  /** @param {number|null} from  Stelle im Ablauf, null = weiter, wo es steht */
+  async function start(from) {
+    if (state !== 'card') return;
+    const mine = ++turn, kind = inputNow();
+    state = 'starting';
+    $('#fallTrouble').textContent = kind === 'audio' ? tr('Mikrofon startet …') : '';
+    let got = null;
+    try {
+      if (kind !== 'audio') await app.sound(); // übers Mikrofon bleibt Leggio still, sonst hörte es sich selbst
+      got = kind === 'screen' ? { stop() {} } : await app.listen(kind, bus);
+    } catch (e) {
+      if (mine !== turn) return;
+      state = 'card';
+      $('#fallTrouble').textContent = e.message;
+      return;
+    }
+    if (mine !== turn) { got?.stop(); return; }
+    input = got;
+    const go = from === null && changed ? barStart(game.current?.perfIndex ?? 0) : from, fresh = go !== null;
+    if (fresh) {
+      whole = from !== null;
+      if (whole) begun = from;
+      lay(go);
+      game = new FallingGame(track, { mode: own.mode, ear: kind === 'audio', anyOctave: !!piece.song, on: happened });
+    }
+    changed = false;
+    state = 'play';
+    box.dataset.state = 'play';
+    box.dataset.input = kind;
+    $('#fallCard').hidden = true;
+    resumeAt = !fresh && own.mode === 'flow' ? performance.now() + 1500 : 0;
+    expect(true);
+    document.activeElement?.blur?.();
+  }
+  function pause(trouble = '') {
+    if (state !== 'play') return;
+    halt();
+    state = 'card';
+    showCard('pause', trouble);
+  }
+  function finish() {
+    halt();
+    state = 'card';
+    keepRecord();
+    showCard('end');
+  }
+
+  /** Der Erkennung sagen, welche Töne kommen */
+  let told = null;
+  function expect(force = false) {
+    const g = game?.current;
+    if (g === told && !force) return;
+    told = g;
+    bus.fire('expected', game.mine.slice(game.next, game.next + 2).flatMap((x) => x.notes.filter((n) => n.mine).map((n) => n.pitch)));
+  }
+
+  bus.subscribe((ev) => {
+    if (state !== 'play') return;
+    if (ev.type === 'off') { release(ev.pitch); return; }
+    strike(ev.pitch, ev.time);
+  });
+  bus.on('level', (v) => { $('#fallMeter i').style.transform = `scaleX(${Math.min(1, v?.meter || 0).toFixed(2)})`; });
+  bus.on('audio-ended', () => pause(tr('Das Mikrofon wurde getrennt.')));
+  function strike(pitch, time) {
+    down.set(pitch, (down.get(pitch) || 0) + 1);
+    game.press({ pitch, time });
+  }
+  function release(pitch) {
+    const n = (down.get(pitch) || 0) - 1;
+    if (n > 0) down.set(pitch, n); else down.delete(pitch);
+  }
+
+  function happened(name, x) {
+    const now = performance.now();
+    if (name === 'pass') {
+      if (box.dataset.input === 'audio') return;
+      app.synth?.noteOn(x.note.pitch, 52);
+      ringing.push({ pitch: x.note.pitch, end: x.note.t + x.note.dur });
+      return;
+    }
+    const pitch = x.pitch ?? x.note.pitch;
+    if (name === 'hit') {
+      flashes.push({ pitch, at: now, color: GREEN });
+      if (!calm.matches) for (let i = 0; i < 7; i++) sparks.push({ pitch, at: now, dx: (Math.random() - 0.5) * 90, dy: -40 - Math.random() * 70, color: colorOf(x.note.line)[0] });
+      if (own.mode === 'flow') say(pitch, x.grade === 'exact' ? tr('Genau') : x.late < 0 ? tr('zu früh') : tr('zu spät'), x.grade === 'exact' ? GREEN : '#f0ebdf');
+    } else if (name === 'miss') {
+      if (own.mode === 'flow') say(pitch, tr('verpasst'), '#aca495');
+    } else {
+      // Das Mikrofon hört auch Obertöne und Nachhall: dann nur zeigen, was es hörte, ohne zu tadeln
+      const ear = box.dataset.input === 'audio';
+      flashes.push({ pitch, at: now, color: ear ? GREY : RED });
+      if (!ear) say(pitch, `✕ ${nameOf(pitch)}`, RED);
+    }
+  }
+  function say(pitch, text, color) {
+    words = words.filter((w) => w.pitch !== pitch);
+    words.push({ pitch, text, color, at: performance.now() });
+  }
+
+  // ---- Bild ----
+
+  function measure() {
+    const r = canvas.getBoundingClientRect(), k = Math.min(2, devicePixelRatio || 1);
+    if (!r.width) return;
+    size = { w: r.width, h: r.height };
+    canvas.width = Math.round(r.width * k); canvas.height = Math.round(r.height * k);
+    g2.setTransform(k, 0, 0, k, 0, 0);
+    fit();
+  }
+  function fit() {
+    if (!board || !size.w) return;
+    const gutter = chords.length ? 86 : 40, room = size.w - gutter - 12, white = Math.min(76, room / board.white);
+    const tall = Math.max(84, Math.min(190, size.h * 0.24, white * 4.6));
+    geo = { x0: gutter + (room - white * board.white) / 2, white, top: size.h - tall, tall, ppm: (size.h - tall) / SHOWN_MS, gutter };
+  }
+  const keyRect = (pitch) => { const k = board.keys.get(pitch); return k && { x: geo.x0 + k.x * geo.white, w: k.w * geo.white, black: k.black }; };
+  const round = (x, y, w, h, r) => { g2.beginPath(); g2.roundRect(x, y, w, h, r); };
+  const text = (t, x, y, font, color, align = 'center') => { g2.font = font; g2.fillStyle = color; g2.textAlign = align; g2.fillText(t, x, y); };
+  const FONT = '"Instrument Sans", "Segoe UI", sans-serif';
+
+  function frame(now) {
+    if (!state) return;
+    raf = requestAnimationFrame(frame);
+    if (state === 'play' && now >= resumeAt) {
+      game.advance(now);
+      expect();
+      ringing = ringing.filter((r) => { if (game.pos < r.end) return true; app.synth?.noteOff(r.pitch); return false; });
+    }
+    if (geo) draw(now);
+    status(now);
+    if (state === 'play' && game.over) finish();
+  }
+
+  function draw(now) {
+    const { top, ppm, white, x0, gutter } = geo, { w, h } = size, pos = game.pos, right = x0 + white * board.white;
+    const yOf = (t) => top - (t - pos) * ppm;
+    g2.clearRect(0, 0, w, h);
+    // Bahnen: schwarze Tasten dunkler, vor jedem C eine Linie
+    g2.fillStyle = '#191715'; g2.fillRect(x0, 0, white * board.white, top);
+    for (const [p, k] of board.keys) {
+      const r = keyRect(p);
+      if (k.black) { g2.fillStyle = '#131110'; g2.fillRect(r.x, 0, r.w, top); }
+      else if (p % 12 === 0 || p % 12 === 5) { g2.fillStyle = p % 12 ? '#24211e' : '#38332d'; g2.fillRect(r.x, 0, 1, top); }
+    }
+    g2.save();
+    g2.beginPath(); g2.rect(0, 0, w, top); g2.clip();
+    for (const b of track.bars) {
+      const y = yOf(b.t);
+      if (y < -20 || y > top + 20) continue;
+      g2.fillStyle = '#38332d'; g2.fillRect(x0, y, right - x0, 1);
+      text(app.label(b.measureIndex), x0 - 8, y - 5, `500 13px ${FONT}`, '#aca495', 'right');
+    }
+    while (first < track.groups.length && track.groups[first].notes.every((n) => n.t + n.dur < pos)) first++;
+    const wanted = new Map(); // Tasten, die jetzt dran sind → Notenzeile
+    const cur = game.current, waiting = state === 'play' && game.standing > 0, glow = 0.5 + 0.5 * Math.sin(now / 180);
+    if (cur && (waiting || cur.t - pos < 120)) for (const n of cur.notes) if (n.mine && !n.state) wanted.set(n.pitch, n.line);
+    for (let i = first; i < track.groups.length; i++) {
+      const g = track.groups[i];
+      if (yOf(g.t) < -10) break;
+      for (const n of g.notes) bar(n, yOf(n.t), waiting && g === cur, glow);
+    }
+    for (const [i, c] of chords.entries()) {
+      const next = chords[i + 1], y = Math.max(-40, Math.min(top - 14, yOf(c.t)));
+      if (y < 0 || (next && yOf(next.t) >= top - 48 && c.t < pos)) continue;
+      const now1 = c.t <= pos + 60, name = chordName(c.chord.chord, { german: piece.german });
+      g2.font = `700 ${now1 ? 22 : 17}px ${FONT}`;
+      const cw = Math.min(gutter + 30, g2.measureText(name).width + 16);
+      g2.fillStyle = now1 ? '#f0ebdf' : '#2b2825'; round(6, y - 25, cw, 30, 4); g2.fill();
+      text(name, 14, y - 3, g2.font, now1 ? '#15120d' : '#f0ebdf', 'left');
+    }
+    g2.restore();
+    keyboard(now, wanted, glow);
+    effects(now);
+    if (state === 'play' && now < resumeAt) text(String(Math.ceil((resumeAt - now) / 500)), w / 2, top / 2, `700 84px ${FONT}`, '#f0ebdf');
+  }
+
+  function bar(n, y, now, glow) {
+    const r = keyRect(n.pitch), [light, dark, ink] = colorOf(n.line);
+    if (!r) return;
+    const tall = Math.max(16, n.dur * geo.ppm - 3), wide = r.black ? r.w : r.w - Math.min(8, r.w * 0.16), x = r.x + (r.w - wide) / 2;
+    if (n.state === 'hit' && y - tall > geo.top) return;
+    g2.globalAlpha = n.mine ? (n.state === 'miss' ? 0.5 : 1) : 0.28;
+    g2.fillStyle = n.state === 'miss' ? GREY : n.state === 'hit' ? GREEN : r.black ? dark : light;
+    round(x, y - tall, wide, tall, Math.min(6, wide / 3)); g2.fill();
+    if (now && !n.state && n.mine) { g2.globalAlpha = 0.35 + 0.65 * glow; g2.strokeStyle = '#fff'; g2.lineWidth = 2.5; g2.stroke(); }
+    g2.globalAlpha = 1;
+    if (n.mine && wide >= 15 && n.state !== 'miss') text(nameOf(n.pitch), x + wide / 2, y - 6, `700 ${Math.min(17, Math.max(11, wide * 0.42))}px ${FONT}`, r.black && n.state !== 'hit' ? '#fff' : ink);
+  }
+
+  function keyboard(now, wanted, glow) {
+    const { top, tall, white } = geo;
+    flashes = flashes.filter((f) => now - f.at < FLASH_MS);
+    const lit = (p) => { const f = flashes.findLast((x) => x.pitch === p); return f ? f.color : down.has(p) ? '#cfc7b6' : null; };
+    const draw1 = (p) => {
+      const r = keyRect(p), deep = r.black ? tall * 0.62 : tall, want = wanted.has(p), on = lit(p);
+      g2.fillStyle = on || (r.black ? '#1b1917' : '#efe9dc');
+      round(r.x + 0.5, top, r.w - 1, deep, [0, 0, 5, 5]); g2.fill();
+      if (r.black) { g2.strokeStyle = '#000'; g2.lineWidth = 1; g2.stroke(); }
+      if (want && !on) {
+        g2.globalAlpha = 0.45 + 0.55 * glow; g2.fillStyle = colorOf(wanted.get(p))[r.black ? 1 : 0]; g2.fill(); g2.globalAlpha = 1;
+      }
+      if (!r.black && (white >= 24 || p % 12 === 0)) text(nameOf(p), r.x + r.w / 2, top + tall - 9, `${want ? 700 : 500} ${Math.min(16, Math.max(11, white * 0.36))}px ${FONT}`, want ? '#15120d' : '#7b7466');
+    };
+    for (const [p, k] of board.keys) if (!k.black) draw1(p);
+    for (const [p, k] of board.keys) if (k.black) draw1(p);
+    g2.fillStyle = '#f2b54b'; g2.fillRect(geo.x0, top - 2, white * board.white, 3);
+  }
+
+  function effects(now) {
+    const { top } = geo;
+    sparks = sparks.filter((s) => now - s.at < SPARK_MS);
+    for (const s of sparks) {
+      const r = keyRect(s.pitch), k = (now - s.at) / SPARK_MS;
+      if (!r) continue;
+      g2.globalAlpha = 1 - k; g2.fillStyle = s.color;
+      g2.beginPath(); g2.arc(r.x + r.w / 2 + s.dx * k, top + s.dy * k * (1.6 - k), 3.5 * (1 - k) + 1, 0, 7); g2.fill();
+    }
+    words = words.filter((t) => now - t.at < WORD_MS);
+    for (const t of words) {
+      const r = keyRect(t.pitch), k = (now - t.at) / WORD_MS;
+      if (!r) continue;
+      g2.globalAlpha = Math.min(1, 2 - 2 * k);
+      g2.lineWidth = 4; g2.strokeStyle = '#0e0d0c'; g2.font = `700 17px ${FONT}`; g2.textAlign = 'center';
+      g2.strokeText(t.text, r.x + r.w / 2, top - 16 - 26 * k);
+      text(t.text, r.x + r.w / 2, top - 16 - 26 * k, g2.font, t.color);
+    }
+    g2.globalAlpha = 1;
+  }
+
+  const setText = (el, t) => { if (el._text !== t) { el._text = t; el.textContent = t; } };
+  function status() {
+    const g = game?.current || track?.groups.at(-1), { stats } = game;
+    setText($('#fallPlace'), g ? tr`Takt ${app.label(g.measureIndex)}` : '');
+    $('#fallBar i').style.transform = `scaleX(${(state === 'play' || cardIs !== 'start' ? Math.min(1, game.pos / track.end) : 0).toFixed(4)})`;
+    setText($('#fallStreak'), stats.streak > 1 ? tr`Serie ${stats.streak}` : '');
+    const still = state === 'play' ? game.standing : 0, cur = game.current;
+    let help = '';
+    if (still > (game.next === 0 ? 1 : HELP_MS)) {
+      const names = [...new Set(cur.notes.filter((n) => n.mine && !n.state).sort((a, b) => a.pitch - b.pitch).map((n) => nameOf(n.pitch)))].join(' + ');
+      help = box.dataset.input === 'audio' && still > 2 * STUCK_MS ? tr`Spiel ${names}. Hört Leggio dich nicht, spiel kräftiger oder überspring die Stelle.` : tr`Leggio wartet. Spiel ${names}`;
+    }
+    setText($('#fallSay'), help);
+    $('#fallSkip').hidden = still < STUCK_MS;
+  }
+
+  // ---- Bedienung ----
+
+  function pitchAt(e) {
+    const r = canvas.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+    if (!geo || y < geo.top) return null;
+    const hit = (black) => [...board.keys].find(([p, k]) => { const q = keyRect(p); return k.black === black && x >= q.x && x < q.x + q.w; })?.[0];
+    return (y < geo.top + geo.tall * 0.62 ? hit(true) : undefined) ?? hit(false) ?? null;
+  }
+  canvas.addEventListener('pointerdown', (e) => {
+    const p = state === 'play' ? pitchAt(e) : null;
+    if (p === null) return;
+    e.preventDefault();
+    canvas.setPointerCapture?.(e.pointerId);
+    fingers.set(e.pointerId, p);
+    if (box.dataset.input !== 'audio') app.synth?.noteOn(p, 80);
+    strike(p, performance.now());
+  });
+  for (const type of ['pointerup', 'pointercancel']) canvas.addEventListener(type, (e) => {
+    const p = fingers.get(e.pointerId);
+    if (p === undefined) return;
+    fingers.delete(e.pointerId);
+    app.synth?.noteOff(p);
+    release(p);
+  });
+  new ResizeObserver(() => { if (state) measure(); }).observe(canvas);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
+
+  const second = () => {
+    if (cardIs === 'pause') start(begun);
+    else if (cardIs === 'end') { own.speed = own.speed > 0.75 ? 0.75 : 0.5; save(); start(begun); }
+    else start(barStart(piece.from));
+  };
+  $('#fallGo').onclick = () => start(cardIs === 'pause' ? null : cardIs === 'end' ? begun : 0);
+  $('#fallSecond').onclick = second;
+  $('#fallBack').onclick = close;
+  $('#fallPause').onclick = () => pause();
+  $('#fallSkip').onclick = () => { game?.skip(); document.activeElement?.blur?.(); };
+  for (const b of box.querySelectorAll('[data-fall-mode]')) b.onclick = () => choose({ mode: b.dataset.fallMode });
+  for (const b of box.querySelectorAll('[data-fall-speed]')) b.onclick = () => choose({ speed: Number(b.dataset.fallSpeed) });
+  for (const b of box.querySelectorAll('[data-fall-input]')) b.onclick = () => choose({ input: b.dataset.fallInput });
+  for (const b of box.querySelectorAll('[data-fall-hand]')) b.onclick = () => { line = lines[b.dataset.fallHand] ?? null; choose({}); };
+  onLang(() => { if (state === 'card') renderCard(); });
+
+  return {
+    open, close,
+    get shown() { return !!state; },
+    /** Alles von der Tastatur, solange das Spiel zu sehen ist; true = hier erledigt */
+    key(e) {
+      if (!state) return false;
+      if (e.key === 'Escape') { e.preventDefault(); if (state === 'play') pause(); else close(); }
+      else if (e.key === ' ' && state === 'play') { e.preventDefault(); pause(); }
+      else if (e.key === 'ArrowRight' && state === 'play') { e.preventDefault(); if (game.standing) game.skip(); }
+      return true;
+    },
+    /** Für Tests */
+    get game() { return game; },
+    get geometry() { return geo && { ...geo, keyRect }; },
+  };
+}

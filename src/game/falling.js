@@ -1,0 +1,256 @@
+/**
+ * Leggio – „Fallende Tasten“, der rechnende Teil: aus den Noten wird eine Bahn mit Zeiten, und ein Spiel darauf entscheidet, was
+ * getroffen ist. Ohne DOM, läuft auch in Node. Bild und Bedienung: src/ui/falling.js.
+ *
+ * Zwei Spielarten:
+ *   wait   die Bahn hält an der nächsten Note an, bis die richtigen Tasten kamen
+ *   flow   die Bahn läuft im Tempo durch, gezählt wird, was rechtzeitig kam
+ */
+import { staffOf } from '../score/sublines.js';
+import { swingWarp } from '../score/swing.js';
+import { tempoWarp } from '../score/tempomap.js';
+
+const LEAD_MS = 2600;      // so lange fällt die erste Note, bevor sie ankommt
+const TAIL_MS = 900;       // nach dem letzten Ton, bevor abgerechnet wird
+const WINDOW_MS = 180;     // „Im Tempo“: so weit daneben zählt noch
+const EXACT_MS = 70;       // … und bis hier heißt es „Genau“
+const EARLY_MS = 1200;     // „Wartet“: so lange vorher darf die nächste Note schon kommen
+const STUCK_MS = 1200;     // „Wartet“: länger stillgestanden ist gestockt
+const CATCH_UP = 4;        // „Wartet“: wer schneller ist als das Tempo, den holt die Bahn so viel schneller ein
+
+/** Was übers Mikrofon anders ist: Töne kommen später an, und in Akkorden überhört die Erkennung einzelne (docs/MITHOEREN.md, „Fallende Tasten“). */
+const EAR = { windowMs: 220, lagMs: 300, share: 0.5, sameMs: 60 };
+
+/** Notenzeilen, die etwas zu spielen haben, von oben nach unten: am Klavier rechte und linke Hand. */
+export function staffLines(score) {
+  const out = new Set();
+  for (const ev of score.events) for (const l of ev.lines || []) out.add(staffOf(l));
+  return [...out].sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
+}
+
+/**
+ * @param {object} score  Score-Modell (musicxml.js)
+ * @param {object} [o]
+ * @param {number} [o.bpm]      Viertel pro Minute
+ * @param {number} [o.speed]    1 = im Tempo, 0.5 = halb so schnell
+ * @param {string|null} [o.line]  nur diese Notenzeile spielt der Mensch, null = alle
+ * @param {[number,number]|null} [o.range]  notierte Takte, einschließlich
+ * @param {number} [o.from]     ab dieser Stelle im Ablauf
+ * @param {boolean} [o.steady]  Tempowechsel auslassen
+ * @param {object} [o.swing]
+ * @returns {{groups:object[], bars:{t:number, measureIndex:number}[], end:number, low:number, high:number, timeOf:(perfBeat:number)=>number}}
+ *   groups: { t, perfIndex, measureIndex, notes: [{ pitch, t, dur, line, mine }] }, Zeiten in ms, die erste Note bei LEAD_MS
+ */
+export function buildTrack(score, { bpm = score.tempoBpm || 100, speed = 1, line = null, range = null, from = 0, steady = false, swing = null } = {}) {
+  const byId = new Map(score.events.map((e) => [e.id, e])), perf = score.performance;
+  const inside = (p) => !range || (p.measureIndex >= range[0] && p.measureIndex <= range[1]);
+  let a = Math.max(0, from);
+  while (a < perf.length && !inside(perf[a])) a++;
+  let b = a;
+  while (b < perf.length && inside(perf[b])) b++;
+  const none = { groups: [], bars: [], end: 0, low: 60, high: 72, timeOf: () => 0 };
+  if (a >= b) return none;
+
+  const warp = steady ? null : tempoWarp(score), sway = swingWarp(score, swing), ms = 60000 / (bpm * speed);
+  const at = (beat) => { const x = sway ? sway.at(beat) : beat; return (warp ? warp.at(x) : x) * ms; };
+  const zero = at(perf[a].perfBeat) - LEAD_MS, timeOf = (beat) => at(beat) - zero;
+  const groups = [];
+  let low = 127, high = 0;
+  for (let i = a; i < b; i++) {
+    const p = perf[i], ev = byId.get(p.eventId), t = timeOf(p.perfBeat);
+    if (!ev?.pitches.length) continue;
+    const notes = ev.pitches.map((pitch, k) => {
+      const lines = (ev.shared?.[k]?.map((o) => o.line) || [ev.lines?.[k] || '0/1']).map(staffOf);
+      low = Math.min(low, pitch); high = Math.max(high, pitch);
+      return { pitch, t, dur: Math.max(60, timeOf(p.perfBeat + (ev.lens?.[k] || 1)) - t), line: line && lines.includes(line) ? line : lines[0], mine: !line || lines.includes(line), state: '' };
+    });
+    groups.push({ t, perfIndex: i, measureIndex: p.measureIndex, notes });
+  }
+  if (!groups.length) return none;
+  const last = groups.at(-1), until = perf[b]?.perfBeat ?? Infinity;
+  const bars = score.performanceMeasures.filter((m) => m.perfBeat >= perf[a].perfBeat - 1e-6 && m.perfBeat < until - 1e-6 && inside(m))
+    .map((m) => ({ t: timeOf(m.perfBeat), measureIndex: m.measureIndex, perfBeat: m.perfBeat }));
+  return { groups, bars, end: last.t + Math.max(...last.notes.map((n) => n.dur)) + TAIL_MS, low, high, timeOf };
+}
+
+/**
+ * Akkordnamen an ihre Stelle auf der Bahn legen.
+ * @param {ReturnType<typeof buildTrack>} track
+ * @param {{from:{measureIndex:number, beat:number}}[]|null} list  Funde aus harmony.js
+ */
+export const placeChords = (track, list) => (list ? track.bars.flatMap((bar) => list.filter((f) => f.from.measureIndex === bar.measureIndex)
+  .map((f) => ({ t: track.timeOf(bar.perfBeat + f.from.beat), chord: f }))) : []);
+
+export class FallingGame {
+  /**
+   * @param {ReturnType<typeof buildTrack>} track
+   * @param {object} [o]
+   * @param {'wait'|'flow'} [o.mode]
+   * @param {boolean} [o.ear]        gehört wird übers Mikrofon
+   * @param {boolean} [o.anyOctave]  Akkorde aus einem Songtext: Jede Lage gilt
+   * @param {(name:'hit'|'miss'|'wrong'|'pass', x:object) => void} [o.on]
+   *   hit: { note, grade: 'exact'|'good', late: ms }, miss: { note }, wrong: { pitch }, pass: { note } (Ton der anderen Hand ist dran)
+   */
+  constructor(track, { mode = 'wait', ear = false, anyOctave = false, on = () => {} } = {}) {
+    Object.assign(this, { track, mode, ear, anyOctave, on });
+    this.window = ear ? EAR.windowMs : WINDOW_MS;
+    this.mine = track.groups.filter((g) => g.notes.some((n) => n.mine));
+    for (const g of track.groups) { g.done = false; g.stood = 0; g.slips = 0; for (const n of g.notes) n.state = ''; }
+    this.pos = 0;
+    this.last = null;      // Uhrzeit des letzten Bilds, null = steht
+    this.next = 0;         // erste offene Gruppe in `mine`
+    this.passed = 0;       // Gruppen, deren fremde Töne schon klangen
+    this.struck = -1e9;    // Anschlagszeit, mit der die letzte Gruppe fertig war
+    this.stats = { total: this.mine.reduce((n, g) => n + (mode === 'wait' ? 1 : g.notes.filter((x) => x.mine).length), 0), done: 0, good: 0, wrong: 0, streak: 0, best: 0 };
+  }
+
+  get over() { return this.pos >= this.track.end; }
+  /** Gruppe, an der es weitergeht, oder null */
+  get current() { return this.mine[this.next] || null; }
+  /** „Wartet“: Steht die Bahn gerade? Dann seit wie vielen ms */
+  get standing() { const g = this.current; return this.mode === 'wait' && g && this.pos >= g.t ? g.stood : 0; }
+  /** Anteil 0..1; „Im Tempo“ zählen falsche Tasten dagegen, sonst gewönne, wer auf alles drückt */
+  get share() { const s = this.stats, all = s.done + (this.mode === 'flow' ? s.wrong : 0); return all ? s.good / all : 0; }
+
+  pause() { this.last = null; }
+
+  /** Je Bild aufrufen. @param {number} now  ms, dieselbe Uhr wie `ev.time` */
+  advance(now) {
+    const dt = this.last === null ? 0 : Math.max(0, now - this.last);
+    this.last = now;
+    if (this.mode === 'flow') {
+      this.pos += dt;
+      const late = this.window + (this.ear ? EAR.lagMs : 0);
+      while (this.current && this.pos > this.current.t + late) this._close(this.current);
+    } else {
+      const g = this.current, done = this.mine[this.next - 1], behind = done && done.t > this.pos;
+      const to = this.pos + dt * (behind ? CATCH_UP : 1);
+      this.pos = behind ? Math.min(to, Math.max(done.t, this.pos + dt)) : to;
+      if (g && this.pos >= g.t) { g.stood += this.pos - g.t; this.pos = g.t; }
+    }
+    this._pass();
+  }
+
+  /** Töne der anderen Hand, die jetzt dran sind. Liegen sie mit eigenen zusammen, klingen sie erst mit diesen. */
+  _pass() {
+    const { groups } = this.track;
+    while (this.passed < groups.length && groups[this.passed].t <= this.pos) {
+      const g = groups[this.passed];
+      if (this.mode === 'wait' && !g.done && g.notes.some((n) => n.mine)) return;
+      for (const note of g.notes) if (!note.mine) this.on('pass', { note });
+      this.passed++;
+    }
+  }
+
+  /** Ein Ton kam. @param {{pitch:number, time:number}} ev  time: Anschlag, nicht Meldung */
+  press(ev) {
+    return this.mode === 'flow' ? this._pressFlow(ev) : this._pressWait(ev);
+  }
+
+  _fits(note, pitch) { return note.pitch === pitch || (this.anyOctave && (note.pitch - pitch) % 12 === 0); }
+  _open(g) { return g.notes.filter((n) => n.mine && !n.state); }
+
+  _pressWait({ pitch, time }) {
+    const g = this.current;
+    if (!g || g.t - this.pos > EARLY_MS) return;
+    const own = g.notes.filter((n) => n.mine);
+    // Nachzügler des vorigen Griffs: Tiefe Töne meldet das Mikrofon später, angeschlagen wurden sie mit ihm
+    if (this.ear && time < this.struck + EAR.sameMs) return;
+    const hits = own.filter((n) => !n.state && this._fits(n, pitch));
+    if (!hits.length) {
+      if (own.some((n) => this._fits(n, pitch))) return; // schon getroffen, noch einmal gedrückt
+      if (!this.ear) { g.slips++; this.stats.wrong++; }
+      this.on('wrong', { pitch });
+      return;
+    }
+    for (const note of hits) { note.state = 'hit'; this.on('hit', { note, grade: 'exact', late: 0 }); }
+    if (this._enough(g)) { this.struck = time; this._finish(g); }
+  }
+
+  /** Sind genug Töne da? Übers Mikrofon reicht ein Teil des Griffs. */
+  _enough(g) {
+    const own = g.notes.filter((n) => n.mine), names = (list) => new Set(list.map((n) => (this.anyOctave ? n.pitch % 12 : n.pitch))).size;
+    const all = names(own), hit = names(own.filter((n) => n.state === 'hit'));
+    return hit >= (this.ear ? Math.ceil(all * EAR.share) : all);
+  }
+
+  _finish(g) {
+    for (const note of this._open(g)) { note.state = 'hit'; this.on('hit', { note, grade: 'exact', late: 0 }); }
+    g.done = true;
+    // Beim ersten Griff sucht man noch die Tasten, das ist kein Stocken
+    const smooth = !g.slips && (g.stood <= STUCK_MS || this.next === 0);
+    this._count(smooth);
+    this.next++;
+    this._pass();
+  }
+
+  /** „Wartet“: die Note auslassen, an der es nicht weitergeht. */
+  skip() {
+    const g = this.current;
+    if (this.mode !== 'wait' || !g) return;
+    for (const note of this._open(g)) { note.state = 'miss'; this.on('miss', { note }); }
+    g.done = true;
+    this._count(false);
+    this.next++;
+    this._pass();
+  }
+
+  _pressFlow({ pitch, time }) {
+    const p = this.pos - (this.last === null ? 0 : this.last - time);
+    let best = null, near = false;
+    for (let i = this.next; i < this.mine.length && this.mine[i].t <= p + this.window; i++) {
+      const g = this.mine[i], off = Math.abs(p - g.t);
+      if (off > this.window) continue;
+      const hits = g.notes.filter((n) => n.mine && this._fits(n, pitch));
+      if (hits.some((n) => n.state)) near = true;
+      const open = hits.filter((n) => !n.state);
+      if (open.length && (!best || off < best.off)) best = { g, off, open };
+    }
+    if (!best) {
+      if (near) return; // derselbe Ton noch einmal
+      if (!this.ear) { this.stats.wrong++; this.stats.streak = 0; }
+      this.on('wrong', { pitch });
+      return;
+    }
+    const hit = (list) => { for (const note of list) { note.state = 'hit'; this._count(true); this.on('hit', { note, grade: best.off <= EXACT_MS ? 'exact' : 'good', late: p - best.g.t }); } };
+    hit(best.open);
+    if (this.ear && this._enough(best.g)) hit(this._open(best.g));
+  }
+
+  /** „Im Tempo“: Die Zeit für diese Gruppe ist um. */
+  _close(g) {
+    for (const note of this._open(g)) { note.state = 'miss'; this._count(false); this.on('miss', { note }); }
+    g.done = true;
+    this.next++;
+  }
+
+  _count(ok) {
+    const s = this.stats;
+    s.done++;
+    if (ok) s.good++;
+    s.streak = ok ? s.streak + 1 : 0;
+    s.best = Math.max(s.best, s.streak);
+  }
+}
+
+/** 0 bis 3 Sterne */
+export const starsOf = (share) => (share >= 0.95 ? 3 : share >= 0.8 ? 2 : share >= 0.5 ? 1 : 0);
+
+const BLACK = new Set([1, 3, 6, 8, 10]);
+export const isBlack = (pitch) => BLACK.has(pitch % 12);
+
+/**
+ * Die Klaviatur unter der Bahn: ganze Oktaven um den Tonumfang, mindestens zwei.
+ * @returns {{keys:Map<number, {x:number, w:number, black:boolean}>, width:number, white:number}}  x und w in weißen Tasten
+ */
+export function keyboardFor(low, high) {
+  let a = Math.max(21, low - (low % 12)), b = Math.min(108, high + (11 - (high % 12)));
+  while (b - a < 23) { if (a > 36) a -= 12; if (b - a < 23) b += 12; }
+  const keys = new Map();
+  let white = 0;
+  for (let p = a; p <= b; p++) {
+    if (isBlack(p)) keys.set(p, { x: white - 0.3, w: 0.6, black: true });
+    else { keys.set(p, { x: white, w: 1, black: false }); white++; }
+  }
+  return { keys, white };
+}
