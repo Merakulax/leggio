@@ -2,7 +2,7 @@
  * Leggio – „Aufbau“: jede Funktion mit ihrem Ort und Tastenkürzel, durchsuchbar. Ein Klick führt hin.
  *
  * Neue Funktion? Hier eine Zeile dazu, dann ist sie auffindbar. `is` begrenzt sie: piece (Noten sind offen), pdf,
- * score (mit Noten im Sinn von MusicXML), host (Laptop), tablet, mayopen (Tablet darf Stücke öffnen), server (Leggio läuft über Node), song (eingefügtes Lied),
+ * score (mit Noten im Sinn von MusicXML), host (Laptop), tablet, mayopen (Tablet darf Stücke öffnen), mayadd (Tablet darf Noten hinzufügen), server (Leggio läuft über Node), song (eingefügtes Lied),
  * voices (zwei bis sechs Stimmen).
  */
 
@@ -69,6 +69,8 @@ export const ORTE = [
     ['Takte, die nicht aufgehen', 'Stücktitel, wenn es welche gibt', '', '', 'score host', 'taktlänge fehler prüfen musicxml falsch'],
     ['Seitenanfänge', 'Stücktitel', '', 'topic:piece:pages', 'pdf host', 'seitenzuordnung takte seite beginnt lernen'],
     ['Noten zur PDF dazulegen', 'Stücktitel', '', 'topic:piece:score', 'pdf host', 'musicxml capella capx midi verbinden'],
+    ['Noten mit dem Tablet fotografieren', 'Stücke: Noten fotografieren', '', 'photo', 'tablet mayadd', 'kamera foto scannen abfotografieren einscannen papier importieren hinzufügen ecken geraderücken'],
+    ['Einen Takt genauer scannen', 'Stücktitel', '', 'barscan', 'tablet mayadd score pdf', 'kamera foto nah verfeinern falsch erkannt korrigieren neu lesen'],
     ['Stück suchen', 'Regal, Suchfeld', '', 'search', 'host', 'finden titel liste sortieren'],
     ['Umbenennen, in Mappe legen', 'Regal, drei Punkte', '', '', 'host', 'ordnen ordner verschieben titel name'],
     ['Stück löschen, zurückholen', 'Regal, drei Punkte', '', '', 'host', 'entfernen weg wiederherstellen papierkorb'],
@@ -78,6 +80,7 @@ export const ORTE = [
   ['Leggio', [
     ['Tablet verbinden', 'Zahnrad: Tablet', '', 'topic:tablet:pair', 'host server', 'qr code koppeln wlan freigabe'],
     ['Tablet darf Stücke öffnen', 'Zahnrad: Tablet', '', 'topic:tablet:shelf', 'host server', 'regal auswählen fernbedienung freigabe'],
+    ['Tablet darf Noten hinzufügen', 'Zahnrad: Tablet', '', 'topic:tablet:shelf', 'host server', 'kamera foto fotografieren scannen freigabe'],
     ['Sprache, Akkordnamen mit H oder B', 'Zahnrad: Allgemein', '', 'topic:app:lang', '', 'language english englisch deutsch german'],
     ['Bildschirm bleibt an, Akku', 'Zahnrad: Allgemein', '', 'topic:app:screen', '', 'wachhalten ausgehen dunkel schlafen standby ladegerät strom'],
     ['Vollbild', 'Zahnrad: Allgemein', 'V', 'fullscreen', '', 'ganzer bildschirm'],

@@ -39,10 +39,12 @@ import { printedChords } from './score/harmony.js';
 import { extractNotes } from './omr/notes.js';
 import { askStore, createShelf } from './ui/regal.js';
 import { doneText } from './ui/nebenbei.js';
-import { runQueue } from './omr/queue.js';
+import { enqueue, runQueue } from './omr/queue.js';
+import { grayOf } from './remote/scans.js';
 import { createHost } from './remote/host.js';
 import { createTablet, isTablet } from './remote/tablet.js';
 import { createTabletShelf } from './ui/tabletregal.js';
+import { createKamera } from './ui/kamera.js';
 import { applyPatch } from './remote/docsync.js';
 import { SoundFeed } from './remote/sound.js';
 import { keepAwake } from './remote/awake.js';
@@ -131,7 +133,7 @@ const WRITING = new Set(['finger', 'text', 'ink', 'erase', 'select']); // Werkze
 // Tablet im Heimnetz (src/remote/): Auf dem Laptop meldet `host` Stück und Position, auf dem Tablet kommt
 // beides von dort. Je Gerät gibt es nur eines von beiden.
 const TABLET = isTablet();
-let host = null, tablet = null, tabShelf = null;
+let host = null, tablet = null, tabShelf = null, kamera = null;
 window.leggio = S; // für Fehlersuche in der Konsole
 
 const inkLayer = new InkLayer(stage);
@@ -2520,6 +2522,7 @@ function setDigit(d) {
 stage.addEventListener('click', (ev) => { if (ev.button === 0 && ev.pointerType !== 'pen') tapStage(ev); });
 function tapStage(ev) {
   if (!S.view) return;
+  if (askingBar) { const hit = measureUnder(ev); if (hit) { askBar(false); kamera.open(hit.measureIndex); } return; }
   const tool = body.dataset.annotMode;
   if (tool !== 'position' && /jump|tempo|view|turning|setup/.test(pult.deck)) pult.show(null);
   if (passDismissed && tool === 'none') return;
@@ -2690,7 +2693,7 @@ const pult = createPult({
 const stopFound = () => $$('#more .found').forEach((e) => e.classList.remove('found'));
 
 const where = createWhere({ list: $('#whereList'), search: $('#whereSearch') }, {
-  is: (x) => ({ piece: !!S.view, pdf: S.kind === 'pdf', score: !!S.score, host: !TABLET, tablet: TABLET, mayopen: body.classList.contains('may-open'), server: body.classList.contains('has-tablet'), song: !!S.song, voices: body.classList.contains('has-voices') })[x],
+  is: (x) => ({ piece: !!S.view, pdf: S.kind === 'pdf', score: !!S.score, host: !TABLET, tablet: TABLET, mayopen: body.classList.contains('may-open'), mayadd: body.classList.contains('may-add'), server: body.classList.contains('has-tablet'), song: !!S.song, voices: body.classList.contains('has-voices') })[x],
   go(action) {
     const [what, a, b] = action.split(':');
     if (what === 'topic') { pult.topic(a, b); return; }
@@ -2700,6 +2703,7 @@ const where = createWhere({ list: $('#whereList'), search: $('#whereSearch') }, 
       listen: toggleListening, play: togglePlay, start: fromStart, pieces: () => tabShelf.toggle(), range: () => setTool('range'), hard: () => pult.show('hard'), tool: () => { if (b) showStamps(b); setTool(a); },
       jump: () => pult.show('jump'), tempo: () => pult.show('tempo'), view: () => pult.show('view'), turning: () => pult.show('turning'), drawer: () => pult.openDrawer(a),
       open: () => openDialog(), close: showEmpty, read: openStudio, chords: () => { location.href = 'akkorde.html'; }, harmony: () => pult.show('chords'), terms: () => pult.show('terms'), song: () => pult.show('song'), search: () => { if (S.kind !== 'empty') showEmpty(); shelf?.focusSearch(); },
+      photo: () => kamera.open(), barscan: () => $('#btnBarScan').click(),
       course: () => { if (S.kind !== 'empty') showEmpty(); shelf?.showCourse(); }, free: () => { if (S.kind !== 'empty') showEmpty(); shelf?.showFree(); },
     })[what]();
   },
@@ -3040,7 +3044,7 @@ window.addEventListener('keydown', (e) => {
 // ---------------------------------------------------------------------------
 // Ruhe: beim Spielen bleibt vom Pult nur die Stelle stehen. Sein Platz bleibt frei, die Noten rücken nicht.
 
-const busyAtPult = () => !!tabShelf?.shown || WRITING.has(body.dataset.annotMode) || !!pult.deck || !!pult.drawer || !!pult.more || !$('#passMenu').hidden;
+const busyAtPult = () => !!tabShelf?.shown || !!kamera?.shown || askingBar || WRITING.has(body.dataset.annotMode) || !!pult.deck || !!pult.drawer || !!pult.more || !$('#passMenu').hidden;
 const canHover = matchMedia('(hover: hover)');
 const ruhe = createRuhe({
   body, touch: TABLET || !canHover.matches,
@@ -3138,8 +3142,9 @@ if (!TABLET) navigator.mediaDevices?.addEventListener?.('devicechange', () => re
 }
 
 // Stücke nebenbei einlesen: nie, während Leggio zuhört oder vorspielt. Was das Fenster länger anhält, wartet, bis kein
-// Stück mehr zu sehen ist: Auch wer ohne Mithören spielt, will umblättern können
-if (shelf) runQueue({ idle: (long) => !S.listening && (!long || S.kind === 'empty' || document.hidden), onChange: shelf.queueChanged, onDone: (item) => toast(doneText(item), { error: item.state !== 'done', ms: 6000 }) });
+// Stück mehr zu sehen ist: Auch wer ohne Mithören spielt, will umblättern können. Außer jemand steht mit dem Tablet da und wartet
+// auf die Noten, die er eben fotografiert hat
+if (shelf) runQueue({ idle: (long) => !S.listening && (!long || S.kind === 'empty' || document.hidden || !!host?.awaited), onChange: shelf.queueChanged, onDone: (item) => toast(doneText(item), { error: item.state !== 'done', ms: 6000 }) });
 
 refreshLibrary();
 backup?.syncAll();
@@ -3206,9 +3211,53 @@ async function openForTablet(p, name) {
   return !!ok;
 }
 
+// ---- Fotos vom Tablet, siehe src/remote/scans.js ----
+
+/** Fotografierte Seiten als neues Stück ins Regal, gelesen werden sie nebenbei. */
+async function storeScan(name, bytes) {
+  const lib = await libMod.fetchLibrary();
+  if (!lib || !shelf) throw new Error(marked('Der Noten-Ordner ist nicht erreichbar.'));
+  const clean = name.replace(/\.pdf$/i, '').trim() || tr('Fotografierte Noten');
+  const [piece] = await shelf.store(() => libMod.storeFiles([{ kind: 'pdf', name: `${clean}.pdf`, bytes }], lib.files, hashBytes));
+  enqueue([{ key: piece.hash, name: piece.path.split('/').pop(), path: piece.path }]);
+  shelf.queueChanged();
+  toast(tr`Vom Tablet fotografiert: „${piece.name}“ steht im Regal und wird eingelesen.`, { ms: 6000 });
+  return piece;
+}
+/** Gespeicherter Stand aus „Noten einlesen“, wenn er das ist, was gerade offen ist */
+async function ownEntry() {
+  const e = S.kind === 'pdf' && await omrStore?.getEntry(S.files.pdf.hash);
+  if (!e?.xml) return null;
+  let text = e.xml;
+  try { text = dropHiddenRows(text); } catch { /* wie beim Laden */ }
+  return S.xmlText === e.xml || S.xmlText === text ? e : null;
+}
+function notesForScan() {
+  if (S.kind !== 'pdf' || !S.score || !S.xmlText) return null;
+  const { doc } = S.view;
+  return {
+    layout: S.layout, xmlText: S.xmlText, own: async () => !!await ownEntry(),
+    page: async (num) => grayOf(await doc.render(num, 1800 / doc.sizes[num - 1].w)), // Breite wie beim Einlesen
+  };
+}
+async function putScannedBar(mi, reading, xmlText) {
+  const entry = await ownEntry();
+  if (!entry || S.xmlText !== xmlText) throw new Error(marked('Das Stück hat sich inzwischen geändert. Bitte noch einmal scannen.'));
+  const { putBar } = await import('./scan/refine.js'), { libPath } = S;
+  // Takt-Layout, wie es hier zu sehen ist; wo die Schläge stehen, muss danach neu gesucht werden
+  const { spots, ...layout } = S.layout, next = await putBar({ ...entry, layout }, mi, reading, (text) => hashBytes(new TextEncoder().encode(text)));
+  await omrStore.putEntry(next);
+  if (libPath) await libMod.saveScoreBeside(libPath, next.xml);
+  const page = S.view.page, bytes = await S.view.doc.getData(), label = measureLabel(mi);
+  await loadScore({ pdf: { ...S.files.pdf, kind: 'pdf', bytes, libPath } });
+  S.view.showPage(page, { animate: false });
+  toast(tr`Takt ${label} ist vom Tablet neu gescannt.`);
+}
+
 function startHost() {
   host = createHost({
     settings, saveSettings: persistSettings,
+    scans: { store: storeScan, open: (p, name) => openForTablet({ ...p, score: undefined }, name), notes: notesForScan, putBar: putScannedBar },
     getPiece: () => (shownDoc() ? {
       kind: S.kind, title: S.score?.title || '', files: S.files, doc: S.doc, xmlText: S.xmlText, pdf: () => S.view.doc.getData(),
     } : null),
@@ -3238,21 +3287,39 @@ function startHost() {
   });
 }
 
+let askingBar = false; // Tablet: der nächste angetippte Takt soll neu gescannt werden
+function askBar(on) { askingBar = on; $('#barAsk').hidden = !on; }
+
+/** Der Takt bisher und so, wie das Foto ihn zeigt, beide gesetzt. */
+async function barPictures({ mi, reading }) {
+  const xml = S.xmlText, [{ compareBar }, { proofPictures }] = await Promise.all([import('./scan/refine.js'), import('./omr/proofview.js')]);
+  return proofPictures({ xml, extracted: extractNotes(xml), mi, reading, diff: compareBar(xml, mi, reading).diff });
+}
+
 function startTablet() {
   body.classList.add('tablet');
+  kamera = createKamera({ connected: () => tablet.connected, send: (m) => tablet.scan(m), labelFor: (mi) => measureLabel(mi), pictures: barPictures, pieceId: () => tablet.pieceId, toast });
+  $$('[data-photo]').forEach((b) => { b.onclick = () => { pult.close(); kamera.open(); }; });
+  $('#btnBarScan').onclick = () => { pult.close(); setTool('none'); askBar(true); };
+  $('#btnBarAskNo').onclick = () => askBar(false);
   tabShelf = createTabletShelf({ list: () => tablet.list(), open: (id) => tablet.openPiece(id), toast });
   tablet = createTablet({
     openPiece: async (p, load) => {
       const has = { pdf: p.kind === 'pdf', xml: !!p.files.xml };
+      const page = has.pdf && S.files.pdf?.hash === p.files.pdf.hash ? S.view?.page : 0; // nach einem neu gescannten Takt wieder dorthin
+      askBar(false);
       const [pdf, xml] = await Promise.all([has.pdf ? load('pdf') : null, has.xml ? load('xml') : null]);
       await loadScore({
         pdf: pdf && { kind: 'pdf', bytes: pdf, ...p.files.pdf },
         xml: xml && { kind: 'xml', bytes: xml, ...p.files.xml },
         remote: p.doc,
       });
-      tabShelf.opened();
+      if (page > 1) S.view.showPage(page, { animate: false });
+      tabShelf.opened(); kamera.opened();
     },
-    closePiece: () => { showEmpty(); tabShelf.closed(); },
+    closePiece: () => { askBar(false); showEmpty(); tabShelf.closed(); },
+    onAdding: (on) => { kamera.allow(on); if (!on) askBar(false); },
+    onScan: (m) => kamera.answer(m),
     onShelf: (on) => tabShelf.allow(on),
     onPieces: (list) => tabShelf.show(list),
     onOpenFailed: (id) => tabShelf.failed(id),

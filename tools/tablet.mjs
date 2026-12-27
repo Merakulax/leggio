@@ -13,12 +13,16 @@
  *                   GET  /tablet/file/<stück>/<pdf|xml>  das gerade geöffnete Stück, sonst keines
  *                   POST /tablet/msg                     Vorspielen, Zuhören, „Hier bin ich“, Annotationen, Tempo;
  *                                                        Titel ansehen und Stück öffnen, wenn es am Laptop erlaubt ist
+ *                   POST /tablet/photo?id=&n=            fotografierte Seite (JPEG) oder PDF, wenn es am Laptop erlaubt ist
+ *                   POST /tablet/scan                    Fotos vollständig: { id, n, name } neues Stück, { id, n:1, piece, mi } ein Takt
  *
  * Auf der Laptop-Seite (nur localhost, geprüft in serve.mjs/api.mjs) unter /api/tablet…: siehe handleLocal.
  *
  * Schutz: nur private Absenderadressen; Host muss eine eigene IP-Adresse sein (DNS-Rebinding); Kopplung per
  * Einmal-Code bzw. -Link, zehn Minuten gültig, höchstens zehn Fehlversuche; danach Cookie (HttpOnly,
  * SameSite=Strict), hier nur als Hash gespeichert. Die Übertragung selbst ist unverschlüsselt (http).
+ * Fotos liegen nur im Speicher, bis das Leggio-Fenster am Laptop sie abholt. Den Namen der Datei bestimmt der Laptop, und
+ * er überschreibt nichts.
  */
 
 import http from 'node:http';
@@ -30,6 +34,7 @@ import { join } from 'node:path';
 import { marked } from '../src/i18n.js';
 import { EN } from '../src/i18n.en.js';
 import { firewallVerdict, isPrivateAddress, lanAddresses, netOf, deviceAnswers, readWindows, sameNet } from './netz.mjs';
+import { jpegSize } from '../src/scan/imagepdf.js';
 import { applyPatch, cleanPatch, HOST_FIELDS, TABLET_FIELDS } from '../src/remote/docsync.js';
 
 const COOKIE = 'leggio_tablet';
@@ -42,6 +47,8 @@ const MAX_PIECES = 5000;
 const PING_MS = 5000;
 const MAX_BUFFER = 8e6;        // so viel darf sich für ein eingeschlafenes Tablet höchstens stauen
 const STYLES = ['/styles.css', '/griffkarte.css']; // was index.html lädt; akkorde.css und werkstatt.css gehören zu Seiten, die es nur am Laptop gibt
+// Fotos vom Tablet: je Seite, Seiten je Stück, alles zusammen, so viele Sendungen nebeneinander, so lange aufgehoben
+const PHOTO_MAX = 15e6, PDF_MAX = 80e6, PHOTO_PAGES = 60, PHOTO_ALL = 300e6, SCANS = 6, SCAN_MS = 20 * 60e3;
 const PARTS = { pdf: 'application/pdf', xml: 'application/xml; charset=utf-8' };
 
 const sha = (s) => createHash('sha256').update(s).digest('hex');
@@ -70,9 +77,11 @@ export function createTabletShare({ root, cfgDir, port, serveStatic, readBody, a
   let staged = null;                // Dateien, deren Stück noch angemeldet wird: { id, files }
   let lastState = null;
   let shelf = null;                 // null = Tablet darf keine Stücke öffnen, sonst { list, ids, listed, opened }
+  let adding = false;               // darf das Tablet Fotos schicken?
+  const scans = new Map();          // Kennung vom Tablet → { device, pages: Map<n, bytes>, at, sent, ready }
   let host = null;                  // { id, res, piece }
   const tablets = new Set();        // { res, device }
-  let pinger = 0;
+  let pinger = 0, openedScan = 0;
   let win = null, checking = null;  // was Windows über Netze und Firewall sagt, siehe netz.mjs
   let knock = null;                 // { from, to }: zuletzt angekommenes Gerät, ob gekoppelt oder nicht
 
@@ -99,7 +108,7 @@ export function createTabletShare({ root, cfgDir, port, serveStatic, readBody, a
   }
   const toTablets = (m) => { const l = line(m); for (const t of tablets) write(t.res, l); };
   const toHost = (m) => { if (host) write(host.res, line(m)); };
-  const snapshot = () => ({ t: 'hello', host: !!host, piece: piece ? { id: piece.id, ...piece.meta, doc: piece.doc } : null, state: lastState, shelf: !!shelf });
+  const snapshot = () => ({ t: 'hello', host: !!host, piece: piece ? { id: piece.id, ...piece.meta, doc: piece.doc } : null, state: lastState, shelf: !!shelf, adding });
   const tellCount = () => toHost({ t: 'tablets', n: tablets.size });
 
   function ping() {
@@ -126,6 +135,59 @@ export function createTabletShare({ root, cfgDir, port, serveStatic, readBody, a
     shelf.list = list.slice(0, MAX_PIECES).map((p) => ({ id: text(p?.id), name: text(p?.name), folder: text(p?.folder), kind: text(p?.kind), last: Number(p?.last) || 0 }));
     shelf.ids = new Set(shelf.list.map((p) => p.id));
     toTablets({ t: 'pieces', list: shelf.list });
+  }
+
+  // ---- Fotos vom Tablet ----
+
+  function allowAdding(on) {
+    if (on === adding) return;
+    adding = on;
+    if (!on) scans.clear();
+    toTablets({ t: 'adding', on });
+  }
+  /** Vergessen, was zu lange liegt; die Kennung bleibt noch für „Öffnen“. */
+  function tidyScans() {
+    for (const [id, s] of scans) if (Date.now() - s.at > SCAN_MS) { if (s.ready) s.pages.clear(); else scans.delete(id); }
+  }
+  const scanBytes = () => [...scans.values()].reduce((sum, s) => sum + [...s.pages.values()].reduce((a, b) => a + b.length, 0), 0);
+  function scanOf(id, device) {
+    if (!adding) throw httpError(403, marked('Das Hinzufügen vom Tablet ist am Laptop ausgeschaltet.'));
+    if (!host) throw httpError(409, marked('Leggio ist am Laptop gerade nicht offen.'));
+    if (!/^[\w-]{8,40}$/.test(id)) throw httpError(400, 'Kennung fehlt');
+    const s = scans.get(id);
+    if (s && s.device !== device) throw httpError(403, 'Verboten');
+    return s;
+  }
+  async function takePhoto(req, q, device) {
+    tidyScans();
+    const id = String(q.get('id') || ''), n = Number(q.get('n'));
+    let s = scanOf(id, device);
+    if (!/^\d+$/.test(q.get('n') || '') || n >= PHOTO_PAGES) throw httpError(400, 'Seite fehlt');
+    if (s?.sent) throw httpError(409, 'Schon abgeschickt');
+    if (Number(req.headers['content-length']) > PDF_MAX) throw httpError(413, marked('Die Datei ist zu groß.'));
+    const bytes = await readBody(req, PDF_MAX), pdf = n === 0 && bytes.subarray(0, 5).toString('latin1') === '%PDF-';
+    if (!pdf && !jpegSize(bytes)) throw httpError(415, marked('Das ist weder ein Foto noch eine PDF.'));
+    if (!pdf && bytes.length > PHOTO_MAX) throw httpError(413, marked('Die Datei ist zu groß.'));
+    s = scanOf(id, device); // während des Hochladens kann der Schalter ausgegangen sein
+    if (!s) {
+      const mine = [...scans].filter(([, x]) => !x.sent);
+      if (mine.length >= SCANS) scans.delete(mine[0][0]); // abgebrochene Sendung
+      scans.set(id, (s = { device, pages: new Map(), at: 0, sent: false, ready: false }));
+    }
+    if (scanBytes() + bytes.length > PHOTO_ALL) throw httpError(507, marked('Zu viele Fotos auf einmal. Schick das Stück in Teilen.'));
+    s.at = Date.now(); s.pages.set(n, bytes);
+  }
+  function sendScan(m, device) {
+    const s = scanOf(String(m.id || ''), device), n = m.n;
+    if (!s || !Number.isInteger(n) || n < 1 || s.pages.size !== n || ![...Array(n).keys()].every((i) => s.pages.has(i))) throw httpError(409, marked('Es fehlen Seiten. Bitte noch einmal schicken.'));
+    const kind = s.pages.get(0).subarray(0, 4).toString('latin1') === '%PDF' ? 'pdf' : 'jpg';
+    if (kind === 'pdf' && n > 1) throw httpError(400, 'Eine PDF kommt allein');
+    if (s.sent) return; // die Antwort ging verloren, das Tablet fragt noch einmal
+    if (m.mi !== undefined) {
+      if (n !== 1 || kind !== 'jpg' || !piece || m.piece !== piece.id || !Number.isInteger(m.mi) || m.mi < 0) throw httpError(409, marked('Dieses Stück ist am Laptop nicht mehr offen.'));
+      toHost({ t: 'barscan', id: m.id, piece: piece.id, mi: m.mi });
+    } else toHost({ t: 'scan', id: m.id, n, kind, name: String(m.name || '').slice(0, 120) });
+    s.sent = true; s.at = Date.now();
   }
 
   function applyDoc(msg, fields) {
@@ -206,7 +268,7 @@ export function createTabletShare({ root, cfgDir, port, serveStatic, readBody, a
   }
 
   async function stop() {
-    shelf = null;
+    shelf = null; adding = false; scans.clear();
     pairing = null; piece = null; staged = null; lastState = null; // Noten nicht länger im Speicher halten
     clearInterval(pinger); pinger = 0;
     host?.res.end(); // auch ein anderes Leggio-Fenster soll merken, dass die Freigabe aus ist
@@ -224,7 +286,8 @@ export function createTabletShare({ root, cfgDir, port, serveStatic, readBody, a
    * GET  /api/tablet/reach?ip=             Erreicht der Laptop dieses Gerät?
    * GET  /api/tablet/stream?host=<id>      Nachrichten der Tablets an dieses Leggio-Fenster
    * POST /api/tablet/file?piece=&part=     Datei des Stücks hinterlegen (Rohbytes)
-   * POST /api/tablet/msg?host=<id>         { t:'piece'|'state'|'doc'|'note'|'notes'|'shelf'|'pieces'|'openfail', … } an die Tablets
+   * GET  /api/tablet/photo?id=&n=          Foto vom Tablet abholen (Rohbytes)
+   * POST /api/tablet/msg?host=<id>         { t:'piece'|'state'|'doc'|'note'|'notes'|'shelf'|'pieces'|'openfail'|'adding'|'scanned'|'bar', … } an die Tablets
    */
   async function handleLocal(req, res, url, sendJson) {
     await ready;
@@ -243,12 +306,18 @@ export function createTabletShare({ root, cfgDir, port, serveStatic, readBody, a
       if (myAddresses().some((a) => a.address === ip)) throw httpError(400, 'Das ist die Adresse des Laptops, gebraucht wird die des Tablets.');
       return sendJson(res, 200, await reach(ip));
     }
+    if (req.method === 'GET' && act === '/photo') {
+      const bytes = scans.get(String(q.get('id')))?.pages.get(Number(q.get('n')));
+      if (!bytes) throw httpError(404, 'Foto nicht mehr da');
+      res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': bytes.length, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' }).end(bytes);
+      return true;
+    }
     if (req.method === 'GET' && act === '/stream') {
       const id = String(q.get('host') || '');
       if (!id) throw httpError(400, 'host fehlt');
       if (host && host.id !== id) { write(host.res, line({ t: 'replaced' })); host.res.end(); }
       openStream(res);
-      if (host?.id !== id) allowShelf(false); // ein anderes Fenster hat andere Kennungen und meldet seinen Schalter gleich
+      if (host?.id !== id) { allowShelf(false); allowAdding(false); } // ein anderes Fenster hat andere Kennungen und meldet seinen Schalter gleich
       const me = (host = { id, res, piece: q.get('piece') || null });
       res.on('close', () => { if (host === me) { host = null; toTablets({ t: 'host', online: false }); } });
       toHost({ ...snapshot(), running: !!server, tablets: tablets.size });
@@ -294,7 +363,13 @@ export function createTabletShare({ root, cfgDir, port, serveStatic, readBody, a
       } else if (m.t === 'state') { lastState = m; toTablets(m); }
       else if (m.t === 'notes') toTablets(m); // Ton aus dem Tablet, src/remote/sound.js
       else if (m.t === 'shelf') allowShelf(m.on === true);
-      else if (m.t === 'pieces') offer(m.list);
+      else if (m.t === 'adding') allowAdding(m.on === true);
+      else if (m.t === 'scanned' || m.t === 'bar') {
+        const s = scans.get(String(m.id));
+        if (s && m.state !== 'busy') s.pages.clear(); // abgeholt oder gescheitert
+        if (s && m.t === 'scanned' && ['stored', 'done'].includes(m.state)) s.ready = true;
+        toTablets(m);
+      } else if (m.t === 'pieces') offer(m.list);
       else if (m.t === 'openfail') toTablets({ t: 'openfail', id: String(m.id) });
       else if (m.t === 'note') toTablets({ t: 'note', text: String(m.text || '').slice(0, 500), error: !!m.error });
       else if (m.t === 'doc') { const out = applyDoc(m, HOST_FIELDS); if (out) { toTablets(out); toHost(out); } }
@@ -372,6 +447,11 @@ export function createTabletShare({ root, cfgDir, port, serveStatic, readBody, a
         return;
       }
       if (req.method === 'POST' && path === '/tablet/msg') { fromTablet(await readObj(req, 5e6)); json(202, { ok: true }); return; }
+      if (req.method === 'POST' && (path === '/tablet/photo' || path === '/tablet/scan')) {
+        if (path === '/tablet/photo') await takePhoto(req, new URL(req.url, 'http://x').searchParams, device); else sendScan(await readObj(req, 5000), device);
+        json(202, { ok: true });
+        return;
+      }
       const fm = /^\/tablet\/file\/([\w-]+)\/(pdf|xml)$/.exec(path);
       if (isGet && fm) {
         const bytes = piece?.id === fm[1] ? piece.files[fm[2]] : null;
@@ -401,6 +481,8 @@ export function createTabletShare({ root, cfgDir, port, serveStatic, readBody, a
       if (Date.now() - shelf.listed >= LIST_MS) { shelf.listed = Date.now(); toHost({ t: 'list' }); }
       else if (shelf.list) toTablets({ t: 'pieces', list: shelf.list });
     } else if (m.t === 'open' && shelf?.ids.has(m.id) && Date.now() - shelf.opened >= OPEN_MS) { shelf.opened = Date.now(); toHost({ t: 'open', id: m.id }); }
+    else if (m.t === 'openscan' && adding && scans.get(m.id)?.ready && Date.now() - openedScan >= OPEN_MS) { openedScan = Date.now(); toHost({ t: 'openscan', id: m.id }); }
+    else if (m.t === 'takebar' && adding && scans.get(m.id)?.sent && typeof m.on === 'boolean') toHost({ t: 'takebar', id: m.id, on: m.on });
     else if (m.t === 'sound') toHost({ t: 'sound', on: m.on === true });
     else if (m.t === 'jump' && piece && m.piece === piece.id && Number.isInteger(m.perfIndex) && m.perfIndex >= 0) toHost({ t: 'jump', piece: piece.id, perfIndex: m.perfIndex, skip: m.skip === true });
     else if (m.t === 'follow' && piece && m.piece === piece.id) {

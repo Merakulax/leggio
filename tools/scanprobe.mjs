@@ -37,7 +37,7 @@ const hash = (s) => createHash('sha256').update(s).digest('hex');
 export const isControl = (name) => parseInt(hash(`kontrolle|${name}`).slice(0, 8), 16) % 3 === 0;
 
 /** homr mit Gedächtnis: dasselbe Bild wird nur einmal gelesen, auch ein Scheitern. */
-async function readImage(path) {
+export async function readImage(path) {
   const key = hash(await readFile(path)).slice(0, 32), file = join(CACHE, `${key}.json`);
   let known = await readFile(file, 'utf8').then(JSON.parse, () => null);
   if (!known) {

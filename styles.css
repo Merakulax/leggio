@@ -91,7 +91,7 @@ body[data-view="empty"] .piece-only, body:not([data-view="empty"]) .home-only,
 body:not([data-view="pdf"]) .pdf-only, body:not([data-view="xml"]) .xml-only,
 body:not(.has-score) .score-only, body.has-score .no-score, body:not(.has-song) .song-only, body:not(.has-voices) .voices-only,
 body:not([data-activity="play"]) .play-only, body:not([data-activity="practice"]) .practice-only,
-body:not(.tablet, .tablet-there) .with-tablet, body:not(.tablet) .tablet-only, body:not(.may-open) .shelf-allowed,
+body:not(.tablet, .tablet-there) .with-tablet, body:not(.tablet) .tablet-only, body:not(.may-open) .shelf-allowed, body:not(.may-add) .add-allowed,
 body:not(.has-tablet) .host-only,                 /* nur mit Node-Server */
 body.tablet :is(.laptop-only, .host-side) { display: none !important; }  /* Dateien, Eingabe und Seitenanfänge gehören dem Laptop */
 
@@ -1081,6 +1081,61 @@ body.tablet .shelf-in { display: none; }
 .tab-shelf .pick small { font: 400 14px/20px var(--font); color: var(--muted); }
 .tab-shelf .pick[aria-busy="true"] { background: var(--key); }
 .tab-shelf .pick:disabled:not([aria-busy="true"]) { opacity: 0.5; }
+/* Noten fotografieren (src/ui/kamera.js): füllt den ganzen Schirm, auch über dem Pult */
+.tab-shelf .acts { display: flex; gap: 4px; }
+.tablet-wait p { margin: 0; }
+.tablet-wait > .key { width: auto; justify-self: center; margin-top: 24px; padding: 4px 22px; min-height: 52px; }
+.cam-sheet { position: fixed; z-index: 60; inset: 0; display: flex; flex-direction: column; gap: 10px; padding: 12px 20px 20px; background: var(--bg); }
+.cam-sheet[hidden] { display: none; }
+.cam-sheet header { display: flex; align-items: center; justify-content: space-between; min-height: 44px; }
+.cam-sheet h1 { font: 400 28px/34px var(--serif); }
+.scan-stage { flex: 1 1 0; min-height: 0; display: grid; place-items: center; align-content: center; overflow: auto; }
+.scan-stage > img { max-width: 100%; max-height: 100%; object-fit: contain; background: #fff; box-shadow: var(--sheet-shadow); min-height: 0; }
+.scan-stage:has(> img) { grid-template-rows: minmax(0, 1fr); }
+.scan-tips { max-width: 32em; margin: 0; padding: 0 0 0 1.1em; display: grid; gap: 14px; font: 400 21px/1.45 var(--serif); }
+.scan-wait { max-width: 34em; padding: 0 16px; text-align: center; font: 400 22px/1.45 var(--serif); }
+.scan-wait p { margin: 0; }
+.scan-wait small { display: block; margin-top: 12px; font: 400 16px/1.45 var(--font); color: var(--muted); }
+.cam-sheet > .say { margin: 0; text-align: center; font-size: 16px; }
+.cam-sheet > .say:empty { display: none; }
+.scan-strip { flex: none; display: flex; gap: 8px; overflow-x: auto; padding: 3px; }
+.scan-thumb { position: relative; flex: none; width: 60px; height: 80px; padding: 0; border: 0; border-radius: 3px; background: var(--key); overflow: hidden; }
+.scan-thumb img { width: 100%; height: 100%; object-fit: cover; object-position: top; }
+.scan-thumb span { position: absolute; right: 0; bottom: 0; min-width: 22px; padding: 1px 5px; background: var(--key); color: var(--text); font: 600 13px/18px var(--font); }
+.scan-thumb[aria-pressed="true"] { outline: 3px solid var(--text); }
+.cam-sheet .field { flex: none; grid-template-columns: auto minmax(0, 26em); justify-content: center; padding: 0; }
+.cam-sheet .field .text { min-height: 44px; font-size: 17px; }
+.scan-keys { flex: none; display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+.scan-keys .key { flex: 0 1 auto; width: auto; min-height: 52px; padding: 4px 20px; justify-content: center; }
+.scan-corners { position: relative; display: grid; max-width: 100%; max-height: 100%; min-height: 0; touch-action: none; }
+.scan-stage:has(> .scan-corners) { grid-template-rows: minmax(0, 1fr); overflow: hidden; padding: 24px; }
+.scan-corners img { display: block; max-width: 100%; max-height: 100%; min-height: 0; -webkit-user-drag: none; user-select: none; }
+.scan-corners svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.scan-corners polygon { fill: rgba(242, 181, 75, 0.14); stroke: var(--light); stroke-width: 3px; vector-effect: non-scaling-stroke; }
+.scan-dot { position: absolute; width: 56px; height: 56px; margin: -28px 0 0 -28px; padding: 0; border: 0; background: transparent; touch-action: none; cursor: grab; }
+.scan-dot::after { content: ""; position: absolute; inset: 14px; border: 3px solid var(--light); border-radius: 50%; background: rgba(14, 13, 12, 0.35); }
+.scan-glass { position: absolute; z-index: 1; left: 8px; top: 8px; width: 148px; height: 148px; border: 3px solid var(--text); border-radius: 50%; background: #000 no-repeat; pointer-events: none; }
+.scan-glass.right { left: auto; right: 8px; }
+.scan-glass::after { content: ""; position: absolute; inset: 0; background: linear-gradient(var(--light), var(--light)) center / 2px 26px no-repeat, linear-gradient(var(--light), var(--light)) center / 26px 2px no-repeat; }
+.scan-compare { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; width: 100%; align-items: start; }
+.scan-compare figure { margin: 0; min-width: 0; }
+@media (max-aspect-ratio: 1/1) { .scan-compare figure:first-child { grid-column: 1 / -1; } }
+@media (min-aspect-ratio: 1/1) { .scan-compare { grid-template-columns: repeat(3, 1fr); } }
+.scan-compare figcaption { margin-bottom: 6px; font: 600 15px/20px var(--font); }
+.scan-compare img, .scan-pic { width: 100%; max-height: 34vh; object-fit: contain; background: #fff; border-radius: 3px; }
+.scan-pic { display: grid; place-items: center; min-height: 120px; color: #555; }
+.scan-pic svg { width: 100%; height: auto; max-height: 34vh; }
+.scan-diff { justify-self: start; margin: 12px 0 0; padding: 0 0 0 1.1em; font-size: 16px; line-height: 1.5; }
+.scan-pic .proof-marks { fill: #ff9d94; }
+.scan-pic .proof-then .proof-marks { fill: #7fdcaa; }
+.scan-pic .proof-tie { fill: none; stroke: #111; stroke-width: 1.6; }
+.scan-pic .proof-tie.changed { stroke: #c62828; stroke-width: 2.4; }
+.scan-pic .proof-then .proof-tie.changed { stroke: #14804a; }
+/* Welcher Takt soll neu gescannt werden? */
+.bar-ask { position: fixed; z-index: 30; left: 50%; top: 14px; transform: translateX(-50%); display: flex; align-items: center; gap: 14px; padding: 8px 8px 8px 18px; background: var(--key); border-radius: 4px; box-shadow: 0 4px 18px rgba(0, 0, 0, 0.5); }
+.bar-ask[hidden] { display: none; }
+.bar-ask span { max-width: calc(100vw - 200px); width: max-content; }
+.bar-ask .key { width: auto; padding: 4px 16px; }
 body.tablet .tablet-wait, body.tablet.offline .tablet-off { display: grid; }
 body.tablet.offline .tablet-wait { display: none; }
 

@@ -51,6 +51,7 @@
     <symbol id="i-marker" viewBox="0 0 24 24"><path d="M9 11.5l7-7 4 4-7 7M9 11.5l4 4-2 2H7v-4zM4 20.5h16"/></symbol>
     <symbol id="i-eye" viewBox="0 0 24 24"><path d="M3 12s3.3-6 9-6 9 6 9 6-3.3 6-9 6-9-6-9-6z"/><circle cx="12" cy="12" r="2.6"/></symbol>
     <symbol id="i-hidden" viewBox="0 0 24 24"><path d="M3 12s3.3-6 9-6 9 6 9 6-3.3 6-9 6-9-6-9-6zM5 19.5L19 4.5"/></symbol>
+    <symbol id="i-camera" viewBox="0 0 24 24"><path d="M4 7.5h3.6l1.6-2.5h5.6l1.6 2.5H20v11H4z"/><circle cx="12" cy="12.8" r="3.4"/></symbol>
     <symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 4.2L21 19.5H3z"/><path d="M12 10v4.3M12 16.9v.1"/></symbol>
   </svg>
 
@@ -380,16 +381,30 @@
       <div class="aside-bar" id="asideBar" role="status" hidden><b></b><button class="key quiet" type="button">Abbrechen</button><span><i></i></span></div>
       <div id="library"></div>
     </div>
-    <p class="tablet-wait">Mit dem Laptop verbunden. Sobald du dort Noten öffnest, stehen sie hier.<small>Willst du Stücke hier auswählen, schalte es am Laptop ein: Zahnrad, Tablet, „Tablet darf Stücke öffnen“.</small></p>
+    <div class="tablet-wait"><p>Mit dem Laptop verbunden. Sobald du dort Noten öffnest, stehen sie hier.<small>Willst du Stücke hier auswählen, schalte es am Laptop ein: Zahnrad, Tablet, „Tablet darf Stücke öffnen“.</small></p><button class="key lift add-allowed" data-photo><svg class="i" aria-hidden="true"><use href="#i-camera"/></svg>Noten fotografieren</button></div>
     <p class="tablet-off">Keine Verbindung zum Laptop. Läuft Leggio dort, und ist die Tablet-Freigabe an?</p>
   </section>
 
   <!-- Nur am Tablet: Stücke vom Laptop öffnen (src/ui/tabletregal.js) -->
   <section id="tabShelf" class="tab-shelf" hidden aria-label="Stücke">
-    <header><h1>Stücke</h1><button class="key" id="btnTabShelfClose">Zu den Noten</button></header>
+    <header><h1>Stücke</h1><div class="acts"><button class="key lift add-allowed" data-photo><svg class="i" aria-hidden="true"><use href="#i-camera"/></svg>Noten fotografieren</button><button class="key" id="btnTabShelfClose">Zu den Noten</button></div></header>
     <div class="search"><svg class="i" aria-hidden="true"><use href="#i-search"/></svg><input type="search" id="tabShelfSearch" placeholder="Stück suchen" aria-label="Stück suchen" autocomplete="off"></div>
     <div class="maps" id="tabShelfMaps"></div>
     <div id="tabShelfList" aria-live="polite"></div>
+  </section>
+
+  <div id="barAsk" class="bar-ask" role="status" hidden><span>Tippe auf den Takt, der falsch gelesen ist.</span><button class="key lift" id="btnBarAskNo">Abbrechen</button></div>
+
+  <!-- Nur am Tablet: Noten fotografieren, einen Takt genauer scannen (src/ui/kamera.js) -->
+  <section id="camSheet" class="cam-sheet" hidden role="dialog" aria-modal="true" aria-labelledby="scanTitle">
+    <header><h1 id="scanTitle"></h1><button class="key quiet icon" id="scanClose" aria-label="Schließen"><svg class="i" aria-hidden="true"><use href="#i-close"/></svg></button></header>
+    <div id="scanStage" class="scan-stage"></div>
+    <p class="say" id="scanSay" role="status"></p>
+    <div id="scanStrip" class="scan-strip" hidden></div>
+    <label class="field" id="scanNameRow" hidden><span>Name des Stücks</span><input type="text" id="scanName" class="text" maxlength="80" autocomplete="off"></label>
+    <div id="scanKeys" class="scan-keys"></div>
+    <input type="file" id="scanShot" accept="image/*" capture="environment" hidden>
+    <input type="file" id="scanPick" accept="image/*" hidden>
   </section>
 
   <!-- Drag-&-Drop-Overlay -->
@@ -579,6 +594,13 @@
           <button class="key two" id="btnAttach"><span>MusicXML, capella oder MIDI dazulegen …</span><small>falls du die Noten schon als Datei hast</small></button>
           <button class="key score-only only-tall" id="btnImprove">Noten prüfen</button>
         </section>
+        <section class="tablet-only add-allowed" data-topic="photo">
+          <h3>Mit der Kamera</h3>
+          <div class="stack">
+            <button class="key two pdf-only score-only" id="btnBarScan"><span>Einen Takt genauer scannen</span><small>wenn er falsch gelesen ist</small></button>
+            <button class="key" data-photo>Neue Noten fotografieren</button>
+          </div>
+        </section>
         <section data-topic="written">
           <h3>Eintragungen</h3>
           <div class="stack">
@@ -641,6 +663,8 @@
           <h3>Was das Tablet darf</h3>
           <label class="key switch"><span>Tablet darf Stücke öffnen</span><input type="checkbox" id="chkTabletShelf"></label>
           <p class="say">Gekoppelte Tablets sehen dann alle Titel und Mappen aus deinem Regal und können jedes Stück öffnen. Ändern oder löschen können sie im Regal nichts.</p>
+          <label class="key switch"><span>Tablet darf Noten hinzufügen</span><input type="checkbox" id="chkTabletAdd"></label>
+          <p class="say">Mit der Kamera des Tablets fotografierte Noten kommen ins Regal und werden hier eingelesen. Vorhandene Stücke bleiben, wie sie sind. Einzelne Takte lassen sich nachscannen; geändert werden sie erst, wenn jemand am Tablet zustimmt.</p>
         </section>
         <section class="net-help" id="netHelp" data-topic="help" hidden>
           <h3>Das Tablet findet den Laptop nicht?</h3>
