@@ -113,3 +113,34 @@ test('Fallende Tasten: in einem Kursschritt auch auf dem Handy zu finden', async
   await toEnd(page);
   await expect(page.locator('#fallGo')).toBeInViewport({ ratio: 1 });
 });
+
+test('Fallende Tasten: so breit wie am Klavier, einstellbar und gemerkt; was daneben liegt, geht nicht verloren', async ({ page }) => {
+  await page.setViewportSize({ width: 1180, height: 820 });
+  await demo(page);
+  await page.keyboard.press('f');
+  await page.locator('[data-fall-size="real"]').click();
+  await expect(page.locator('#fallFit')).toBeVisible();
+  const geo = () => app(page, () => { const { white, x0 } = leggioApi.falling.geometry; return { white, x0 }; });
+  const before = await geo();
+  for (let i = 0; i < 5; i++) await page.locator('#fallWider').click();
+  expect((await geo()).white).toBeCloseTo(before.white + 5, 3);
+  const { x0 } = await geo();
+  await page.mouse.move(500, 600);
+  await page.mouse.down();
+  await page.mouse.move(420, 600, { steps: 4 });
+  await page.mouse.up();
+  expect((await geo()).x0).toBeCloseTo(x0 - 80, 0);
+  const set = await geo();
+  await page.locator('#fallFitDone').click();
+  await expect(page.locator('#fallCard')).toBeVisible();
+  await begin(page);
+  await app(page, () => { const { game } = leggioApi.falling; for (const n of game.current.notes) game.press({ pitch: n.pitch, time: performance.now() }); });
+  expect((await stats(page)).done).toBe(1);
+
+  await page.reload();
+  await demo(page);
+  await page.keyboard.press('f');
+  await expect(page.locator('#fallCard')).toBeVisible();
+  expect((await geo()).white).toBeCloseTo(set.white, 3);
+  expect((await geo()).x0).toBeCloseTo(set.x0, 0);
+});

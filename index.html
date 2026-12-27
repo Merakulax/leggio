@@ -690,7 +690,7 @@
     <div class="fall-help"><p id="fallSay" role="status"></p><button class="key lift" id="fallSkip" hidden title="Diese Stelle auslassen (→)">Überspringen</button></div>
     <div class="fall-card" id="fallCard" role="group" aria-labelledby="fallHead">
       <h2 id="fallHead">Fallende Tasten</h2>
-      <p id="fallIntro">Die Noten fallen auf die Tasten zu. Spiel jede, wenn sie unten ankommt.</p>
+      <p id="fallIntro">Die Noten fallen auf die Tasten zu. Spiel jede, wenn sie unten ankommt. Die schmalen in der kräftigen Farbe sind schwarze Tasten.</p>
       <div id="fallResult" hidden>
         <div class="fall-stars" id="fallStars" role="img"></div>
         <p class="fall-share" id="fallShare"></p>
@@ -706,11 +706,19 @@
         <div class="g3" role="group" aria-label="Tempo"><button class="key mid" data-fall-speed="0.5"><span>Langsam</span><small>50 %</small></button><button class="key mid" data-fall-speed="0.75"><span>Mittel</span><small>75 %</small></button><button class="key mid" data-fall-speed="1"><span>Original</span><small>100 %</small></button></div></div>
       <div class="fall-row"><span>Womit</span>
         <div class="g3" role="group" aria-label="Womit"><button class="key mid" data-fall-input="audio">Klavier</button><button class="key mid" data-fall-input="midi">E-Piano</button><button class="key mid" data-fall-input="screen">Bildschirm</button></div></div>
+      <div class="fall-row"><span>Größe</span>
+        <div class="g2" role="group" aria-label="Größe"><button class="key two" data-fall-size=""><span>Alles im Bild</span><small>jede Taste, die vorkommt</small></button><button class="key two" data-fall-size="real"><span>Wie am Klavier</span><small>fürs Tablet auf den Tasten</small></button></div></div>
+      <button class="key mid" id="fallFitOpen" hidden>Breite und Stelle einstellen</button>
       <p class="say" id="fallInputSay"></p>
       <p class="say" id="fallRange" hidden></p>
       <p class="say" id="fallTrouble" role="alert"></p>
       <button class="key mid" id="fallScreen" hidden>Am Bildschirm spielen</button>
       <div class="fall-go"><button class="key mid" id="fallSecond" hidden></button><button class="key mid lit" id="fallGo"><span>Los</span></button></div>
+    </div>
+    <!-- Gezeichnete Tasten so breit machen wie die echten darunter -->
+    <div class="fall-fit" id="fallFit" role="group" aria-label="Breite und Stelle einstellen" hidden>
+      <p><b>Leg das Tablet hinten auf die Tasten.</b> Zieh das Bild, bis jedes C über einem C von dir steht; das mittlere hat einen Punkt. Mit zwei Fingern oder mit − und + machst du die Tasten genauso breit wie deine.</p>
+      <div class="fall-go"><button class="key mid" id="fallThinner" aria-label="Schmaler">−</button><button class="key mid" id="fallWider" aria-label="Breiter">+</button><button class="key mid" id="fallFitBest" title="Springt zu den Tasten, auf denen das Stück die meisten Noten hat">Wo das Stück liegt</button><button class="key mid lit" id="fallFitDone">Passt</button></div>
     </div>
   </section>
 

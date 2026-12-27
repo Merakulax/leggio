@@ -38,8 +38,9 @@
 .fall-card .key small { white-space: normal; }
 .fall-row { display: grid; grid-template-columns: 84px 1fr; align-items: center; gap: 8px; }
 .fall-row > span { color: var(--muted); }
-.fall-row .key i { flex: none; width: 12px; height: 12px; border-radius: 3px; background: #f2b54b; }
-.fall-row .key i.left { background: #8faaff; }
+/* Zwei Farben je Hand: weiße Taste, schwarze Taste (COLORS in falling.js) */
+.fall-row .key i { flex: none; width: 18px; height: 14px; border-radius: 3px; background: linear-gradient(90deg, #ffbe45 58%, #ff7433 58%); }
+.fall-row .key i.left { background: linear-gradient(90deg, #62b5ff 58%, #8d62ff 58%); }
 .fall-card .say { padding: 0; }
 .fall-card .say:empty { display: none; }
 .fall-card .say.bad { color: var(--bad); }
@@ -51,7 +52,14 @@
 .fall-stars i.on { color: var(--light); }
 .fall-share { margin-top: 8px; font-size: 22px; font-weight: 600; }
 .fall-card ul { margin: 4px 0 0; padding: 0; list-style: none; color: var(--muted); }
+.fall-fit { position: absolute; left: 50%; top: 72px; transform: translateX(-50%); width: min(560px, calc(100vw - 24px)); padding: 18px 24px; border-radius: 6px 6px 12px 12px; background: var(--bg); box-shadow: 0 0 0 1px var(--edge), 0 20px 60px rgba(0, 0, 0, 0.6); }
+.fall-fit[hidden] { display: none; }
+.fall-fit .fall-go { position: static; margin: 14px 0 0; padding: 0; }
+.fall-fit :is(#fallThinner, #fallWider) { flex: 0 0 56px; font-size: 24px; }
+.fall[data-state="fit"] :is(#fallPause, #fallStreak, .fall-help) { visibility: hidden; }
+.fall[data-state="fit"] canvas { cursor: grab; }
 @media (max-width: 560px) {
+  .fall-fit .fall-go { flex-wrap: wrap; }
   .fall-top { gap: 8px; padding: 6px; }
   .fall-top kbd, #fallBar { display: none; }
   #fallPlace { flex: 1; }

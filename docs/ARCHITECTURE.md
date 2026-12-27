@@ -62,7 +62,7 @@ Follower kennt nur `NoteEvent`s und weiß über `source`/`confidence`, wie sehr 
 | `src/score/incoming.js` | MusicXML aus eingefügtem Text lösen, Takte finden, die nicht aufgehen | UI |
 | `src/library.js` | Regal, Daten: Dateien aus dem Noten-Ordner und Stücke im Browser zu einer Liste, Ablegen, Papierkorb | UI |
 | `src/ui/regal.js` | Regal, Oberfläche (Startseite): Suche, Mappen, Liste, Menü am Stück, Rückfragen | UI |
-| `src/game/falling.js`, `src/ui/falling.js`, `fallend.css` | „Fallende Tasten“: Noten → Bahn mit Zeiten und was als getroffen gilt (ohne DOM); Bild (Canvas), Karte und Bedienung. Hört über einen eigenen `NoteBus`, das normale Zuhören ist solange aus | UI |
+| `src/game/falling.js`, `src/ui/falling.js`, `src/ui/glow.js`, `fallend.css` | „Fallende Tasten“: Noten → Bahn mit Zeiten und was als getroffen gilt (ohne DOM); Bild (Canvas), Karte und Bedienung. Hört über einen eigenen `NoteBus`, das normale Zuhören ist solange aus. `glow.js`: Schein und Funken aus vorgemalten Bildern; ruckelt es, nimmt das Bild selbst Licht weg. „Wie am Klavier“: Tasten in echter Breite, von Hand eingestellt und je Gerät gemerkt | UI |
 | `src/learn/*`, `src/ui/lessons.js` | Klavier lernen: Schritte (`course.js`), Kurzschrift → MusicXML (`notation.js`), Erklärung und Ende eines Schritts; Verzeichnis der freien Stücke (`free.js`) | UI |
 | `samples/frei/` | freie Stücke: je `<id>.pdf` und `<id>.mxl`, Herkunft in `HERKUNFT.md` | UI |
 | `tools/library.mjs` | Noten-Ordner auf der Platte: auflisten, neue Dateien, verschieben, `.leggio/papierkorb/` | Server |
