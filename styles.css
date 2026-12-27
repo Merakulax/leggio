@@ -561,9 +561,12 @@ body:is(.tablet, :not([data-view="pdf"]), :not(.has-score)) .act[data-activity="
   .deck[data-for="listen"] > #remoteSay, body:not(.has-score) .deck[data-for="listen"] > .no-score { flex: 1 1 0; min-height: 0; padding: 0 4px; font-size: 13px; line-height: 16px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
   .deck[data-for="listen"] > #remoteSay[hidden] { display: none; }
   body:not(.has-score) .deck .set { width: 212px; }
-  .deck:has(> #btnLesson:not([hidden])) > :is(.practice-only, #btnHere) { display: none; }
+  .deck:has(> #btnLesson:not([hidden])) :is(.practice-only, #btnHere, #btnFromStart) { display: none; }
+  .deck:has(> #btnLesson:not([hidden])) > .play-row { grid-template-columns: 1fr; }
   .deck:has(> #remoteSay:not([hidden])) > #btnSetup { flex: none; }
   #btnHere { gap: 4px; padding-inline: 6px 8px; font-stretch: 80%; }
+  #btnFalling { padding-inline: 8px; font-stretch: 80%; }
+  #btnFalling .i, body[data-activity="play"] #btnFalling { display: none; }
   .p-now .p-loud { display: none; }
   .p-now .now.score-only { display: flex; } /* das Tempo ist wichtiger als die Lautstärke */
   .key, .main, .to-shelf, .now, .p-loud, .p-drill { min-height: 0; height: 100%; }
@@ -1067,7 +1070,7 @@ body:not([data-view="empty"]) .shelf { display: none; }
 body.tablet .shelf-in { display: none; }
 .tablet-wait small { display: block; max-width: 34em; margin: 16px auto 0; font: 400 15px/1.45 var(--font); }
 #remoteSay.bad { color: var(--bad); }
-.deck:has(> #remoteSay:not([hidden])) > .practice-only { display: none; } /* Platz für die Meldung, die Haupttaste bleibt im Bild */
+.deck:has(> #remoteSay:not([hidden])) > .stack { display: none; } /* Platz für die Meldung, die Haupttaste bleibt im Bild */
 /* Stücke vom Laptop öffnen: liegt über den Noten, das Pult bleibt daneben */
 .tab-shelf { position: fixed; z-index: 17; left: var(--pult-w); top: 0; right: 0; bottom: var(--pult-h); padding: 16px 20px 40px; background: var(--bg); overflow-y: auto; }
 .tab-shelf header { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 48px; }

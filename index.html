@@ -117,9 +117,9 @@
       <button class="key two host-side" id="btnLesson" hidden title="Was in diesem Schritt neu ist"><span id="lessonStep"></span><small>Erklärung</small></button>
       <p class="say tablet-only" id="remoteSay" role="status" hidden></p>
       <p class="say no-score">Nur das Bild der Noten. Eingelesen kann Leggio mithören und umblättern.</p>
-      <div class="practice-only score-only stack">
-        <div class="split"><button class="key two" id="btnRange" title="Einen Übebereich festlegen (B)" aria-pressed="false"><span>Nur hier üben</span><small class="follow-text">ganzes Stück</small></button><button class="key mid" id="btnRangeOff" hidden title="Übebereich aufheben" aria-label="Übebereich aufheben"><svg class="i" aria-hidden="true"><use href="#i-close"/></svg></button></div>
-        <button class="key two" id="btnHard" title="Takte, an denen du öfter hängen bleibst" aria-pressed="false"><span>Schwere Stellen</span><small class="hard-text"></small></button>
+      <div class="score-only stack">
+        <div class="split practice-only"><button class="key two" id="btnRange" title="Einen Übebereich festlegen (B)" aria-pressed="false"><span>Nur hier üben</span><small class="follow-text">ganzes Stück</small></button><button class="key mid" id="btnRangeOff" hidden title="Übebereich aufheben" aria-label="Übebereich aufheben"><svg class="i" aria-hidden="true"><use href="#i-close"/></svg></button></div>
+        <button class="key two practice-only" id="btnHard" title="Takte, an denen du öfter hängen bleibst" aria-pressed="false"><span>Schwere Stellen</span><small class="hard-text"></small></button>
         <button class="key" id="btnFalling" title="Die Noten fallen auf eine Klaviatur, du spielst, was unten ankommt (F)"><svg class="i" aria-hidden="true"><use href="#i-learn"/></svg><span>Fallende Tasten</span><kbd>F</kbd></button>
       </div>
       <div class="g2 set" role="group" aria-label="Einstellen">
@@ -678,13 +678,14 @@
   <!-- Fallende Tasten: das Spiel über den Noten, siehe src/ui/falling.js -->
   <section id="fall" class="fall" hidden aria-label="Fallende Tasten">
     <header class="fall-top">
-      <button class="key quiet" id="fallBack"><svg class="i" aria-hidden="true"><use href="#i-back"/></svg><span>Zu den Noten</span></button>
+      <button class="key quiet" id="fallBack" aria-label="Zu den Noten"><svg class="i" aria-hidden="true"><use href="#i-back"/></svg><span>Zu den Noten</span></button>
       <span id="fallPlace"></span>
       <div class="fall-bar" id="fallBar" aria-hidden="true"><i></i></div>
       <b id="fallStreak"></b>
       <span class="fall-meter" id="fallMeter" title="So laut hört Leggio dich"><svg class="i s" aria-hidden="true"><use href="#i-ear"/></svg><span><i></i></span></span>
       <button class="key" id="fallPause"><span>Anhalten</span><kbd>Leertaste</kbd></button>
     </header>
+    <p class="fall-sung" id="fallSung" hidden><b></b> <span></span></p>
     <canvas aria-label="Fallende Noten und Klaviatur"></canvas>
     <div class="fall-help"><p id="fallSay" role="status"></p><button class="key lift" id="fallSkip" hidden title="Diese Stelle auslassen (→)">Überspringen</button></div>
     <div class="fall-card" id="fallCard" role="group" aria-labelledby="fallHead">
@@ -702,12 +703,13 @@
       <div class="fall-row" id="fallHands"><span>Du spielst</span>
         <div class="g3" role="group" aria-label="Du spielst"><button class="key mid" data-fall-hand="">Beide Hände</button><button class="key mid" data-fall-hand="1"><i class="left"></i>Linke</button><button class="key mid" data-fall-hand="0"><i class="right"></i>Rechte</button></div></div>
       <div class="fall-row"><span>Tempo</span>
-        <div class="g3" role="group" aria-label="Tempo"><button class="key mid" data-fall-speed="0.5">Langsam</button><button class="key mid" data-fall-speed="0.75">Mittel</button><button class="key mid" data-fall-speed="1">Original</button></div></div>
+        <div class="g3" role="group" aria-label="Tempo"><button class="key mid" data-fall-speed="0.5"><span>Langsam</span><small>50 %</small></button><button class="key mid" data-fall-speed="0.75"><span>Mittel</span><small>75 %</small></button><button class="key mid" data-fall-speed="1"><span>Original</span><small>100 %</small></button></div></div>
       <div class="fall-row"><span>Womit</span>
         <div class="g3" role="group" aria-label="Womit"><button class="key mid" data-fall-input="audio">Klavier</button><button class="key mid" data-fall-input="midi">E-Piano</button><button class="key mid" data-fall-input="screen">Bildschirm</button></div></div>
       <p class="say" id="fallInputSay"></p>
       <p class="say" id="fallRange" hidden></p>
-      <p class="say bad" id="fallTrouble" role="alert"></p>
+      <p class="say" id="fallTrouble" role="alert"></p>
+      <button class="key mid" id="fallScreen" hidden>Am Bildschirm spielen</button>
       <div class="fall-go"><button class="key mid" id="fallSecond" hidden></button><button class="key mid lit" id="fallGo"><span>Los</span></button></div>
     </div>
   </section>

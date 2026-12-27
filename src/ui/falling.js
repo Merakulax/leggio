@@ -5,11 +5,12 @@
  * Eine Karte in der Mitte ist zugleich Start, Pause und Ergebnis: Eingestellt wird nur dort, beim Spielen ist nichts im Weg.
  */
 import { NoteBus } from '../core/bus.js';
-import { buildTrack, FallingGame, keyboardFor, placeChords, staffLines, starsOf } from '../game/falling.js';
+import { buildTrack, FallingGame, handLines, keyboardFor, placeChords, staffLines, starsOf } from '../game/falling.js';
 import { lang, onLang, tr } from '../i18n.js';
 import { chordName, noteName } from '../score/chords.js';
 
 const SHOWN_MS = 2600;     // so viel Bahn ist über den Tasten zu sehen
+const NARROW = 24;         // Pixel je weißer Taste
 const FLASH_MS = 450, SPARK_MS = 550, WORD_MS = 700;
 const HELP_MS = 1500, STUCK_MS = 6000; // so lange steht die Bahn, bis Hilfe kommt, und bis man die Note auslassen kann
 const BEST_KEY = 'leggio.fallend', BEST_MAX = 300;
@@ -21,7 +22,8 @@ const STEPS = [['C', 0], ['C', 1], ['D', 0], ['E', -1], ['E', 0], ['F', 0], ['F'
 /**
  * @param {HTMLElement} box  #fall
  * @param {object} app
- * @param {() => object|null} app.piece  { score, title, key, bpm, range, from, steady, swing, song, german, chords } des offenen Stücks
+ * @param {() => object|null} app.piece  { score, title, key, bpm, range, from, steady, swing, song, german, chords, hidden, spelled, sung, lesson } des offenen Stücks
+ *   hidden: ausgeblendete Notenzeilen, spelled: `Takt|Ton` → { step, alter } wie gedruckt, sung: [{ measureIndex, beat, text }] eines eingefügten Lieds
  * @param {object} app.settings           `settings.falling` gehört diesem Modul
  * @param {() => void} app.persist
  * @param {(measureIndex:number) => string} app.label
@@ -30,14 +32,16 @@ const STEPS = [['C', 0], ['C', 1], ['D', 0], ['E', -1], ['E', 0], ['F', 0], ['F'
  * @param {object|null} app.synth
  * @param {() => Promise<void>} app.sound  Klang bereit machen
  * @param {(on:boolean) => void} app.onOpen
+ * @param {(smooth:boolean, trial:boolean) => void} app.played  einmal ganz und mit beiden Händen durch; trial: nur am Bildschirm
  */
 export function createFalling(box, app) {
   const $ = (s) => box.querySelector(s), canvas = $('canvas'), g2 = canvas.getContext('2d');
   const calm = matchMedia('(prefers-reduced-motion: reduce)');
   const bus = new NoteBus();
   const own = { mode: 'wait', speed: 0.75, input: '', ...app.settings.falling };
-  let piece = null, lines = [], line = null;   // line: nur diese Hand, null = alle
-  let game = null, track = null, chords = [], board = null;
+  let piece = null, lines = [], hands = [], line = null; // hands: rechts und links, wenn man wählen kann; line: nur diese Hand, null = beide
+  let game = null, track = null, chords = [], sung = [], board = null;
+  let span = [0, 1];       // erste und letzte Stelle im Ablauf, die zu diesem Spiel gehört
   let state = '';          // '' zu | 'card' | 'starting' | 'play'
   let cardIs = 'start';    // 'start' | 'pause' | 'end'
   let begun = 0;           // Stelle im Ablauf, an der dieses Spiel begann
@@ -51,10 +55,11 @@ export function createFalling(box, app) {
   let ringing = [];          // Töne der anderen Hand: { pitch, end }
 
   const save = () => { app.settings.falling = { ...own }; app.persist(); };
-  const nameOf = (pitch) => { const [step, alter] = STEPS[pitch % 12]; return noteName({ step, alter }, piece?.german ?? lang() === 'de'); };
+  /** So benannt, wie es in diesem Takt gedruckt ist; was dort nicht steht, wie meistens */
+  const nameOf = (pitch, measureIndex) => { const [step, alter] = STEPS[pitch % 12]; return noteName(piece?.spelled?.get(`${measureIndex}|${pitch}`) || { step, alter }, piece?.german ?? lang() === 'de'); };
   const inputNow = () => { const can = (k) => app.inputs().find((i) => i.kind === k)?.can; return [own.input, app.settings.input, 'screen'].find((k) => k && can(k)); };
-  const colorOf = (l) => COLORS[Math.max(0, lines.indexOf(l)) % COLORS.length];
-  const percent = (x) => `${Math.round(x * 100)} %`;
+  const colorOf = (l) => COLORS[(hands.includes(l) ? hands.indexOf(l) : hands.length + Math.max(0, lines.indexOf(l))) % COLORS.length];
+  const ofAll = (n) => tr`${n} von ${game.stats.total}`;
 
   // ---- Auf und zu ----
 
@@ -62,12 +67,15 @@ export function createFalling(box, app) {
     piece = app.piece();
     if (!piece || state) return false;
     lines = staffLines(piece.score);
+    if (lines.some((l) => !piece.hidden.includes(l))) lines = lines.filter((l) => !piece.hidden.includes(l));
+    hands = handLines(lines);
     line = null; begun = 0; game = null;
     state = 'card';
     box.hidden = false;
     app.onOpen(true);
     measure();
     preview(0);
+    span = [track.groups[0]?.perfIndex ?? 0, track.groups.at(-1)?.perfIndex ?? 1];
     showCard('start');
     raf = requestAnimationFrame(frame);
     return true;
@@ -91,10 +99,14 @@ export function createFalling(box, app) {
   }
 
   function lay(from) {
-    track = buildTrack(piece.score, { bpm: piece.bpm, speed: own.speed, line, range: piece.range, from, steady: piece.steady, swing: piece.swing });
-    // Die Klaviatur richtet sich nach allem, was zu sehen ist, und bleibt beim Wechsel der Hand stehen
+    track = buildTrack(piece.score, { bpm: piece.bpm, speed: own.speed, lines: line ? [line] : hands.length ? hands : lines, range: piece.range, from, steady: piece.steady, swing: piece.swing });
+    // Die Klaviatur richtet sich nach allem, was zu sehen ist, und bleibt beim Wechsel der Hand stehen. Nur wo die Tasten dann
+    // zu schmal für einen Finger sind, zeigt sie allein, was man selbst spielt
     board = keyboardFor(track.low, track.high);
+    const mine = track.groups.flatMap((g) => g.notes.filter((n) => n.mine).map((n) => n.pitch));
+    if (mine.length && size.w && size.w / board.white < NARROW) board = keyboardFor(mine.reduce((a, b) => Math.min(a, b)), mine.reduce((a, b) => Math.max(a, b)));
     chords = placeChords(track, piece.chords);
+    sung = track.bars.flatMap((bar) => (piece.sung || []).filter((x) => x.measureIndex === bar.measureIndex).map((x) => ({ t: track.timeOf(bar.perfBeat + x.beat), text: x.text })));
     flashes = []; sparks = []; words = []; first = 0;
     fit();
   }
@@ -107,27 +119,33 @@ export function createFalling(box, app) {
   // ---- Karte ----
 
   const press = (b, on) => b.setAttribute('aria-pressed', String(on));
+  /** Meldung auf der Karte. bad: Es ging schief, dann steht der Weg ohne Klavier gleich daneben */
+  function report(text = '', bad = false) {
+    $('#fallTrouble').textContent = text;
+    $('#fallTrouble').classList.toggle('bad', bad);
+    $('#fallScreen').hidden = !bad || inputNow() === 'screen';
+  }
   function showCard(kind, trouble = '') {
     cardIs = kind;
     $('#fallCard').hidden = false;
     box.dataset.state = 'card';
-    $('#fallTrouble').textContent = trouble;
+    report(trouble, !!trouble);
     renderCard();
     $('#fallGo').focus({ preventScroll: true });
   }
   function renderCard() {
     if (!piece) return;
     const { score, range } = piece, end = cardIs === 'end', paused = cardIs === 'pause';
-    $('#fallHead').textContent = end ? (own.mode === 'wait' ? tr('Geschafft!') : tr('Zu Ende!')) : paused ? tr('Angehalten') : tr('Fallende Tasten');
+    $('#fallHead').textContent = end ? (own.mode === 'wait' && starsOf(game.share) ? tr('Geschafft!') : tr('Zu Ende!')) : paused ? tr('Angehalten') : tr('Fallende Tasten');
     $('#fallIntro').hidden = cardIs !== 'start';
     $('#fallResult').hidden = !end;
     for (const b of box.querySelectorAll('[data-fall-mode]')) press(b, b.dataset.fallMode === own.mode);
     for (const b of box.querySelectorAll('[data-fall-speed]')) press(b, Number(b.dataset.fallSpeed) === own.speed);
-    $('#fallHands').hidden = lines.length !== 2;
-    if (lines.length === 2) for (const b of box.querySelectorAll('[data-fall-hand]')) press(b, (lines[b.dataset.fallHand] ?? null) === line);
+    $('#fallHands').hidden = !hands.length;
+    if (hands.length) for (const b of box.querySelectorAll('[data-fall-hand]')) press(b, (hands[b.dataset.fallHand] ?? null) === line);
     const kind = inputNow(), can = new Map(app.inputs().map((i) => [i.kind, i.can]));
     for (const b of box.querySelectorAll('[data-fall-input]')) { b.hidden = !can.has(b.dataset.fallInput); b.disabled = !can.get(b.dataset.fallInput); press(b, b.dataset.fallInput === kind); }
-    $('#fallInputSay').textContent = { audio: tr('Leggio hört dein Klavier über das Mikrofon.'), midi: tr('Dein E-Piano ist mit einem USB-Kabel verbunden.'), screen: tr('Zum Ausprobieren ohne Klavier: Tipp die Tasten unten im Bild an.') }[kind];
+    $('#fallInputSay').textContent = { audio: tr('Leggio hört dein Klavier über das Mikrofon.'), midi: tr('Verbinde dein E-Piano mit einem USB-Kabel.'), screen: piece.lesson ? tr('Zum Ausprobieren ohne Klavier: Tipp die Tasten unten im Bild an. Im Kurs zählt ein Schritt erst am Klavier.') : tr('Zum Ausprobieren ohne Klavier: Tipp die Tasten unten im Bild an.') }[kind];
     $('#fallRange').hidden = !range;
     if (range) $('#fallRange').textContent = range[0] === range[1] ? tr`Nur Takt ${app.label(range[0])}, dein Übebereich.` : tr`Nur Takt ${app.label(range[0])} bis ${app.label(range[1])}, dein Übebereich.`;
     $('#fallGo span').textContent = paused ? tr('Weiterspielen') : end ? tr('Noch einmal') : tr('Los');
@@ -142,11 +160,13 @@ export function createFalling(box, app) {
     const { stats, share } = game, stars = starsOf(share), wait = own.mode === 'wait';
     $('#fallStars').replaceChildren(...[0, 1, 2].map((i) => Object.assign(document.createElement('i'), { textContent: '★', className: i < stars ? 'on' : '' })));
     $('#fallStars').setAttribute('aria-label', stars === 1 ? tr('1 von 3 Sternen') : tr`${stars} von 3 Sternen`);
-    $('#fallShare').textContent = wait ? tr`${percent(share)} ohne Stocken` : tr`${percent(share)} getroffen`;
+    $('#fallShare').textContent = wait ? tr`${ofAll(stats.good)} Griffen ohne Stocken` : tr`${ofAll(stats.good)} Tönen getroffen`;
     const more = [];
     if (stats.best > 1) more.push(wait ? tr`Längste Serie: ${stats.best} Griffe am Stück` : tr`Längste Serie: ${stats.best} Töne am Stück`);
     if (stats.wrong) more.push(stats.wrong === 1 ? tr('1 falsche Taste') : tr`${stats.wrong} falsche Tasten`);
+    if (stats.skipped) more.push(tr`${stats.skipped} übersprungen`);
     if (record.say) more.push(record.say);
+    if (wait && stars < 3) more.push(tr('Mehr Sterne gibt es, wenn du drückst, sobald die Note die gelbe Linie berührt.'));
     $('#fallMore').replaceChildren(...more.map((t) => Object.assign(document.createElement('li'), { textContent: t })));
   }
 
@@ -155,11 +175,11 @@ export function createFalling(box, app) {
   function keepRecord() {
     record = { say: '' };
     if (begun > 0 || !whole || piece.range || !piece.key) return;
-    const what = [own.mode, line || '', own.speed].join('|'), now = Math.round(game.share * 100);
+    const what = [own.mode, line || '', own.speed].join('|'), now = game.stats.good;
     let all = {};
     try { all = JSON.parse(localStorage.getItem(BEST_KEY)) || {}; } catch { /* unlesbar: neu anfangen */ }
     const { [piece.key]: mine = {}, ...rest } = all, before = mine[what];
-    if (before !== undefined) record.say = now > before ? tr`Neuer Rekord, vorher ${percent(before / 100)}` : tr`Dein Rekord: ${percent(before / 100)}`;
+    if (before !== undefined) record.say = now > before ? tr`Neuer Rekord, vorher ${ofAll(before)}` : tr`Dein Rekord: ${ofAll(before)}`;
     if (before !== undefined && now <= before) return;
     try { localStorage.setItem(BEST_KEY, JSON.stringify(Object.fromEntries([...Object.entries(rest), [piece.key, { ...mine, [what]: now }]].slice(-BEST_MAX)))); } catch { /* voll: dann ohne Rekord */ }
   }
@@ -176,7 +196,7 @@ export function createFalling(box, app) {
     changed = true;
     if (cardIs === 'start') preview(0);
     if (cardIs === 'end') { cardIs = 'start'; preview(0); }
-    $('#fallTrouble').textContent = '';
+    report();
     renderCard();
   }
 
@@ -187,7 +207,7 @@ export function createFalling(box, app) {
     if (state !== 'card') return;
     const mine = ++turn, kind = inputNow();
     state = 'starting';
-    $('#fallTrouble').textContent = kind === 'audio' ? tr('Mikrofon startet …') : '';
+    report(kind === 'audio' ? tr('Mikrofon startet …') : tr('Klang wird geladen …'));
     let got = null;
     try {
       if (kind !== 'audio') await app.sound(); // übers Mikrofon bleibt Leggio still, sonst hörte es sich selbst
@@ -195,7 +215,7 @@ export function createFalling(box, app) {
     } catch (e) {
       if (mine !== turn) return;
       state = 'card';
-      $('#fallTrouble').textContent = e.message;
+      report(e.message, true);
       return;
     }
     if (mine !== turn) { got?.stop(); return; }
@@ -205,6 +225,11 @@ export function createFalling(box, app) {
       whole = from !== null;
       if (whole) begun = from;
       lay(go);
+      if (!track.groups.some((g) => g.notes.some((n) => n.mine))) {
+        halt(); state = 'card';
+        report(tr('Diese Hand hat hier nichts zu spielen.'), false);
+        return;
+      }
       game = new FallingGame(track, { mode: own.mode, ear: kind === 'audio', anyOctave: !!piece.song, on: happened });
     }
     changed = false;
@@ -215,6 +240,7 @@ export function createFalling(box, app) {
     resumeAt = !fresh && own.mode === 'flow' ? performance.now() + 1500 : 0;
     expect(true);
     document.activeElement?.blur?.();
+    if (document.hidden) pause(); // inzwischen weggegangen
   }
   function pause(trouble = '') {
     if (state !== 'play') return;
@@ -227,6 +253,7 @@ export function createFalling(box, app) {
     state = 'card';
     keepRecord();
     showCard('end');
+    if (!begun && whole && !line && !piece.range && starsOf(game.share)) app.played(game.stats.good === game.stats.total, box.dataset.input === 'screen');
   }
 
   /** Der Erkennung sagen, welche Töne kommen */
@@ -245,6 +272,7 @@ export function createFalling(box, app) {
   });
   bus.on('level', (v) => { $('#fallMeter i').style.transform = `scaleX(${Math.min(1, v?.meter || 0).toFixed(2)})`; });
   bus.on('audio-ended', () => pause(tr('Das Mikrofon wurde getrennt.')));
+  bus.on('midi-devices', (list) => { if (!list.some((i) => i.active)) pause(tr('Das E-Piano wurde getrennt.')); });
   function strike(pitch, time) {
     down.set(pitch, (down.get(pitch) || 0) + 1);
     game.press({ pitch, time });
@@ -273,7 +301,7 @@ export function createFalling(box, app) {
       // Das Mikrofon hört auch Obertöne und Nachhall: dann nur zeigen, was es hörte, ohne zu tadeln
       const ear = box.dataset.input === 'audio';
       flashes.push({ pitch, at: now, color: ear ? GREY : RED });
-      if (!ear) say(pitch, `✕ ${nameOf(pitch)}`, RED);
+      if (!ear) say(pitch, `✕ ${nameOf(pitch, game.current?.measureIndex)}`, RED);
     }
   }
   function say(pitch, text, color) {
@@ -341,7 +369,7 @@ export function createFalling(box, app) {
     for (let i = first; i < track.groups.length; i++) {
       const g = track.groups[i];
       if (yOf(g.t) < -10) break;
-      for (const n of g.notes) bar(n, yOf(n.t), waiting && g === cur, glow);
+      for (const n of g.notes) bar(n, yOf(n.t), waiting && g === cur, glow, g.measureIndex);
     }
     for (const [i, c] of chords.entries()) {
       const next = chords[i + 1], y = Math.max(-40, Math.min(top - 14, yOf(c.t)));
@@ -358,7 +386,7 @@ export function createFalling(box, app) {
     if (state === 'play' && now < resumeAt) text(String(Math.ceil((resumeAt - now) / 500)), w / 2, top / 2, `700 84px ${FONT}`, '#f0ebdf');
   }
 
-  function bar(n, y, now, glow) {
+  function bar(n, y, now, glow, measureIndex) {
     const r = keyRect(n.pitch), [light, dark, ink] = colorOf(n.line);
     if (!r) return;
     const tall = Math.max(16, n.dur * geo.ppm - 3), wide = r.black ? r.w : r.w - Math.min(8, r.w * 0.16), x = r.x + (r.w - wide) / 2;
@@ -368,7 +396,7 @@ export function createFalling(box, app) {
     round(x, y - tall, wide, tall, Math.min(6, wide / 3)); g2.fill();
     if (now && !n.state && n.mine) { g2.globalAlpha = 0.35 + 0.65 * glow; g2.strokeStyle = '#fff'; g2.lineWidth = 2.5; g2.stroke(); }
     g2.globalAlpha = 1;
-    if (n.mine && wide >= 15 && n.state !== 'miss') text(nameOf(n.pitch), x + wide / 2, y - 6, `700 ${Math.min(17, Math.max(11, wide * 0.42))}px ${FONT}`, r.black && n.state !== 'hit' ? '#fff' : ink);
+    if (n.mine && wide >= 15 && n.state !== 'miss') text(nameOf(n.pitch, measureIndex), x + wide / 2, y - 6, `700 ${Math.min(17, Math.max(11, wide * 0.42))}px ${FONT}`, r.black && n.state !== 'hit' ? '#fff' : ink);
   }
 
   function keyboard(now, wanted, glow) {
@@ -401,30 +429,46 @@ export function createFalling(box, app) {
     }
     words = words.filter((t) => now - t.at < WORD_MS);
     for (const t of words) {
-      const r = keyRect(t.pitch), k = (now - t.at) / WORD_MS;
+      const r = keyRect(t.pitch), k = (now - t.at) / WORD_MS, y = top + 26; // auf der Taste, damit keine fallende Note verdeckt ist
       if (!r) continue;
       g2.globalAlpha = Math.min(1, 2 - 2 * k);
       g2.lineWidth = 4; g2.strokeStyle = '#0e0d0c'; g2.font = `700 17px ${FONT}`; g2.textAlign = 'center';
-      g2.strokeText(t.text, r.x + r.w / 2, top - 16 - 26 * k);
-      text(t.text, r.x + r.w / 2, top - 16 - 26 * k, g2.font, t.color);
+      g2.strokeText(t.text, r.x + r.w / 2, y);
+      text(t.text, r.x + r.w / 2, y, g2.font, t.color);
     }
     g2.globalAlpha = 1;
   }
 
   const setText = (el, t) => { if (el._text !== t) { el._text = t; el.textContent = t; } };
+  /** Was zu drücken ist; mit beiden Händen nach Händen getrennt, sonst fiele derselbe Name in beiden zusammen */
+  function namesOf(g) {
+    const open = g.notes.filter((n) => n.mine && !n.state).sort((a, b) => a.pitch - b.pitch), list = (x) => [...new Set(x.map((n) => nameOf(n.pitch, g.measureIndex)))].join(' + ');
+    if (line || !hands.length || piece.song) return list(open);
+    const [right, left] = hands.map((l) => list(open.filter((n) => n.line === l)));
+    return [left && tr`links ${left}`, right && tr`rechts ${right}`].filter(Boolean).join(', ');
+  }
+  /** Wie weit im Stück, 0..1; bleibt richtig, wenn die Bahn mittendrin neu beginnt */
+  function progress() {
+    const a = track.groups[0]?.perfIndex ?? 0, b = track.groups.at(-1)?.perfIndex ?? 1, all = span[1] - span[0] + 1;
+    return (a - span[0] + Math.min(1, game.pos / track.end) * (b - a + 1)) / all;
+  }
   function status() {
     const g = game?.current || track?.groups.at(-1), { stats } = game;
     setText($('#fallPlace'), g ? tr`Takt ${app.label(g.measureIndex)}` : '');
-    $('#fallBar i').style.transform = `scaleX(${(state === 'play' || cardIs !== 'start' ? Math.min(1, game.pos / track.end) : 0).toFixed(4)})`;
+    $('#fallBar i').style.transform = `scaleX(${(state === 'play' || cardIs !== 'start' ? progress() : 0).toFixed(4)})`;
     setText($('#fallStreak'), stats.streak > 1 ? tr`Serie ${stats.streak}` : '');
     const still = state === 'play' ? game.standing : 0, cur = game.current;
     let help = '';
     if (still > (game.next === 0 ? 1 : HELP_MS)) {
-      const names = [...new Set(cur.notes.filter((n) => n.mine && !n.state).sort((a, b) => a.pitch - b.pitch).map((n) => nameOf(n.pitch)))].join(' + ');
+      const names = namesOf(cur);
       help = box.dataset.input === 'audio' && still > 2 * STUCK_MS ? tr`Spiel ${names}. Hört Leggio dich nicht, spiel kräftiger oder überspring die Stelle.` : tr`Leggio wartet. Spiel ${names}`;
     }
     setText($('#fallSay'), help);
     $('#fallSkip').hidden = still < STUCK_MS;
+    const at = sung.findLastIndex((x) => x.t <= game.pos + 60);
+    setText($('#fallSung b'), sung[at]?.text || '');
+    setText($('#fallSung span'), sung[at + 1]?.text || '');
+    $('#fallSung').hidden = !sung.length;
   }
 
   // ---- Bedienung ----
@@ -461,13 +505,14 @@ export function createFalling(box, app) {
   };
   $('#fallGo').onclick = () => start(cardIs === 'pause' ? null : cardIs === 'end' ? begun : 0);
   $('#fallSecond').onclick = second;
+  $('#fallScreen').onclick = () => { choose({ input: 'screen' }); $('#fallGo').click(); };
   $('#fallBack').onclick = close;
   $('#fallPause').onclick = () => pause();
   $('#fallSkip').onclick = () => { game?.skip(); document.activeElement?.blur?.(); };
   for (const b of box.querySelectorAll('[data-fall-mode]')) b.onclick = () => choose({ mode: b.dataset.fallMode });
   for (const b of box.querySelectorAll('[data-fall-speed]')) b.onclick = () => choose({ speed: Number(b.dataset.fallSpeed) });
   for (const b of box.querySelectorAll('[data-fall-input]')) b.onclick = () => choose({ input: b.dataset.fallInput });
-  for (const b of box.querySelectorAll('[data-fall-hand]')) b.onclick = () => { line = lines[b.dataset.fallHand] ?? null; choose({}); };
+  for (const b of box.querySelectorAll('[data-fall-hand]')) b.onclick = () => { line = hands[b.dataset.fallHand] ?? null; choose({}); };
   onLang(() => { if (state === 'card') renderCard(); });
 
   return {
@@ -476,6 +521,7 @@ export function createFalling(box, app) {
     /** Alles von der Tastatur, solange das Spiel zu sehen ist; true = hier erledigt */
     key(e) {
       if (!state) return false;
+      if (e.repeat) { e.preventDefault(); return true; } // gehalten: Sonst löste dieselbe Taste gleich die nächste Karte aus
       if (e.key === 'Escape') { e.preventDefault(); if (state === 'play') pause(); else close(); }
       else if (e.key === ' ' && state === 'play') { e.preventDefault(); pause(); }
       else if (e.key === 'ArrowRight' && state === 'play') { e.preventDefault(); if (game.standing) game.skip(); }

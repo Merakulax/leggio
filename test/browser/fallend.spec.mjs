@@ -1,0 +1,115 @@
+// Fallende Tasten: starten, richtig und falsch spielen, anhalten, Ergebnis; ein eingefügtes Lied; der Klavierkurs auf dem Handy.
+import { expect, test } from './buehne.mjs';
+
+const app = (page, fn, arg) => page.evaluate(fn, arg);
+const demo = async (page) => {
+  await page.waitForFunction(() => window.leggioApi);
+  await app(page, () => leggioApi.loadDemo(false));
+  await expect(page.locator('#btnFalling')).toBeVisible();
+};
+/** Auf dem Bildschirm spielen, ohne Klavier */
+const begin = async (page) => {
+  await page.locator('[data-fall-input="screen"]').click();
+  await page.locator('#fallGo').click();
+  await expect(page.locator('#fall')).toHaveAttribute('data-state', 'play', { timeout: 20_000 });
+};
+/** Wo man drücken muss: die offenen Töne des nächsten Griffs, um `off` Halbtöne daneben */
+const spots = (page, off = 0) => app(page, (by) => {
+  const f = leggioApi.falling, r = document.querySelector('#fall canvas').getBoundingClientRect(), g = f.geometry;
+  return f.game.current.notes.filter((n) => n.mine && !n.state).map((n) => { const k = g.keyRect(n.pitch + by); return [r.x + k.x + k.w / 2, r.y + g.top + (k.black ? 15 : g.tall * 0.85)]; });
+}, off);
+const tap = async (page, off) => { for (const [x, y] of await spots(page, off)) await page.mouse.click(x, y); };
+const stats = (page) => app(page, () => ({ ...leggioApi.falling.game.stats }));
+/** Den Rest auslassen und bis zum Ergebnis laufen */
+const toEnd = async (page) => {
+  await app(page, () => { const { game } = leggioApi.falling; while (game.current) game.skip(); game.pos = game.track.end; });
+  await expect(page.locator('#fallResult')).toBeVisible();
+};
+
+test('Fallende Tasten: wartet auf die richtige Taste, zählt, hält an und rechnet ab', async ({ page }) => {
+  await demo(page);
+  await page.locator('#btnFalling').click();
+  await expect(page.locator('#fallCard')).toBeVisible();
+  await begin(page);
+  await expect(page.locator('#fallSay')).toContainText('links G, rechts H', { timeout: 15_000 });
+  const at = await app(page, () => leggioApi.falling.game.pos);
+  await tap(page, 1);
+  expect(await stats(page)).toMatchObject({ done: 0, wrong: 2 });
+  expect(await app(page, () => leggioApi.falling.game.pos)).toBe(at);
+  await tap(page);
+  expect(await stats(page)).toMatchObject({ done: 1, good: 0 });
+  await expect(page.locator('#fallSay')).toHaveText('');
+  for (let i = 0; i < 3; i++) await tap(page);
+  expect(await stats(page)).toMatchObject({ done: 4, good: 3, streak: 3 });
+
+  // Lange gedrückte Leertaste hält an und startet nicht gleich wieder
+  await page.keyboard.down(' ');
+  await page.keyboard.down(' ');
+  await page.keyboard.up(' ');
+  await expect(page.locator('#fallHead')).toHaveText('Angehalten');
+  await page.locator('#fallGo').click();
+  await expect(page.locator('#fall')).toHaveAttribute('data-state', 'play');
+  expect((await stats(page)).done).toBe(4);
+
+  await toEnd(page);
+  await expect(page.locator('#fallShare')).toContainText('3 von');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#fall')).toBeHidden();
+  await expect(page.locator('#pult')).not.toHaveAttribute('inert', /.*/);
+});
+
+test('Fallende Tasten: Im Tempo läuft es weiter, und nur die gewählte Hand ist dran', async ({ page }) => {
+  await demo(page);
+  await page.keyboard.press('f');
+  await page.locator('[data-fall-mode="flow"]').click();
+  await page.locator('[data-fall-hand="0"]').click();
+  await begin(page);
+  expect(await app(page, () => [...new Set(leggioApi.falling.game.track.groups.flatMap((g) => g.notes.filter((n) => n.mine).map((n) => n.line)))])).toEqual(['0/1']);
+  await expect.poll(async () => (await stats(page)).done, { timeout: 15_000 }).toBeGreaterThan(1);
+  expect((await stats(page)).good).toBe(0);
+});
+
+test('Fallende Tasten: Strg+Z und Entf ändern dahinter nichts am Blatt', async ({ page }) => {
+  await demo(page);
+  const count = () => app(page, () => leggioApi.state.doc.items.length);
+  const box = await page.locator('#stage').boundingBox();
+  await page.keyboard.press('g');
+  await page.keyboard.press('3');
+  await page.mouse.click(box.x + box.width * 0.3, box.y + box.height * 0.35);
+  await expect.poll(count).toBe(1);
+  await page.keyboard.press('f');
+  await expect(page.locator('#fallCard')).toBeVisible();
+  await page.keyboard.press('Control+z');
+  await page.keyboard.press('Delete');
+  expect(await count()).toBe(1);
+});
+
+test('Fallende Tasten: ein eingefügtes Lied zeigt Text, und der Akkord zählt in jeder Lage', async ({ page }) => {
+  await app(page, () => { document.body.append(Object.assign(document.createElement('textarea'), { id: 'probe', value: '[Verse]\nC        G\nAlle Zeilen sind erfunden\nAm       F\nNur zum Testen hier\nC        G      C\nund das reicht mir' })); });
+  await page.locator('#probe').focus();
+  await page.keyboard.press('Control+a');
+  await page.keyboard.press('Control+c');
+  await app(page, () => document.querySelector('#probe').remove());
+  await page.keyboard.press('Control+v');
+  await expect(page.locator('body')).toHaveClass(/has-song/, { timeout: 15_000 });
+  await page.locator('#btnFalling').click();
+  await begin(page);
+  await expect(page.locator('#fallSay')).toContainText('C + E + G', { timeout: 15_000 });
+  await expect(page.locator('#fallSung b')).toContainText('Alle');
+  await app(page, () => { for (const pitch of [52, 55, 60]) leggioApi.falling.game.press({ pitch, time: performance.now() }); });
+  expect((await stats(page)).done).toBe(1);
+});
+
+test('Fallende Tasten: in einem Kursschritt auch auf dem Handy zu finden', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('button', { name: /Klavier lernen/ }).first().click();
+  await page.getByRole('button', { name: 'Anfangen' }).click();
+  await page.getByRole('button', { name: 'Selbst spielen' }).waitFor();
+  await page.keyboard.press('Escape');
+  const key = page.locator('#btnFalling');
+  await expect(key).toBeInViewport({ ratio: 1 });
+  await key.click();
+  await begin(page);
+  await toEnd(page);
+  await expect(page.locator('#fallGo')).toBeInViewport({ ratio: 1 });
+});

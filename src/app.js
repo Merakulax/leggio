@@ -1361,7 +1361,7 @@ const falling = createFalling($('#fall'), {
   piece: () => (S.score?.performance.length ? {
     score: S.score, key: (S.files.pdf || S.files.xml)?.hash, bpm: S.score.tempoBpm, range: S.range, from: S.state?.perfIndex ?? 0,
     steady: !!S.doc?.steadyTempo, swing: S.doc?.swing, song: !!S.song,
-    german: S.song ? !!S.song.german : settings.chordGerman || lang() === 'de', chords: chordNames(),
+    german: S.song ? !!S.song.german : settings.chordGerman || lang() === 'de', hidden: voiceChoice().hidden, lesson: !!$('#btnLesson') && !$('#btnLesson').hidden, ...fromText(),
   } : null),
   inputs: () => [{ kind: 'audio', can: canHear() }, ...(TABLET ? [] : [{ kind: 'midi', can: !!midiMod?.isMidiSupported() }]), { kind: 'screen', can: true }],
   async listen(kind, bus) {
@@ -1369,7 +1369,7 @@ const falling = createFalling($('#fall'), {
       stopMicTest();
       return openMicrophone(bus).catch((e) => { throw new Error(micErrorText(e)); });
     }
-    const h = await midiMod.startMidi(bus, { inputId: settings.midiInputId || null }).catch((e) => { throw new Error(inputErrorText(kind, e)); });
+    const h = await midiMod.startMidi(bus, { inputId: settings.midiInputId || null }).catch((e) => { throw new Error(/NotAllowed|Security/.test(e?.name) ? tr('Leggio darf dein E-Piano nicht benutzen. Erlaube MIDI im Browser.') : inputErrorText(kind, e)); });
     if (h.inputs.some((i) => i.active)) return h;
     h.stop();
     throw new Error(tr('Kein MIDI-Gerät gefunden. Ist es angeschlossen und an?'));
@@ -1385,21 +1385,34 @@ const falling = createFalling($('#fall'), {
   onOpen(on) {
     for (const el of [$('#pult'), stage, $('#rest')]) el.inert = on;
     keepAwake(on, 'falling');
-    if (!on) synthMod?.allOff();
+    if (on) return;
+    synthMod?.allOff();
+    if ($('#btnFalling').offsetParent) $('#btnFalling').focus({ preventScroll: true });
   },
+  /** Im Klavierkurs ist der Schritt damit gespielt */
+  played(smooth, trial) { for (const mi of new Set(S.score.performance.map((p) => p.measureIndex).sort((a, b) => a - b))) lessons?.bar(mi, smooth ? 0 : 1, trial); },
 });
-/** Akkordnamen, die in den Noten stehen: bei eingefügten Liedern immer, sonst bei Leadsheets */
-function chordNames() {
-  try { return S.xmlText ? printedChords(extractNotes(S.xmlText)) : null; } catch (e) { console.warn('Akkorde:', e?.message); return null; }
+/** Was nur in der MusicXML steht: gedruckte Akkordnamen, die Schreibweise der Töne (Dis oder Es) und der Text eingefügter Lieder */
+function fromText() {
+  try {
+    const notes = extractNotes(S.xmlText), all = notes.measures.flatMap((m) => m.notes.map((n) => [m.index, n]));
+    return {
+      chords: printedChords(notes), spelled: new Map(all.filter(([, n]) => !n.rest).map(([mi, n]) => [`${mi}|${n.midi}`, { step: n.step, alter: n.alter }])),
+      sung: S.song ? all.filter(([, n]) => n.lyric).map(([measureIndex, n]) => ({ measureIndex, beat: n.onset, text: n.lyric })) : [],
+    };
+  } catch (e) { console.warn('Fallende Tasten:', e?.message); return {}; }
 }
 function openFalling() {
   if (!S.score) { toast(tr(NO_SCORE), { error: true }); return; }
   if (!remote()) stopListening();
   pult.close();
+  hidePassMenu();
   setTool('none');
+  annots.select(null);
   falling.open();
 }
 $('#btnFalling').onclick = openFalling;
+annots.blocked = () => falling.shown;
 
 const followPanel = createFollowPanel({
   ask: $('#jumpAsk'), button: $('#btnRange'), from: $('#rangeFrom'), to: $('#rangeTo'), quick: $('#chkQuick'), now: $('#whereNow'), map: $('#whereMap'),
@@ -3236,6 +3249,7 @@ function listenForTablet(on, play) {
   if (!on) { S.trouble = ''; stopListening(); host.stateChanged(); return; }
   if (starting ? starting.aloud === play : S.listening && (S.input.kind === 'sim') === play) { host.stateChanged(); return; }
   stopListening();
+  falling.close();
   startListening(play ? 'sim' : settings.input, play);
 }
 

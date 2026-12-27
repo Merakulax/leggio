@@ -195,6 +195,31 @@ Neuansatz oft kurz daneben, das kostet Treffer. Mit echtem Flügelklang durch de
 nacheinander (`--aufnahmen`, ASAP-Datensatz, CC BY-NC-SA, nicht im Repo), meldet Leggio 0,97 Stellen je Stück, obwohl niemand
 übt: freies Tempo und Triller sehen wie Zögern und Fehlgriffe aus.
 
+## Fallende Tasten (`src/game/falling.js`, `src/ui/falling.js`)
+
+Das Spiel verfolgt keine Stelle, es kennt den nächsten Griff und fragt nur: Kam er? Übers Mikrofon überhört die Erkennung
+in Akkorden einzelne Töne und meldet Anschläge verspätet. Deshalb gilt dort (`EAR`):
+
+- Die Hälfte der Töne eines Griffs reicht. Fehlt einer und klang gleichzeitig eine Taste höchstens zwei Halbtöne daneben, war es
+  ein anderer Griff (C-Dur statt c-Moll), und Leggio wartet weiter.
+- Entschieden wird im nächsten Bild, weil alle Töne eines Anschlags auf einmal gemeldet werden.
+- Falsche Tasten werden nur gezeigt, nie gezählt. Per MIDI und am Bildschirm zählen sie; dort muss der ganze Griff kommen.
+- Bei eingefügten Liedern gilt jede Lage des Akkords. Vorschläge und Verzierungen werden nicht verlangt und sind nie falsch.
+
+Gemessen mit `node tools/eval-fallend.mjs --griffe 10` an Stücken, mit denen nicht abgestimmt wurde (280 richtige, 716 falsche
+Griffe). „ohne“ ist ohne die Regel mit der Nachbartaste, „streng“ verlangt zusätzlich immer zwei Töne:
+
+| % der Griffe, nach einem Anschlag | ohne | **jetzt** | streng |
+|---|---|---|---|
+| richtig, geht weiter: Einzelnoten / zwei Hände / Lied | 96 / 100 / 93 | **96 / 96 / 95** | 90 / 93 / 92 |
+| falsch, geht trotzdem weiter: Einzelnoten / zwei Hände / Lied | 10 / 31 / 38 | **9 / 23 / 24** | 4 / 10 / 16 |
+| … ein Ton im Griff einen Halbton daneben | 73 | **30** | 22 |
+| … Dur statt Moll | 63 | **20** | 13 |
+| … nur eine von zwei Händen | 68 | **68** | 36 |
+
+„Streng“ ist nicht gewählt: Ein richtiger Griff, der nicht zählt, stört beim Spielen mehr als ein falscher, der durchgeht.
+Der Klang ist aus Einzeltönen addiert, ohne Raum und Laptop-Mikrofon. Am echten Klavier ist nichts davon geprüft.
+
 ## Grenzen
 
 - **Alles simuliert.** Auch mit echtem Klang: Einzeltöne sind addiert, ohne Pedal, leise heißt nur leiser. Das Fehlerbild ist ausgedacht, echtes Üben kann anders aussehen. Echte Aufnahmen entscheiden.

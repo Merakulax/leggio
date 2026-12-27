@@ -14,12 +14,19 @@ const LEAD_MS = 2600;      // so lange fällt die erste Note, bevor sie ankommt
 const TAIL_MS = 900;       // nach dem letzten Ton, bevor abgerechnet wird
 const WINDOW_MS = 180;     // „Im Tempo“: so weit daneben zählt noch
 const EXACT_MS = 70;       // … und bis hier heißt es „Genau“
-const EARLY_MS = 1200;     // „Wartet“: so lange vorher darf die nächste Note schon kommen
+const EARLY_MS = 1200;     // „Wartet“: ist die nächste Note noch weiter weg, zählt eine fremde Taste nicht als falsch
 const STUCK_MS = 1200;     // „Wartet“: länger stillgestanden ist gestockt
+const LATE_POINTS = 0.6;   // „Wartet“: so viel zählt ein Griff, der stockte. Wer alles findet, bekommt immer einen Stern
 const CATCH_UP = 4;        // „Wartet“: wer schneller ist als das Tempo, den holt die Bahn so viel schneller ein
 
-/** Was übers Mikrofon anders ist: Töne kommen später an, und in Akkorden überhört die Erkennung einzelne (docs/MITHOEREN.md, „Fallende Tasten“). */
-const EAR = { windowMs: 220, lagMs: 300, share: 0.5, sameMs: 60 };
+/**
+ * Was übers Mikrofon anders ist: Töne kommen später an, und in Akkorden überhört die Erkennung einzelne. Gemessen mit
+ * tools/eval-fallend.mjs (docs/MITHOEREN.md, „Fallende Tasten“).
+ *   share         dieser Teil des Griffs muss zu hören sein
+ *   near, nearMs  fehlt ein Ton, und klang gleichzeitig eine Taste höchstens so viele Halbtöne daneben, war es ein anderer Griff
+ *   sameMs        so dicht nach dem fertigen Griff gehört ein Ton noch zu ihm
+ */
+const EAR = { windowMs: 220, lagMs: 300, share: 0.5, near: 2, nearMs: 250, sameMs: 60 };
 
 /** Notenzeilen, die etwas zu spielen haben, von oben nach unten: am Klavier rechte und linke Hand. */
 export function staffLines(score) {
@@ -28,20 +35,28 @@ export function staffLines(score) {
   return [...out].sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
 }
 
+/** Rechte und linke Hand unter den Zeilen, auch wenn Gesang oder andere Instrumente dabei sind; sonst leer. */
+export function handLines(lines) {
+  if (lines.length === 2) return lines;
+  const parts = [...new Set(lines.map((l) => l.split('/')[0]))].map((p) => lines.filter((l) => l.split('/')[0] === p)).filter((l) => l.length === 2);
+  return parts.length === 1 ? parts[0] : [];
+}
+
 /**
  * @param {object} score  Score-Modell (musicxml.js)
  * @param {object} [o]
  * @param {number} [o.bpm]      Viertel pro Minute
  * @param {number} [o.speed]    1 = im Tempo, 0.5 = halb so schnell
- * @param {string|null} [o.line]  nur diese Notenzeile spielt der Mensch, null = alle
+ * @param {string[]|null} [o.lines]  nur diese Notenzeilen spielt der Mensch, null = alle
  * @param {[number,number]|null} [o.range]  notierte Takte, einschließlich
  * @param {number} [o.from]     ab dieser Stelle im Ablauf
  * @param {boolean} [o.steady]  Tempowechsel auslassen
  * @param {object} [o.swing]
  * @returns {{groups:object[], bars:{t:number, measureIndex:number}[], end:number, low:number, high:number, timeOf:(perfBeat:number)=>number}}
- *   groups: { t, perfIndex, measureIndex, notes: [{ pitch, t, dur, line, mine }] }, Zeiten in ms, die erste Note bei LEAD_MS
+ *   groups: { t, perfIndex, measureIndex, notes: [{ pitch, t, dur, line, mine }], extras }, Zeiten in ms, die erste Note bei LEAD_MS
+ *   extras: Tasten, die dort als Vorschlag oder Verzierung vorkommen dürfen; verlangt werden sie nicht
  */
-export function buildTrack(score, { bpm = score.tempoBpm || 100, speed = 1, line = null, range = null, from = 0, steady = false, swing = null } = {}) {
+export function buildTrack(score, { bpm = score.tempoBpm || 100, speed = 1, lines = null, range = null, from = 0, steady = false, swing = null } = {}) {
   const byId = new Map(score.events.map((e) => [e.id, e])), perf = score.performance;
   const inside = (p) => !range || (p.measureIndex >= range[0] && p.measureIndex <= range[1]);
   let a = Math.max(0, from);
@@ -60,15 +75,18 @@ export function buildTrack(score, { bpm = score.tempoBpm || 100, speed = 1, line
     const p = perf[i], ev = byId.get(p.eventId), t = timeOf(p.perfBeat);
     if (!ev?.pitches.length) continue;
     const notes = ev.pitches.map((pitch, k) => {
-      const lines = (ev.shared?.[k]?.map((o) => o.line) || [ev.lines?.[k] || '0/1']).map(staffOf);
+      const on = (ev.shared?.[k]?.map((o) => o.line) || [ev.lines?.[k] || '0/1']).map(staffOf), own = lines && on.find((l) => lines.includes(l));
       low = Math.min(low, pitch); high = Math.max(high, pitch);
-      return { pitch, t, dur: Math.max(60, timeOf(p.perfBeat + (ev.lens?.[k] || 1)) - t), line: line && lines.includes(line) ? line : lines[0], mine: !line || lines.includes(line), state: '' };
+      return { pitch, t, dur: Math.max(60, timeOf(p.perfBeat + (ev.lens?.[k] || 1)) - t), line: own || on[0], mine: !lines || !!own, state: '' };
     });
-    groups.push({ t, perfIndex: i, measureIndex: p.measureIndex, notes });
+    const turned = ev.pitches.filter((_, k) => ev.ornaments?.[k]).flatMap((x) => [x - 2, x - 1, x + 1, x + 2]);
+    groups.push({ t, perfIndex: i, measureIndex: p.measureIndex, notes, extras: new Set([...(ev.graces || []).flat(), ...turned]) });
   }
   if (!groups.length) return none;
   const last = groups.at(-1), until = perf[b]?.perfBeat ?? Infinity;
-  const bars = score.performanceMeasures.filter((m) => m.perfBeat >= perf[a].perfBeat - 1e-6 && m.perfBeat < until - 1e-6 && inside(m))
+  // Ab dem Takt, in dem es losgeht, auch wenn er mit einer Pause beginnt
+  const start = score.performanceMeasures.findLast((m) => m.perfBeat <= perf[a].perfBeat + 1e-6)?.perfBeat ?? 0;
+  const bars = score.performanceMeasures.filter((m) => m.perfBeat >= start - 1e-6 && m.perfBeat < until - 1e-6 && inside(m))
     .map((m) => ({ t: timeOf(m.perfBeat), measureIndex: m.measureIndex, perfBeat: m.perfBeat }));
   return { groups, bars, end: last.t + Math.max(...last.notes.map((n) => n.dur)) + TAIL_MS, low, high, timeOf };
 }
@@ -101,7 +119,10 @@ export class FallingGame {
     this.next = 0;         // erste offene Gruppe in `mine`
     this.passed = 0;       // Gruppen, deren fremde Töne schon klangen
     this.struck = -1e9;    // Anschlagszeit, mit der die letzte Gruppe fertig war
-    this.stats = { total: this.mine.reduce((n, g) => n + (mode === 'wait' ? 1 : g.notes.filter((x) => x.mine).length), 0), done: 0, good: 0, wrong: 0, streak: 0, best: 0 };
+    this.fresh = null;     // Mikrofon: letzter passender Anschlag, über den noch nicht entschieden ist
+    this.strange = [];     // Mikrofon: was seit dem letzten Griff nicht passte
+    this.points = 0;
+    this.stats = { total: this.mine.reduce((n, g) => n + (mode === 'wait' ? 1 : g.notes.filter((x) => x.mine).length), 0), done: 0, good: 0, skipped: 0, wrong: 0, streak: 0, best: 0 };
   }
 
   get over() { return this.pos >= this.track.end; }
@@ -109,8 +130,8 @@ export class FallingGame {
   get current() { return this.mine[this.next] || null; }
   /** „Wartet“: Steht die Bahn gerade? Dann seit wie vielen ms */
   get standing() { const g = this.current; return this.mode === 'wait' && g && this.pos >= g.t ? g.stood : 0; }
-  /** Anteil 0..1; „Im Tempo“ zählen falsche Tasten dagegen, sonst gewönne, wer auf alles drückt */
-  get share() { const s = this.stats, all = s.done + (this.mode === 'flow' ? s.wrong : 0); return all ? s.good / all : 0; }
+  /** Wofür es Sterne gibt, 0..1; „Im Tempo“ zählen falsche Tasten dagegen, sonst gewönne, wer auf alles drückt */
+  get share() { const s = this.stats, all = s.done + (this.mode === 'flow' ? s.wrong : 0); return all ? this.points / all : 0; }
 
   pause() { this.last = null; }
 
@@ -127,6 +148,7 @@ export class FallingGame {
       const to = this.pos + dt * (behind ? CATCH_UP : 1);
       this.pos = behind ? Math.min(to, Math.max(done.t, this.pos + dt)) : to;
       if (g && this.pos >= g.t) { g.stood += this.pos - g.t; this.pos = g.t; }
+      this._settle();
     }
     this._pass();
   }
@@ -150,21 +172,41 @@ export class FallingGame {
   _fits(note, pitch) { return note.pitch === pitch || (this.anyOctave && (note.pitch - pitch) % 12 === 0); }
   _open(g) { return g.notes.filter((n) => n.mine && !n.state); }
 
+  /** Gehört die Taste zu einem Vorschlag oder Triller hier oder beim Griff davor? */
+  _extra(i, pitch) { return [this.mine[i - 1], this.mine[i]].some((g) => g?.extras?.has(pitch)); }
+
   _pressWait({ pitch, time }) {
     const g = this.current;
-    if (!g || g.t - this.pos > EARLY_MS) return;
+    if (!g) return;
     const own = g.notes.filter((n) => n.mine);
     // Nachzügler des vorigen Griffs: Tiefe Töne meldet das Mikrofon später, angeschlagen wurden sie mit ihm
     if (this.ear && time < this.struck + EAR.sameMs) return;
     const hits = own.filter((n) => !n.state && this._fits(n, pitch));
     if (!hits.length) {
-      if (own.some((n) => this._fits(n, pitch))) return; // schon getroffen, noch einmal gedrückt
-      if (!this.ear) { g.slips++; this.stats.wrong++; }
+      if (own.some((n) => this._fits(n, pitch))) { if (this.ear) this.fresh = Math.max(this.fresh ?? 0, time); return; } // schon getroffen, noch einmal gedrückt
+      if (g.t - this.pos > EARLY_MS || this._extra(this.next, pitch)) return;
+      if (this.ear) this.strange.push({ pitch, time }); else { g.slips++; this.stats.wrong++; }
       this.on('wrong', { pitch });
       return;
     }
     for (const note of hits) { note.state = 'hit'; this.on('hit', { note, grade: 'exact', late: 0 }); }
-    if (this._enough(g)) { this.struck = time; this._finish(g); }
+    if (this.ear) this.fresh = Math.max(this.fresh ?? 0, time);
+    else if (this._enough(g)) { this.struck = time; this._finish(g); }
+  }
+
+  /** Mikrofon: Alle Töne eines Anschlags kommen auf einmal, der falsche vielleicht zuletzt. Deshalb entscheidet erst das nächste Bild. */
+  _settle() {
+    const g = this.current, at = this.fresh;
+    this.fresh = null;
+    if (!g || at === null || !this._enough(g) || this._beside(g, at)) return;
+    this.struck = at; this.strange = [];
+    this._finish(g);
+  }
+
+  /** Fehlt ein Ton, und klang gerade eine Taste dicht daneben? Dann war es ein anderer Griff (C-Dur statt c-Moll), nicht überhört. */
+  _beside(g, at) {
+    const off = (a, b) => { const d = Math.abs(a - b); return this.anyOctave ? Math.min(d % 12, 12 - (d % 12)) : d; };
+    return this._open(g).some((n) => this.strange.some((x) => x.time >= at - EAR.nearMs && off(n.pitch, x.pitch) <= EAR.near));
   }
 
   /** Sind genug Töne da? Übers Mikrofon reicht ein Teil des Griffs. */
@@ -179,7 +221,7 @@ export class FallingGame {
     g.done = true;
     // Beim ersten Griff sucht man noch die Tasten, das ist kein Stocken
     const smooth = !g.slips && (g.stood <= STUCK_MS || this.next === 0);
-    this._count(smooth);
+    this._count(smooth, smooth ? 1 : LATE_POINTS);
     this.next++;
     this._pass();
   }
@@ -190,6 +232,8 @@ export class FallingGame {
     if (this.mode !== 'wait' || !g) return;
     for (const note of this._open(g)) { note.state = 'miss'; this.on('miss', { note }); }
     g.done = true;
+    this.stats.skipped++;
+    this.fresh = null; this.strange = [];
     this._count(false);
     this.next++;
     this._pass();
@@ -208,6 +252,8 @@ export class FallingGame {
     }
     if (!best) {
       if (near) return; // derselbe Ton noch einmal
+      const i = this.mine.findIndex((g) => g.t > p), last = i < 0 ? this.mine.length - 1 : i;
+      if (this._extra(last, pitch)) return;
       if (!this.ear) { this.stats.wrong++; this.stats.streak = 0; }
       this.on('wrong', { pitch });
       return;
@@ -224,8 +270,9 @@ export class FallingGame {
     this.next++;
   }
 
-  _count(ok) {
+  _count(ok, points = ok ? 1 : 0) {
     const s = this.stats;
+    this.points += points;
     s.done++;
     if (ok) s.good++;
     s.streak = ok ? s.streak + 1 : 0;
