@@ -3,7 +3,7 @@
  * getroffen ist. Ohne DOM, läuft auch in Node. Bild und Bedienung: src/ui/falling.js.
  *
  * Zwei Spielarten:
- *   wait   die Bahn hält an der nächsten Note an, bis die richtigen Tasten kamen
+ *   wait   die Bahn geht mit: Sie richtet sich nach den gespielten Tönen und hält erst an, wenn eine Note deutlich ausbleibt
  *   flow   die Bahn läuft im Tempo durch, gezählt wird, was rechtzeitig kam
  */
 import { staffOf } from '../score/sublines.js';
@@ -17,7 +17,17 @@ const EXACT_MS = 70;       // … und bis hier heißt es „Genau“
 const EARLY_MS = 1200;     // „Wartet“: ist die nächste Note noch weiter weg, zählt eine fremde Taste nicht als falsch
 const STUCK_MS = 1200;     // „Wartet“: länger stillgestanden ist gestockt
 const LATE_POINTS = 0.6;   // „Wartet“: so viel zählt ein Griff, der stockte. Wer alles findet, bekommt immer einen Stern
-const CATCH_UP = 4;        // „Wartet“: wer schneller ist als das Tempo, den holt die Bahn so viel schneller ein
+const CATCH_UP = 6;        // „Wartet“: wer schneller ist als das Tempo, den holt die Bahn höchstens so viel schneller ein
+/**
+ * „Wartet“, damit die Bahn nicht an jeder Note ruckt: Eine Note darf `hold` ms über die Tasten hinauslaufen, bevor die Bahn
+ * binnen `brake` ms bremst und dann in `back` ms zur Note zurückgleitet. Kommt der Ton in dieser Zeit, läuft sie einfach weiter.
+ * Übers Mikrofon ist `hold` länger, weil die Erkennung einen Anschlag erst nach 110 bis 230 ms meldet.
+ */
+const GLIDE = { hold: 80, earHold: 240, brake: 110, back: 260, pull: 130, ease: 45 };
+/** „Geht mit“: So stark zieht ein Griff das Tempo zu sich, und in diesen Grenzen bleibt es, bezogen auf das eingestellte */
+const FOLLOW = { weight: 0.3, jump: 1.6, min: 0.4, max: 1.6, gapMs: 150 };
+/** „Im Tempo“ übers Mikrofon: Liegen alle gleich weit daneben, geht die Uhr des Mikrofons falsch, nicht der Mensch */
+const SHIFT = { hits: 6, keep: 12, max: 150 };
 
 /**
  * Was übers Mikrofon anders ist: Töne kommen später an, und in Akkorden überhört die Erkennung einzelne. Gemessen mit
@@ -25,8 +35,9 @@ const CATCH_UP = 4;        // „Wartet“: wer schneller ist als das Tempo, den
  *   share         dieser Teil des Griffs muss zu hören sein
  *   near, nearMs  fehlt ein Ton, und klang gleichzeitig eine Taste höchstens so viele Halbtöne daneben, war es ein anderer Griff
  *   sameMs        so dicht nach dem fertigen Griff gehört ein Ton noch zu ihm
+ *   ahead         so viele Griffe voraus wird gesucht, wenn jemand weiterspielt, obwohl ein Griff überhört wurde
  */
-const EAR = { windowMs: 220, lagMs: 300, share: 0.5, near: 2, nearMs: 250, sameMs: 60 };
+const EAR = { windowMs: 220, lagMs: 300, share: 0.5, near: 2, nearMs: 250, sameMs: 60, ahead: 8 };
 
 /** Notenzeilen, die etwas zu spielen haben, von oben nach unten: am Klavier rechte und linke Hand. */
 export function staffLines(score) {
@@ -105,22 +116,30 @@ export class FallingGame {
    * @param {object} [o]
    * @param {'wait'|'flow'} [o.mode]
    * @param {boolean} [o.ear]        gehört wird übers Mikrofon
+   * @param {boolean} [o.follow]     „Wartet“: das Tempo passt sich dem an, wie schnell gespielt wird
    * @param {boolean} [o.anyOctave]  Akkorde aus einem Songtext: Jede Lage gilt
    * @param {(name:'hit'|'miss'|'wrong'|'pass', x:object) => void} [o.on]
    *   hit: { note, grade: 'exact'|'good', late: ms }, miss: { note }, wrong: { pitch }, pass: { note } (Ton der anderen Hand ist dran)
    */
-  constructor(track, { mode = 'wait', ear = false, anyOctave = false, on = () => {} } = {}) {
-    Object.assign(this, { track, mode, ear, anyOctave, on });
+  constructor(track, { mode = 'wait', ear = false, follow = false, anyOctave = false, on = () => {} } = {}) {
+    Object.assign(this, { track, mode, ear, follow, anyOctave, on });
     this.window = ear ? EAR.windowMs : WINDOW_MS;
     this.mine = track.groups.filter((g) => g.notes.some((n) => n.mine));
     for (const g of track.groups) { g.done = false; g.stood = 0; g.slips = 0; for (const n of g.notes) n.state = ''; }
     this.pos = 0;
     this.last = null;      // Uhrzeit des letzten Bilds, null = steht
+    this.seen = 0;         // … auch wenn es steht
+    this.tempo = 1;        // beim Spielen umgestellt, bezogen auf das Tempo der Bahn
+    this.rate = 1;         // „Geht mit“: so schnell wird wirklich gespielt, bezogen darauf
+    this.moving = 1;       // „Wartet“: Bahn-ms je ms, geglättet
+    this.mark = null;      // „Wartet“: zuletzt gespielter Griff { t: auf der Bahn, at: Uhrzeit }
+    this.lates = [];       // „Im Tempo“, Mikrofon: wie weit die letzten Treffer danebenlagen
     this.next = 0;         // erste offene Gruppe in `mine`
     this.passed = 0;       // Gruppen, deren fremde Töne schon klangen
     this.struck = -1e9;    // Anschlagszeit, mit der die letzte Gruppe fertig war
     this.fresh = null;     // Mikrofon: letzter passender Anschlag, über den noch nicht entschieden ist
     this.strange = [];     // Mikrofon: was seit dem letzten Griff nicht passte
+    this.strikes = [];     // … und die letzten Anschläge { time, pitches }, auch die passenden
     this.points = 0;
     this.stats = { total: this.mine.reduce((n, g) => n + (mode === 'wait' ? 1 : g.notes.filter((x) => x.mine).length), 0), done: 0, good: 0, skipped: 0, wrong: 0, streak: 0, best: 0 };
   }
@@ -129,7 +148,20 @@ export class FallingGame {
   /** Gruppe, an der es weitergeht, oder null */
   get current() { return this.mine[this.next] || null; }
   /** „Wartet“: Steht die Bahn gerade? Dann seit wie vielen ms */
-  get standing() { const g = this.current; return this.mode === 'wait' && g && this.pos >= g.t ? g.stood : 0; }
+  get standing() { return this.mode === 'wait' ? this.current?.stood || 0 : 0; }
+  /** … so lange, dass es kein normaler Anschlag mehr ist: Erst dann soll das Bild umschalten */
+  get waiting() { return this.standing > this._hold + GLIDE.brake; }
+  get _hold() { return this.ear ? GLIDE.earHold : GLIDE.hold; }
+  /** Bahn-ms je ms, eingestellt mal mitgegangen */
+  get pace() { return this.tempo * this.rate; }
+  /** So viel kommt vom Mikrofon alles zu spät, ms */
+  get shift() { const a = [...this.lates].sort((x, y) => x - y); return a.length < SHIFT.hits ? 0 : Math.max(-SHIFT.max, Math.min(SHIFT.max, a[a.length >> 1])); }
+
+  /** Beim Spielen schneller oder langsamer. @param {number} tempo  1 = so, wie die Bahn gebaut ist */
+  setTempo(tempo) {
+    if (this.mark) this.mark = { t: this._goal(this.last ?? this.seen), at: this.last ?? this.seen, soft: true };
+    this.tempo = tempo; this.rate = 1; this.lates = [];
+  }
   /** Wofür es Sterne gibt, 0..1; „Im Tempo“ zählen falsche Tasten dagegen, sonst gewönne, wer auf alles drückt */
   get share() { const s = this.stats, all = s.done + (this.mode === 'flow' ? s.wrong : 0); return all ? this.points / all : 0; }
 
@@ -137,26 +169,51 @@ export class FallingGame {
 
   /** Je Bild aufrufen. @param {number} now  ms, dieselbe Uhr wie `ev.time` */
   advance(now) {
+    if (this.last === null && this.mark) this.mark.at += now - this.seen; // angehalten vergeht keine Zeit
     const dt = this.last === null ? 0 : Math.max(0, now - this.last);
-    this.last = now;
+    this.last = this.seen = now;
     if (this.mode === 'flow') {
-      this.pos += dt;
-      const late = this.window + (this.ear ? EAR.lagMs : 0);
+      this.pos += dt * this.tempo;
+      const late = (this.window + (this.ear ? EAR.lagMs : 0) + Math.max(0, this.shift)) * this.tempo;
       while (this.current && this.pos > this.current.t + late) this._close(this.current);
     } else {
-      const g = this.current, done = this.mine[this.next - 1], behind = done && done.t > this.pos;
-      const to = this.pos + dt * (behind ? CATCH_UP : 1);
-      this.pos = behind ? Math.min(to, Math.max(done.t, this.pos + dt)) : to;
-      if (g && this.pos >= g.t) { g.stood += this.pos - g.t; this.pos = g.t; }
+      this._glide(now, dt);
       this._settle();
     }
     this._pass();
   }
 
+  /** Wo die Bahn stünde, wenn ab dem letzten Griff im selben Tempo weitergespielt würde */
+  _goal(now) { return this.mark ? this.mark.t + (now - this.mark.at) * this.pace : this.pos; }
+
+  /** „Wartet“: der gespielten Stelle weich nachfahren, statt an jeder Note zu halten und zu springen */
+  _glide(now, dt) {
+    if (!dt) return;
+    const g = this.current, { pace } = this;
+    this.mark ||= { t: this.pos, at: now - dt };
+    let goal = this._goal(now), max = CATCH_UP * pace, flow = pace; // flow: so schnell bewegt sich das Ziel selbst
+    if (g && goal > g.t) {
+      g.stood += Math.min(dt, (goal - g.t) / pace);
+      const over = (goal - g.t) / pace, hold = this._hold, { brake, back } = GLIDE;
+      // laufen lassen, bremsen, zurück an die Note
+      const x = over <= hold ? over : hold + brake * (1 - Math.exp(-(over - hold) / brake)), home = Math.max(0, over - hold - 2 * brake);
+      goal = g.t + x * pace * Math.exp(-((home / back) ** 2));
+      flow = over <= hold ? pace : home ? 0 : pace * Math.exp(-(over - hold) / brake);
+      max = pace * 2;
+    }
+    const want = Math.max(-0.6 * pace, Math.min(max, (goal - this.pos) / GLIDE.pull + flow));
+    this.moving += (want - this.moving) * (1 - Math.exp(-dt / GLIDE.ease));
+    let to = this.pos + this.moving * dt;
+    // nie an der offenen Note vorbei, und nach einer langen Lücke im Bild nicht übers Ziel
+    if (g) to = Math.min(to, Math.max(g.t + (this._hold + GLIDE.brake) * pace, this.pos));
+    if (this.moving * dt > 200 && to > goal) to = Math.max(this.pos, goal);
+    this.pos = to;
+  }
+
   /** Töne der anderen Hand, die jetzt dran sind. Liegen sie mit eigenen zusammen, klingen sie erst mit diesen. */
   _pass() {
     const { groups } = this.track;
-    while (this.passed < groups.length && groups[this.passed].t <= this.pos) {
+    while (this.passed < groups.length && groups[this.passed].t <= this.pos + 5) { // die Bahn gleitet an eine Note heran und steht dann um Bruchteile davor
       const g = groups[this.passed];
       if (this.mode === 'wait' && !g.done && g.notes.some((n) => n.mine)) return;
       for (const note of g.notes) if (!note.mine) this.on('pass', { note });
@@ -181,11 +238,12 @@ export class FallingGame {
     const own = g.notes.filter((n) => n.mine);
     // Nachzügler des vorigen Griffs: Tiefe Töne meldet das Mikrofon später, angeschlagen wurden sie mit ihm
     if (this.ear && time < this.struck + EAR.sameMs) return;
+    if (this.ear) this._remember(pitch, time);
     const hits = own.filter((n) => !n.state && this._fits(n, pitch));
     if (!hits.length) {
       if (own.some((n) => this._fits(n, pitch))) { if (this.ear) this.fresh = Math.max(this.fresh ?? 0, time); return; } // schon getroffen, noch einmal gedrückt
       if (g.t - this.pos > EARLY_MS || this._extra(this.next, pitch)) return;
-      if (this.ear) this.strange.push({ pitch, time }); else { g.slips++; this.stats.wrong++; }
+      if (this.ear) { this.strange.push({ pitch, time }); } else { g.slips++; this.stats.wrong++; }
       this.on('wrong', { pitch });
       return;
     }
@@ -196,11 +254,39 @@ export class FallingGame {
 
   /** Mikrofon: Alle Töne eines Anschlags kommen auf einmal, der falsche vielleicht zuletzt. Deshalb entscheidet erst das nächste Bild. */
   _settle() {
+    if (this._overheard()) return;
     const g = this.current, at = this.fresh;
     this.fresh = null;
     if (!g || at === null || !this._enough(g) || this._beside(g, at)) return;
     this.struck = at; this.strange = [];
     this._finish(g);
+  }
+
+  _remember(pitch, time) {
+    const last = this.strikes.at(-1);
+    if (last && time < last.time + EAR.sameMs) last.pitches.add(pitch); else this.strikes = [...this.strikes.slice(-2), { time, pitches: new Set([pitch]) }];
+  }
+
+  /**
+   * Mikrofon: Ein Griff wurde überhört, und der Mensch spielt weiter. Passen die letzten zwei Anschläge zu zwei Griffen hintereinander
+   * (weiter weg: drei), geht die Bahn mit, statt an dem überhörten hängen zu bleiben.
+   */
+  _overheard() {
+    const { strikes, mine, next } = this;
+    if (strikes.length < 2 || strikes.at(-1).time <= this.struck) return false;
+    const like = (g, x) => { const names = (list) => new Set(list.map((n) => (this.anyOctave ? n.pitch % 12 : n.pitch))).size, own = g.notes.filter((n) => n.mine); return names(own.filter((n) => [...x.pitches].some((p) => this._fits(n, p)))) >= Math.ceil(names(own) * EAR.share); };
+    const same = (a, b) => [...a.pitches].every((p) => b.pitches.has(p));
+    for (let j = next + 2; j < Math.min(mine.length, next + EAR.ahead); j++) {
+      const n = j > next + 2 ? 3 : 2, last = strikes.slice(-n), groups = mine.slice(j - n + 1, j + 1);
+      if (last.length < n || last[0].time <= this.struck || !groups.every((g, i) => like(g, last[i])) || last.slice(1).some((x, i) => same(x, last[i]))) continue;
+      const pace = (groups.at(-1).t - groups[0].t) / (last.at(-1).time - last[0].time) / this.pace;
+      if (pace < 0.45 || pace > 2.2) continue;
+      while (this.next < j) { this.struck = last.at(-1).time - (mine[j].t - this.current.t) / this.pace; this._finish(this.current); }
+      this.struck = last.at(-1).time; this.fresh = null; this.strange = [];
+      this._finish(mine[j]);
+      return true;
+    }
+    return false;
   }
 
   /** Fehlt ein Ton, und klang gerade eine Taste dicht daneben? Dann war es ein anderer Griff (C-Dur statt c-Moll), nicht überhört. */
@@ -222,8 +308,19 @@ export class FallingGame {
     // Beim ersten Griff sucht man noch die Tasten, das ist kein Stocken
     const smooth = !g.slips && (g.stood <= STUCK_MS || this.next === 0);
     this._count(smooth, smooth ? 1 : LATE_POINTS);
+    this._played(g, this.struck);
     this.next++;
     this._pass();
+  }
+
+  /** „Wartet“: Dieser Griff kam um `at`. Von hier läuft die Bahn weiter, bei „Geht mit“ so schnell, wie gespielt wird. */
+  _played(g, at) {
+    const was = this.mark, gap = was ? g.t - was.t : 0, took = was ? at - was.at : 0;
+    if (this.follow && was && !was.soft && this.next > 0 && gap >= FOLLOW.gapMs && took > 0 && g.slips === 0) {
+      const off = Math.max(1 / FOLLOW.jump, Math.min(FOLLOW.jump, gap / took / this.pace)); // eine lange Suche zählt nicht mehr als deutliches Zögern
+      this.rate = Math.max(FOLLOW.min, Math.min(FOLLOW.max, this.rate * off ** FOLLOW.weight));
+    }
+    this.mark = { t: g.t, at: was ? Math.max(was.at, at) : at };
   }
 
   /** „Wartet“: die Note auslassen, an der es nicht weitergeht. */
@@ -235,15 +332,17 @@ export class FallingGame {
     this.stats.skipped++;
     this.fresh = null; this.strange = [];
     this._count(false);
+    this.mark = { t: Math.max(g.t, Math.min(this.pos, g.t + 200)), at: this.last ?? this.seen, soft: true };
     this.next++;
     this._pass();
   }
 
   _pressFlow({ pitch, time }) {
-    const p = this.pos - (this.last === null ? 0 : this.last - time);
+    // In ms, wie sie vergehen: p und jeder Abstand sind durch das Tempo geteilt
+    const { tempo } = this, p = this.pos / tempo - (this.last === null ? 0 : this.last - time) - this.shift;
     let best = null, near = false;
-    for (let i = this.next; i < this.mine.length && this.mine[i].t <= p + this.window; i++) {
-      const g = this.mine[i], off = Math.abs(p - g.t);
+    for (let i = this.next; i < this.mine.length && this.mine[i].t / tempo <= p + this.window; i++) {
+      const g = this.mine[i], off = Math.abs(p - g.t / tempo);
       if (off > this.window) continue;
       const hits = g.notes.filter((n) => n.mine && this._fits(n, pitch));
       if (hits.some((n) => n.state)) near = true;
@@ -252,13 +351,14 @@ export class FallingGame {
     }
     if (!best) {
       if (near) return; // derselbe Ton noch einmal
-      const i = this.mine.findIndex((g) => g.t > p), last = i < 0 ? this.mine.length - 1 : i;
+      const i = this.mine.findIndex((g) => g.t / tempo > p), last = i < 0 ? this.mine.length - 1 : i;
       if (this._extra(last, pitch)) return;
       if (!this.ear) { this.stats.wrong++; this.stats.streak = 0; }
       this.on('wrong', { pitch });
       return;
     }
-    const hit = (list) => { for (const note of list) { note.state = 'hit'; this._count(true); this.on('hit', { note, grade: best.off <= EXACT_MS ? 'exact' : 'good', late: p - best.g.t }); } };
+    const hit = (list) => { for (const note of list) { note.state = 'hit'; this._count(true); this.on('hit', { note, grade: best.off <= EXACT_MS ? 'exact' : 'good', late: p - best.g.t / tempo }); } };
+    if (this.ear) this.lates = [...this.lates, p + this.shift - best.g.t / tempo].slice(-SHIFT.keep);
     hit(best.open);
     if (this.ear && this._enough(best.g)) hit(this._open(best.g));
   }

@@ -41,16 +41,76 @@ test('Bahn: nur eine Hand, nur der Übebereich', () => {
 test('Wartet: hält an der Note, auch ein Akkord nacheinander zählt, erst dann geht es weiter', () => {
   const { game, said } = play(trackOf([1000, [60, 64], [36]], [1500, [65]]));
   run(game, 0, 3000);
-  assert.equal(game.pos, 1000);
+  assert.ok(Math.abs(game.pos - 1000) < 1, `steht an der Note, ist ${game.pos}`);
   assert.ok(game.standing > 1900);
   assert.deepEqual(said, [], 'die andere Hand wartet mit');
   game.press({ pitch: 60, time: 3000 });
   run(game, 3000, 3200);
-  assert.equal(game.pos, 1000);
+  assert.ok(Math.abs(game.pos - 1000) < 1);
   game.press({ pitch: 64, time: 3200 });
   assert.deepEqual(said, ['hit 60 exact', 'hit 64 exact', 'pass 36']);
   run(game, 3200, 3500);
   assert.ok(game.pos > 1000);
+});
+
+/** Spielt eine Bahn im eigenen Tempo; `late`: so viel später erfährt es das Spiel. @returns {number[]} Bahn-ms je ms, Bild für Bild */
+function follow(game, { pace = 1, late = 0, deaf = [] }) {
+  const plan = game.mine.map((g, i) => ({ g, i, at: game.mine[0].t + (g.t - game.mine[0].t) / pace })), speed = [];
+  let k = 0, was = game.pos;
+  for (let t = 10; t <= plan.at(-1).at; t += 10) {
+    game.advance(t);
+    for (; k < plan.length && plan[k].at + late <= t; k++) if (!deaf.includes(k)) for (const n of plan[k].g.notes) game.press({ pitch: n.pitch, time: plan[k].at });
+    speed.push((game.pos - was) / 10); was = game.pos;
+  }
+  return speed;
+}
+const scale = (n, gap) => trackOf(...Array.from({ length: n }, (_, i) => [1000 + i * gap, [60 + [0, 2, 4, 5, 7, 9, 11, 12][i % 8]]]));
+
+test('Wartet: Wer im Takt spielt, bei dem läuft die Bahn gleichmäßig durch, auch wenn das Mikrofon erst später meldet', () => {
+  for (const late of [0, 200]) {
+    const { game } = play(scale(30, 400), { ear: late > 0, follow: true }), speed = follow(game, { late }).slice(150);
+    assert.ok(Math.min(...speed) > 0.7 && Math.max(...speed) < 1.4, `${late} ms: ${Math.min(...speed)} bis ${Math.max(...speed)}`);
+    assert.equal(game.standing > 300, false);
+  }
+});
+
+test('Wartet: „Geht mit“ übernimmt das Tempo des Spielers, ohne bleibt das eingestellte', () => {
+  for (const pace of [0.7, 1.3]) {
+    const { game } = play(scale(30, 400), { follow: true }), speed = follow(game, { pace }).slice(-200);
+    assert.ok(Math.abs(game.rate - pace) < 0.06, `${game.rate} statt ${pace}`);
+    assert.ok(speed.every((v) => v > pace * 0.7 && v < pace * 1.4));
+    const fixed = play(scale(30, 400), {}).game;
+    follow(fixed, { pace });
+    assert.equal(fixed.rate, 1);
+  }
+});
+
+test('Mikrofon: Ein überhörter Griff hält nicht auf, wenn man weiterspielt; zweimal dieselbe falsche Taste überspringt nichts', () => {
+  const { game } = play(scale(20, 400), { ear: true, follow: true });
+  follow(game, { late: 150, deaf: [5, 11, 12] });
+  run(game, 9000, 9400);
+  assert.ok(game.next >= 19, `bei Griff ${game.next}`);
+  const stay = play(scale(20, 400), { ear: true }).game;
+  run(stay, 0, 1000);
+  for (const time of [1000, 1500]) { stay.press({ pitch: 62, time }); run(stay, time + 10, time + 400); }
+  assert.equal(stay.next, 0);
+});
+
+test('Tempo beim Spielen umgestellt: Die Bahn läuft anders weiter, gemessen wird in echten ms', () => {
+  const { game, said } = play(trackOf([1000, [60]], [2000, [62]]), { mode: 'flow' });
+  run(game, 0, 1000);
+  game.setTempo(0.5);
+  run(game, 1010, 2000);
+  assert.ok(Math.abs(game.pos - 1500) < 6);
+  run(game, 2010, 3100);
+  game.press({ pitch: 62, time: 3100 }); // 100 ms zu spät
+  assert.deepEqual(said, ['miss 60', 'hit 62 good']);
+});
+
+test('Im Tempo: Meldet das Mikrofon alles gleich viel zu spät, gilt das nicht als zu spät gespielt', () => {
+  const { game, said } = play(scale(20, 400), { mode: 'flow', ear: true });
+  for (let t = 10, k = 0; t < 9500; t += 10) { game.advance(t); if (k < 20 && t >= 1000 + k * 400 + 130) { game.press({ pitch: game.mine[k].notes[0].pitch, time: t }); k++; } }
+  assert.deepEqual(said.slice(-10).map((x) => x.split(' ')[2]), Array(10).fill('exact'));
 });
 
 test('Wartet: falsche Taste und langes Stehen sind Stocken, die Suche nach dem ersten Griff nicht', () => {

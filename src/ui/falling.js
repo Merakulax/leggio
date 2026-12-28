@@ -1,12 +1,14 @@
 /**
  * Leggio – „Fallende Tasten“: die Noten fallen als Balken auf eine Klaviatur, gespielt wird, was unten ankommt.
- * Hier stehen Bedienung und Ablauf; was als getroffen gilt, entscheidet src/game/falling.js, gemalt wird in glut.js oder schlicht.js.
+ * Hier stehen Bedienung und Ablauf; was als getroffen gilt, entscheidet src/game/falling.js, gemalt wird in glut.js oder schlicht.js,
+ * verteilt auf Ebenen in fallbuehne.js.
  *
  * Eine Karte in der Mitte ist zugleich Start, Pause und Ergebnis: Eingestellt wird nur dort, beim Spielen ist nichts im Weg.
  */
 import { NoteBus } from '../core/bus.js';
 import { buildTrack, FallingGame, handLines, isBlack, keyboardFor, placeChords, staffLines, starsOf } from '../game/falling.js';
 import { handTones, isColor, lineColor, PALETTES, pairOf, tooClose } from './fallfarben.js';
+import { createStage } from './fallbuehne.js';
 import { FONT, text } from './fallteile.js';
 import { createEmber } from './glut.js';
 import { createPlain } from './schlicht.js';
@@ -23,7 +25,8 @@ const GREEN = '#a8f0c4';
 const LOOK = { style: 'glut', sparks: true, smoke: true, glow: true, colors: 'glut', right: PALETTES.glut[0], left: PALETTES.glut[1] };
 const WIDTH_KEY = 'leggio.fallend.breite';  // gilt für dieses Gerät: { white: Pixel je weißer Taste, slide: weiße Tasten links vom Bild }
 const KEY_MM = 23.5;       // eine weiße Taste am Klavier, die Oktave 164 bis 165 mm
-const SLOW_MS = 27, SLOW_FRAMES = 80; // so lange im Schnitt je Bild: dann weniger Effekte
+const SLOW_MS = 23, SLOW_AFTER = 1500; // dauert ein Bild im Schnitt so lange, und das ms am Stück: dann weniger Effekte
+const SPEED = [0.25, 1.5], STEP = 0.05; // so weit und so fein lässt sich das Tempo stellen
 const CHORDS = 86;         // so breit ist links der Rand für Akkordnamen
 const STEPS = [['C', 0], ['C', 1], ['D', 0], ['E', -1], ['E', 0], ['F', 0], ['F', 1], ['G', 0], ['A', -1], ['A', 0], ['B', -1], ['B', 0]];
 
@@ -43,11 +46,12 @@ const STEPS = [['C', 0], ['C', 1], ['D', 0], ['E', -1], ['E', 0], ['F', 0], ['F'
  * @param {(smooth:boolean, trial:boolean) => void} app.played  einmal ganz und mit beiden Händen durch; trial: nur am Bildschirm
  */
 export function createFalling(box, app) {
-  const $ = (s) => box.querySelector(s), canvas = $('canvas');
-  let g2 = canvas.getContext('2d');
+  const $ = (s) => box.querySelector(s), view = $('#fallStage'), stage = createStage(view);
+  let g2 = null; // oberste Ebene, solange sie gemalt wird
   const calm = matchMedia('(prefers-reduced-motion: reduce)');
   const bus = new NoteBus();
-  const own = { mode: 'wait', speed: 0.75, input: '', real: false, ...app.settings.falling };
+  const own = { mode: 'wait', speed: 0.75, follow: true, input: '', real: false, ...app.settings.falling };
+  own.speed = Math.max(SPEED[0], Math.min(SPEED[1], Number(own.speed) || 0.75));
   own.look = { ...LOOK, ...own.look };
   for (const side of ['right', 'left']) if (!isColor(own.look[side])) own.look[side] = LOOK[side];
   let piece = null, lines = [], hands = [], line = null; // hands: rechts und links, wenn man wählen kann; line: nur diese Hand, null = beide
@@ -57,6 +61,8 @@ export function createFalling(box, app) {
   let cardIs = 'start';    // 'start' | 'pause' | 'end'
   let begun = 0;           // Stelle im Ablauf, an der dieses Spiel begann
   let whole = true;        // … und seitdem lief es durch, ohne dass die Bahn neu gebaut wurde
+  let built = 1;           // Tempo, für das die Bahn gebaut ist
+  let paced = false;       // beim Spielen am Tempo gedreht: dann kein Rekord
   let changed = false;     // in der Pause etwas umgestellt: neue Bahn ab dem Takt, in dem man steht
   let input = null, turn = 0, raf = 0, resumeAt = 0;
   let size = { w: 0, h: 0 }, geo = null, scene = null, first = 0;
@@ -64,7 +70,7 @@ export function createFalling(box, app) {
   let hits = new Map();    // getroffene Note → wann
   let show = 0;            // „Aussehen“: bis hierher spielt sich das Stück zur Ansicht selbst
   const painters = {}, painter = () => (painters[own.look.style === 'schlicht' ? 'schlicht' : 'glut'] ||= own.look.style === 'schlicht' ? createPlain() : createEmber());
-  let quality = 2, slow = 0, drawn = 0; // 2 alles, 1 ohne Rauch und mit halber Auflösung, 0 ohne Schein und Funken
+  let quality = 2, mean = 16, slow = 0, drawn = 0; // 2 alles, 1 ohne Rauch und obenauf gröber, 0 ohne Schein und Funken
   let real = null;         // echte Breite, wie zuletzt eingestellt
   try { real = JSON.parse(localStorage.getItem(WIDTH_KEY)); } catch { /* unlesbar: neu einstellen */ }
   if (!(real?.white > 20 && real.white < 400 && Number.isFinite(real.slide))) real = null;
@@ -119,6 +125,7 @@ export function createFalling(box, app) {
   }
 
   function lay(from) {
+    built = own.speed;
     track = buildTrack(piece.score, { bpm: piece.bpm, speed: own.speed, lines: line ? [line] : hands.length ? hands : lines, range: piece.range, from, steady: piece.steady, swing: piece.swing });
     // Die Klaviatur richtet sich nach allem, was zu sehen ist, und bleibt beim Wechsel der Hand stehen. Nur wo die Tasten dann
     // zu schmal für einen Finger sind, zeigt sie allein, was man selbst spielt
@@ -162,7 +169,9 @@ export function createFalling(box, app) {
     $('#fallIntro').hidden = cardIs !== 'start';
     $('#fallResult').hidden = !end;
     for (const b of box.querySelectorAll('[data-fall-mode]')) press(b, b.dataset.fallMode === own.mode);
-    for (const b of box.querySelectorAll('[data-fall-speed]')) press(b, Number(b.dataset.fallSpeed) === own.speed);
+    renderSpeed();
+    $('#fallFollow').hidden = own.mode !== 'wait';
+    press($('#fallFollow'), own.follow);
     $('#fallHands').hidden = !hands.length;
     if (hands.length) for (const b of box.querySelectorAll('[data-fall-hand]')) press(b, (hands[b.dataset.fallHand] ?? null) === line);
     for (const b of box.querySelectorAll('[data-fall-size]')) press(b, (b.dataset.fallSize === 'real') === own.real);
@@ -175,7 +184,7 @@ export function createFalling(box, app) {
     $('#fallGo span').textContent = paused ? tr('Weiterspielen') : end ? tr('Noch einmal') : tr('Los');
     // Zweite Taste: von vorn, ab der Stelle im Blatt, oder langsamer
     const here = barStart(piece.from), second = $('#fallSecond');
-    const slower = end && game.share < 0.8 && own.speed > 0.5;
+    const slower = end && game.share < 0.8 && own.speed > SPEED[0];
     second.hidden = !(paused || slower || (cardIs === 'start' && !range && here > 0));
     second.textContent = paused ? tr('Von vorn') : slower ? tr('Langsamer noch einmal') : tr`Ab Takt ${app.label(score.performance[here]?.measureIndex ?? 0)}`;
     if (end) renderResult();
@@ -198,8 +207,8 @@ export function createFalling(box, app) {
   /** Rekord je Stück, Spielart, Hand und Tempo; nur wer von vorn bis hinten durch ist */
   function keepRecord() {
     record = { say: '' };
-    if (begun > 0 || !whole || piece.range || !piece.key) return;
-    const what = [own.mode, line || '', own.speed].join('|'), now = game.stats.good;
+    if (begun > 0 || !whole || paced || piece.range || !piece.key) return;
+    const what = [own.mode, line || '', own.speed, ...(own.mode === 'wait' && own.follow ? ['+'] : [])].join('|'), now = game.stats.good;
     let all = {};
     try { all = JSON.parse(localStorage.getItem(BEST_KEY)) || {}; } catch { /* unlesbar: neu anfangen */ }
     const { [piece.key]: mine = {}, ...rest } = all, before = mine[what];
@@ -225,6 +234,21 @@ export function createFalling(box, app) {
     renderCard();
   }
 
+  const percent = (v) => `${Math.round(v * 100)} %`;
+  function renderSpeed() {
+    $('#fallSpeed').value = own.speed;
+    $('#fallSpeedSay').textContent = `${percent(own.speed)} · ♩ ${Math.round((piece?.bpm || 100) * own.speed)}`;
+    $('#fallSlower').disabled = own.speed <= SPEED[0]; $('#fallFaster').disabled = own.speed >= SPEED[1];
+  }
+  /** Auch mitten im Spiel; die Bahn läuft dann sofort anders weiter */
+  function setSpeed(v) {
+    const speed = Math.round(Math.max(SPEED[0], Math.min(SPEED[1], v)) / STEP) * STEP, to = Number(speed.toFixed(2));
+    if (state !== 'play') { if (to !== own.speed) choose({ speed: to }); return; }
+    own.speed = to; paced = true;
+    save();
+    game.setTempo(to / built);
+  }
+
   // ---- Spielen ----
 
   /** @param {number|null} from  Stelle im Ablauf, null = weiter, wo es steht */
@@ -248,14 +272,14 @@ export function createFalling(box, app) {
     const go = from === null && changed ? barStart(game.current?.perfIndex ?? 0) : from, fresh = go !== null;
     if (fresh) {
       whole = from !== null;
-      if (whole) begun = from;
+      if (whole) { begun = from; paced = false; }
       lay(go);
       if (!track.groups.some((g) => g.notes.some((n) => n.mine))) {
         halt(); state = 'card';
         report(tr('Diese Hand hat hier nichts zu spielen.'), false);
         return;
       }
-      game = new FallingGame(track, { mode: own.mode, ear: kind === 'audio', anyOctave: !!piece.song, on: happened });
+      game = new FallingGame(track, { mode: own.mode, ear: kind === 'audio', follow: own.follow, anyOctave: !!piece.song, on: happened });
     }
     changed = false;
     state = 'play';
@@ -320,6 +344,8 @@ export function createFalling(box, app) {
       hits.set(x.note, now);
       if (own.mode === 'flow') say(pitch, x.grade === 'exact' ? tr('Genau') : x.late < 0 ? tr('zu früh') : tr('zu spät'), x.grade === 'exact' ? GREEN : '#f0ebdf');
     } else if (name === 'miss') {
+      const it = items.get(x.note);
+      if (it) { it.miss = true; stage.touch(it); }
       if (own.mode === 'flow') say(pitch, tr('verpasst'), '#aca495');
     } else {
       // Das Mikrofon hört auch Obertöne und Nachhall: dann nur zeigen, was es hörte, ohne zu tadeln
@@ -335,11 +361,9 @@ export function createFalling(box, app) {
   // ---- Bild ----
 
   function measure() {
-    const r = canvas.getBoundingClientRect(), k = quality > 1 ? Math.min(2, devicePixelRatio || 1) : 1;
+    const r = view.getBoundingClientRect();
     if (!r.width) return;
     size = { w: r.width, h: r.height };
-    canvas.width = Math.round(r.width * k); canvas.height = Math.round(r.height * k);
-    g2.setTransform(k, 0, 0, k, 0, 0);
     fit();
   }
   /** So viel Bahn passt: in echter Breite ein Ausschnitt des ganzen Klaviers, sonst alles, was vorkommt */
@@ -359,6 +383,22 @@ export function createFalling(box, app) {
     }
     const { x0, white, top, tall } = geo, keys = [...board.keys].map(([pitch, k]) => ({ pitch, black: k.black, x: x0 + k.x * white, w: k.w * white })).filter((k) => k.x + k.w > 0 && k.x < size.w);
     scene = { w: size.w, h: size.h, top, tall, keys, left: Math.max(0, x0), right: Math.min(size.w, x0 + white * board.white) };
+    restage();
+  }
+  let items = new Map(); // Ton der Bahn → wie er im Bild steht
+  /** Alles, was sich beim Fallen nicht ändert, je Ton einmal; die Bühne malt es vor */
+  function restage() {
+    if (!scene) return;
+    items = new Map();
+    const seen = [];
+    for (const g of track.groups) for (const n of g.notes) {
+      const r = keyRect(n.pitch);
+      if (!r) continue;
+      const it = { pitch: n.pitch, black: r.black, x: r.x, w: r.w, h: Math.max(16, n.dur * geo.ppm - 3), t: n.t, mine: n.mine, miss: state !== 'look' && n.state === 'miss', tone: toneOf(n.line, n.pitch), name: nameOf(n.pitch, g.measureIndex) };
+      items.set(n, it);
+      if (r.x + r.w / 2 >= 0 && r.x + r.w / 2 <= size.w) seen.push(it);
+    }
+    stage.set({ scene: { ...scene, real: own.real }, track, painter: painter(), ppm: geo.ppm, sharp: Math.min(2, devicePixelRatio || 1), fine: quality > 1, notes: seen, label: (b) => app.label(b.measureIndex) });
   }
   /** Der Browser verrät die Bildschirmgröße nicht; Tablets haben meist um 132 Pixel je Zoll, Rechner gelten als 96 */
   const guessWhite = () => (KEY_MM / 25.4) * (matchMedia('(pointer: coarse)').matches ? 132 : 96);
@@ -388,14 +428,15 @@ export function createFalling(box, app) {
   /** Kommt das Gerät nicht mit, zuerst an den Effekten sparen: Ruckeln stört mehr als fehlender Glanz */
   function pace(ms) {
     if (!quality || ms > 250) return; // stand der Tab still, sagt das nichts
-    slow = Math.max(0, slow + (ms > SLOW_MS ? 1 : -1));
-    if (slow > SLOW_FRAMES) { quality--; slow = 0; measure(); }
+    mean += (ms - mean) * 0.05;
+    slow = mean > SLOW_MS ? slow + ms : 0;
+    if (slow > SLOW_AFTER) { quality--; slow = 0; mean = 16; restage(); }
   }
 
   /** Alles, was im Bild ist, für den Maler: Lage in Pixeln und Zustand, ohne Wissen über das Spiel */
   function sceneAt(now) {
     const { top, ppm } = geo, demo = state === 'look', pos = demo ? show : game.pos, yOf = (t) => top - (t - pos) * ppm, cur = game.current;
-    const isNext = demo ? track.groups.find((g) => g.t > pos && g.notes.some((n) => n.mine)) : cur, waiting = state === 'play' && game.standing > 0;
+    const isNext = demo ? track.groups.find((g) => g.t > pos && g.notes.some((n) => n.mine)) : cur, waiting = state === 'play' && game.waiting;
     if (demo) { if (first && track.groups[0].t + 1 > pos) first = 0; }
     while (first < track.groups.length && track.groups[first].notes.every((n) => n.t + n.dur < pos - 400)) first++;
     const notes = [], away = [];
@@ -403,31 +444,33 @@ export function createFalling(box, app) {
       const g = track.groups[i];
       if (yOf(g.t) < -30) break;
       for (const n of g.notes) {
-        const r = keyRect(n.pitch);
-        if (!r) continue;
+        const it = items.get(n);
+        if (!it) continue;
         const hit = n.mine && (demo ? n.t <= pos : n.state === 'hit'), open = n.mine && !hit && (demo || !n.state), next = open && g === isNext;
-        const it = { pitch: n.pitch, black: r.black, tone: toneOf(n.line, n.pitch), name: nameOf(n.pitch, g.measureIndex), y: yOf(n.t), next, wanted: next && waiting };
-        if (r.x + r.w / 2 < 0 || r.x + r.w / 2 > size.w) {
-          const left = r.x < 0;
+        it.y = yOf(n.t); it.next = next; it.wanted = next && waiting;
+        if (it.x + it.w / 2 < 0 || it.x + it.w / 2 > size.w) {
+          const left = it.x < 0;
           if (open) away.push({ ...it, left, say: left ? tr`${it.name} tiefer` : tr`${it.name} höher` });
           continue;
         }
-        notes.push({ ...it, x: r.x, w: r.w, h: Math.max(16, n.dur * ppm - 3), mine: n.mine, miss: !demo && n.state === 'miss', hit, held: hit && n.t + n.dur > pos, age: !hit ? -1 : demo ? pos - n.t : now - (hits.get(n) ?? 0) });
+        it.hit = hit; it.held = hit && n.t + n.dur > pos; it.age = !hit ? -1 : demo ? pos - n.t : now - (hits.get(n) ?? 0);
+        notes.push(it);
       }
     }
     wrong = wrong.filter((f) => now - f.at < WRONG_MS);
     const { look } = own;
     return { ...scene, notes, away, waiting, still: waiting ? game.standing : 0, streak: game.stats.streak, real: own.real, calm: calm.matches, fitting, middle: tr('mittleres C'), down,
-      bars: track.bars.map((b) => ({ label: app.label(b.measureIndex), y: yOf(b.t) })).filter((b) => b.y > -10 && b.y < top + 10),
       wrong: wrong.map((f) => ({ ...f, ...keyRect(f.pitch), age: now - f.at, life: WRONG_MS })).filter((f) => f.w),
       fx: { sparks: look.sparks && quality > 0 && !calm.matches, smoke: look.smoke && quality > 1 && !calm.matches, glow: look.glow && quality > 0 } };
   }
 
   function draw(now, ms) {
-    const s = sceneAt(now), { top, ppm, gutter } = geo, pos = state === 'look' ? show : game.pos;
-    g2.save();
-    painter().paint(g2, s, ms);
-    g2.restore();
+    const pos = state === 'look' ? show : game.pos;
+    stage.draw(sceneAt(now), pos, ms, (g) => { g2 = g; over(now, pos); });
+  }
+  /** Über allem: Akkordnamen, Urteile, Einzählen */
+  function over(now, pos) {
+    const { top, ppm, gutter } = geo;
     for (const [i, c] of chords.entries()) {
       const next = chords[i + 1], y = Math.min(top - 14, top - (c.t - pos) * ppm);
       if (y < 0) break;
@@ -471,6 +514,8 @@ export function createFalling(box, app) {
     return (a - span[0] + Math.min(1, game.pos / track.end) * (b - a + 1)) / all;
   }
   function status() {
+    const speed = own.mode === 'wait' && own.follow ? own.speed * game.rate : own.speed;
+    setText($('#fallPaceSay'), percent(Math.round(speed / STEP) * STEP));
     const g = game?.current || track?.groups.at(-1), { stats } = game;
     setText($('#fallPlace'), g ? tr`Takt ${app.label(g.measureIndex)}` : '');
     $('#fallBar i').style.transform = `scaleX(${(state === 'play' || cardIs !== 'start' ? progress() : 0).toFixed(4)})`;
@@ -512,7 +557,7 @@ export function createFalling(box, app) {
     fit();
   }
   function grip(e) {
-    const was = grips.get(e.pointerId), x = e.clientX - canvas.getBoundingClientRect().left;
+    const was = grips.get(e.pointerId), x = e.clientX - view.getBoundingClientRect().left;
     if (was === undefined) return;
     const other = [...grips].find(([id]) => id !== e.pointerId)?.[1];
     if (other === undefined) { real.slide -= (x - was) / real.white; fit(); } else if (Math.abs(was - other) > 20 && Math.abs(x - other) > 20) widen(real.white * Math.abs(x - other) / Math.abs(was - other), other);
@@ -528,21 +573,22 @@ export function createFalling(box, app) {
     show = Math.max(0, Math.min(track.end - 1, game.pos)); first = 0;
     $('#fallCard').hidden = true; $('#fallLook').hidden = false;
     box.dataset.state = 'look';
-    painter().clear();
+    painter().clear(); restage();
     renderLook();
     $('#fallLookDone').focus({ preventScroll: true });
   }
   function closeLook() {
     state = 'card'; first = 0;
     $('#fallLook').hidden = true;
-    painter().clear();
+    painter().clear(); restage();
     showCard(cardIs);
   }
   function setLook(change) {
     const before = own.look.style;
     Object.assign(own.look, change);
     if (own.look.style !== before) painter().clear();
-    if (quality < 2 && (change.sparks || change.smoke || change.glow)) { quality = 2; slow = 0; measure(); } // ausdrücklich gewünscht: noch einmal versuchen
+    if (quality < 2 && (change.sparks || change.smoke || change.glow)) { quality = 2; slow = 0; mean = 16; } // ausdrücklich gewünscht: noch einmal versuchen
+    restage();
     save();
     renderLook();
   }
@@ -562,23 +608,23 @@ export function createFalling(box, app) {
   // ---- Bedienung ----
 
   function pitchAt(e) {
-    const r = canvas.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+    const r = view.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
     if (!geo || y < geo.top) return null;
     const hit = (black) => [...board.keys].find(([p, k]) => { const q = keyRect(p); return k.black === black && x >= q.x && x < q.x + q.w; })?.[0];
     return (y < geo.top + geo.tall * 0.62 ? hit(true) : undefined) ?? hit(false) ?? null;
   }
-  canvas.addEventListener('pointermove', grip);
-  canvas.addEventListener('pointerdown', (e) => {
-    if (fitting) { e.preventDefault(); canvas.setPointerCapture?.(e.pointerId); if (grips.size < 2) grips.set(e.pointerId, e.clientX - canvas.getBoundingClientRect().left); return; }
+  view.addEventListener('pointermove', grip);
+  view.addEventListener('pointerdown', (e) => {
+    if (fitting) { e.preventDefault(); view.setPointerCapture?.(e.pointerId); if (grips.size < 2) grips.set(e.pointerId, e.clientX - view.getBoundingClientRect().left); return; }
     const p = state === 'play' ? pitchAt(e) : null;
     if (p === null) return;
     e.preventDefault();
-    canvas.setPointerCapture?.(e.pointerId);
+    view.setPointerCapture?.(e.pointerId);
     fingers.set(e.pointerId, p);
     if (box.dataset.input !== 'audio') app.synth?.noteOn(p, 80);
     strike(p, performance.now());
   });
-  for (const type of ['pointerup', 'pointercancel']) canvas.addEventListener(type, (e) => {
+  for (const type of ['pointerup', 'pointercancel']) view.addEventListener(type, (e) => {
     grips.delete(e.pointerId);
     const p = fingers.get(e.pointerId);
     if (p === undefined) return;
@@ -586,12 +632,12 @@ export function createFalling(box, app) {
     app.synth?.noteOff(p);
     release(p);
   });
-  new ResizeObserver(() => { if (state) measure(); }).observe(canvas);
+  new ResizeObserver(() => { if (state) measure(); }).observe(view);
   document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
 
   const second = () => {
     if (cardIs === 'pause') start(begun);
-    else if (cardIs === 'end') { own.speed = own.speed > 0.75 ? 0.75 : 0.5; save(); start(begun); }
+    else if (cardIs === 'end') { own.speed = Number(Math.max(SPEED[0], own.speed - 0.2).toFixed(2)); save(); start(begun); }
     else start(barStart(piece.from));
   };
   $('#fallGo').onclick = () => start(cardIs === 'pause' ? null : cardIs === 'end' ? begun : 0);
@@ -601,7 +647,10 @@ export function createFalling(box, app) {
   $('#fallPause').onclick = () => pause();
   $('#fallSkip').onclick = () => { game?.skip(); document.activeElement?.blur?.(); };
   for (const b of box.querySelectorAll('[data-fall-mode]')) b.onclick = () => choose({ mode: b.dataset.fallMode });
-  for (const b of box.querySelectorAll('[data-fall-speed]')) b.onclick = () => choose({ speed: Number(b.dataset.fallSpeed) });
+  $('#fallSpeed').oninput = (e) => setSpeed(Number(e.target.value));
+  for (const id of ['#fallSlower', '#fallSlow1']) $(id).onclick = () => setSpeed(own.speed - STEP);
+  for (const id of ['#fallFaster', '#fallFast1']) $(id).onclick = () => setSpeed(own.speed + STEP);
+  $('#fallFollow').onclick = () => choose({ follow: !own.follow });
   for (const b of box.querySelectorAll('[data-fall-input]')) b.onclick = () => choose({ input: b.dataset.fallInput });
   for (const b of box.querySelectorAll('[data-fall-hand]')) b.onclick = () => { line = hands[b.dataset.fallHand] ?? null; choose({}); };
   for (const b of box.querySelectorAll('[data-fall-size]')) b.onclick = () => {
@@ -628,7 +677,7 @@ export function createFalling(box, app) {
   $('#fallFitBest').onclick = () => { real.slide = bestSlide(); fit(); };
   $('#fallThinner').onclick = () => widen(real.white - 1);
   $('#fallWider').onclick = () => widen(real.white + 1);
-  onLang(() => { if (state === 'card') renderCard(); });
+  onLang(() => { if (state === 'card') { renderCard(); restage(); } });
 
   return {
     open, close,
@@ -641,13 +690,14 @@ export function createFalling(box, app) {
       if (state === 'look') { if (e.key === 'Escape') { e.preventDefault(); closeLook(); } return true; }
       if (e.key === 'Escape') { e.preventDefault(); if (state === 'play') pause(); else close(); }
       else if (e.key === ' ' && state === 'play') { e.preventDefault(); pause(); }
+      else if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && state === 'play') { e.preventDefault(); setSpeed(own.speed + (e.key === 'ArrowUp' ? STEP : -STEP)); }
       else if (e.key === 'ArrowRight' && state === 'play') { e.preventDefault(); if (game.standing) game.skip(); }
       return true;
     },
     /** Für Tests */
     get game() { return game; },
     get look() { return { ...own.look, quality }; },
-    set quality(q) { quality = q; slow = -1e9; measure(); },
+    set quality(q) { quality = q; slow = -1e9; restage(); },
     get geometry() { return geo && { ...geo, keyRect }; },
   };
 }
