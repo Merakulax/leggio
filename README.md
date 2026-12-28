@@ -29,6 +29,14 @@ Zwei Takte antippen, und Leggio bleibt in diesem Bereich. Beim Üben zählt es m
 wiederholt diese **schweren Stellen** mit dir. Es merkt, wenn du nur eine Hand spielst. Zum Anhören spielt es das Stück mit
 Flügelklang vor, laut und leise wie in den Noten, und jede Stimme lässt sich leiser stellen oder stummschalten.
 
+### Fallende Tasten
+
+Mit der Taste `F` wird das Stück zum Spiel: Die Noten fallen auf eine Klaviatur, und Leggio wartet, bis du richtig spielst. Es hört
+über Mikrofon oder E-Piano zu, oder du tippst die Tasten auf dem Bildschirm. Das geht auch mit Liedern, die du mit Strg+V einfügst.
+Aussehen, Effekte und Farben kannst du wählen. An einem echten Klavier, E-Piano oder Tablet ist das Spiel noch nicht getestet.
+
+![Fallende Tasten: farbige Balken fallen auf eine Klaviatur, getroffene Tasten glühen, die nächste ist beschriftet](docs/screenshots/19-fallende-tasten.png)
+
 ### Klavier lernen und freie Stücke
 
 Ein kleiner Kurs führt in 16 Schritten vom ersten Ton bis „Stille Nacht“ mit beiden Händen. Dazu liegen 37 gemeinfreie
@@ -88,7 +96,7 @@ Notenausschnitte an Anthropic. Beim Erkennen von Scans passiert das dann von sel
 
 ## Wie weit ist es?
 
-Leggio ist ein Prototyp, an dem gerade viel passiert (Stand: 27. Dezember 2026). Das ist gemessen, das nicht:
+Leggio ist ein Prototyp, an dem gerade viel passiert (Stand: 28. Dezember 2026). Das ist gemessen, das nicht:
 
 | Was | Ergebnis | Wie gemessen |
 |---|---|---|
@@ -111,6 +119,7 @@ Simulation. Mehr Zahlen: [Mithören](docs/MITHOEREN.md), [Einlesen](docs/WERKSTA
 - [ ] MIDI mit einem echten E-Piano testen
 - [ ] Das Tablet selbst zuhören lassen: Mikrofonqualität, Sprachfilter von Android, Akku
 - [ ] Zwinkern und Kopfbewegung mit Brille und bei Konzertlicht prüfen
+- [ ] „Fallende Tasten“ am echten Klavier, am E-Piano und am Tablet spielen
 - [ ] Den Klavierkurs mit echten Anfängern ausprobieren
 
 **Mitlesen**
@@ -137,8 +146,6 @@ Simulation. Mehr Zahlen: [Mithören](docs/MITHOEREN.md), [Einlesen](docs/WERKSTA
 
 **Ideen für später**
 
-- [ ] Spielerischer Modus: Die Tasten fließen von oben herunter, und du spielst sie im richtigen Moment. Leggio hört zu und erkennt, ob
-      es stimmt, bei Stücken mit Noten ebenso wie bei Liedern, die du mit Strg+V einfügst
 - [ ] Digitalpianos und Flügel mit eingebauter Elektronik ansteuern, nicht nur abhören
 - [ ] Freies Spiel aufnehmen und als Noten ausgeben
 - [ ] Tonart eines Stücks bestimmen und anzeigen
@@ -158,6 +165,7 @@ Fehler gefunden oder eine Idee? [Schreib ein Issue](https://github.com/Merakulax
 | **capella-Dateien (.capx)** hineinziehen, öffnen oder in den Noten-Ordner legen; Leggio wandelt sie beim Öffnen um, die Datei selbst bleibt unverändert (das alte `.cap` geht nicht) | ✅ |
 | Touch: wischen, mit zwei Fingern zoomen, mit Stift oder Finger schreiben, radieren, rückgängig | ✅ am Tablet benutzt, mit Stift ungetestet |
 | **Klavier lernen**: Kurs in 16 Schritten vom ersten Ton bis „Stille Nacht“ mit beiden Händen; je Schritt eine kurze Erklärung mit den neuen Tasten, Leggio hört zu und bietet am Ende den nächsten an | ✅ gebaut, mit echten Anfängern ungetestet |
+| **Fallende Tasten** (`F`): Noten fallen auf eine Klaviatur, Leggio wartet auf den richtigen Griff; auch mit eingefügten Liedern, Aussehen wählbar | ✅ gebaut, an Klavier, E-Piano und Tablet ungetestet |
 | **Freie Stücke**: gemeinfreie Klaviermusik in drei Stufen, mit Druck und Noten zum Mitlaufen, ohne Internet | ✅ |
 | PDF **und** MusicXML zusammen laden: PDF wird angezeigt, MusicXML steuert die Verfolgung | ✅ |
 | Eingang **Mikrofon** → eigene polyphone Noten-Erkennung → MIDI-artige Note-Events | ✅ mit künstlichem Klang und aufgenommenen Einzeltönen getestet, am echten Klavier noch nicht |
