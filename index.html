@@ -683,11 +683,12 @@
       <div class="fall-bar" id="fallBar" aria-hidden="true"><i></i></div>
       <b id="fallStreak"></b>
       <span class="fall-meter" id="fallMeter" title="So laut hört Leggio dich"><svg class="i s" aria-hidden="true"><use href="#i-ear"/></svg><span><i></i></span></span>
+      <span class="fall-pace" id="fallPace" role="group" aria-label="Tempo"><button class="key quiet" id="fallSlow1" aria-label="Langsamer" title="Langsamer (↓)">−</button><output id="fallPaceSay"></output><button class="key quiet" id="fallFast1" aria-label="Schneller" title="Schneller (↑)">+</button></span>
       <button class="key quiet" id="fallLookTop" aria-label="Aussehen"><svg class="i" aria-hidden="true"><use href="#i-eye"/></svg><span>Aussehen</span></button>
       <button class="key" id="fallPause"><span>Anhalten</span><kbd>Leertaste</kbd></button>
     </header>
     <p class="fall-sung" id="fallSung" hidden><b></b> <span></span></p>
-    <canvas aria-label="Fallende Noten und Klaviatur"></canvas>
+    <div class="fall-stage" id="fallStage" role="img" aria-label="Fallende Noten und Klaviatur"></div>
     <div class="fall-help"><p id="fallSay" role="status"></p><button class="key lift" id="fallSkip" hidden title="Diese Stelle auslassen (→)">Überspringen</button></div>
     <div class="fall-card" id="fallCard" role="group" aria-labelledby="fallHead">
       <h2 id="fallHead">Fallende Tasten</h2>
@@ -698,13 +699,14 @@
         <ul id="fallMore"></ul>
       </div>
       <div class="g2" role="group" aria-label="Spielart">
-        <button class="key two" data-fall-mode="wait"><span>Wartet auf dich</span><small>hält an, bis du richtig spielst</small></button>
+        <button class="key two" data-fall-mode="wait"><span>Wartet auf dich</span><small>hält an, wenn du suchst</small></button>
         <button class="key two" data-fall-mode="flow"><span>Im Tempo</span><small>läuft weiter, triff den Moment</small></button>
       </div>
       <div class="fall-row" id="fallHands"><span>Du spielst</span>
         <div class="g3" role="group" aria-label="Du spielst"><button class="key mid" data-fall-hand="">Beide Hände</button><button class="key mid" data-fall-hand="1"><i class="left"></i>Linke</button><button class="key mid" data-fall-hand="0"><i class="right"></i>Rechte</button></div></div>
       <div class="fall-row"><span>Tempo</span>
-        <div class="g3" role="group" aria-label="Tempo"><button class="key mid" data-fall-speed="0.5"><span>Langsam</span><small>50 %</small></button><button class="key mid" data-fall-speed="0.75"><span>Mittel</span><small>75 %</small></button><button class="key mid" data-fall-speed="1"><span>Original</span><small>100 %</small></button></div></div>
+        <div class="fall-speed"><button class="key mid" id="fallSlower" aria-label="Langsamer">−</button><input type="range" id="fallSpeed" min="0.25" max="1.5" step="0.05" aria-label="Tempo" aria-describedby="fallSpeedSay"><output id="fallSpeedSay"></output><button class="key mid" id="fallFaster" aria-label="Schneller">+</button></div></div>
+      <div class="fall-row"><button class="key two" id="fallFollow" aria-pressed="true"><span>Geht mit dir mit</span><small>die Noten fallen so schnell, wie du gerade spielst</small></button></div>
       <div class="fall-row"><span>Womit</span>
         <div class="g3" role="group" aria-label="Womit"><button class="key mid" data-fall-input="audio">Klavier</button><button class="key mid" data-fall-input="midi">E-Piano</button><button class="key mid" data-fall-input="screen">Bildschirm</button></div></div>
       <div class="fall-row"><span>Größe</span>

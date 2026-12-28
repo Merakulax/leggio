@@ -15,7 +15,7 @@ const begin = async (page) => {
 };
 /** Wo man drücken muss: die offenen Töne des nächsten Griffs, um `off` Halbtöne daneben */
 const spots = (page, off = 0) => app(page, (by) => {
-  const f = leggioApi.falling, r = document.querySelector('#fall canvas').getBoundingClientRect(), g = f.geometry;
+  const f = leggioApi.falling, r = document.querySelector('#fallStage').getBoundingClientRect(), g = f.geometry;
   return f.game.current.notes.filter((n) => n.mine && !n.state).map((n) => { const k = g.keyRect(n.pitch + by); return [r.x + k.x + k.w / 2, r.y + g.top + (k.black ? 15 : g.tall * 0.85)]; });
 }, off);
 const tap = async (page, off) => { for (const [x, y] of await spots(page, off)) await page.mouse.click(x, y); };
@@ -32,10 +32,11 @@ test('Fallende Tasten: wartet auf die richtige Taste, zählt, hält an und rechn
   await expect(page.locator('#fallCard')).toBeVisible();
   await begin(page);
   await expect(page.locator('#fallSay')).toContainText('links G, rechts H', { timeout: 15_000 });
-  const at = await app(page, () => leggioApi.falling.game.pos);
+  const off = () => app(page, () => { const { game } = leggioApi.falling; return Math.abs(game.pos - game.current.t); });
+  await expect.poll(off).toBeLessThan(1); // die Bahn gleitet an die Note zurück und steht
   await tap(page, 1);
   expect(await stats(page)).toMatchObject({ done: 0, wrong: 2 });
-  expect(await app(page, () => leggioApi.falling.game.pos)).toBe(at);
+  expect(await off()).toBeLessThan(1);
   await tap(page);
   expect(await stats(page)).toMatchObject({ done: 1, good: 0 });
   await expect(page.locator('#fallSay')).toHaveText('');
@@ -67,6 +68,27 @@ test('Fallende Tasten: Im Tempo läuft es weiter, und nur die gewählte Hand ist
   expect(await app(page, () => [...new Set(leggioApi.falling.game.track.groups.flatMap((g) => g.notes.filter((n) => n.mine).map((n) => n.line)))])).toEqual(['0/1']);
   await expect.poll(async () => (await stats(page)).done, { timeout: 15_000 }).toBeGreaterThan(1);
   expect((await stats(page)).good).toBe(0);
+});
+
+test('Fallende Tasten: Tempo vorher und beim Spielen stellen, und die Wahl bleibt', async ({ page }) => {
+  await demo(page);
+  await page.keyboard.press('f');
+  await page.locator('#fallSpeed').fill('0.6');
+  await expect(page.locator('#fallSpeedSay')).toContainText('60 %');
+  await page.locator('#fallFaster').click();
+  await expect(page.locator('#fallSpeedSay')).toContainText('65 %');
+  await page.locator('#fallFollow').click();
+  await begin(page);
+  await expect(page.locator('#fallPaceSay')).toHaveText('65 %');
+  await page.locator('#fallSlow1').click();
+  await page.keyboard.press('ArrowDown');
+  await expect(page.locator('#fallPaceSay')).toHaveText('55 %');
+  expect(await app(page, () => leggioApi.falling.game.tempo)).toBeCloseTo(0.55 / 0.65, 5);
+  await page.keyboard.press(' ');
+  await expect(page.locator('#fallSpeedSay')).toContainText('55 %');
+  await expect(page.locator('#fallFollow')).toHaveAttribute('aria-pressed', 'false');
+  await page.locator('[data-fall-mode="flow"]').click();
+  await expect(page.locator('#fallFollow')).toBeHidden();
 });
 
 test('Fallende Tasten: Strg+Z und Entf ändern dahinter nichts am Blatt', async ({ page }) => {
@@ -110,6 +132,7 @@ test('Fallende Tasten: in einem Kursschritt auch auf dem Handy zu finden', async
   await expect(key).toBeInViewport({ ratio: 1 });
   await key.click();
   await begin(page);
+  for (const id of ['#fallSlow1', '#fallFast1', '#fallPause']) await expect(page.locator(id)).toBeInViewport({ ratio: 1 });
   await toEnd(page);
   await expect(page.locator('#fallGo')).toBeInViewport({ ratio: 1 });
 });
@@ -153,7 +176,7 @@ test('Fallende Tasten: Aussehen wählen, dahinter läuft das Stück, und die Wah
   await page.locator('#fallLookTop').click(); // mitten im Spiel: hält an
   await expect(page.locator('#fallLook')).toBeVisible();
   const done = (await stats(page)).done, look = () => app(page, () => leggioApi.falling.look);
-  const shot = () => page.locator('#fall canvas').screenshot();
+  const shot = () => page.locator('#fallStage').screenshot();
   const first = await shot();
   await expect.poll(async () => first.equals(await shot())).toBe(false);
   await page.locator('[data-fall-fx="smoke"]').click();
