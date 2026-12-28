@@ -1,0 +1,88 @@
+/* Fallende Tasten (src/ui/falling.js): liegt über Pult und Noten, die Bahn selbst zeichnet ein Canvas */
+.fall { position: fixed; inset: 0; z-index: 40; display: flex; flex-direction: column; background: var(--bg); }
+.fall canvas { flex: 1; min-height: 0; width: 100%; touch-action: none; }
+.fall-top { flex: none; display: flex; align-items: center; gap: 14px; min-height: 56px; padding: 6px 12px; }
+.fall-top .key { flex: none; width: auto; min-height: 44px; height: auto; }
+.fall-top kbd { margin-left: 4px; }
+#fallPlace { min-width: 74px; color: var(--muted); }
+#fallStreak { min-width: 82px; text-align: right; color: var(--light); }
+.fall-bar { flex: 1; height: 6px; border-radius: 3px; background: var(--key-2); overflow: hidden; }
+.fall-bar i { display: block; height: 100%; background: var(--light); transform-origin: 0 0; transform: scaleX(0); }
+.fall-meter { display: none; align-items: center; gap: 6px; color: var(--muted); }
+.fall-meter > span { width: 56px; height: 6px; border-radius: 3px; background: var(--key-2); overflow: hidden; }
+.fall-meter i { display: block; height: 100%; background: var(--text); transform-origin: 0 0; transform: scaleX(0); }
+.fall[data-state="play"][data-input="audio"] .fall-meter { display: flex; }
+.fall[data-state="card"] :is(#fallPause, #fallLookTop, #fallStreak) { visibility: hidden; }
+
+/* Eingefügtes Lied: was gerade gesungen wird, daneben blass, was kommt */
+.fall-sung { flex: none; margin: 0; padding: 4px 12px 8px; min-height: 36px; font-size: 20px; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
+.fall-sung b { color: var(--text); }
+.fall-sung span { margin-left: 14px; }
+.fall-sung[hidden] { display: none; }
+
+/* Hilfe, wenn die Bahn steht: oben, wo gerade nichts ankommt */
+.fall-help { position: absolute; left: 0; right: 0; top: 68px; display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; }
+.fall-help p:not(:empty) { max-width: min(620px, 92vw); padding: 8px 18px; border-radius: 4px 4px 8px 8px; background: var(--text); color: var(--deep); font-size: 18px; font-weight: 600; text-align: center; }
+.fall-help .key { width: auto; min-height: 44px; height: auto; pointer-events: auto; }
+.fall-sung:not([hidden]) ~ .fall-help { top: 106px; }
+.fall[data-state="card"] .fall-help { display: none; }
+
+.fall-card {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  display: flex; flex-direction: column; gap: 12px; width: min(500px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow-y: auto;
+  padding: 24px; border-radius: 6px 6px 12px 12px; background: var(--bg); box-shadow: 0 0 0 1px var(--edge), 0 20px 60px rgba(0, 0, 0, 0.6);
+}
+.fall-card h2 { font: 400 32px/1.1 var(--serif); }
+.fall-card .key { min-height: 44px; height: auto; }
+.fall-card .key.two { min-height: 56px; }
+.fall-card .key small { white-space: normal; }
+.fall-row { display: grid; grid-template-columns: 84px 1fr; align-items: center; gap: 8px; }
+.fall-row > span { color: var(--muted); }
+/* Farbe der Hand, gesetzt in falling.js */
+.fall-row .key i { flex: none; width: 18px; height: 14px; border-radius: 3px; background: var(--fall-right); }
+.fall-row .key i.left { background: var(--fall-left); }
+.fall-more { display: flex; gap: 2px; }
+.fall-more .key { flex: 1 1 0; }
+.fall-look { position: absolute; left: 50%; top: 66px; transform: translateX(-50%); display: flex; flex-direction: column; gap: 10px; width: min(640px, calc(100vw - 16px)); max-height: 56dvh; overflow-y: auto; padding: 16px 20px; border-radius: 6px 6px 12px 12px; background: var(--bg); box-shadow: 0 0 0 1px var(--edge), 0 20px 60px rgba(0, 0, 0, 0.6); }
+.fall-look[hidden], .fall-look [hidden] { display: none; }
+.fall-look .key { min-height: 44px; height: auto; }
+.fall-look .key small { white-space: normal; }
+.fall-look .fall-go { bottom: -16px; margin: 0 -20px -16px; padding: 6px 20px 16px; }
+.fall-colors { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px; }
+.fall-colors .key { gap: 0; padding: 4px 10px; }
+.fall-colors .key span { margin-left: 8px; }
+.fall-look .fall-colors .key i { width: 14px; height: 20px; border-radius: 3px 0 0 3px; }
+.fall-look .fall-colors .key i + i { border-radius: 0 3px 3px 0; }
+.fall-look input[type="color"] { flex: none; width: 40px; height: 28px; padding: 0; border: 0; border-radius: 4px; background: none; cursor: pointer; }
+.fall[data-state="look"] :is(#fallPause, #fallLookTop, #fallStreak, .fall-help) { visibility: hidden; }
+:is(.fall-card, .fall-look) .say { padding: 0; }
+.fall-card .say:empty { display: none; }
+.fall-card .say.bad { color: var(--bad); }
+/* Bleibt zu sehen, auch wenn die Karte rollt (Handy quer) */
+.fall-go { position: sticky; bottom: -24px; display: flex; gap: 8px; margin: 4px -24px -24px; padding: 8px 24px 24px; background: var(--bg); }
+.fall-go .key { min-height: 52px; font-size: 17px; }
+.fall-stars { display: flex; gap: 6px; font-size: 44px; line-height: 1; }
+.fall-stars i { font-style: normal; color: var(--key-2); }
+.fall-stars i.on { color: var(--light); }
+.fall-share { margin-top: 8px; font-size: 22px; font-weight: 600; }
+.fall-card ul { margin: 4px 0 0; padding: 0; list-style: none; color: var(--muted); }
+.fall-fit { position: absolute; left: 50%; top: 72px; transform: translateX(-50%); width: min(560px, calc(100vw - 24px)); padding: 18px 24px; border-radius: 6px 6px 12px 12px; background: var(--bg); box-shadow: 0 0 0 1px var(--edge), 0 20px 60px rgba(0, 0, 0, 0.6); }
+.fall-fit[hidden] { display: none; }
+.fall-fit .fall-go { position: static; margin: 14px 0 0; padding: 0; }
+.fall-fit :is(#fallThinner, #fallWider) { flex: 0 0 56px; font-size: 24px; }
+.fall[data-state="fit"] :is(#fallPause, #fallLookTop, #fallStreak, .fall-help) { visibility: hidden; }
+.fall[data-state="fit"] canvas { cursor: grab; }
+@media (max-width: 560px) {
+  .fall-fit .fall-go { flex-wrap: wrap; }
+  .fall-top { gap: 8px; padding: 6px; }
+  .fall-top kbd, #fallBar { display: none; }
+  #fallPlace { flex: 1; }
+  #fallBack span { display: none; }
+  .fall-card { padding: 16px; }
+  .fall-go { bottom: -16px; margin: 4px -16px -16px; padding: 8px 16px 16px; }
+  .fall-row { grid-template-columns: 1fr; gap: 4px; }
+  .fall-colors { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .fall-look { top: 58px; padding: 12px; }
+  .fall-look .fall-go { bottom: -12px; margin: 0 -12px -12px; padding: 6px 12px 12px; }
+  #fallLookTop span { display: none; }
+}

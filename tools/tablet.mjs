@@ -41,7 +41,7 @@ const LIST_MS = 1000, OPEN_MS = 2000; // so oft darf ein Tablet höchstens nach 
 const MAX_PIECES = 5000;
 const PING_MS = 5000;
 const MAX_BUFFER = 8e6;        // so viel darf sich für ein eingeschlafenes Tablet höchstens stauen
-const STYLES = ['/styles.css', '/griffkarte.css']; // was index.html lädt; akkorde.css und werkstatt.css gehören zu Seiten, die es nur am Laptop gibt
+const STYLES = ['/styles.css', '/griffkarte.css', '/fallend.css']; // was index.html lädt; akkorde.css und werkstatt.css gehören zu Seiten, die es nur am Laptop gibt
 const PARTS = { pdf: 'application/pdf', xml: 'application/xml; charset=utf-8' };
 
 const sha = (s) => createHash('sha256').update(s).digest('hex');
