@@ -59,7 +59,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
   metroBeats: 4,           // … Schläge je Takt, 1 = keiner betont
   metroLoud: 'mid',        // … 'soft' | 'mid' | 'loud'
   xmlZoom: 1,
-  pdfZoom: 1,              // Faktor auf die eingepasste PDF-Seite
+  pdfZoom: 1,              // Faktor auf die eingepasste PDF-Seite, Bildschirm quer
+  pdfZoomTall: 1,          // dasselbe hochkant
   rowZoom: 1,              // Notengröße in der Zeilen-Ansicht (1 = wie „Seiten auf Höhe“)
   xmlMeasuresPerSystem: 0, // 0 = automatisch
   autoTurn: true,
