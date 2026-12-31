@@ -152,7 +152,7 @@ Noten-Ordner. Fürs Tablet lauscht erst nach Knopfdruck ein **zweiter Server** (
 - Er kennt keine der `/api/`-Funktionen. Ausgeliefert werden die Tablet-Ansicht und das gerade geöffnete Stück.
 - Titel und Mappen des Regals gibt er nur heraus, wenn am Laptop „Tablet darf Stücke öffnen“ an ist, und nie Pfade oder Datei-Hashes. Öffnen
   lässt sich nur, was in der letzten Liste stand, über eine zufällige Kennung und höchstens alle zwei Sekunden. Das prüfen Server und Laptop-Fenster.
-- Vom Tablet nimmt er nur an: Vorspielen und Zuhören an/aus, Titel anfordern und Stück öffnen (siehe oben), „Hier bin ich“, Mithören einstellen (Stufe, Übebereich, Nachfrage, schwere Stelle üben, neu zählen), sichtbare Takte, „höre selbst zu, Stelle …“, Ton aus dem Tablet an/aus, Annotationen, Stückeinstellungen (Tempo, ohne Wiederholungen) und beim eigenen Zuhören Gezähltes (`practice`).
+- Vom Tablet nimmt er nur an: Vorspielen und Zuhören an/aus, Titel anfordern und Stück öffnen (siehe oben), „Hier bin ich“, „hier klingt gleich etwas, höchstens zehn Sekunden nicht hinhören“, Mithören einstellen (Stufe, Übebereich, Nachfrage, schwere Stelle üben, neu zählen), sichtbare Takte, „höre selbst zu, Stelle …“, Ton aus dem Tablet an/aus, Annotationen, Stückeinstellungen (Tempo, ohne Wiederholungen) und beim eigenen Zuhören Gezähltes (`practice`).
 - Fotos (JPEG) und PDFs nimmt er nur an, wenn „Tablet darf Noten hinzufügen“ an ist: höchstens 15 MB je Foto, 80 MB je PDF, 60 Seiten, 300 MB
   zusammen. Sie liegen im Arbeitsspeicher, bis das Leggio-Fenster sie abholt. Wohin sie kommen, bestimmt der Laptop: immer als neue Datei,
   überschrieben wird nichts. Beim Nachscannen ändert sich ein Takt nur im gerade offenen Stück und nur nach Zustimmung am Tablet.

@@ -549,6 +549,10 @@ Ziel: Der Hauptthread bleibt frei, solange jemand wischt, schreibt oder spielt.
   Ältere Layouts werden dann beim Öffnen einmal neu gesucht und nur ersetzt, wenn in jeder Zeile Kästen und Takte zusammenpassen. Von
   Hand gerichtete Kästen bleiben (`pickLayout`).
 - **Gesten:** `gestures.js` regelt Stift gegen Finger gegen Handballen, Zwei-Finger-Zoom und Radierer.
+- **Liegen lassen (400 ms, Finger, Maus, Stift):** `onAim` zeigt auf den nächstgelegenen Anschlag, schieben zielt, loslassen setzt die Stelle wie
+  „Hier bin ich“. Wischen, zweiter Finger und ein dazukommender Stift brechen ab; bewegt sich der Stift danach, schreibt er. Kurzes Tippen bleibt,
+  wie es ist. „Anhören“ in der Karte spielt eine Taktlänge, höchstens 6 s (`src/input/snippet.js`), an dem Gerät, das man berührt; das Mikrofon
+  wird so lange nicht beachtet, vom Tablet aus über die Nachricht `hush`.
 - **Setzen und Auswählen sind getrennt:** Bei Fingersatz und Notiz setzen Finger und Stift immer neu, eine Ziffer genau
   auf einer Ziffer ersetzt sie. Vorhandenes greift nur das Werkzeug „Ändern“ (`AnnotationManager.grab`, nimmt die
   nächstgelegene Annotation). Die Maus trifft genau und darf Vorhandenes in jedem Werkzeug anfassen. Bleibt der Finger

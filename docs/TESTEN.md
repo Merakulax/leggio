@@ -164,6 +164,9 @@ Seite lädt nicht: siehe [TABLET.md](TABLET.md#wenn-die-seite-nicht-lädt).
 Bisher nur mit nachgebildetem Touchscreen geprüft, nicht auf einem echten Gerät. Am besten mit einem gescannten PDF testen.
 - **Wischen:** Folgt die Seite dem Finger ohne Ruckeln? Kommt je die leere Seite vor der fertigen?
 - **Tippen:** links/rechts am Rand blättert, in der Mitte tritt das Pult zurück oder kommt wieder. Wischen lässt es stehen.
+- **Liegen lassen:** Finger knapp eine halbe Sekunde still auf eine Note: Takt und Linie erscheinen, schieben zielt, loslassen springt hin.
+  „Anhören“ in der kleinen Karte spielt eine Taktlänge ab dort. Kommt es zu früh (beim Wischen, Blättern, mit aufliegender Hand) oder zu spät?
+  Trifft es die richtige Note? Dasselbe bei laufendem „Zuhören“ am Laptop: Die Stelle darf beim Anhören nicht weiterspringen.
 - **Zwei Finger:** zoomen und verschieben. Wird das Bild nach dem Loslassen scharf?
 - **Stift** (Werkzeug „Stift“): Stift oder Marker, Farbe, Dicke wählen und schreiben. Hängt die Linie hinterher?
 - **S Pen**, falls vorhanden: Er schreibt sofort, auch bei „Spielen“ und „Üben“. Hinterlässt der aufliegende Handballen Striche?
