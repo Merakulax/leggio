@@ -12,7 +12,7 @@ import { INK_COLORS, INK_SIZES } from './annot/ink.js';
 import { Gestures } from './view/gestures.js';
 import { PdfView, snapZoom } from './view/pdfview.js';
 import { XmlView } from './view/xmlview.js';
-import { validLayout, validSpots, pickLayout, hitMeasure, pageMapFromLayout, layoutCoverage, describeLayout, measureRect } from './score/layout.js';
+import { validLayout, validSpots, pickLayout, hitMeasure, pageMapFromLayout, layoutCoverage, beatX, nearestBeat, describeLayout, measureRect } from './score/layout.js';
 import {
   BEAT_UNITS, quarterBpm, convertTempo, unitKey, unitGlyph, unitName, unitQuarters, defaultTempo, roundBpm,
 } from './score/tempo.js';
@@ -47,6 +47,7 @@ import { createTablet, isTablet } from './remote/tablet.js';
 import { createTabletShelf } from './ui/tabletregal.js';
 import { createKamera } from './ui/kamera.js';
 import { applyPatch } from './remote/docsync.js';
+import { snippetOf } from './input/snippet.js';
 import { SoundFeed } from './remote/sound.js';
 import { keepAwake } from './remote/awake.js';
 import { createFaceCam } from './ui/facecam.js';
@@ -1647,11 +1648,15 @@ function updateStatus() {
   setText($('#statTempo'), tempoStatText(st));
   if (S.debug) updateDebug();
   // Markierung (nur MusicXML-Modus kennt Taktpositionen)
-  if (S.view && st && S.heardNote && settings.showHighlight) {
-    const at = placeAt(S.score, st), mi = at?.measureIndex ?? st.measureIndex, uncertain = S.listening && fs !== 'follow' && fs !== 'play';
-    if (S.kind === 'xml') S.view.setHighlight({ measureIndex: mi, beat: at?.beat, uncertain });
-    else S.view.setHighlight({ page: pdfPageOfMeasure(mi), measureIndex: S.layout ? mi : null, beat: at?.beat, beats: S.score?.measures?.[mi]?.beats, uncertain });
+  if (aim && S.view) markPlace(aim.measureIndex, aim.beat); // gerade zeigt jemand auf eine andere Stelle
+  else if (S.view && st && S.heardNote && settings.showHighlight) {
+    const at = placeAt(S.score, st);
+    markPlace(at?.measureIndex ?? st.measureIndex, at?.beat, S.listening && fs !== 'follow' && fs !== 'play');
   } else S.view?.setHighlight(null);
+}
+function markPlace(mi, beat, uncertain = false) {
+  if (S.kind === 'xml') S.view.setHighlight({ measureIndex: mi, beat, uncertain });
+  else S.view.setHighlight({ page: pdfPageOfMeasure(mi), measureIndex: S.layout ? mi : null, beat, beats: S.score?.measures?.[mi]?.beats, uncertain });
 }
 
 function pdfPageOfMeasure(mi) {
@@ -1773,6 +1778,7 @@ function setEar(on) {
 let starting = null; // { aloud, slow }: Eingabe geht gerade an; verhindert zwei bei schnellem Doppelklick
 async function startListening(kind = settings.input, aloud = false) {
   if (S.listening || starting || !S.follower) return;
+  hidePassMenu();
   S.heardNote = false;
   S.expectedFor = -1;
   S.trouble = '';
@@ -1811,6 +1817,7 @@ async function startListening(kind = settings.input, aloud = false) {
       if (ev.type === 'on' && ev.perfIndex !== undefined) S.follower.playAt(ev.perfIndex, ev.time);
       return;
     }
+    if (deaf()) return; // das spielt Leggio selbst
     try { S.follower.onNote(ev); hard.note(ev, S.follower.state); } catch (e) { console.warn(e); }
   });
   const offs = [];
@@ -1822,7 +1829,7 @@ async function startListening(kind = settings.input, aloud = false) {
   unsubLevel = () => offs.forEach((f) => typeof f === 'function' && f());
   tickTimer = setInterval(() => {
     const now = performance.now();
-    try { S.follower.tick?.(now); hard.tick(now); } catch (e) { console.warn(e); }
+    try { S.follower.tick?.(now); if (!deaf()) hard.tick(now); } catch (e) { console.warn(e); }
     if (S.input?.kind !== 'audio') decayMeter();
   }, 50);
   armAutoHide();
@@ -1898,6 +1905,17 @@ function simBacking() {
     return backingOf(S.score, namedChords.list, settings.simChords);
   } catch (e) { console.warn('Begleitung:', e); return null; }
 }
+
+/** Wie gespielt wird, beim Vorspielen und beim kurzen Anhören */
+const playStyle = () => ({
+  tempoBpm: S.tempo ? quarterBpm(S.tempo) : (S.score.tempoBpm || 100),
+  steady: !!S.doc?.steadyTempo,
+  swing: S.doc?.swing,
+  flat: !settings.simDynamics,
+  voices: voiceChoice().choice,
+  lively: settings.simVoicing,
+  ownVelocity: !!S.song,
+});
 
 /** Laufenden Simulator ab `from` spielen lassen, im Übebereich nur bis zu dessen Ende. */
 let simTimer = 0; // Pause am Ende, bevor die Stelle von vorn beginnt oder das Zuhören endet
@@ -1984,17 +2002,11 @@ async function createInput(kind, aloud = false) {
       } catch (e) { toast(tr`Kein Ton: ${said(e)}`, { error: true }); }
     }
     const sim = new Sim(S.score, bus, {
-      tempoBpm: S.tempo ? quarterBpm(S.tempo) : (S.score.tempoBpm || 100),
+      ...playStyle(),
       ...(aloud ? {} : simMistakes()),
-      steady: !!S.doc?.steadyTempo,
-      swing: S.doc?.swing,
-      flat: !settings.simDynamics,
-      voices: voiceChoice().choice,
-      lively: settings.simVoicing,
       onBacking,
       onPlan: () => { if (soundAway()) feed.begin(); },
       count: !!S.song && countsIn(S.song),
-      ownVelocity: !!S.song,
       tempoDrift: 0.01,
       seed: (Date.now() & 0xffff) + 1,
       onEnd: () => {
@@ -2332,23 +2344,40 @@ function passesFor(measureIndex, beat = 0) {
   return next ? passesOf(sc, next.measureIndex, 0) : [];
 }
 
-/** @param {{x:number, y:number}|null} at  Bildschirmstelle für die Frage nach dem Durchgang; ohne sie gilt der nächstgelegene */
-function jumpToMeasure(measureIndex, beat = 0, at = null) {
+/**
+ * @param {{x:number, y:number}|null} at  Bildschirmstelle für die Frage nach dem Durchgang; ohne sie gilt der nächstgelegene
+ * @param {boolean} [hear]  dort auch kurzes Anhören anbieten
+ */
+function jumpToMeasure(measureIndex, beat = 0, at = null, hear = false) {
   if (!S.follower) { toast(tr(NO_SCORE), { error: true }); return; }
   const passes = passesFor(measureIndex, beat);
   if (!passes.length) return;
   const near = nearestPass(passes, S.state?.perfIndex ?? 0);
-  if (passes.length > 1 && at) askPass(passes, near, at);
-  else jumpToPerf(near.perfIndex);
+  if (passes.length > 1 && at) { showPass(at, near.perfIndex, { passes, near, hear }); return; }
+  const card = hear && canHearHere();
+  jumpToPerf(near.perfIndex, undefined, card);
+  if (card) showPass(at, near.perfIndex, { hear });
 }
 
-/** Der Takt kommt mehrfach vor: Knöpfe direkt an der angetippten Stelle. */
-function askPass(passes, near, { x, y }) {
+const PASS_MS = 5000; // so lange steht „Anhören“ da, wenn niemand hintippt
+let passTimer = 0;
+/**
+ * Kleine Karte direkt an der angetippten Stelle: der Takt; kommt er mehrfach vor, die Durchgänge zur Wahl; dazu „Anhören“.
+ * @param {number} pi  Anschlag, ab dem „Anhören“ spielt
+ */
+function showPass({ x, y }, pi, { passes = [], near = null, hear = false } = {}) {
   const m = $('#passMenu');
-  const mi = S.score.performance[passes[0].perfIndex].measureIndex;
-  $('#passTitle').textContent = tr`Takt ${measureLabel(mi)}`;
+  hidePassMenu();
+  $('#passTitle').textContent = tr`Takt ${measureLabel(S.score.performance[pi].measureIndex)}`;
   const row = $('#passRow');
   row.textContent = '';
+  row.hidden = !passes.length;
+  const button = $('#passHear');
+  button.hidden = !hear || !canHearHere();
+  const leave = () => { if (!passes.length) passTimer = setTimeout(hidePassMenu, PASS_MS); }; // die Frage nach dem Durchgang bleibt stehen
+  button.onclick = () => { if (hearing) { stopHearing(); leave(); } else hearFrom(pi, leave); };
+  updateHearing();
+  if (!button.hidden) leave();
   for (const p of passes) {
     const b = document.createElement('button');
     b.className = 'key mid' + (p === near ? ' near' : '');
@@ -2357,17 +2386,106 @@ function askPass(passes, near, { x, y }) {
     row.appendChild(b);
   }
   m.hidden = false;
-  const r = m.getBoundingClientRect(), gap = 14, edge = 8;
-  const top = y - r.height - gap >= edge ? y - r.height - gap : y + gap; // über dem Finger, sonst darunter
+  // Über dem markierten Takt, damit seine Noten frei bleiben, sonst darunter; ohne Markierung über dem Finger
+  const bar = $('.hl-layer.on :is(.hl-pdf, .hl-measure)')?.getBoundingClientRect(), on = hear || aim ? bar : null, fits = on && y > on.top - 40 && y < on.bottom + 40;
+  const over = fits ? Math.min(y, on.top) : y, under = fits ? Math.max(y, on.bottom) : y;
+  const r = m.getBoundingClientRect(), gap = fits ? 6 : 14, edge = 8;
+  const top = over - r.height - gap >= edge ? over - r.height - gap : under + gap;
   m.style.left = `${Math.max(edge, Math.min(window.innerWidth - r.width - edge, x - r.width / 2))}px`;
   m.style.top = `${Math.max(edge, Math.min(window.innerHeight - r.height - edge, top))}px`;
-  row.children[passes.indexOf(near)].focus({ preventScroll: true });
+  row.children[passes.indexOf(near)]?.focus({ preventScroll: true });
 }
+/** @returns {boolean}  Hat es eine offene Frage geschlossen? */
 function hidePassMenu() {
   const m = $('#passMenu');
+  clearTimeout(passTimer);
+  stopHearing();
   if (m.hidden) return false;
   m.hidden = true;
+  return !$('#passRow').hidden;
+}
+
+// ---- Ein paar Töne ab einer Stelle anhören. Es klingt an dem Gerät, das man berührt ----
+
+let hearing = null; // { stop, timer }
+let deafUntil = 0;  // so lange gilt, was das Mikrofon hört, nicht als Klavierspiel
+const deaf = () => S.input?.kind === 'audio' && performance.now() < deafUntil;
+/** Beim Vorspielen und im Probelauf klingt die Stelle ohnehin; hört das andere Gerät zu, weiß es hiervon nichts. */
+const canHearHere = () => !!synthMod && !playsAloud() && !S.input?.sim && !S.away;
+/** Das Mikrofon dieses Geräts oder des Laptops `ms` lang nicht beachten */
+function hush(ms) {
+  deafUntil = performance.now() + ms;
+  if (S.input?.kind === 'audio') hard.cut();
+  if (remote() && S.listening) tablet.hush(Math.round(ms));
+}
+const HUSH_MS = 500; // Nachklang und Weg durch die Erkennung
+function updateHearing() {
+  $('#passHearText').textContent = hearing ? tr('Stopp') : tr('Anhören');
+  $('#passHear use').setAttribute('href', hearing ? '#i-stop' : '#i-play');
+}
+function stopHearing() {
+  if (!hearing) return;
+  clearTimeout(hearing.timer);
+  hearing.stop?.();
+  hush(HUSH_MS);
+  hearing = null;
+  updateHearing();
+}
+async function hearFrom(pi, onEnd) {
+  clearTimeout(passTimer);
+  const mine = hearing = {};
+  updateHearing();
+  hush(4000); // bis der Klang geladen ist
+  try {
+    await synthMod.resumeSynth();
+    if (hearing !== mine) return; // inzwischen gestoppt
+    synthMod.setVolume(settings.simVolume);
+    if (settings.audioOutputId) await synthMod.setOutput(settings.audioOutputId).catch(() => {});
+    if (hearing !== mine) return;
+    const { notes, length } = snippetOf(S.score, pi, { ...playStyle(), backing: simBacking(), backingVolume: settings.simChordVolume });
+    hush(length * 1000 + HUSH_MS);
+    mine.stop = synthMod.playNotes(notes);
+    mine.timer = setTimeout(() => {
+      hearing = null; // ausklingen lassen, nicht abschneiden
+      updateHearing();
+      onEnd();
+    }, length * 1000 + 100);
+  } catch (e) { stopHearing(); toast(tr`Kein Ton: ${said(e)}`, { error: true }); }
+}
+
+// ---- Finger, Stift oder Maus liegen lassen: auf eine Stelle zeigen, loslassen springt hin (gestures.js) ----
+
+let aim = null; // { measureIndex, beat }
+function aimAt(phase, x, y) {
+  if (phase === 'start' && (!S.view || !S.follower || askingBar)) return false;
+  if (phase === 'start' || phase === 'move') {
+    const hit = placeUnder(x, y);
+    if (!hit) return aim ? undefined : false; // neben den Noten: Die letzte Stelle gilt weiter
+    if (phase === 'start' && navigator.userActivation?.hasBeenActive) navigator.vibrate?.(12);
+    aim = hit;
+    const pi = nearestPass(passesFor(hit.measureIndex, hit.beat), S.state?.perfIndex ?? 0)?.perfIndex;
+    markPlace(hit.measureIndex, hit.beat);
+    if (pi !== undefined) showPass({ x, y }, pi);
+    return true;
+  }
+  const hit = aim;
+  aim = null;
+  hidePassMenu();
+  if (phase === 'end') {
+    if (body.dataset.annotMode === 'position') endPosition();
+    jumpToMeasure(hit.measureIndex, hit.beat, { x, y }, true);
+  }
+  updateStatus();
   return true;
+}
+/** Takt unter dem Finger und darin der nächstgelegene Anschlag: So genau wie auf eine Note trifft man keine Zählzeit. */
+function placeUnder(x, y) {
+  const hit = measureUnder({ clientX: x, clientY: y }, true);
+  if (!hit) return null;
+  const mi = hit.measureIndex, beats = S.score.events.filter((e) => e.measureIndex === mi).map((e) => e.beatInMeasure);
+  const spot = S.kind === 'xml' ? { x: hit.x, at: (b) => S.view.beatX(hit.m, b) }
+    : S.layout ? { x: S.view.pagePointAt(x, y).x, at: (b) => beatX(S.layout, mi, b, S.score.measures[mi].beats) } : null;
+  return { measureIndex: mi, beat: (spot && nearestBeat(beats, spot.x, spot.at)) ?? hit.beat };
 }
 let passDismissed = false; // dieses Antippen hat nur die Frage geschlossen
 window.addEventListener('pointerdown', (e) => { passDismissed = !e.target.closest?.('#passMenu') && hidePassMenu(); }, true);
@@ -2378,7 +2496,7 @@ $('#passMenu').addEventListener('keydown', (e) => {
 /** Anfang des Stücks oder des Übebereichs */
 const firstPerf = () => Math.max(0, S.score.performance.findIndex(inRange));
 /** @param {boolean} [skip]  Ablauf, für den `pi` gilt (vom Tablet); passt er nicht zum hiesigen, nichts tun */
-function jumpToPerf(pi, skip = !!S.score?.skipRepeats) {
+function jumpToPerf(pi, skip = !!S.score?.skipRepeats, quiet = false) {
   if (!S.follower || !S.score?.performance[pi] || !!skip !== !!S.score.skipRepeats) return;
   const goal = S.score.performance[pi].measureIndex;
   if (!remote() && S.range && (goal < S.range[0] || goal > S.range[1])) { // „Hier bin ich“ außerhalb: der Mensch hat recht
@@ -2399,7 +2517,7 @@ function jumpToPerf(pi, skip = !!S.score?.skipRepeats) {
   host?.jumped();
   const passes = passesOf(S.score, pe.measureIndex);
   const pass = passes.length > 1 ? passes.findLast((p) => p.perfIndex <= pi) : null;
-  toast(tr`Du bist in Takt ${measureLabel(pe.measureIndex)}${pass ? `, ${pass.label}` : ''}.`, { ms: 1500 });
+  if (!quiet) toast(tr`Du bist in Takt ${measureLabel(pe.measureIndex)}${pass ? `, ${pass.label}` : ''}.`, { ms: 1500 });
 }
 
 /** Ansicht nach einem Sprung zum Takt nachziehen. */
@@ -2410,8 +2528,8 @@ function showPosition(mi) {
   notifyTurnerManual(S.view.visiblePages()[0]);
 }
 
-/** Welcher Takt liegt an dieser Bildschirmstelle? null, wenn dort keine Noten sind. */
-function measureUnder({ clientX, clientY }) {
+/** Welcher Takt liegt an dieser Bildschirmstelle? null, wenn dort keine Noten sind. quiet: ohne Hinweise, wie genau es ist */
+function measureUnder({ clientX, clientY }, quiet = false) {
   if (S.kind === 'xml') return S.view.measureAt(clientX, clientY);
   const pt = S.view.pagePointAt(clientX, clientY);
   if (!pt || !S.score) { if (!S.score) toast(tr(NO_SCORE), { error: true }); return null; }
@@ -2435,7 +2553,7 @@ function measureUnder({ clientX, clientY }) {
     const f = Math.max(0, Math.min(0.999, (pt.y - 0.08) / 0.86));
     mi = Math.round(first + f * (last - first));
     how = tr('geschätzt aus der Höhe (Takte im Notenbild noch nicht gefunden)');
-    if (S.layoutStatus === 'searching') toast(tr('Die Takte werden im Notenbild noch gesucht, die Stelle ist nur geschätzt.'), { ms: 3000 });
+    if (quiet) { /* gleich noch einmal */ } else if (S.layoutStatus === 'searching') toast(tr('Die Takte werden im Notenbild noch gesucht, die Stelle ist nur geschätzt.'), { ms: 3000 });
     else if (S.layoutStatus !== 'ready') toast(tr('Die Takte wurden im Notenbild nicht gefunden, die Stelle ist nur geschätzt.'), { ms: 4000 });
   }
   S.lastClick = { page: pt.page, x: pt.x, y: pt.y, measureIndex: mi, beat, how };
@@ -2446,7 +2564,7 @@ function handlePositionClick(ev) {
   const hit = measureUnder(ev);
   if (!hit) return;
   endPosition(); // einmal gesagt genügt
-  jumpToMeasure(hit.measureIndex, hit.beat, { x: ev.clientX, y: ev.clientY });
+  jumpToMeasure(hit.measureIndex, hit.beat, { x: ev.clientX, y: ev.clientY }, true);
 }
 
 /** Taktnummer aus dem Tastenfeld „Wo bist du?“; ohne eingelesene Noten ist es die Seite. */
@@ -2569,6 +2687,7 @@ const gestures = new Gestures(stage, {
   onPen: () => { if (!settings.penSeen) { settings.penSeen = true; updateInkUi(); } },
   onInkStart: () => setTool('ink'),
   onTap: (e) => tapStage(e),
+  onAim: aimAt,
   onZoom: rememberZoom,
   onSwipe: (dir) => manualTurn(dir),
 });
@@ -3353,7 +3472,8 @@ function startHost() {
     onListen: listenForTablet,
     listPieces: piecesForTablet,
     openPiece: openForTablet,
-    onJump: jumpToPerf,
+    onJump: (pi, skip) => jumpToPerf(pi, skip),
+    onHush: hush,
     onFollow: (m) => { if (m.mode) setFollowMode(m.mode); if (m.range !== undefined) setPracticeRange(m.range); if (m.refuse) answerJump(-1, false); if (m.drill) startDrill(m.drill); if (m.recount) recountHard(); },
     onTabletView,
     onEar: onTabletEar,
