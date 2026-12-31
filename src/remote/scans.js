@@ -4,6 +4,8 @@
  * Neues Stück: Fotos beim eigenen Server abholen, eine PDF daraus machen, in den Noten-Ordner legen, nebenbei einlesen lassen und
  * dem Tablet sagen, wie weit es ist. Takt: das Nahfoto auf der Seite wiederfinden, homr geben und die Lesung zum Vergleichen
  * hinüberschicken. Geschrieben wird erst, wenn jemand am Tablet „Übernehmen“ tippt.
+ *
+ * Auf Wunsch (Schalter „Scans zum Auswerten aufheben“) landet zu jedem Scan alles in einem Ordner, siehe tools/scanlog.mjs.
  */
 import { marked, said, tr } from '../i18n.js';
 import { isOpen, loadQueue } from '../omr/queue.js';
@@ -34,11 +36,26 @@ const PROBLEM = marked({
  * @param {(piece:object, name:string) => Promise<boolean>} app.open
  * @param {() => {page:(num:number) => Promise<object>, layout:object, xmlText:string, own:() => Promise<boolean>}|null} app.notes  das offene Stück mit PDF und Noten; own: Stammen sie aus „Noten einlesen“?
  * @param {(mi:number, reading:object, xmlText:string) => Promise<void>} app.putBar
+ * @param {() => boolean} app.keep  Scans zum Auswerten aufheben?
+ * @param {(hash:string) => Promise<object|undefined>} app.entry  gespeicherter Stand eines Stücks aus „Noten einlesen“
  */
 export function createScans(app) {
   const pieces = new Map(); // Kennung → abgelegtes Stück
   const bars = new Map();   // Kennung → { mi, reading, xmlText }
   let waiting = 0;          // so viele Stücke vom Tablet werden gerade eingelesen
+
+  /** Protokoll eines Scans. Alles hier geschieht nebenher und darf den Scan nie aufhalten. */
+  function journal(id, kind) {
+    const about = { kind, start: Date.now(), browser: navigator.userAgent, events: [] };
+    let last = Promise.resolve();
+    const file = (name, data) => { if (app.keep()) last = last.then(async () => call(`/api/tablet/trace?id=${encodeURIComponent(id)}&file=${name}`, { method: 'POST', body: await data })).catch((e) => console.warn('Test-Scan:', e)); };
+    return {
+      file, json: (name, o) => file(name, JSON.stringify(o, (k, v) => (v instanceof Blob || ArrayBuffer.isView(v) || v instanceof ArrayBuffer ? undefined : v), 1)),
+      /** Etwas dazuschreiben; das Protokoll wird jedes Mal ganz neu abgelegt. */
+      note(event, more = {}) { about.events.push({ at: Date.now(), event, ...more }); this.json('laptop.json', about); },
+      about,
+    };
+  }
 
   async function photo(id, n) {
     return new Uint8Array(await (await call(`/api/tablet/photo?id=${encodeURIComponent(id)}&n=${n}`)).arrayBuffer());
@@ -46,16 +63,20 @@ export function createScans(app) {
 
   async function take({ id, n, kind, name }) {
     if (pieces.has(id)) return;
-    const tell = (state, more) => app.send({ t: 'scanned', id, state, ...more });
+    const log = journal(id, 'piece');
+    const tell = (state, more) => { log.note(state, more); app.send({ t: 'scanned', id, state, ...more }); };
     pieces.set(id, null);
     try {
       const pages = [];
       for (let i = 0; i < n; i++) pages.push(await photo(id, i));
       const piece = await app.store(name, kind === 'pdf' ? pages[0] : imagePdf(pages));
       pieces.set(id, piece);
+      Object.assign(log.about, { name: piece.name, path: piece.path, hash: piece.hash, pages: n });
       tell('stored', { name: piece.name });
       waiting++;
       try { await follow(piece, tell); } finally { waiting--; }
+      const entry = app.keep() && await app.entry(piece.hash);
+      if (entry) { const { xml, ...rest } = entry; if (xml) log.file('gelesen.musicxml', xml); log.json('eintrag.json', rest); }
     } catch (e) {
       console.warn('Foto vom Tablet:', e);
       if (!pieces.get(id)) { pieces.delete(id); tell('failed', { say: said(e) }); }
@@ -73,12 +94,15 @@ export function createScans(app) {
 
   // ---- Ein Takt ----
 
-  /** Streifen lesen lassen. @returns {Promise<string>} MusicXML */
-  async function readStrip({ img, lines }) {
+  const pngOf = (img) => {
     const canvas = Object.assign(document.createElement('canvas'), { width: img.width, height: img.height }), ctx = canvas.getContext('2d'), out = ctx.createImageData(img.width, img.height);
     img.data.forEach((v, i) => { out.data.set([v, v, v, 255], 4 * i); });
     ctx.putImageData(out, 0, 0);
-    const png = await new Promise((done) => canvas.toBlob(done, 'image/png')), size = new DataView(new ArrayBuffer(4)), extra = new Blob([JSON.stringify([lines])]), until = Date.now() + READ_MS;
+    return new Promise((done) => canvas.toBlob(done, 'image/png'));
+  };
+  /** Streifen lesen lassen. @returns {Promise<string>} MusicXML */
+  async function readStrip({ lines }, png) {
+    const size = new DataView(new ArrayBuffer(4)), extra = new Blob([JSON.stringify([lines])]), until = Date.now() + READ_MS;
     size.setUint32(0, png.size);
     let job;
     while (!job) {
@@ -100,10 +124,13 @@ export function createScans(app) {
 
   async function takeBar({ id, mi }) {
     if (bars.has(id)) return;
-    const tell = (state, more) => app.send({ t: 'bar', id, state, ...more });
+    const log = journal(id, 'bar');
+    const tell = (state, more) => { log.note(state, more); app.send({ t: 'bar', id, state, ...more }); };
     bars.set(id, null);
     try {
       const notes = app.notes();
+      Object.assign(log.about, { mi, hash: notes?.hash, path: notes?.path });
+      if (notes) { log.file('vorher.musicxml', notes.xmlText); log.json('takte.json', notes.layout); }
       if (!notes?.layout) throw new Error(tr(PROBLEM.page));
       if (!await notes.own()) throw new Error(tr('Diese Noten hat Leggio nicht selbst eingelesen. Ändere den Takt am Laptop unter „Prüfen“.'));
       const [{ barFrom, compareBar, prepareBar }, jpg] = await Promise.all([import('../scan/refine.js'), photo(id, 0)]);
@@ -111,19 +138,25 @@ export function createScans(app) {
       if (!num) throw new Error(tr(PROBLEM.page));
       tell('busy');
       const [page, near] = await Promise.all([notes.page(num), createImageBitmap(new Blob([jpg], { type: 'image/jpeg' })).then(grayOf)]);
+      if (app.keep()) log.file(`seite-${num}.png`, pngOf(page));
       const found = prepareBar({ page, photo: near, layout, mi, xml: xmlText });
+      log.note('gesucht', { page: num, problem: found.problem, scores: found.scores, place: found.place, strips: found.strips?.map(({ bars: on, lines, start }) => ({ bars: on, lines, start })) });
       if (found.problem) throw new Error(tr(PROBLEM[found.problem]));
       let reading = null;
-      for (const strip of found.strips) {
-        const xml = await readStrip(strip);
+      for (const [k, strip] of found.strips.entries()) {
+        const png = await pngOf(strip.img);
+        log.file(`streifen-${k + 1}.png`, png);
+        const xml = await readStrip(strip, png);
         const got = xml ? barFrom(xml, strip, mi, xmlText) : {};
+        if (xml) log.file(`streifen-${k + 1}.musicxml`, xml);
+        log.note('gelesen', { strip: k + 1, problem: xml ? got.problem : 'nothing' });
         if (got.problem === 'shifted') throw new Error(tr(PROBLEM.shifted));
         reading = got.reading;
         if (reading) break;
       }
       if (!reading) throw new Error(tr('Auch aus der Nähe ließ sich der Takt nicht lesen. Hilft oft: mehr Licht, das Tablet gerade darüber halten.'));
       const { lines } = compareBar(xmlText, mi, reading);
-      bars.set(id, { mi, reading, xmlText });
+      bars.set(id, { mi, reading, xmlText, log });
       tell(lines.length ? 'new' : 'same', { mi, reading, lines });
     } catch (e) {
       console.warn('Takt vom Tablet:', e);
@@ -135,6 +168,7 @@ export function createScans(app) {
   async function settle({ id, on }) {
     const bar = bars.get(id);
     bars.delete(id);
+    bar?.log.note(on ? 'angenommen' : 'abgelehnt');
     if (!bar || !on) return;
     try {
       if (app.notes()?.xmlText !== bar.xmlText) throw new Error(tr('Das Stück hat sich inzwischen geändert. Bitte noch einmal scannen.'));

@@ -83,6 +83,7 @@ export const ORTE = [
     ['Tablet verbinden', 'Zahnrad: Tablet', '', 'topic:tablet:pair', 'host server', 'qr code koppeln wlan freigabe'],
     ['Tablet darf Stücke öffnen', 'Zahnrad: Tablet', '', 'topic:tablet:shelf', 'host server', 'regal auswählen fernbedienung freigabe'],
     ['Tablet darf Noten hinzufügen', 'Zahnrad: Tablet', '', 'topic:tablet:shelf', 'host server', 'kamera foto fotografieren scannen freigabe'],
+    ['Scans zum Auswerten aufheben', 'Zahnrad: Tablet', '', 'topic:tablet:shelf', 'host server', 'test protokoll originalfoto geometrie fehler'],
     ['Sprache, Akkordnamen mit H oder B', 'Zahnrad: Allgemein', '', 'topic:app:lang', '', 'language english englisch deutsch german'],
     ['Bildschirm bleibt an, Akku', 'Zahnrad: Allgemein', '', 'topic:app:screen', '', 'wachhalten ausgehen dunkel schlafen standby ladegerät strom'],
     ['Vollbild', 'Zahnrad: Allgemein', 'V', 'fullscreen', '', 'ganzer bildschirm'],

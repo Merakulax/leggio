@@ -3,7 +3,8 @@
  *
  * Fotografiert wird mit der Kamera-App des Tablets (<input capture>). Eine Kamera in der Seite selbst gäbe der Browser im
  * Heimnetz ohne https nicht her. Jedes Foto wird hier geradegerückt (src/scan/flatten.js), man sieht das Ergebnis und kann die
- * Ecken verschieben. Zum Laptop gehen nur die fertigen Seiten; dort entsteht das Stück (src/remote/scans.js).
+ * Ecken verschieben. Zum Laptop gehen die fertigen Seiten; dort entsteht das Stück (src/remote/scans.js). Werden Scans zum
+ * Auswerten aufgehoben, folgen danach die Originalfotos und ein Protokoll, ohne dass jemand darauf wartet.
  */
 import { randomId } from '../remote/link.js';
 import { onLang, said, tr } from '../i18n.js';
@@ -33,6 +34,8 @@ export function createKamera(app) {
   const $ = (s) => document.querySelector(s);
   const box = $('#camSheet'), stage = $('#scanStage'), say = $('#scanSay'), strip = $('#scanStrip'), keys = $('#scanKeys'), nameIn = $('#scanName'), shot = $('#scanShot'), pick = $('#scanPick');
   let pages = [], at = 0, mode = 'start', bar = null, sent = null, worker = null, jobs = new Map(), jobNr = 0, timer = 0, replace = false, run = 0;
+  let keep = false, seen = []; // zum Auswerten: alle Fotos seit der letzten Sendung, auch verworfene: { photo, p, tries, fate }
+
 
   // ---- Rechnen ----
 
@@ -60,10 +63,12 @@ export function createKamera(app) {
       const out = await compute({ blob: p.photo, turn: p.turn, ...(quad === undefined ? {} : { quad }) });
       if (p.nr !== nr || !pages.includes(p)) return;
       drop(p);
+      traceOf(p)?.tries.push({ at: Date.now(), ...out.trace, hint: photoHint(out, !!bar) });
       Object.assign(p, out, { url: URL.createObjectURL(out.jpeg), viewUrl: URL.createObjectURL(out.view) });
     } catch (e) {
       if (p.nr !== nr) return;
       console.warn('Foto:', e);
+      traceOf(p)?.tries.push({ at: Date.now(), turn: p.turn, quad, error: String(e?.message || e) });
       p.error = tr('Das Bild ließ sich nicht öffnen. Nimm ein Foto im Format JPEG oder PNG.');
     }
     p.busy = false;
@@ -77,12 +82,35 @@ export function createKamera(app) {
     if (pdf && !bar) { sendPdf(pdf); return; }
     const fresh = files.filter((f) => !/\.pdf$/i.test(f.name)).map((photo) => ({ photo, turn: 0 }));
     if (!fresh.length) return;
+    if (keep) seen.push(...fresh.map((p) => ({ p, photo: p.photo, at: Date.now(), tries: [] })));
     if (bar) { pages.forEach(drop); pages = fresh.slice(0, 1); at = 0; } else if (replace && pages[at]) { drop(pages[at]); pages.splice(at, 1, ...fresh); } else { at = pages.length; pages.push(...fresh); }
     replace = false;
     mode = 'look';
     for (const p of fresh) if (pages.includes(p)) flat(p);
   }
   shot.onchange = pick.onchange = (e) => { take(e.target.files); e.target.value = ''; };
+
+  // ---- Zum Auswerten ----
+
+  const traceOf = (p) => seen.find((s) => s.p === p);
+  /** Originale und Protokoll nachreichen, eins nach dem anderen. Klappt es nicht, fehlt eben ein Test-Scan. */
+  async function trace(id, more) {
+    if (!keep || !seen.length) return;
+    const list = seen.map((s) => ({ ...s, page: pages.indexOf(s.p) + 1 || null }));
+    seen = [];
+    const about = {
+      ...more, sentAt: Date.now(), device: navigator.userAgent, screen: [screen.width, screen.height, devicePixelRatio], ...(bar ? { mi: bar.mi, bar: bar.label } : {}),
+      // page: als welche Seite es zum Laptop ging, null = verworfen
+      photos: list.map(({ photo, at: when, tries, page }, i) => ({ n: i + 1, page: more.sent ? page : null, name: photo.name, type: photo.type, bytes: photo.size, taken: photo.lastModified, at: when, tries })),
+    };
+    const put = async (path, body, json) => {
+      for (let left = 3; ; left--) try { await post(path, body, json); return; } catch (e) { if (left <= 1 || !(e instanceof TypeError)) throw e; await new Promise((r) => setTimeout(r, 4000)); }
+    };
+    try {
+      await put(`/tablet/trace?id=${id}`, JSON.stringify(about), true);
+      for (const [i, { photo }] of list.entries()) await put(`/tablet/trace?id=${id}&n=${i}`, photo).catch((e) => console.warn('Test-Scan, Foto:', e));
+    } catch (e) { console.warn('Test-Scan:', e); }
+  }
 
   // ---- Schicken ----
 
@@ -103,6 +131,7 @@ export function createKamera(app) {
         sent.n = n + 1; draw();
       }
       await post('/tablet/scan', JSON.stringify({ id: sent.id, n: blobs.length, ...(bar ? { piece, mi: bar.mi } : { name }) }), true);
+      trace(sent.id, { sent: true, name });
       if (mine !== run) return;
       if (sent.state === 'sending') sent.state = 'waiting';
       wait();
@@ -266,7 +295,7 @@ export function createKamera(app) {
 
   // ---- Auf und zu ----
 
-  function reset() { run++; clearTimeout(timer); pages.forEach(drop); pages = []; at = 0; sent = null; replace = false; nameIn.value = ''; }
+  function reset() { trace(randomId(), { sent: false }); run++; clearTimeout(timer); pages.forEach(drop); pages = []; at = 0; sent = null; replace = false; nameIn.value = ''; seen = []; }
   function close() { reset(); stopWorker(''); bar = null; box.hidden = true; }
   function open(mi = null) {
     if (!box.hidden) return;
@@ -292,6 +321,6 @@ export function createKamera(app) {
     /** Ein Stück ist am Tablet aufgegangen. */
     opened() { if (!box.hidden && (sent?.opening || bar)) close(); },
     /** Darf dieses Tablet noch? (Schalter am Laptop) */
-    allow(on) { document.body.classList.toggle('may-add', on); if (!on && !box.hidden) close(); },
+    allow(on, keeping = false) { keep = on && keeping; document.body.classList.toggle('may-add', on); if (!on && !box.hidden) close(); },
   };
 }

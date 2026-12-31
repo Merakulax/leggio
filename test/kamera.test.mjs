@@ -1,7 +1,7 @@
 // Noten mit dem Tablet fotografieren: Blatt finden, geradeziehen, PDF daraus, einen Takt genauer scannen, was der Tablet-Server annimmt.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, writeFile } from 'node:fs/promises';
 import { createServer as createNetServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -15,6 +15,8 @@ import { analyzePage, toGray } from '../src/omr/staffdetect.js';
 import { LAGEN, photograph } from '../tools/fotosim.mjs';
 import { ANALYSIS_WIDTH, loadRenderLibs, renderAvailable, renderPdf } from '../tools/bench/render.mjs';
 import { createServer } from '../tools/serve.mjs';
+import { createScanLog } from '../tools/scanlog.mjs';
+import { apart, changedBars } from '../tools/testscans.mjs';
 
 const canRender = await renderAvailable(), skip = canRender ? false : 'pdfjs-dist/@napi-rs/canvas nicht installiert';
 const pdf = () => readFile(new URL('../samples/frei/petzold-menuett-g-dur.pdf', import.meta.url));
@@ -126,8 +128,9 @@ test('Nahfoto: findet den Takt auf der Seite, sagt bei einem anderen Blatt nein'
 const freePort = () => new Promise((r) => { const s = createNetServer().listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => r(p)); }); });
 
 test('Tablet-Server: Fotos nur mit Schalter, nur Fotos und PDFs, nur vollständig', { timeout: 20000 }, async (t) => {
-  const port = await freePort(), H = { 'X-Leggio': '1' };
-  const srv = createServer(resolve(fileURLToPath(new URL('..', import.meta.url))), port, { cfgDir: await mkdtemp(join(tmpdir(), 'leggio-tab-')), lanPort: await freePort(), addresses: () => [{ address: '127.0.0.1', name: 'Test' }] });
+  const port = await freePort(), H = { 'X-Leggio': '1' }, cfgDir = await mkdtemp(join(tmpdir(), 'leggio-tab-')), noten = await mkdtemp(join(tmpdir(), 'leggio-noten-'));
+  await writeFile(join(cfgDir, 'config.json'), JSON.stringify({ libraryDir: noten }));
+  const srv = createServer(resolve(fileURLToPath(new URL('..', import.meta.url))), port, { cfgDir, lanPort: await freePort(), addresses: () => [{ address: '127.0.0.1', name: 'Test' }] });
   await new Promise((r) => srv.listen(port, '127.0.0.1', r));
   const ac = new AbortController();
   t.after(() => { ac.abort(); srv.close(); srv.closeAllConnections(); });
@@ -167,8 +170,47 @@ test('Tablet-Server: Fotos nur mit Schalter, nur Fotos und PDFs, nur vollständi
 
   assert.equal(await photo('kennung-2', 0), 202);
   assert.equal(await send({ id: 'kennung-2', n: 1, piece: 'fremd', mi: 3 }), 409, 'Takt nur im offenen Stück');
+
+  // Test-Scans: nur mit dem eigenen Schalter, Namen bestimmt der Server, Fremdes bleibt draußen
+  const trace = async (q, body, headers = C) => (await fetch(`${lan}/tablet/trace?${q}`, { method: 'POST', headers, body })).status;
+  assert.equal(await trace('id=kennung-3', '{}'), 403, 'Schalter aus');
+  await assert.rejects(readdir(join(noten, '.leggio')), 'bisher nichts aufgehoben');
+  await local('/msg?host=h', { t: 'adding', on: true, keep: true });
+  assert.equal(await trace('id=kennung-3', '{}', H), 401);
+  assert.equal(await trace('id=../../weg', '{}'), 400);
+  assert.equal(await trace('id=kennung-3&n=../x', jpeg()), 400);
+  assert.equal(await trace('id=kennung-3&n=0', '<html>'), 415);
+  assert.equal(await photo('kennung-3', 0), 202);
+  assert.equal(await send({ id: 'kennung-3', n: 1, name: 'Lied' }), 202);
+  assert.equal(await trace('id=kennung-3', '{"photos":[]}'), 202);
+  assert.equal(await trace('id=kennung-3&n=0', jpeg(300, 200)), 202);
+  assert.equal((await (await local('/trace?id=kennung-3&file=laptop.json', '{}')).json()).ok, true);
+  assert.notEqual((await local('/trace?id=kennung-3&file=..%2Fweg.json', '{}')).status, 200);
+  const kept = join(noten, '.leggio', 'scans'), [folder, ...more] = await readdir(kept);
+  assert.equal(more.length, 0, 'ein Scan, ein Ordner');
+  assert.match(folder, /^\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d_kennung-3$/);
+  assert.deepEqual((await readdir(join(kept, folder))).sort(), ['foto-1.jpg', 'gerade-1.jpg', 'laptop.json', 'tablet.json']);
   await tell({ t: 'takebar', id: 'kennung-2', on: true });
   await local('/msg?host=h', { t: 'adding', on: false });
   assert.equal(await send({ id: 'kennung-2', n: 1, name: 'x' }), 403, 'Schalter wieder aus');
   assert.equal(await got('takebar'), null);
+});
+
+test('Test-Scans: voll ist voll, gelöscht wird nichts, nach einem Neustart geht es im selben Ordner weiter', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'leggio-noten-')), log = createScanLog(async () => dir, { most: 100 });
+  assert.equal(await log.save('kennung-1', 'foto-1.jpg', Buffer.alloc(60)), true);
+  assert.equal(await log.save('kennung-1', 'foto-2.jpg', Buffer.alloc(60)), false);
+  const again = createScanLog(async () => dir, { most: 100 });
+  assert.equal(await again.save('kennung-1', 'foto-3.jpg', Buffer.alloc(60)), false, 'zählt, was schon da liegt');
+  assert.equal(await again.save('kennung-1', 'tablet.json', '{}'), true);
+  const [folder, ...more] = await readdir(join(dir, '.leggio', 'scans'));
+  assert.equal(more.length, 0);
+  assert.deepEqual((await readdir(join(dir, '.leggio', 'scans', folder))).sort(), ['foto-1.jpg', 'tablet.json']);
+});
+
+test('Auswertung: Abstand der Ecken und seither geänderte Takte', () => {
+  assert.equal(apart(null, [[0, 0], [0.9, 0], [1, 1], [0, 1]], [100, 200]).toFixed(1), '10.0');
+  const before = score(tune), step = /<step>([A-G])<\/step>/.exec(before)[1];
+  assert.deepEqual(changedBars(before, before), []);
+  assert.deepEqual(changedBars(before, before.replace(`<step>${step}<`, `<step>${step === 'C' ? 'D' : 'C'}<`)).map((c) => c.mi), [0]);
 });

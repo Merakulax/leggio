@@ -30,7 +30,7 @@ function shrink(img, n) {
  * @param {object} o.layout  Takt-Layout des Stücks (score/layout.js)
  * @param {number} o.mi
  * @param {string} o.xml     die Partitur bisher
- * @returns {{strips:{img:object, bars:number[], lines:object[], start:boolean}[]}|{problem:string}}  bars: welche Takte auf dem Streifen sind,
+ * @returns {{strips:{img:object, bars:number[], lines:object[], start:boolean}[]}|{problem:string}}  place: wo auf dem Foto (nur zum Auswerten), bars: welche Takte auf dem Streifen sind,
  *   start: Der Zeilenanfang ist mit auf dem Foto
  */
 export function prepareBar({ page, photo, layout, mi, xml }) {
@@ -58,7 +58,7 @@ export function prepareBar({ page, photo, layout, mi, xml }) {
   };
   const strips = [cut(false)];
   if (strips[0].bars.length > 1) strips.push(cut(true));
-  return { strips };
+  return { strips, place: { score: place.score, x0: place.at(boxes[row.indexOf(mi)].x0), x1: place.at(boxes[row.indexOf(mi)].x1), photo: [near.img.width, near.img.height] } };
 }
 
 const pitches = (reading) => reading.staves.flatMap((s) => s.voices.flat().filter((n) => n.pitch !== 'rest').map((n) => `${s.staff}${n.pitch}`));

@@ -35,6 +35,12 @@ const MAX_SPREAD = 3;  // höchstens so viele Seiten nebeneinander (Seiten: auto
 const USER_SCROLL_HOLD_MS = 2500; // nach eigenem Scrollen so lange nicht automatisch mitscrollen
 const INK_W = 760;     // Breite der Schwarzkarte einer Seite (Bildpunkte): fein genug für Notenhälse, klein genug für lange Stücke
 
+/**
+ * Zoom beim Loslassen: knapp über „ganz zu sehen“ rastet ein, sonst fehlt unten ein Streifen der letzten Zeile.
+ * Beim Verkleinern großzügiger als beim Vergrößern, da will man die ganze Seite.
+ */
+export const snapZoom = (z, from) => (z < (z < from ? 1.12 : 1.04) ? 1 : z);
+
 export class PdfView {
   /**
    * @param {HTMLElement} host
@@ -184,7 +190,7 @@ export class PdfView {
     if (p) { p.el.style.transform = ''; p.el.style.transformOrigin = ''; p.el.style.willChange = ''; }
     const z = Math.round(this._clampZoom((p?.zoom || this.zoom) * f) * 100) / 100;
     if (this.continuous) { if (z !== this.zoom) this.setLayout({ zoom: z }); return this.zoom; }
-    this._zoomAround(z < 1.04 ? 1 : z, x, y, dx, dy);
+    this._zoomAround(snapZoom(z, p?.zoom || this.zoom), x, y, dx, dy);
     return this.zoom;
   }
 
