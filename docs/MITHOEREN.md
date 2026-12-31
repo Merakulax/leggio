@@ -200,27 +200,39 @@ nacheinander (`--aufnahmen`, ASAP-Datensatz, CC BY-NC-SA, nicht im Repo), meldet
 Das Spiel verfolgt keine Stelle, es kennt den nächsten Griff und fragt nur: Kam er? Übers Mikrofon überhört die Erkennung
 in Akkorden einzelne Töne und meldet Anschläge verspätet. Deshalb gilt dort (`EAR`):
 
-- Die Hälfte der Töne eines Griffs reicht. Fehlt einer und klang gleichzeitig eine Taste höchstens zwei Halbtöne daneben, war es
+- Die Hälfte der Töne eines Griffs reicht, bei Griffen aber mindestens zwei; einer allein nur, wenn nichts Fremdes mitklang. Fehlt einer und klang gleichzeitig eine Taste höchstens zwei Halbtöne daneben, war es
   ein anderer Griff (C-Dur statt c-Moll), und Leggio wartet weiter.
 - Die Bahn hält nicht an jeder Note, bis die Meldung da ist (110 bis 230 ms), sonst ruckt sie. Eine Note darf kurz über die Tasten
   hinauslaufen (`GLIDE`); bleibt sie aus, bremst die Bahn und gleitet zu ihr zurück. Kommt der Ton, zählt der Anschlag, nicht die Meldung.
-- „Geht mit dir mit“ zieht das Tempo mit jedem Griff ein Stück zu dem, wie schnell gespielt wird (`FOLLOW`).
+- „Geht mit dir mit“ zieht das Tempo mit jedem Griff ein Stück zu dem, wie schnell gespielt wird (`FOLLOW`). Übers Mikrofon wird die
+  Bahn dabei nur langsamer, nie schneller als eingestellt: Sonst macht jeder zu Unrecht gezählte Ton sie schneller.
+- Was 20 dB leiser ist als die letzten Anschläge, zählt nicht (`quiet`). Der Detektor bekommt gesagt, was als Nächstes dran ist, und
+  meldet diese Töne sonst auch, wenn es nur klopft oder raschelt.
 - Wird ein Griff überhört und weitergespielt, geht die Bahn mit, sobald zwei Griffe hintereinander passen (weiter weg: drei).
 - Im Tempo: Liegen die letzten Treffer alle gleich weit daneben, gilt das als Verzögerung des Mikrofons und wird abgezogen (`SHIFT`).
 - Entschieden wird im nächsten Bild, weil alle Töne eines Anschlags auf einmal gemeldet werden.
 - Falsche Tasten werden nur gezeigt, nie gezählt. Per MIDI und am Bildschirm zählen sie; dort muss der ganze Griff kommen.
 - Bei eingefügten Liedern gilt jede Lage des Akkords. Vorschläge und Verzierungen werden nicht verlangt und sind nie falsch.
 
-Gemessen mit `node tools/eval-fallend.mjs --griffe 10` an Stücken, mit denen nicht abgestimmt wurde (280 richtige, 716 falsche
-Griffe). „ohne“ ist ohne die Regel mit der Nachbartaste, „streng“ verlangt zusätzlich immer zwei Töne:
+Gemessen mit `node tools/eval-fallend.mjs --griffe 12` (337 richtige, 863 falsche Griffe). „locker“ ist ohne die Regel mit der
+Nachbartaste, „streng“ verlangt immer zwei Töne:
 
-| % der Griffe, nach einem Anschlag | ohne | **jetzt** | streng |
+| % der Griffe, nach einem Anschlag | locker | **jetzt** | streng |
 |---|---|---|---|
-| richtig, geht weiter: Einzelnoten / zwei Hände / Lied | 96 / 100 / 93 | **96 / 96 / 95** | 90 / 93 / 92 |
-| falsch, geht trotzdem weiter: Einzelnoten / zwei Hände / Lied | 10 / 31 / 38 | **9 / 23 / 24** | 4 / 10 / 16 |
-| … ein Ton im Griff einen Halbton daneben | 73 | **30** | 22 |
-| … Dur statt Moll | 63 | **20** | 13 |
-| … nur eine von zwei Händen | 68 | **68** | 36 |
+| richtig, geht weiter: Einzelnoten / zwei Hände / Lied | 96 / 96 / 94 | **95 / 90 / 96** | 90 / 87 / 92 |
+| falsch, geht trotzdem weiter: Einzelnoten / zwei Hände / Lied | 8 / 32 / 32 | **3 / 19 / 16** | 3 / 11 / 10 |
+| … ein Ton im Griff einen Halbton daneben | 83 | **21** | 21 |
+| … Dur statt Moll | 65 | **18** | 12 |
+| … nur eine von zwei Händen | 75 | **69** | 42 |
+
+Wenn jemand übt (`node tools/eval-fallend-ueben.mjs`, der gedachte Mensch schaut auf die Bahn und spielt, was dran ist, 60 Anschläge
+je Stück). Anlass war der erste Versuch am echten Klavier: „viel zu schnell und viel zu empfindlich“. „vorher“ ist PR 121:
+
+| | vorher | **jetzt** |
+|---|---|---|
+| Klopfen und Rascheln zwischen den Griffen: geht weiter, je 100 Geräusche | 22 | **6** |
+| übt mit Fehlern: geht ohne richtigen Griff weiter, je 100 Anschläge | 3 | **2** |
+| richtiger Griff, geht binnen 0,6 s weiter | 96 % | **91 %** |
 
 Wie ruhig die Bahn dabei läuft, misst `node tools/eval-fallend-lauf.mjs` an einem gedachten Spieler mit leicht ungleichem Takt und
 den gemessenen Verzögerungen. „ruckt“: Anteil der Bilder, in denen sie nicht halb bis doppelt so schnell läuft wie das Spiel;
@@ -228,14 +240,14 @@ den gemessenen Verzögerungen. „ruckt“: Anteil der Bilder, in denen sie nich
 
 | | vorher: ruckt, daneben | **jetzt** |
 |---|---|---|
-| Mikrofon, im eingestellten Tempo | 12 %, 196 ms | **0 %, 27 ms** |
+| Mikrofon, im eingestellten Tempo | 12 %, 196 ms | **0 %, 24 ms** |
 | Mikrofon, ein Drittel langsamer | 30 %, 99 ms | **0 %, 28 ms** |
-| Mikrofon, ein Drittel schneller | 19 %, 283 ms | **1 %, 27 ms** |
+| Mikrofon, ein Drittel schneller | 19 %, 283 ms | **1 %, 103 ms** |
 | E-Piano, ein Drittel langsamer | 31 %, 100 ms | **0 %, 23 ms** |
-| Mikrofon überhört jeden 25. Griff, es wird weitergespielt | bleibt hängen | **11 %, 32 ms** |
+| Mikrofon überhört jeden 25. Griff, es wird weitergespielt | bleibt hängen | **13 %, 30 ms** |
 
-„Streng“ ist nicht gewählt: Ein richtiger Griff, der nicht zählt, stört beim Spielen mehr als ein falscher, der durchgeht.
-Der Klang ist aus Einzeltönen addiert, ohne Raum und Laptop-Mikrofon. Am echten Klavier ist nichts davon geprüft.
+Der Klang ist aus Einzeltönen addiert, ohne Raum und Laptop-Mikrofon. Am echten Klavier sind die neuen
+Regeln noch nicht geprüft. Am Tablet gibt es keine Tasten zum Antippen, dafür ist das Bild zu klein.
 
 ## Grenzen
 

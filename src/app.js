@@ -1365,7 +1365,9 @@ const falling = createFalling($('#fall'), {
     steady: !!S.doc?.steadyTempo, swing: S.doc?.swing, song: !!S.song,
     german: S.song ? !!S.song.german : settings.chordGerman || lang() === 'de', hidden: voiceChoice().hidden, lesson: !!$('#btnLesson') && !$('#btnLesson').hidden, ...fromText(),
   } : null),
-  inputs: () => [{ kind: 'audio', can: canHear() }, ...(TABLET ? [] : [{ kind: 'midi', can: !!midiMod?.isMidiSupported() }]), { kind: 'screen', can: true }],
+  // Am Tablet keine Tasten zum Antippen: Dafür ist das Bild zu klein, gespielt wird am Klavier
+  inputs: () => [{ kind: 'audio', can: canHear() }, ...(TABLET ? [] : [{ kind: 'midi', can: !!midiMod?.isMidiSupported() }, { kind: 'screen', can: true }])],
+  unlock: TABLET ? () => { unlocking = true; pult.openDrawer('mic'); showEarSetup(); unlocking = false; } : null,
   async listen(kind, bus) {
     if (kind === 'audio') {
       stopMicTest();
@@ -2918,11 +2920,12 @@ bindRange('#rngSens', '#valSens', 'sensitivity', (v) => `${Math.round(v * 100)} 
 });
 // Tablet: Wer hört zu? Ohne die Chrome-Einstellung gibt der Browser das Mikrofon im Heimnetz nicht her.
 function canHear() { return window.isSecureContext && !!navigator.mediaDevices?.getUserMedia; }
+let unlocking = false; // „Fallende Tasten“ schickt her: Die Schritte zeigen, auch wenn sonst der Laptop zuhört
 function showEarSetup() {
   for (const b of $$('#earRow [data-ear]')) press(b, (b.dataset.ear === 'tablet') === settings.tabletMic);
   const camera = pult.drawer === 'camera'; // auch die Kamera braucht die Chrome-Einstellung; die Schritte stehen dort, wo man gerade ist
   $(camera ? '#camSection' : '#earSection').append($('#earSetup'));
-  $('#earSetup').hidden = canHear() || !(camera ? faceCam?.blocked : settings.tabletMic);
+  $('#earSetup').hidden = canHear() || !(camera ? faceCam?.blocked : settings.tabletMic || unlocking);
   $('#earReady').hidden = !settings.tabletMic || !canHear();
   $('#inpEarAddr').value = location.origin;
   const got = S.ear && S.input?.obj?.stream?.getAudioTracks()[0]?.getSettings?.();

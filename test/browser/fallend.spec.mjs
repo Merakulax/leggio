@@ -201,3 +201,23 @@ test('Fallende Tasten: Aussehen wählen, dahinter läuft das Stück, und die Wah
   await demo(page);
   expect(await look()).toMatchObject({ style: 'schlicht', smoke: false, colors: 'own', left: '#e8a03c' });
 });
+
+test('Fallende Tasten am Tablet: keine Tasten zum Antippen, und ein gesperrtes Mikrofon führt zum Freischalten', async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(window, 'isSecureContext', { value: false }));
+  await page.route((u) => u.pathname === '/', async (route) => {
+    const r = await route.fetch();
+    await route.fulfill({ response: r, body: (await r.text()).replace('<head>', '<head><meta name="leggio-role" content="tablet">') });
+  });
+  await page.route(/\/tablet\/stream/, (route) => route.fulfill({ contentType: 'text/event-stream', body: 'retry: 600000\n\n' })); // ohne Laptop dahinter
+  await page.reload();
+  await demo(page);
+  await app(page, () => document.querySelector('#btnFalling').click());
+  await expect(page.locator('#fallCard')).toBeVisible();
+  await expect(page.locator('[data-fall-input="screen"]')).toBeHidden();
+  await expect(page.locator('#fallScreen')).toBeHidden();
+  await expect(page.locator('#fallInputSay')).toContainText('noch gesperrt');
+  await expect(page.locator('#fallGo')).toBeDisabled();
+  await page.locator('#fallUnlock').click();
+  await expect(page.locator('#fall')).toBeHidden();
+  await expect(page.locator('#earSetup')).toBeVisible();
+});

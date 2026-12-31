@@ -207,7 +207,7 @@ function sound(P, hits, room, rnd, seed) {
 
 /** Klang durch den Detektor. `at` ist, wann das Ereignis beim Spiel ankommt, `time` der gemeldete Anschlag. */
 function hear(audio, tell) {
-  const out = [], d = new AudioNoteDetector({ sampleRate: SR, onEvent: (e) => { if (e.type === 'on') out.push([e.pitch, Math.round(e.time), Math.round(d.total / SR * 1000) + 10, e.confidence]); } });
+  const out = [], d = new AudioNoteDetector({ sampleRate: SR, onEvent: (e) => { if (e.type === 'on') out.push([e.pitch, Math.round(e.time), Math.round(d.total / SR * 1000) + 10, e.confidence, e.velocity]); } });
   for (let i = 0; i < audio.length; i += 1024) { tell(d, i / SR * 1000, out); d.process(audio.subarray(i, i + 1024)); }
   return out;
 }
@@ -225,7 +225,7 @@ async function compute({ toene, jobs }) {
       game.pos = 2600 - LEAD;
       let told = 0;
       const heard = hear(sound(P, hits, j.room, rnd, j.seed), (d, now, evs) => {
-        for (; told < evs.length; told++) game.press({ pitch: evs[told][0], time: evs[told][1] });
+        for (; told < evs.length; told++) game.press({ pitch: evs[told][0], time: evs[told][1], velocity: evs[told][4] });
         game.advance(now);
         d.setExpected(game.mine.slice(game.next, game.next + 2).flatMap(own));
       });
@@ -300,7 +300,7 @@ function playTry(rule, s, i, perfect) {
     if (e[1] >= stop) break;
     if (step(e[2])) return done(last);
     last = e;
-    game.press({ pitch: e[0], time: e[1], confidence: e[3] });
+    game.press({ pitch: e[0], time: e[1], confidence: e[3], velocity: e[4] });
     if (game.next > i) { now = e[2]; return done(e); }
   }
   step(Math.min(stop + 200, now + 400));
@@ -327,7 +327,7 @@ function judgeFlow(rule, sessions, shift = 0) {
     let now = 0;
     game.advance(0);
     const to = (x) => { while (now + 16 <= x) { now += 16; game.advance(now); } };
-    for (const e of s.heard) { to(e[2]); game.press({ pitch: e[0], time: e[1] + shift, confidence: e[3] }); }
+    for (const e of s.heard) { to(e[2]); game.press({ pitch: e[0], time: e[1] + shift, confidence: e[3], velocity: e[4] }); }
     to(s.track.end + 1000);
     out.push({ kind: s.kind, room: s.room, error: s.error || '', done: game.stats.done, good: game.stats.good });
   }

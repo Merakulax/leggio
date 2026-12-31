@@ -18,26 +18,34 @@ const EARLY_MS = 1200;     // „Wartet“: ist die nächste Note noch weiter we
 const STUCK_MS = 1200;     // „Wartet“: länger stillgestanden ist gestockt
 const LATE_POINTS = 0.6;   // „Wartet“: so viel zählt ein Griff, der stockte. Wer alles findet, bekommt immer einen Stern
 const CATCH_UP = 6;        // „Wartet“: wer schneller ist als das Tempo, den holt die Bahn höchstens so viel schneller ein
+const EAR_CATCH_UP = 2.5;  // … übers Mikrofon ruhiger, denn der Griff kann verhört sein
 /**
  * „Wartet“, damit die Bahn nicht an jeder Note ruckt: Eine Note darf `hold` ms über die Tasten hinauslaufen, bevor die Bahn
  * binnen `brake` ms bremst und dann in `back` ms zur Note zurückgleitet. Kommt der Ton in dieser Zeit, läuft sie einfach weiter.
  * Übers Mikrofon ist `hold` länger, weil die Erkennung einen Anschlag erst nach 110 bis 230 ms meldet.
  */
 const GLIDE = { hold: 80, earHold: 240, brake: 110, back: 260, pull: 130, ease: 45 };
-/** „Geht mit“: So stark zieht ein Griff das Tempo zu sich, und in diesen Grenzen bleibt es, bezogen auf das eingestellte */
-const FOLLOW = { weight: 0.3, jump: 1.6, min: 0.4, max: 1.6, gapMs: 150 };
+/**
+ * „Geht mit“: So stark zieht ein Griff das Tempo zu sich, und in diesen Grenzen bleibt es, bezogen auf das eingestellte.
+ * Übers Mikrofon nie darüber: Dort macht sonst jeder zu Unrecht gezählte Ton die Bahn schneller, und der nächste kommt noch früher
+ */
+const FOLLOW = { weight: 0.3, jump: 1.6, min: 0.25, max: 1.6, earMax: 1, gapMs: 150 };
 /** „Im Tempo“ übers Mikrofon: Liegen alle gleich weit daneben, geht die Uhr des Mikrofons falsch, nicht der Mensch */
 const SHIFT = { hits: 6, keep: 12, max: 150 };
 
 /**
  * Was übers Mikrofon anders ist: Töne kommen später an, und in Akkorden überhört die Erkennung einzelne. Gemessen mit
  * tools/eval-fallend.mjs (docs/MITHOEREN.md, „Fallende Tasten“).
- *   share         dieser Teil des Griffs muss zu hören sein
+ *   share, least  dieser Teil des Griffs muss zu hören sein, bei Akkorden und zwei Händen mindestens so viele Töne;
+ *                 klang sonst nichts Fremdes mit, reicht der Teil
+ *   quiet, recall so viel leiser (Stufen von `velocity`, zwei je dB) als die letzten Anschläge: kein Ton, sondern Klopfen, Rascheln, Nachklang
  *   near, nearMs  fehlt ein Ton, und klang gleichzeitig eine Taste höchstens so viele Halbtöne daneben, war es ein anderer Griff
  *   sameMs        so dicht nach dem fertigen Griff gehört ein Ton noch zu ihm
  *   ahead         so viele Griffe voraus wird gesucht, wenn jemand weiterspielt, obwohl ein Griff überhört wurde
  */
-const EAR = { windowMs: 220, lagMs: 300, share: 0.5, near: 2, nearMs: 250, sameMs: 60, ahead: 8 };
+const EAR = { windowMs: 220, lagMs: 300, share: 0.5, least: 2, quiet: 40, recall: 8, near: 2, nearMs: 250, sameMs: 60, ahead: 8 };
+/** So viele von `all` Tönen eines Griffs muss das Mikrofon gehört haben */
+const needed = (all, clean) => Math.min(all, Math.max(clean ? 1 : EAR.least, Math.ceil(all * EAR.share)));
 
 /** Notenzeilen, die etwas zu spielen haben, von oben nach unten: am Klavier rechte und linke Hand. */
 export function staffLines(score) {
@@ -140,6 +148,7 @@ export class FallingGame {
     this.fresh = null;     // Mikrofon: letzter passender Anschlag, über den noch nicht entschieden ist
     this.strange = [];     // Mikrofon: was seit dem letzten Griff nicht passte
     this.strikes = [];     // … und die letzten Anschläge { time, pitches }, auch die passenden
+    this.loud = [];        // … und wie laut die letzten waren { time, v }
     this.points = 0;
     this.stats = { total: this.mine.reduce((n, g) => n + (mode === 'wait' ? 1 : g.notes.filter((x) => x.mine).length), 0), done: 0, good: 0, skipped: 0, wrong: 0, streak: 0, best: 0 };
   }
@@ -191,7 +200,7 @@ export class FallingGame {
     if (!dt) return;
     const g = this.current, { pace } = this;
     this.mark ||= { t: this.pos, at: now - dt };
-    let goal = this._goal(now), max = CATCH_UP * pace, flow = pace; // flow: so schnell bewegt sich das Ziel selbst
+    let goal = this._goal(now), max = (this.ear ? EAR_CATCH_UP : CATCH_UP) * pace, flow = pace; // flow: so schnell bewegt sich das Ziel selbst
     if (g && goal > g.t) {
       g.stood += Math.min(dt, (goal - g.t) / pace);
       const over = (goal - g.t) / pace, hold = this._hold, { brake, back } = GLIDE;
@@ -221,9 +230,22 @@ export class FallingGame {
     }
   }
 
-  /** Ein Ton kam. @param {{pitch:number, time:number}} ev  time: Anschlag, nicht Meldung */
+  /** Ein Ton kam. @param {{pitch:number, time:number, velocity?:number}} ev  time: Anschlag, nicht Meldung */
   press(ev) {
+    if (this.ear && this._faint(ev)) return;
     return this.mode === 'flow' ? this._pressFlow(ev) : this._pressWait(ev);
+  }
+
+  /**
+   * Mikrofon: viel leiser als zuletzt gespielt? Die Erkennung meldet erwartete Töne auch in Geräuschen. Gemessen an den letzten Anschlägen,
+   * auch den verworfenen: Wer wirklich so leise weiterspielt, wird nach ein paar Griffen wieder gehört.
+   */
+  _faint({ time, velocity }) {
+    if (!velocity) return false;
+    const last = this.loud.at(-1);
+    if (last && time < last.time + EAR.sameMs) last.v = Math.max(last.v, velocity); else this.loud = [...this.loud, { time, v: velocity }].slice(-EAR.recall - 1);
+    const old = this.loud.slice(0, -1).map((x) => x.v).sort((a, b) => a - b);
+    return old.length > 0 && velocity < old[old.length >> 1] - EAR.quiet;
   }
 
   _fits(note, pitch) { return note.pitch === pitch || (this.anyOctave && (note.pitch - pitch) % 12 === 0); }
@@ -257,7 +279,7 @@ export class FallingGame {
     if (this._overheard()) return;
     const g = this.current, at = this.fresh;
     this.fresh = null;
-    if (!g || at === null || !this._enough(g) || this._beside(g, at)) return;
+    if (!g || at === null || !this._enough(g, !this.strange.some((x) => x.time >= at - EAR.nearMs)) || this._beside(g, at)) return;
     this.struck = at; this.strange = [];
     this._finish(g);
   }
@@ -274,7 +296,7 @@ export class FallingGame {
   _overheard() {
     const { strikes, mine, next } = this;
     if (strikes.length < 2 || strikes.at(-1).time <= this.struck) return false;
-    const like = (g, x) => { const names = (list) => new Set(list.map((n) => (this.anyOctave ? n.pitch % 12 : n.pitch))).size, own = g.notes.filter((n) => n.mine); return names(own.filter((n) => [...x.pitches].some((p) => this._fits(n, p)))) >= Math.ceil(names(own) * EAR.share); };
+    const like = (g, x) => { const names = (list) => new Set(list.map((n) => (this.anyOctave ? n.pitch % 12 : n.pitch))).size, own = g.notes.filter((n) => n.mine); return names(own.filter((n) => [...x.pitches].some((p) => this._fits(n, p)))) >= needed(names(own), false); };
     const same = (a, b) => [...a.pitches].every((p) => b.pitches.has(p));
     for (let j = next + 2; j < Math.min(mine.length, next + EAR.ahead); j++) {
       const n = j > next + 2 ? 3 : 2, last = strikes.slice(-n), groups = mine.slice(j - n + 1, j + 1);
@@ -296,10 +318,10 @@ export class FallingGame {
   }
 
   /** Sind genug Töne da? Übers Mikrofon reicht ein Teil des Griffs. */
-  _enough(g) {
+  _enough(g, clean = false) {
     const own = g.notes.filter((n) => n.mine), names = (list) => new Set(list.map((n) => (this.anyOctave ? n.pitch % 12 : n.pitch))).size;
     const all = names(own), hit = names(own.filter((n) => n.state === 'hit'));
-    return hit >= (this.ear ? Math.ceil(all * EAR.share) : all);
+    return hit >= (this.ear ? needed(all, clean) : all);
   }
 
   _finish(g) {
@@ -318,7 +340,7 @@ export class FallingGame {
     const was = this.mark, gap = was ? g.t - was.t : 0, took = was ? at - was.at : 0;
     if (this.follow && was && !was.soft && this.next > 0 && gap >= FOLLOW.gapMs && took > 0 && g.slips === 0) {
       const off = Math.max(1 / FOLLOW.jump, Math.min(FOLLOW.jump, gap / took / this.pace)); // eine lange Suche zählt nicht mehr als deutliches Zögern
-      this.rate = Math.max(FOLLOW.min, Math.min(FOLLOW.max, this.rate * off ** FOLLOW.weight));
+      this.rate = Math.max(FOLLOW.min, Math.min(this.ear ? FOLLOW.earMax : FOLLOW.max, this.rate * off ** FOLLOW.weight));
     }
     this.mark = { t: g.t, at: was ? Math.max(was.at, at) : at };
   }
