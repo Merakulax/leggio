@@ -207,6 +207,7 @@ select option { background: var(--key); }
   position: fixed; z-index: 20; left: 0; top: 0; bottom: 0; width: var(--pult-w);
   display: flex; flex-direction: column; gap: 10px; padding: 10px 8px;
   overflow: hidden auto; scrollbar-width: none;
+  touch-action: pan-x pan-y; /* sonst vergrößert der Browser das ganze Bild, und unten fehlt ein Stück der Noten */
 }
 .pult::-webkit-scrollbar { display: none; }
 .p-head { flex: none; display: flex; flex-wrap: wrap; align-items: center; min-height: 44px; }
@@ -459,6 +460,11 @@ body:is(.tablet, :not([data-view="pdf"]), :not(.has-score)) .act[data-activity="
   #tempoHint, #swingHint, #tempoChanges .say, #rowsText { display: none; }
   /* Spielweise in einer eigenen Zeile, sonst bleibt für Bezugsnoten und Schritte kein Platz */
   body:is([data-deck="tempo"], [data-deck="view"], [data-deck="chords"], [data-deck="song"], [data-deck="jump"]) .pult { height: calc(var(--pult-h) + 64px); background: var(--bg); grid-template-rows: 126px 62px; }
+  /* „Ansicht“ rückt das Blatt hoch, statt die unterste Zeile zu verdecken: Hier will man sehen, ob die ganze Seite passt. In „Zeilen“ hinge die Notengröße daran */
+  @media (min-width: 721px) {
+    body[data-view="pdf"][data-deck="view"]:not(.as-rows) { --pult-h: 204px; }
+    body[data-view="pdf"][data-deck="view"]:not(.as-rows) .pult { height: var(--pult-h); }
+  }
   .deck:is([data-for="tempo"], [data-for="view"], [data-for="chords"], [data-for="song"], [data-for="jump"]) { flex-wrap: wrap; align-content: space-between; row-gap: 2px; }
   .deck:is([data-for="tempo"], [data-for="view"], [data-for="chords"], [data-for="song"], [data-for="jump"]) > * { height: 62px; }
   .deck[data-for="view"] > .stack { flex: 1 1 auto; }

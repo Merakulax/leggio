@@ -97,6 +97,39 @@ test('Blättern und Ansichten: Die Noten sind immer zu sehen', async ({ page, le
   await expect.poll(() => ink(page)).toBeGreaterThan(0.003);
 });
 
+test.describe('Tablet', () => {
+  const upright = { width: 800, height: 1220 }, flat = { width: 1280, height: 740 };
+  test.use({ viewport: upright, hasTouch: true });
+  test('Drehen und „Höhe“: Die ganze Seite ist zu sehen, auch wenn vorher vergrößert war', async ({ page, leggio }) => {
+    await open(page, leggio);
+    /** Zoom und wie weit das Blatt über seine Fläche oder unter das Pult ragt */
+    const seen = () => app(page, () => {
+      const stage = document.querySelector('#stage').getBoundingClientRect(), pult = document.querySelector('.pult').getBoundingClientRect();
+      const end = pult.top > 0 ? Math.min(stage.bottom, pult.top) : stage.bottom, { view } = leggio;
+      const over = Math.max(...view.spreads[view.pager.index].slots.map((s) => { const r = s.el.getBoundingClientRect(); return Math.max(r.bottom - end, stage.top - r.top); }));
+      return { zoom: view.zoom, whole: over <= 0 };
+    });
+    const pinch = (f) => app(page, (by) => { leggio.view.previewZoom(by, 400, 500); return leggio.view.commitZoom(by, 400, 500); }, f);
+    await expect.poll(seen).toEqual({ zoom: 1, whole: true });
+    await page.locator('#btnSetup').click();
+    await page.locator('#btnView').click();
+    await expect.poll(seen, 'Menü „Ansicht“ offen').toEqual({ zoom: 1, whole: true });
+    await page.locator('#btnZoomIn').click();
+    await page.locator('#btnZoomIn').click();
+    await expect.poll(async () => (await seen()).zoom).toBe(1.32);
+    await page.setViewportSize(flat);
+    await expect.poll(seen, 'quer').toEqual({ zoom: 1, whole: true });
+    await expect(page.locator('#zoomText')).toHaveText('100 %');
+    await page.setViewportSize(upright);
+    await expect.poll(async () => (await seen()).zoom, 'hochkant bleibt gemerkt').toBe(1.32);
+    await page.locator('[data-fit="height"]').click();
+    await expect.poll(seen, '„Höhe“').toEqual({ zoom: 1, whole: true });
+    expect(await pinch(1.3)).toBe(1.3);
+    expect(await pinch(0.82), 'fast ganz herausgezoomt').toBe(1);
+    await expect.poll(seen).toEqual({ zoom: 1, whole: true });
+  });
+});
+
 test('Schwere Stelle: steht in der Liste, wird wiederholt, bis sie dreimal ohne Stocken geht', async ({ page, leggio }) => {
   test.setTimeout(90_000);
   await open(page, leggio);
