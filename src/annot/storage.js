@@ -57,7 +57,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
   sound: 'grand',          // Klang beim Abspielen: 'grand' | 'epiano' | 'plain', siehe input/synth.js
   audioOutputId: '',       // Lautsprecher/Kopfhörer für den Simulator ('' = Standard)
   xmlZoom: 1,
-  pdfZoom: 1,              // Faktor auf die eingepasste PDF-Seite
+  pdfZoom: 1,              // Faktor auf die eingepasste PDF-Seite, Bildschirm quer
+  pdfZoomTall: 1,          // dasselbe hochkant
   rowZoom: 1,              // Notengröße in der Zeilen-Ansicht (1 = wie „Seiten auf Höhe“)
   xmlMeasuresPerSystem: 0, // 0 = automatisch
   autoTurn: true,
