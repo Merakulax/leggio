@@ -154,6 +154,7 @@ Code von Hand eingeben), am Laptop ein Stück öffnen. Darauf achten:
 - **Stücke am Tablet öffnen:** Am Laptop Zahnrad → „Tablet darf Stücke öffnen“. Findest du am Tablet deine Stücke, geht das richtige auf?
 - **Noten fotografieren:** Am Tablet „Noten fotografieren“, eine Seite schräg und eine im aufgeschlagenen Buch. Geht die Kamera auf, sitzt der Rand,
   werden die Zeilen gerade? Danach einen falsch gelesenen Takt über den Stücktitel „genauer scannen“: Findet Leggio ihn, stimmt er danach?
+  Alles davon bleibt im Noten-Ordner unter `.leggio/scans`. Falsche Takte danach unter „Prüfen“ verbessern, dann zeigt die Auswertung, was falsch gelesen war.
 - WLAN am Tablet kurz aus und wieder an: Anzeige „getrennt“, danach geht es von selbst weiter.
 - **Im WLAN eines Repeaters:** QR-Code dort neu scannen. Klappt es nicht, „Das Tablet findet den Laptop nicht?“ öffnen, die IP-Adresse des
   Tablets eintippen und das Ergebnis notieren. Danach dasselbe mit dem „Mobilen Hotspot“ von Windows.

@@ -17,7 +17,8 @@
     "kernprobe": "node tools/kernprobe.mjs",
     "scanprobe": "node tools/scanprobe.mjs",
     "fotoprobe": "node tools/fotoprobe.mjs",
-    "nahprobe": "node tools/nahprobe.mjs"
+    "nahprobe": "node tools/nahprobe.mjs",
+    "testscans": "node tools/testscans.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.21.0"

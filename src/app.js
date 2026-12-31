@@ -3301,7 +3301,7 @@ function notesForScan() {
   if (S.kind !== 'pdf' || !S.score || !S.xmlText) return null;
   const { doc } = S.view;
   return {
-    layout: S.layout, xmlText: S.xmlText, own: async () => !!await ownEntry(),
+    layout: S.layout, xmlText: S.xmlText, hash: S.files.pdf.hash, path: S.libPath, own: async () => !!await ownEntry(),
     page: async (num) => grayOf(await doc.render(num, 1800 / doc.sizes[num - 1].w)), // Breite wie beim Einlesen
   };
 }
@@ -3322,7 +3322,7 @@ async function putScannedBar(mi, reading, xmlText) {
 function startHost() {
   host = createHost({
     settings, saveSettings: persistSettings,
-    scans: { store: storeScan, open: (p, name) => openForTablet({ ...p, score: undefined }, name), notes: notesForScan, putBar: putScannedBar },
+    scans: { store: storeScan, open: (p, name) => openForTablet({ ...p, score: undefined }, name), notes: notesForScan, putBar: putScannedBar, entry: (hash) => omrStore?.getEntry(hash) },
     getPiece: () => (shownDoc() ? {
       kind: S.kind, title: S.score?.title || '', files: S.files, doc: S.doc, xmlText: S.xmlText, pdf: () => S.view.doc.getData(),
     } : null),
@@ -3383,7 +3383,7 @@ function startTablet() {
       tabShelf.opened(); kamera.opened();
     },
     closePiece: () => { askBar(false); showEmpty(); tabShelf.closed(); },
-    onAdding: (on) => { kamera.allow(on); if (!on) askBar(false); },
+    onAdding: (on, keep) => { kamera.allow(on, keep); if (!on) askBar(false); },
     onScan: (m) => kamera.answer(m),
     onShelf: (on) => tabShelf.allow(on),
     onPieces: (list) => tabShelf.show(list),
