@@ -167,8 +167,10 @@ unterscheiden. Ein Neuansatz gilt erst, wenn es an der neuen Stelle drei Anschl�
 gezuckt. „Hier bin ich“, Stopp und das Ende des Übebereichs zählen nicht. Wer immer wieder dieselben Takte übt, ohne einen
 Übebereich zu setzen, sagt damit auch, wo es hakt: Das zählt als neu angesetzt.
 
-Höchstens fünf Stellen erscheinen unter **Üben → Schwere Stellen** (wo dafür kein Platz ist, etwa hochkant am Tablet, unter „Nur hier üben“) und mit einer
-Wellenlinie im Blatt. Eine Stelle wird es ab etwa dreimal Hängenbleiben, wenn es dort öfter hakt als sonst im Stück. Antippen
+Höchstens fünf Stellen erscheinen unter **Üben → Schwere Stellen** (wo dafür kein Platz ist, etwa hochkant am Tablet, unter „Nur hier üben“). Im Blatt
+stehen sie nur, wenn dort „Im Blatt anzeigen“ an ist (je Gerät, ab Werk aus): dann mit einer Wellenlinie. Solange das Stück noch
+neu ist, zeigt Leggio weder das eine noch das andere, denn dann ist überall etwas schwer. Neu ist es, bis die Hälfte aller Takte
+flüssig geht: mindestens dreimal gespielt und von den letzten drei Malen höchstens einmal gestockt (`stillNew`). Eine Stelle wird es ab etwa dreimal Hängenbleiben, wenn es dort öfter hakt als sonst im Stück. Antippen
 setzt den Übebereich auf die Stelle mit einem Takt davor und danach. Nach drei Durchgängen hintereinander ohne Stocken fragt
 Leggio nach der nächsten; dreimal glatt durch heißt auch, dass die Stelle aus der Liste fällt.
 

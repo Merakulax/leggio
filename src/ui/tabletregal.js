@@ -178,7 +178,7 @@ export function createTabletShelf(app) {
   }
   function hardPage() {
     const all = troubled(), out = [el('h1', '', tr('Schwere Stellen')), el('p', 'intro', all.length ? tr('Hier bist du beim Üben öfter hängen geblieben. Antippen, dann bleibt Leggio dort, bis die Stelle sitzt.')
-      : tr('Noch keine. Öffne ein Stück, geh auf „Üben“ und lass Leggio zuhören. Es merkt sich, wo du neu ansetzt oder zögerst, und sammelt die Stellen hier.'))];
+      : tr('Noch keine. Öffne ein Stück, geh auf „Üben“ und lass Leggio zuhören. Es merkt sich, wo du neu ansetzt oder zögerst. Die Stellen stehen hier, sobald du die Hälfte flüssig spielst.'))];
     for (const p of all) {
       out.push(bar(p.name), ...p.hard.map((h) => {
         const r = el('article', 'row hard-row'), go = () => open(p, { place: [h.from, h.to] });

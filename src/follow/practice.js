@@ -235,6 +235,19 @@ export function hardPlaces(bars, opts = {}) {
   return out.sort((a, b) => b.score - a.score).slice(0, p.most);
 }
 
+/**
+ * Ist das Stück noch neu? Dann ist überall etwas schwer, und einzelne Stellen zu nennen hilft niemandem. Es ist neu, bis
+ * mindestens die Hälfte aller Takte geläufig ist: dreimal gespielt, davon zuletzt höchstens einmal mit Stocken.
+ * @param {{n:number, bars:Record<number,string>}} practice  n: Zahl der notierten Takte
+ */
+export function stillNew({ n, bars }) {
+  const fluent = Object.values(bars).filter((list) => list.length >= 3 && [...list.slice(-3)].filter((v) => v !== '0').length <= 1);
+  return fluent.length * 2 < n;
+}
+
+/** Was davon gezeigt wird: die schweren Stellen, sobald das Stück nicht mehr neu ist. @param {object} practice  wie `stillNew` */
+export const placesToShow = (practice) => (stillNew(practice) ? [] : hardPlaces(practice.bars));
+
 // ---------------------------------------------------------------------------------------------
 // Eine Stelle üben, bis sie sitzt
 

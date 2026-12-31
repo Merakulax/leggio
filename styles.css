@@ -515,6 +515,8 @@ body:is(.tablet, :not([data-view="pdf"]), :not(.has-score)) .act[data-activity="
   .pens { flex-direction: row !important; gap: 6px !important; }
   .pens #btnFingerDraws { flex: none; width: 120px; }
   .hints { flex: none; flex-direction: row; gap: 6px; }
+  .deck[data-for="hard"] > .back { order: -2; }
+  .deck[data-for="hard"] > .switch { order: -1; flex: none; } /* hinter fünf Stellen fände ihn niemand */
   .hints .key { width: auto; }
   .ask-jump { grid-area: deck; grid-column: 1 / -1; flex-direction: row; align-items: center; padding: 0 0 0 14px; }
   .ask-jump p { flex: 1; }
@@ -535,6 +537,7 @@ body:is(.tablet, :not([data-view="pdf"]), :not(.has-score)) .act[data-activity="
 /* Noch weniger: „Schwere Stellen“ steht unter „Nur hier üben“ */
 @media (min-aspect-ratio: 1/1) and (max-height: 690px), (min-aspect-ratio: 1/1) and (max-height: 720px) and (pointer: coarse), (max-aspect-ratio: 1/1) and (max-width: 720px) {
   #btnHard { display: none; }
+  #hardList:not(:empty) ~ .say { display: none; }
   .deck > .narrow-only { display: flex; }
 }
 @media (max-aspect-ratio: 1/1) and (max-width: 720px) {

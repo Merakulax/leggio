@@ -141,8 +141,13 @@ test('Schwere Stelle: steht in der Liste, wird wiederholt, bis sie dreimal ohne 
   await page.reload();
   await page.locator('#library .row', { hasText: 'Rondo' }).first().getByRole('button', { name: 'Öffnen', exact: true }).click();
   await app(page, () => leggioApi.setFollowMode('ueben'));
-  await expect(page.locator('.hard-mark')).toBeVisible();
+  await expect(page.locator('.hard-text').first()).toHaveText('1 Stelle');
+  await expect(page.locator('.hard-mark')).toHaveCount(0); // im Blatt nur auf Wunsch
   await page.locator('#btnHard').click();
+  await page.locator('label', { hasText: 'Im Blatt anzeigen' }).click();
+  await expect(page.locator('.hard-mark')).toBeVisible();
+  await page.locator('label', { hasText: 'Im Blatt anzeigen' }).click();
+  await expect(page.locator('.hard-mark')).toHaveCount(0);
   await page.locator('#hardList').getByRole('button', { name: 'Takt 6' }).click();
   await expect.poll(() => app(page, () => leggio.range)).toEqual([4, 6]);
   await expect(page.locator('#drillNow')).toContainText('○○○');

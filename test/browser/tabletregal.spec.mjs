@@ -29,7 +29,7 @@ test('Regal am Tablet: Bilder, eigene Stücke, Sortierung, schwere Stelle üben'
   await expect(page.locator('body')).toHaveClass(/has-score/);
   await page.evaluate(() => { // geübt, und an einer Stelle hakt es
     const { doc, score } = window.leggioApi.state;
-    doc.practice = { n: score.measures.length, bars: { 2: '000', 4: '1121', 6: '000' }, names: { 4: '5' } };
+    doc.practice = { n: score.measures.length, bars: { ...Object.fromEntries(score.measures.map((_, m) => [m, '000'])), 4: '1121' }, names: { 4: '5' } };
     document.querySelector('#chkSkipRepeats').click(); // speichert
     document.querySelector('#chkSkipRepeats').click();
   });

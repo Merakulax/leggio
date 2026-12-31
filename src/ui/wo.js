@@ -18,6 +18,7 @@ export const ORTE = [
     ['Zu einer Stelle springen und kurz hineinhören', 'Finger auf der Stelle liegen lassen', '', '', 'score', 'lange drücken halten anhören vorspielen takt töne nachhören hier bin ich zeiger'],
     ['Nur einen Bereich üben', 'Üben: Nur hier üben', 'B', 'range', 'score', 'übebereich schleife loop takte'],
     ['Schwere Stellen üben', 'Üben: Schwere Stellen', '', 'hard', 'score', 'schwierig lernen lernmodus fehler stocken hängen bleiben wiederholen langsam'],
+    ['Schwere Stellen im Blatt anzeigen oder nicht', 'Üben: Schwere Stellen', '', 'hard', 'score', 'wellenlinie markierung ausschalten ausblenden stört nervt'],
     ['Fallende Tasten: die Noten als Spiel', 'Üben: Fallende Tasten', 'F', 'falling', 'score', 'game spielerisch spielmodus herunterfallen runterfließen klaviatur punkte sterne serie synthesia'],
     ['Klavier lernen, Kurs für den Anfang', 'Regal: Klavier lernen', '', 'course', 'host', 'anfänger einsteiger tutorial lernen schritte leichte stücke notenlesen unterricht'],
     ['Klavier lernen, Kurs für den Anfang', 'Stücke: Klavier lernen', '', 'course', 'tablet mayopen', 'anfänger einsteiger tutorial lernen schritte leichte stücke notenlesen unterricht'],

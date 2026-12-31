@@ -64,14 +64,16 @@ export const test = base.extend({
     const list = [], left = [], cut = [];
     // Wer weiterklickt, während noch etwas lädt, bricht es ab; Firefox meldet das als Fehler. Ohne Seitenwechsel ist es einer
     const ABORTED = /NetworkError when attempting to fetch|error loading dynamically imported module|Failed to fetch|PDF-Worker startet nicht|Takt-Suche im Hintergrund abgebrochen/;
+    const FONT = /downloadable font: download failed .*status=2152398850/; // NS_BINDING_ABORTED, meldet Firefox als Absturz
     const watch = (page) => page.on('framenavigated', () => left.push(Date.now()));
     context.pages().forEach(watch);
     context.on('page', watch);
+    const note = (known, kind, text) => { if (known.test(text)) cut.push({ at: Date.now(), text }); else list.push(`${kind}: ${text}`); };
     context.on('console', (m) => {
       if (!['error', 'warning'].includes(m.type()) || /^Failed to load resource/.test(m.text())) return;
-      if (ABORTED.test(m.text())) cut.push({ at: Date.now(), text: m.text() }); else list.push(`${m.type()}: ${m.text()}`);
+      note(ABORTED, m.type(), m.text());
     });
-    context.on('weberror', (e) => list.push(`Absturz: ${e.error().stack || e.error()}`));
+    context.on('weberror', (e) => note(FONT, 'Absturz', `${e.error().stack || e.error()}`));
     context.on('response', (r) => { if (r.status() >= 400 && !MAY_MISS.test(r.url())) list.push(`${r.status()} ${r.url()}`); });
     list.aborted = () => cut.filter((c) => !left.some((t) => Math.abs(t - c.at) < 1500)).map((c) => c.text);
     await use(list);
