@@ -732,8 +732,8 @@
         <div class="g3" role="group" aria-label="Du spielst"><button class="key mid" data-fall-hand="">Beide Hände</button><button class="key mid" data-fall-hand="1"><i class="left"></i>Linke</button><button class="key mid" data-fall-hand="0"><i class="right"></i>Rechte</button></div></div>
       <div class="fall-row"><span>Tempo</span>
         <div class="fall-speed"><button class="key mid" id="fallSlower" aria-label="Langsamer">−</button><input type="range" id="fallSpeed" min="0.25" max="1.5" step="0.05" aria-label="Tempo" aria-describedby="fallSpeedSay"><output id="fallSpeedSay"></output><button class="key mid" id="fallFaster" aria-label="Schneller">+</button></div></div>
-      <div class="fall-row"><button class="key two" id="fallFollow" aria-pressed="true"><span>Geht mit dir mit</span><small>die Noten fallen so schnell, wie du gerade spielst</small></button></div>
-      <div class="fall-row"><span>Womit</span>
+      <div class="fall-row"><button class="key two" id="fallFollow" aria-pressed="true"><span>Geht mit dir mit</span><small>die Noten passen sich an, wie schnell du spielst</small></button></div>
+      <div class="fall-row" id="fallInputs"><span>Womit</span>
         <div class="g3" role="group" aria-label="Womit"><button class="key mid" data-fall-input="audio">Klavier</button><button class="key mid" data-fall-input="midi">E-Piano</button><button class="key mid" data-fall-input="screen">Bildschirm</button></div></div>
       <div class="fall-row"><span>Größe</span>
         <div class="g2" role="group" aria-label="Größe"><button class="key two" data-fall-size=""><span>Alles im Bild</span><small>jede Taste, die vorkommt</small></button><button class="key two" data-fall-size="real"><span>Wie am Klavier</span><small>fürs Tablet auf den Tasten</small></button></div></div>
@@ -742,6 +742,7 @@
       <p class="say" id="fallRange" hidden></p>
       <p class="say" id="fallTrouble" role="alert"></p>
       <button class="key mid" id="fallScreen" hidden>Am Bildschirm spielen</button>
+      <button class="key mid" id="fallUnlock" hidden>Mikrofon freischalten</button>
       <div class="fall-go"><button class="key mid" id="fallSecond" hidden></button><button class="key mid lit" id="fallGo"><span>Los</span></button></div>
     </div>
     <!-- Aussehen: dahinter läuft das Stück zur Ansicht weiter -->

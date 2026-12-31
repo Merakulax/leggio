@@ -96,6 +96,33 @@ test('Mikrofon: Ein überhörter Griff hält nicht auf, wenn man weiterspielt; z
   assert.equal(stay.next, 0);
 });
 
+test('Mikrofon: Die Bahn wird nie schneller als eingestellt, auch wenn Griffe zu früh kommen', () => {
+  const { game } = play(scale(30, 400), { ear: true, follow: true });
+  follow(game, { pace: 1.5, late: 150 });
+  assert.equal(game.rate, 1);
+});
+
+test('Mikrofon: Klopfen und Rascheln, viel leiser als gespielt, zählt nicht; wer wirklich leise weiterspielt, wird wieder gehört', () => {
+  const { game } = play(scale(20, 400), { ear: true }), hit = (velocity, time) => { game.press({ pitch: game.current.notes[0].pitch, time, velocity }); run(game, time + 10, time + 390); };
+  run(game, 0, 1000);
+  for (const k of [0, 1, 2]) hit(60, 1000 + k * 400);
+  assert.equal(game.next, 3);
+  for (const k of [3, 4]) hit(1, 1000 + k * 400);
+  assert.equal(game.next, 3);
+  for (let k = 5; k < 12; k++) hit(15, 1000 + k * 400);
+  assert.ok(game.next >= 7, `bei Griff ${game.next}`);
+});
+
+test('Mikrofon: Ein einzelner Ton des Griffs reicht nur, wenn nichts Fremdes mitklang', () => {
+  for (const [with_, next] of [[[], 1], [[80], 0]]) {
+    const { game } = play(trackOf([1000, [60, 64]], [2000, [65]]), { ear: true });
+    run(game, 0, 1000);
+    for (const pitch of [60, ...with_]) game.press({ pitch, time: 1000 });
+    run(game, 1010, 1400);
+    assert.equal(game.next, next);
+  }
+});
+
 test('Tempo beim Spielen umgestellt: Die Bahn läuft anders weiter, gemessen wird in echten ms', () => {
   const { game, said } = play(trackOf([1000, [60]], [2000, [62]]), { mode: 'flow' });
   run(game, 0, 1000);
