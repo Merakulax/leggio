@@ -373,6 +373,7 @@ function tiltOf(staves, h) {
  * @param {number} [o.width]  Breite des Ergebnisses
  * @param {boolean} [o.straighten]  an den Notenlinien geradeziehen
  * @param {boolean} [o.whiten]
+ * @param {boolean} [o.cut]  Tisch, Hand und Nachbarseite neben den Notenzeilen wegnehmen (edgesAround)
  * @returns {{data:Uint8ClampedArray, width:number, height:number, staves:number, systems:object[], spacing:number, bend:number, skew:number, sharp:number}}
  *   bend: größte Wölbung in Linienabständen, die herausgerechnet wurde; sharp: 0..1, siehe sharpness
  */
@@ -386,7 +387,7 @@ export function flatten(img, quad = null, o = {}) {
   }
   return best;
 }
-function flattenAt(img, quad, w, { width = 2200, straighten = true, whiten: light = true }) {
+function flattenAt(img, quad, w, { width = 2200, straighten = true, whiten: light = true, cut = false }) {
   const q = goodQuad(quad) ? quad : wholeImage(img), inset = quad ? INSET : 0;
   const ratio = aspect(q, img), h = Math.round(clamp(ratio, 0.1, 4) * w), H = homography(w, h, q);
   const base = (x, y, at) => { // Blatt → Foto
@@ -422,10 +423,72 @@ function flattenAt(img, quad, w, { width = 2200, straighten = true, whiten: ligh
   }
   analysis = analyzePage(page);
   const k = width / w, outH = Math.round(h * k);
-  const data = sample(img, width, outH, (x, y, at) => map(x / k, y / k, at));
-  if (light) whiten(data, width, outH, 4, { tile: Math.round(40 * k) });
+  let out = { data: sample(img, width, outH, (x, y, at) => map(x / k, y / k, at)), width, height: outH, x: 0, y: 0 }, cuts = null;
+  if (cut) {
+    cuts = edgesAround(out, analysis.staves.map((s) => ({ x0: s.x0 * k, x1: s.x1 * k, top: s.top * k, bottom: s.bottom * k, spacing: s.spacing * k })));
+    if (cuts.some(Boolean)) out = cutOut(out, cuts, 0.004 * width);
+  }
+  if (light) whiten(out.data, out.width, out.height, 4, { tile: Math.round(40 * k) });
   const spacing = analysis.staves.length ? analysis.staves.reduce((a, s) => a + s.spacing, 0) / analysis.staves.length : 0;
-  return { data, width, height: outH, staves: analysis.staves.length, systems: analysis.systems, spacing: spacing * k, bend, skew, sharp: sharpness(img, analysis, map), photoSpacing: photoSpacing(analysis, map) };
+  return { data: out.data, width: out.width, height: out.height, cuts, staves: analysis.staves.length, systems: analysis.systems, spacing: spacing * k, bend, skew, sharp: sharpness(img, analysis, map), photoSpacing: photoSpacing(analysis, map) };
+}
+
+/**
+ * Blattränder von den Notenzeilen aus suchen, wenn Tisch, Hand oder Nachbarseite mit im Bild sind: je Seite die nächste lange
+ * gerade Kante außerhalb der Zeilen. Jede Seite für sich; wo keine zu finden ist, bleibt das Bild, wie es ist.
+ * @param {{data:Uint8ClampedArray, width:number, height:number}} img  geradegezogen, noch nicht aufgehellt
+ * @param {{x0:number, x1:number, top:number, bottom:number, spacing:number}[]} staves  in Pixeln von img
+ * @returns {({at:number, slope:number, from:number, to:number}|null)[]} links, oben, rechts, unten: x = at + slope · y, oben und unten vertauscht;
+ *   gesehen wurde die Kante zwischen from und to
+ */
+export function edgesAround(img, staves) {
+  if (staves.length < 4) return [null, null, null, null];
+  const { r, g, b, w, h, scale } = shrink(img, 640), gap = staves.map((s) => s.spacing).sort((p, q) => p - q)[staves.length >> 1] / scale;
+  const rad = Math.max(3, Math.round(gap)), shut = [r, g, b].map((c) => spread(spread(c, w, h, rad, true), w, h, rad, false)); // ohne Druck
+  const box = [Math.min(...staves.map((s) => s.x0)), Math.min(...staves.map((s) => s.top)), Math.max(...staves.map((s) => s.x1)), Math.max(...staves.map((s) => s.bottom))].map((v) => v / scale);
+  const find = (upright, out) => { // out: -1 nach links oder oben, 1 nach rechts oder unten
+    const [n, m] = upright ? [w, h] : [h, w], px = (c, u, v) => c[upright ? v * w + u : u * w + v]; // u quer zur Kante, v an ihr entlang
+    const from = box[(upright ? 0 : 1) + (out > 0 ? 2 : 0)], a = Math.max(0, Math.floor(box[upright ? 1 : 0])), z = Math.min(m - 1, Math.ceil(box[upright ? 3 : 2])), mid = (a + z) / 2;
+    const near = 1.2 * gap, D = 3; // Abstand der verglichenen Streifen von der Kante
+    let best = null;
+    for (let u0 = from + out * near; u0 > D + 1 && u0 < n - D - 2; u0 += out) {
+      for (let k = -12; k <= 12; k++) {
+        const slope = k / 120, diff = [];
+        for (let v = a; v <= z; v += 3) {
+          const u = Math.round(u0 + slope * (v - mid));
+          if (u - D < 0 || u + D >= n) continue;
+          diff.push(shut.map((c) => px(c, u - out * D, v) - px(c, u + out * D, v)));
+        }
+        if (diff.length < 0.6 * ((z - a) / 3)) continue;
+        const mean = [0, 1, 2].map((c) => diff.map((d) => d[c]).sort((p, q) => p - q)[diff.length >> 1]), size = Math.hypot(...mean);
+        if (size < 12) continue;
+        const hits = diff.filter((d) => (d[0] * mean[0] + d[1] * mean[1] + d[2] * mean[2]) / size > 0.5 * size).length / diff.length;
+        const score = hits * Math.min(size, 60);
+        if (hits >= 0.7 && (!best || score > best.score)) best = { u0, slope, score };
+      }
+      if (best && Math.abs(u0 - best.u0) > 2 * D + 2) break; // die nächste Kante genügt
+    }
+    return best && { at: (best.u0 - best.slope * mid) * scale, slope: best.slope, from: a * scale, to: z * scale };
+  };
+  return [find(true, -1), find(false, -1), find(true, 1), find(false, 1)];
+}
+
+/** Alles neben dem Blatt weiß, dann auf das Blatt zuschneiden. @returns {{data, width, height, x:number, y:number}} x, y: abgeschnitten */
+function cutOut({ data, width: w, height: h }, [left, top, right, bottom], pad) {
+  // Über und unter den Zeilen ist die Kante nur verlängert, und Papier wölbt sich: dort immer mehr Rand lassen, damit kein Titel wegfällt
+  const slack = (e, v) => 0.12 * Math.max(0, e.from - v, v - e.to) - pad;
+  const low = (e, v) => (e ? e.at + e.slope * v - slack(e, v) : 0), high = (e, v, n) => (e ? e.at + e.slope * v + slack(e, v) : n);
+  const over = (e, n) => (e ? [0, e.from, e.to, n] : [0]); // hier liegen die äußersten Stellen
+  const X0 = clamp(Math.floor(Math.min(...over(left, h).map((v) => low(left, v)))), 0, w), X1 = clamp(Math.ceil(Math.max(...over(right, h).map((v) => high(right, v, w)))), 0, w);
+  const Y0 = clamp(Math.floor(Math.min(...over(top, w).map((v) => low(top, v)))), 0, h), Y1 = clamp(Math.ceil(Math.max(...over(bottom, w).map((v) => high(bottom, v, h)))), 0, h);
+  const W = X1 - X0, H = Y1 - Y0, out = new Uint8ClampedArray(W * H * 4).fill(255);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const X = x + X0, Y = y + Y0;
+    if (X < low(left, Y) || X > high(right, Y, w) || Y < low(top, X) || Y > high(bottom, X, h)) continue;
+    const o = (Y * w + X) * 4, p = (y * W + x) * 4;
+    out[p] = data[o]; out[p + 1] = data[o + 1]; out[p + 2] = data[o + 2];
+  }
+  return { data: out, width: W, height: H, x: X0, y: Y0 };
 }
 
 /** Linienabstand im Foto selbst, in Pixeln: So fein ist wirklich aufgenommen worden, egal wie groß das Ergebnis ist. */

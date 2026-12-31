@@ -31,14 +31,14 @@ async function work({ blob, turn, quad }) {
   let found = null;
   let corners = quad ? quad.map(([x, y]) => [x * width, y * height]) : null, sure = quad !== undefined;
   if (quad === undefined) { const f = found = findPage(img); sure = f.sure; corners = f.sure ? f.quad : null; }
-  const page = flatten(img, corners);
+  const page = flatten(img, corners, { cut: quad === undefined }); // von Hand gesetzte Ecken gelten, wie sie sind
   return {
     jpeg: await jpeg(page, 0.88), view, width: page.width, height: page.height, sure, staves: page.staves, sharp: page.sharp, photoSpacing: page.photoSpacing,
     quad: share(corners),
     // Für die Auswertung (docs/FOTOS.md, „Test-Scans“): Bruchteile des gedrehten Fotos, Zeilen in Pixeln der geraden Seite
     trace: {
       turn, by: quad === undefined ? 'auto' : quad ? 'hand' : 'ganz', size, used: [width, height], quad: share(corners), sure, ...(found && !found.sure ? { why: found.why, guess: share(found.guess) } : {}),
-      page: [page.width, page.height], staves: page.staves, systems: page.systems.map((s) => [s.x0, s.top, s.x1, s.bottom, s.staffIdx.length, s.measures?.length ?? 0].map(Math.round)), spacing: page.spacing, photoSpacing: page.photoSpacing, sharp: page.sharp, skew: page.skew, bend: page.bend, ms: Math.round(performance.now() - t0),
+      page: [page.width, page.height], staves: page.staves, systems: page.systems.map((s) => [s.x0, s.top, s.x1, s.bottom, s.staffIdx.length, s.measures?.length ?? 0].map(Math.round)), spacing: page.spacing, photoSpacing: page.photoSpacing, sharp: page.sharp, cuts: page.cuts, skew: page.skew, bend: page.bend, ms: Math.round(performance.now() - t0),
     },
   };
 }

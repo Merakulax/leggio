@@ -94,3 +94,12 @@ test('8va ohne Strichlinie fällt weg, eine zu lange endet am letzten Strich', (
   for (let i = 8; i < 22; i++) box(90 + i * 16, 97 + i * 16, 150, 151);
   assert.equal(look(img, lifted()).size, 0);
 });
+
+test('8va: Eine Wellenlinie erst im letzten Takt ist ein Triller, kein Beleg für die Takte davor', () => {
+  const { img, box } = page();
+  for (let i = 0; i < 10; i++) box(440 + i * 16, 447 + i * 16, 150, 151);
+  const up = (x0) => { const f = facts(['C6', 'D6'].map((p) => n(p, 'half')), { x0 }); for (const x of E.allNotes(f.reading)) x.n.clef = { ...E.TREBLE, octaveChange: 1 }; return f; };
+  const boxes = [[60, 240], [240, 420], [420, 620]], fs = [up(100), up(280), up(460)];
+  const got = falseOctaves({ extracted: { staffCount: 1, measures: [{}, {}, {}] }, placed: boxes.map(([x0, x1]) => ({ page: 1, system: 0, box: { x0, x1 } })), pages: [{ staves: [STAFF], systems: [{ staffIdx: [0], spacing: S, top: TOP, bottom: TOP + 4 * S }] }], images: [img] }, (mi) => fs[mi]);
+  assert.deepEqual([0, 1, 2].map((mi) => pitches(got.get(mi)).join()), ['C5,D5', 'C5,D5', 'C5,D5']);
+});

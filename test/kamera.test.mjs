@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { imagePdf, jpegSize } from '../src/scan/imagepdf.js';
-import { findPage, flatten } from '../src/scan/flatten.js';
+import { edgesAround, findPage, flatten } from '../src/scan/flatten.js';
 import { barFrom, compareBar, prepareBar, putBar } from '../src/scan/refine.js';
 import { currentReading } from '../src/omr/correct.js';
 import { extractNotes } from '../src/omr/notes.js';
@@ -71,6 +71,17 @@ function score(bars, { change = -1 } = {}) {
 }
 const tune = Array.from({ length: 6 }, (_, i) => [0, 2, 4, 1].map((k) => `${STEPS[(i * 3 + k) % 7]}${4 + (i % 2)}`));
 const swap = (at, notes) => tune.map((b, i) => (i === at ? notes : b));
+
+test('Blattrand von den Notenzeilen aus: die nächste lange Kante, jede Seite für sich', () => {
+  const width = 1200, height = 1600, data = new Uint8ClampedArray(width * height * 4).fill(255);
+  const box = (x0, y0, x1, y1, c) => { for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) data.set(c, 4 * (y * width + x)); };
+  box(0, 0, width, height, [120, 130, 150]); box(100, 0, 1000, 1500, [235, 230, 220]); // Tisch, Blatt; oben reicht es bis an den Bildrand
+  const staves = [200, 500, 800, 1100].map((top) => ({ x0: 200, x1: 900, top, bottom: top + 60, spacing: 15 }));
+  for (const s of staves) for (let i = 0; i < 5; i++) box(s.x0, s.top + 15 * i, s.x1, s.top + 15 * i + 2, [20, 20, 20]);
+  const [left, top, right, bottom] = edgesAround({ data, width, height }, staves);
+  for (const [e, want] of [[left, 100], [right, 1000], [bottom, 1500]]) assert.ok(Math.abs(e.at + e.slope * 600 - want) < 12, `${e.at} statt ${want}`);
+  assert.equal(top, null);
+});
 
 test('Lesung eines Streifens: der richtige Takt, sonst lieber keiner', () => {
   const wrong = score(swap(2, ['C4', 'C4', 'C4', 'C4'])), strip = { bars: [1, 2, 3] };
