@@ -133,7 +133,7 @@
       <button class="key score-only only-tall" id="btnSetup"><span>Einstellen</span></button>
       <div class="split metro-row"><button class="key two" id="btnMetro" title="Tempo, Takt und Lautstärke des Metronoms" aria-pressed="false"><span>Metronom</span><small class="metro-text"></small></button><button class="key mid metro-run icon-only"><svg class="i s" aria-hidden="true"><use href="#i-play"/></svg></button></div>
       <div class="g2 score-only play-row"><button class="key mid" id="btnPlay" title="Leggio spielt die Noten vor (P)" aria-pressed="false"><svg class="i s" aria-hidden="true"><use href="#i-play" id="playIcon"/></svg><span id="playText">Vorspielen</span></button><button class="key mid" id="btnFromStart" title="An den Anfang springen"><span>Von vorn</span></button></div>
-      <button class="key score-only" id="btnHere" title="Leggio sagen, wo du bist: Takt antippen oder Zahl eingeben (H)" aria-pressed="false"><svg class="i" aria-hidden="true"><use href="#i-here"/></svg><span>Hier bin ich</span><kbd>H</kbd></button>
+      <button class="key score-only" id="btnHere" title="Leggio sagen, wo du bist: Takt antippen oder Zahl eingeben (H). Oder den Finger auf der Stelle liegen lassen" aria-pressed="false"><svg class="i" aria-hidden="true"><use href="#i-here"/></svg><span>Hier bin ich</span><kbd>H</kbd></button>
     </div>
 
     <!-- Eintragen -->
@@ -709,10 +709,11 @@
     </div>
   </section>
 
-  <!-- „Hier bin ich“ auf einem Takt, der mehrfach vorkommt: welcher Durchgang? -->
+  <!-- An der gezeigten Stelle: Takt, bei mehreren Durchgängen welcher, und kurz anhören -->
   <div id="passMenu" class="pass-menu" hidden role="dialog" aria-labelledby="passTitle">
     <div class="pass-title" id="passTitle"></div>
     <div class="pass-row" id="passRow"></div>
+    <button class="key mid pass-hear" id="passHear" hidden><svg class="i" aria-hidden="true"><use href="#i-play"/></svg><span id="passHearText"></span></button>
   </div>
 
   <!-- Fehlersuche -->

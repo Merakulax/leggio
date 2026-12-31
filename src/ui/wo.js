@@ -15,6 +15,7 @@ export const ORTE = [
     ['Vorspielen lassen', 'Leiste: Vorspielen', 'P', 'play', 'score', 'abspielen anhören simulator stopp'],
     ['An den Anfang springen', 'Leiste: Von vorn', '', 'start', 'score', 'start neu beginnen'],
     ['Sagen, wo du bist, zu Takt springen', 'auf den Takt tippen', 'T, H', 'jump', 'piece', 'hier bin ich position stelle seite gehe zu'],
+    ['Zu einer Stelle springen und kurz hineinhören', 'Finger auf der Stelle liegen lassen', '', '', 'score', 'lange drücken halten anhören vorspielen takt töne nachhören hier bin ich zeiger'],
     ['Nur einen Bereich üben', 'Üben: Nur hier üben', 'B', 'range', 'score', 'übebereich schleife loop takte'],
     ['Schwere Stellen üben', 'Üben: Schwere Stellen', '', 'hard', 'score', 'schwierig lernen lernmodus fehler stocken hängen bleiben wiederholen langsam'],
     ['Fallende Tasten: die Noten als Spiel', 'Üben: Fallende Tasten', 'F', 'falling', 'score', 'game spielerisch spielmodus herunterfallen runterfließen klaviatur punkte sterne serie synthesia'],
