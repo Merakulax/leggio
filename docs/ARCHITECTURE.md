@@ -52,6 +52,7 @@ Follower kennt nur `NoteEvent`s und weiß über `source`/`confidence`, wie sehr 
 | `src/turn/face*.js`, `src/ui/facecam.js` | Blättern mit der Kamera: Kopf schnellen, zwinkern | UI |
 | `src/view/*` | PDF-Ansicht (pdf.js), MusicXML-Ansicht (OSMD), Layout | UI |
 | `src/remote/*`, `tools/tablet.mjs` | Tablet im Heimnetz: Abgleich, Verbindung, eigener Server (Details: `docs/TABLET.md`) | Tablet |
+| `tools/scanlog.mjs`, `tools/testscans.mjs` | Scans vom Tablet zum Auswerten aufheben und auswerten (`docs/FOTOS.md`, „Test-Scans“) | Tablet, Regal |
 | `src/scan/*`, `src/ui/kamera.js`, `src/remote/scans.js` | Noten mit dem Tablet fotografieren: Blatt finden und geradeziehen, PDF daraus, einen Takt genauer scannen (Details: `docs/FOTOS.md`) | Tablet |
 | `src/annot/*` | Fingersätze, Notizen, Stift-Striche, Rückgängig, Speicherung, Sicherung im Noten-Ordner | UI |
 | `src/ui/pult.js` | das Pult: was die eine Leiste gerade zeigt, Schublade (Mikrofon, Klang, Stimmen, Probelauf, Kamera), Seiten hinter Stücktitel und Zahnrad | UI |
