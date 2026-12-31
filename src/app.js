@@ -10,7 +10,7 @@ import { AnnotationManager } from './annot/annotations.js';
 import { InkLayer } from './annot/inklayer.js';
 import { INK_COLORS, INK_SIZES } from './annot/ink.js';
 import { Gestures } from './view/gestures.js';
-import { PdfView } from './view/pdfview.js';
+import { PdfView, snapZoom } from './view/pdfview.js';
 import { XmlView } from './view/xmlview.js';
 import { validLayout, validSpots, pickLayout, hitMeasure, pageMapFromLayout, layoutCoverage, describeLayout, measureRect } from './score/layout.js';
 import {
@@ -338,7 +338,7 @@ async function loadScore({ pdf, xml, xmlKeep = false, pageMapDefault = null, dem
       const view = new PdfView(stage, { findCut: (lay) => findRowCut(view, lay), onRendered: onViewRendered, onDrawn: (page) => { chords.pageDrawn(page); fingers.pageDrawn(page); }, onPageChange: onPageChanged, onUserTurn });
       view.labelFor = (mi) => measureLabel(mi);
       view.heading = () => ({ title: S.score?.title, by: S.score?.composer });
-      view.setLayout({ fit: settings.fit, spread: settings.spread, zoom: settings.fit === 'rows' ? settings.rowZoom || 1 : settings.pdfZoom || 1 });
+      view.setLayout({ fit: settings.fit, spread: settings.spread, zoom: settings.fit === 'rows' ? settings.rowZoom || 1 : settings[pageZoom()] || 1 });
       S.view = view; S.kind = 'pdf';
       body.dataset.view = 'pdf';
       pult.sync(); // Platz und Tasten stehen, bevor die Seiten gezeichnet werden
@@ -2568,7 +2568,7 @@ $('#btnErase').onclick = () => toggleHelper('erase');
 $('#btnSelect').onclick = () => toggleHelper('select');
 
 function rememberZoom(z) {
-  if (S.kind === 'xml') settings.xmlZoom = z; else if (S.view.continuous) settings.rowZoom = z; else settings.pdfZoom = z;
+  if (S.kind === 'xml') settings.xmlZoom = z; else if (S.view.continuous) settings.rowZoom = z; else settings[pageZoom()] = z;
   persistSettings();
   updateViewUi();
 }
@@ -2679,22 +2679,33 @@ document.addEventListener('click', (e) => {
 // Ansicht
 const PER_LINE = [0, 1, 2, 3, 4, 5, 6, 8]; // Takte pro Zeile im Notensatz, 0 = automatisch
 function updateViewUi() {
+  body.classList.toggle('as-rows', settings.fit === 'rows');
   $$('[data-spread]').forEach((b) => press(b, b.dataset.spread === settings.spread));
   $$('[data-fit]').forEach((b) => press(b, b.dataset.fit === settings.fit));
   const m = settings.xmlMeasuresPerSystem, xml = S.kind === 'xml';
   $('#perLine').textContent = m || tr('automatisch');
   $('#btnFewer').disabled = !m; $('#btnMore').disabled = m === PER_LINE.at(-1);
-  const zoom = xml ? settings.xmlZoom : S.view?.continuous ? settings.rowZoom : settings.pdfZoom;
+  const zoom = xml ? settings.xmlZoom : S.view?.continuous ? settings.rowZoom : settings[pageZoom()];
   $('#zoomText').textContent = `${Math.round((zoom || 1) * 100)} %`;
   const n = S.view?.spreadCount || 1;
   if (S.score) $('#viewText').textContent = settings.chords ? tr('Akkorde an') : tr('Akkorde aus'); // was nebeneinander liegt, sieht man; dass die Akkorde hier sind, nicht
   else $('#viewText').textContent = xml ? (m ? tr`${barsText(m)} pro Zeile` : tr('automatisch'))
     : settings.fit === 'rows' ? tr('Zeilen') : (n === 1 ? tr('eine Seite') : pagesText(n)) + (settings.fit === 'width' ? tr(', ganze Breite') : '');
 }
+// Hochkant und quer merken sich ihren Zoom getrennt: Was hochkant nur den Rand wegnimmt, schneidet quer die unterste Zeile ab
+const tall = matchMedia('(max-aspect-ratio: 1/1)');
+function pageZoom() { return tall.matches ? 'pdfZoomTall' : 'pdfZoom'; }
+tall.addEventListener('change', () => {
+  if (S.kind !== 'pdf' || settings.fit === 'rows') return;
+  S.view.zoom = settings[pageZoom()] || 1; // neu gesetzt wird das Blatt gleich, weil sich seine Fläche ändert (PdfView._onResize)
+  updateViewUi();
+});
 function setPdfLayout(p) {
-  Object.assign(settings, p); persistSettings();
+  Object.assign(settings, p);
+  if (settings.fit !== 'rows') settings[pageZoom()] = 1; // „Höhe“ heißt: die ganze Seite, auch wenn vorher vergrößert war
+  persistSettings();
   if (settings.fit === 'rows' && !S.layout) toast(S.layoutStatus === 'searching' ? tr('Die Takte werden noch gesucht, die Zeilen erscheinen gleich.') : tr('Für Zeilen muss Leggio die Takte kennen. Dafür müssen die Noten eingelesen sein.'), { ms: 4500 });
-  S.view.setLayout({ ...p, zoom: settings.fit === 'rows' ? settings.rowZoom || 1 : settings.pdfZoom || 1 });
+  S.view.setLayout({ ...p, zoom: settings.fit === 'rows' ? settings.rowZoom || 1 : 1 });
   rebuildTurner(true);
   updatePageIndicator();
   updateViewUi();
@@ -2720,10 +2731,10 @@ function applyZoom(f) {
       S.view.setLayout({ zoom: settings.rowZoom });
       return;
     }
-    settings.pdfZoom = Math.max(1, Math.min(4, Math.round((settings.pdfZoom || 1) * f * 100) / 100));
-    if (settings.pdfZoom < 1.03) settings.pdfZoom = 1;
+    const key = pageZoom(), from = settings[key] || 1;
+    settings[key] = snapZoom(Math.max(1, Math.min(4, Math.round(from * f * 100) / 100)), from);
     persistSettings();
-    S.view.setLayout({ zoom: settings.pdfZoom });
+    S.view.setLayout({ zoom: settings[key] });
     return;
   }
   if (S.kind !== 'xml') return;
