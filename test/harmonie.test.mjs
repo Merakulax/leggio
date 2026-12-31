@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { extractNotes } from '../src/omr/notes.js';
 import { chordName, chordTones, gripOf, readChord, turnsOf } from '../src/score/chords.js';
 import { chordAt, findChords, mergeAnswer, notesIn, notesText, printedChords, readAnswer, rolesOf } from '../src/score/harmony.js';
-import { beatPlaces, fitting, hueOf, laneFor } from '../src/view/chordband.js';
+import { beatPlaces, ChordBand, dodge, fitting, hueOf, laneFor } from '../src/view/chordband.js';
 import { guessCents, paidCents } from '../src/ui/chords.js';
 import { normalizeDoc } from '../src/annot/storage.js';
 import { createApi } from '../tools/api.mjs';
@@ -113,6 +113,33 @@ test('Plätze: alle Namen einer Zeile auf einer Höhe, möglichst frei von Noten
   // Kurzer Akkord mit langem Namen: Er wird zum Strich, wenn der nächste selbst Platz hat, sonst weicht der nächste
   assert.deepEqual(fitting([{ x: 0, w: 30, x1: 10 }, { x: 10, w: 28, x1: 40 }, { x: 40, w: 30, x1: 80 }], 2), [false, true, true]);
   assert.deepEqual(fitting([{ x: 0, w: 30, x1: 10 }, { x: 10, w: 28, x1: 20 }, { x: 40, w: 30, x1: 80 }], 2), [true, false, true]);
+});
+
+test('Ausweichen: Nur der Name auf den Noten rückt, ohne Platz dorthin, wo am wenigsten steht', () => {
+  const line = { sp: 6, top: 100, bottom: 200, gap: null, room: [0, 300], near: [false, true], hit: () => false };
+  const names = [0, 1, 2].map((i) => ({ x: i * 100, w: 30, x1: i * 100 + 90 })), black = (l, t, r, b) => (x0, y0, x1, y1) => x0 < r && x1 > l && y0 < b && y1 > t;
+  assert.deepEqual(dodge(line, names, 210, 12, 'under'), names.map((n) => ({ x: n.x, y: 210 })));
+  // Tiefe Note unter dem zweiten Namen: er allein geht darunter
+  const [a, b, c] = dodge({ ...line, hit: black(95, 200, 140, 226) }, names, 210, 12, 'under');
+  assert.deepEqual([a.y, c.y, b.x], [210, 210, 100]);
+  assert.ok(b.y + 12 * 0.1 >= 226 && b.y < 232, String(b.y));
+  // Nur sein Anfang liegt auf einem Hals: ein Stück nach rechts, die Höhe bleibt
+  const [, side] = dodge({ ...line, hit: black(95, 150, 102, 290) }, names, 210, 12, 'under');
+  assert.ok(side.y === 210 && side.x > 102 && side.x <= 112);
+  // Nie über die Mitte zur Nachbarzeile
+  const [, near] = dodge({ ...line, room: [0, 240], hit: black(95, 200, 140, 226), ink: () => 0.5 }, names, 210, 12, 'under');
+  assert.equal(near.y, 210);
+  // Alles voll: weg von den Noten, notfalls auf die dünne Klammer
+  const [, thin] = dodge({ ...line, hit: () => true, ink: (x0, y0) => (y0 < 220 ? 0.4 : 0.05) }, names, 210, 12, 'under');
+  assert.ok(thin.y >= 218 && thin.y < 224, String(thin.y));
+});
+
+test('Zeile aus zwei Seiten: neu setzen, sobald die zweite gezeichnet ist', () => {
+  const band = new ChordBand(), drawn = [];
+  band.draw = (page) => drawn.push(page);
+  band.layers = [{ pages: [1, 2], ready: false }, { pages: [3], ready: true }];
+  for (const page of [2, 3, 4]) band.pageDrawn(page);
+  assert.deepEqual(drawn, [2]);
 });
 
 test('Farben: gleicher Grundton gleich, auch bei anderer Schreibweise; zwölf verschiedene', () => {

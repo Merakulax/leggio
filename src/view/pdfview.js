@@ -1134,17 +1134,20 @@ export class PdfView {
           const end = this._cut?.heads[c.system]?.x1 ?? L.systems[c.system].headerX1;
           return c.x + Math.max(0, (end - c.sx0) / (c.sx1 - c.sx0)) * c.w;
         };
+        /** Teil eines Kastens, der in einem Ausschnitt liegt, als Seitenanteile; daneben ist das Blatt leer */
+        const inCell = (c, x0, y0, x1, y1) => {
+          const a = Math.max(x0, c.x), b = Math.min(x1, c.x + c.w), top = Math.max(y0, c.y), low = Math.min(y1, c.y + c.h);
+          if (a >= b || top >= low) return null;
+          const fx = (x) => c.sx0 + ((x - c.x) / c.w) * (c.sx1 - c.sx0);
+          return Object.assign([fx(a), cellV(c, top), fx(b), cellV(c, low)], { share: ((b - a) * (low - top)) / ((x1 - x0) * (y1 - y0)) });
+        };
         return {
-          el: row.el, before: row.hl, page: c0.page, sp: s.spacing * k, top: y(s.top), bottom: y(s.bottom), gap: gap && gap.map(y), room: [0, row.height],
+          el: row.el, before: row.hl, pages: [...new Set(row.cells.map((c) => c.page))], sp: s.spacing * k, top: y(s.top), bottom: y(s.bottom), gap: gap && gap.map(y), room: [0, row.height], near: [false, false],
           left: c0.x, right: cells.at(-1).x + cells.at(-1).w,
           bars: cells.map((c) => ({ mi: c.mi, x0: c.x, x1: c.x + c.w, from: from(c) })),
-          ready: cells.every((c) => this._ink(c.page)),
-          hit: (x0, y0, x1, y1) => row.cells.some((c) => {
-            const a = Math.max(x0, c.x), b = Math.min(x1, c.x + c.w), top = Math.max(y0, c.y), low = Math.min(y1, c.y + c.h);
-            if (a >= b || top >= low) return false; // daneben ist das Blatt leer
-            const fx = (x) => c.sx0 + ((x - c.x) / c.w) * (c.sx1 - c.sx0), fy = (v) => cellV(c, v);
-            return this._inked(c.page, fx(a), fy(top), fx(b), fy(low));
-          }),
+          ready: row.cells.every((c) => this._ink(c.page)),
+          hit: (...box) => row.cells.some((c) => { const part = inCell(c, ...box); return !!part && this._inked(c.page, ...part); }),
+          ink: (...box) => row.cells.reduce((n, c) => { const part = inCell(c, ...box); return part ? n + this._inkShare(c.page, ...part) * part.share : n; }, 0),
         };
       }).filter(Boolean);
     }
@@ -1156,9 +1159,10 @@ export class PdfView {
       const above = L.systems[k - 1]?.page === s.page ? L.systems[k - 1].bottom : 0, below = L.systems[k + 1]?.page === s.page ? L.systems[k + 1].top : 1;
       const bars = bySystem[k].map((mi) => ({ mi, x0: L.measures[mi].x0 * w, x1: L.measures[mi].x1 * w }));
       return {
-        el: slot.el, before: slot.hl, page: s.page, sp: s.spacing * h, top: s.top * h, bottom: s.bottom * h, gap: gap && gap.map((v) => v * h),
-        room: [above * h, below * h], left: Math.max(bars[0].x0, s.headerX1 * w), right: bars.at(-1).x1, bars, ready: !!this._ink(s.page),
+        el: slot.el, before: slot.hl, pages: [s.page], sp: s.spacing * h, top: s.top * h, bottom: s.bottom * h, gap: gap && gap.map((v) => v * h),
+        room: [above * h, below * h], near: [above > 0, below < 1], left: Math.max(bars[0].x0, s.headerX1 * w), right: bars.at(-1).x1, bars, ready: !!this._ink(s.page),
         hit: (x0, y0, x1, y1) => this._inked(s.page, x0 / w, y0 / h, x1 / w, y1 / h),
+        ink: (x0, y0, x1, y1) => this._inkShare(s.page, x0 / w, y0 / h, x1 / w, y1 / h),
       };
     }).filter(Boolean);
   }
@@ -1228,12 +1232,15 @@ export class PdfView {
     this._inkMaps.set(page, map);
     return map;
   }
-  _inked(page, x0, y0, x1, y1) {
+  _inked(page, x0, y0, x1, y1) { return this._inkShare(page, x0, y0, x1, y1, true) > 0; }
+  /** Anteil schwarzer Punkte in einem Kasten; any = beim ersten Punkt aufhören. */
+  _inkShare(page, x0, y0, x1, y1, any = false) {
     const m = this._ink(page);
-    if (!m) return false;
-    const a = Math.max(0, Math.floor(x0 * m.w)), b = Math.min(m.w - 1, Math.ceil(x1 * m.w)), d = Math.min(m.h - 1, Math.ceil(y1 * m.h));
-    for (let y = Math.max(0, Math.floor(y0 * m.h)); y <= d; y++) for (let x = a; x <= b; x++) if (m.dark[y * m.w + x]) return true;
-    return false;
+    if (!m) return 0;
+    const a = Math.max(0, Math.floor(x0 * m.w)), b = Math.min(m.w - 1, Math.ceil(x1 * m.w)), c = Math.max(0, Math.floor(y0 * m.h)), d = Math.min(m.h - 1, Math.ceil(y1 * m.h));
+    let n = 0;
+    for (let y = c; y <= d; y++) for (let x = a; x <= b; x++) if (m.dark[y * m.w + x]) { if (any) return 1; n++; }
+    return n && n / ((b - a + 1) * (d - c + 1));
   }
 
   // ---- Annotationen ------------------------------------------------------

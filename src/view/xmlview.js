@@ -618,8 +618,9 @@ export class XmlView {
         const s = this.systems[si], ms = s.measures.map((mi) => this.measures[mi]);
         if (!ms.length) return null;
         return {
-          el: sheet.el, before: sheet.hl, page: i + 1, sp: UNIT * this.effectiveZoom, top: s.staffTop, bottom: s.staffBottom, gap: s.gap,
-          room: [k ? this.systems[p.systems[k - 1]].staffBottom : p.top - PAD_TOP, k + 1 < p.systems.length ? this.systems[p.systems[k + 1]].staffTop : p.bottom + PAD_BOTTOM],
+          el: sheet.el, before: sheet.hl, pages: [i + 1], sp: UNIT * this.effectiveZoom, top: s.staffTop, bottom: s.staffBottom, gap: s.gap,
+          room: [k ? this.systems[p.systems[k - 1]].staffBottom : p.top - PAD_TOP, k + 1 < p.systems.length ? this.systems[p.systems[k + 1]].staffTop : Math.max(p.bottom + PAD_BOTTOM, p.top - PAD_TOP + this.host.clientHeight)],
+          near: [k > 0, k + 1 < p.systems.length],
           left: ms[0].beats[0]?.x ?? ms[0].x, right: ms.at(-1).x + ms.at(-1).w,
           bars: ms.map((m) => ({ mi: m.index, x0: m.x, x1: m.x + m.w, at: (beat) => this.beatX(m, beat) })),
           ready: true,
