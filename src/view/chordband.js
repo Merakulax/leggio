@@ -3,16 +3,18 @@
  *
  * Beide Ansichten nennen mit chordLines() ihre Zeilen und was dort schon gedruckt ist; hier wird entschieden, wo die
  * Namen stehen: je Zeile alle auf einer Höhe, damit sie sich wie eine Textzeile lesen. Die Zeile rückt so weit von den
- * Notenlinien weg, bis möglichst nichts mehr im Weg ist.
+ * Notenlinien weg, bis möglichst nichts mehr im Weg ist. Nur ein Name, der dort noch auf Noten läge, weicht allein aus.
  *
  * @typedef {object} Line  eine Zeile auf dem Blatt, alles in px innerhalb von `el`
  * @property {HTMLElement} el @property {HTMLElement} before  Ebene einfügen in el, vor before
- * @property {number} page @property {boolean} ready  hit() weiß schon, was gedruckt ist
+ * @property {number[]} pages  Seiten, aus denen die Zeile stammt @property {boolean} ready  hit() weiß schon, was gedruckt ist
  * @property {number} sp  Abstand zweier Notenlinien
  * @property {number} top @property {number} bottom  äußere Notenlinien @property {number[]|null} gap  zwischen den Händen
- * @property {number[]} room  so weit darf ein Name nach oben und unten @property {number} left @property {number} right
+ * @property {number[]} room  so weit darf ein Name nach oben und unten @property {boolean[]} near  dort beginnt oben, unten eine Nachbarzeile
+ * @property {number} left @property {number} right
  * @property {{mi:number, x0:number, x1:number, from?:number, at?:(beat:number)=>number}[]} bars  from = Ende eines Kopfes im Takt
  * @property {(x0:number, y0:number, x1:number, y1:number)=>boolean} hit
+ * @property {(x0:number, y0:number, x1:number, y1:number)=>number} [ink]  wie viel davon schwarz ist, 0 bis 1
  */
 import { chordName, pitchClass } from '../score/chords.js';
 import { sameChord } from '../score/harmony.js';
@@ -50,6 +52,45 @@ export function laneFor(line, names, h, place, band = 0) {
     if (cost < best) { best = cost; lane = y; }
   });
   return lane;
+}
+
+/**
+ * Wer auf der gemeinsamen Höhe noch auf Gedrucktem läge, weicht aus: ein Stück nach rechts, sonst nach oben oder unten.
+ * Die Bänder bleiben auf ihrer Höhe. Findet sich nichts Freies, dann dorthin, wo am wenigsten steht: lieber auf eine
+ * Pedalklammer als auf Noten.
+ * @param {Line} line
+ * @param {{x:number, w:number, x1:number}[]} names  wie in laneFor, nur die mit Platz
+ * @param {number} lane @param {number} h  Höhe eines Namens ohne Band
+ * @param {string} place
+ * @returns {{x:number, y:number}[]}
+ */
+export function dodge(line, names, lane, h, place) {
+  const { sp, top, bottom, gap, room, near } = line, step = sp / 3, pad = sp / 6;
+  // Über und unter den Buchstaben ist im Kasten eines Namens etwas Luft
+  const box = (x, y, w) => [x - pad, y + h * 0.1, x + w + pad, y + h * 0.88];
+  const free = (x, y, w) => !line.hit(...box(x, y, w));
+  // Näher an der Nachbarzeile gehörte der Name scheinbar zu ihr
+  let [low, high] = place === 'between' && gap ? gap : place === 'over' ? [room[0], top] : [bottom, room[1]];
+  if (place === 'over' && near[0]) low = Math.min(lane - h / 2, (low + high - h) / 2);
+  else if ((place === 'under' || !gap) && near[1]) high = Math.max(lane + h * 1.5, (low + high + h) / 2);
+  const out = names.map((n) => ({ x: n.x, y: lane }));
+  names.forEach((n, i) => {
+    if (free(n.x, lane, n.w)) return;
+    const before = out[i - 1] ? out[i - 1].x + names[i - 1].w + step : -Infinity, after = names[i + 1]?.x ?? Infinity;
+    const clear = (x, y) => (x >= before || Math.abs(y - out[i - 1].y) >= h) && x + n.w + step <= after;
+    const tries = [];
+    for (let dx = 0; dx <= 2 * sp; dx += step) for (let dy = 0; dy <= 8 * sp; dy += step) for (const y of dy ? [lane - dy, lane + dy] : [lane]) {
+      if (y + h * 0.1 >= low && y + h * 0.88 <= high) tries.push({ x: n.x + dx, y, far: dx + dy });
+    }
+    const open = tries.sort((a, b) => a.far - b.far).filter((t) => t.x === n.x || clear(t.x, t.y));
+    let best = open.find((t) => free(t.x, t.y, n.w));
+    if (!best && line.ink) {
+      const cost = (t) => line.ink(...box(t.x, t.y, n.w)) + (0.01 * t.far) / sp;
+      best = open.reduce((a, t) => { const c = cost(t); return a && a.c <= c ? a : { ...t, c }; }, null);
+    }
+    if (best) out[i] = { x: best.x, y: best.y };
+  });
+  return out;
 }
 
 /** Welche Namen haben Platz? Ragt ein kurzer Akkord mit langem Namen in einen, der selbst Platz hätte, geht der andere vor. */
@@ -116,7 +157,7 @@ export class ChordBand {
 
   /** Alles neu, oder nur die Zeilen einer Seite (deren Bild gerade fertig wurde). */
   draw(page = null) {
-    const mine = (l) => page === null || l.page === page;
+    const mine = (l) => page === null || l.pages.includes(page);
     for (const l of this.layers.filter(mine)) l.el.remove();
     this.layers = this.layers.filter((l) => !mine(l));
     if (!this.view || !this.list.length) return;
@@ -134,7 +175,7 @@ export class ChordBand {
     this.mark();
   }
   /** Seiten, auf denen noch geraten wurde, weil ihr Bild fehlte. */
-  pageDrawn(page) { if (this.layers.some((l) => l.page === page && !l.ready)) this.draw(page); }
+  pageDrawn(page) { if (this.layers.some((l) => l.pages.includes(page) && !l.ready)) this.draw(page); }
 
   _x(bar, beat, line) {
     if (bar.at) return bar.at(beat);
@@ -172,14 +213,19 @@ export class ChordBand {
   _place({ line, layer, items, h }) {
     const tick = this.look === 'tick', band = this.look === 'band' ? Math.max(3, line.sp * 0.45) : 0;
     const names = items.map((it) => ({ x: it.x, w: tick ? line.sp : it.w, x1: it.x1 })), fits = fitting(names, line.sp / 3);
-    const y = laneFor(line, names.filter((_, k) => fits[k]), h + band, this.place, band);
+    const shown = names.filter((_, k) => fits[k]), y = laneFor(line, shown, h + band, this.place, band);
+    const spots = dodge(line, shown, y, h, this.place), low = y + h; // low: Oberkante der Bänder
     items.forEach((it, k) => {
       // Kein Platz: nur ein Strich; Zeigen oder Antippen nennt den Namen
       it.btn.classList.toggle('tight', !fits[k]);
-      Object.assign(it.btn.style, { left: `${it.x.toFixed(1)}px`, top: `${y.toFixed(1)}px` });
+      const at = fits[k] ? spots.shift() : { x: it.x, y };
+      Object.assign(it.btn.style, { left: `${at.x.toFixed(1)}px`, top: `${at.y.toFixed(1)}px` });
       if (band) {
         const b = el('i', 'chord-band'), gap = line.sp * 0.6;
-        Object.assign(b.style, { left: it.btn.style.left, top: `${(y + h).toFixed(1)}px`, width: `${Math.max(4, it.x1 - it.x - gap).toFixed(1)}px` });
+        // Steht der ausgewichene Name auf der Höhe seines Bands, beginnt das Band erst hinter ihm
+        const from = at.y !== y && at.y < low + band && at.y + h > low ? at.x + it.w + line.sp / 3 : it.x, len = it.x1 - gap - from;
+        Object.assign(b.style, { left: `${from.toFixed(1)}px`, top: `${low.toFixed(1)}px`, width: `${Math.max(from > it.x ? 0 : 4, len).toFixed(1)}px` });
+        b.hidden = from > it.x && len < line.sp;
         if (this.tint) { b.style.setProperty('--hue', it.btn.style.getPropertyValue('--hue')); b.classList.toggle('minor', it.btn.classList.contains('minor')); }
         layer.append(b); it.band = b;
       }
@@ -187,7 +233,7 @@ export class ChordBand {
       Object.assign(s.style, { left: `${(it.x - line.sp * 0.5).toFixed(1)}px`, width: `${(it.x1 - it.x).toFixed(1)}px`, top: `${(line.top - line.sp).toFixed(1)}px`, height: `${(line.bottom - line.top + 2 * line.sp).toFixed(1)}px` });
       layer.prepend(s); it.span = s;
     });
-    this.layers.push({ el: layer, page: line.page, ready: line.ready, items });
+    this.layers.push({ el: layer, pages: line.pages, ready: line.ready, items });
   }
 
   select(i) { this.selected = i; this.mark(); }
