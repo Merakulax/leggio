@@ -288,3 +288,10 @@ test('Prüfstand: Mutation trifft keine Pausen und keine vorbelasteten Takte', (
   const durs = root.children.find((c) => c.name === 'part').children[0].children.filter((c) => c.name === 'note').map((n) => n.children.find((c) => c.name === 'duration').text);
   assert.deepEqual(durs, ['24', '48']); // Pause unverändert, Note verdoppelt
 });
+
+test('Doppelstrich erklärt einen kurzen Takt nur, wenn der Rest irgendwo steht', () => {
+  const full = notes('C4:4'), dbl = '<barline location="right"><bar-style>light-light</bar-style></barline>';
+  const status = (rest) => checkRhythm(score([measure(1, full, { attrs: head() }), measure(2, notes('C4:3'), { barline: dbl }), measure(3, full), measure(4, rest), measure(5, full)])).measures[1].status;
+  assert.equal(status(full), 'short');
+  assert.equal(status(notes('C4:1')), 'partial');
+});

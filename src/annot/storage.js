@@ -1,5 +1,9 @@
 // Speicherung: Einstellungen und Annotationen (localStorage), Datei-Hash, Export/Import.
 
+import { sha256Hex } from '../core/sha256.js';
+import { normalizeSwing } from '../score/swing.js';
+import { normalizeVoices } from '../score/voices.js';
+
 const SETTINGS_KEY = 'leggio.settings.v1';
 const ANNOT_PREFIX = 'leggio.annot.v1.';
 // Schlüssel aus der Zeit vor der Umbenennung in Leggio (ehemals PSheetHero): werden weiter gelesen,
@@ -25,33 +29,60 @@ function writeMigrating(key, legacyKey, value) {
 
 export const DEFAULT_SETTINGS = Object.freeze({
   theme: 'light',          // 'light' | 'dark' | 'sepia'
+  paper: false,            // Papierkorn auf dem Blatt, Holz darunter
   fit: 'height',           // 'height' | 'width' | 'rows' (Takte in Zeilen neu umbrochen)
-  spread: 'auto',          // 'auto' | 'single' | 'double'
+  spread: 'auto',          // 'auto' | 'single' | 'double' | 'triple'
   leadBeats: 2,
   sensitivity: 0.5,
-  input: 'sim',            // 'audio' | 'midi' | 'sim'
+  input: 'audio',          // 'audio' | 'midi'
+  tabletMic: false,        // Tablet: selbst zuhören statt des Laptops
+  cameraGesture: 'head',   // Blättern mit der Kamera: 'head' (Kopf drehen) | 'wink' (zwinkern); an ist sie nie von selbst
+  cameraSensitivity: 0.5,
   audioDeviceId: '',
   audioDeviceLabel: '',    // Name des Mikrofons (findet es wieder, falls sich die ID ändert)
   midiInputId: '',
   simTempo: 1,             // Faktor auf das Partiturtempo
-  simErrors: 0,            // 0..1 Fehlerrate im Simulator
+  simErrors: 0,            // 0..1 Anteil falscher Töne im Simulator
+  simRhythm: 0,            // 0..1 Anteil Rhythmusfehler: zu früh, zu spät, zu kurz, zu lang, Stocken
+  simPauses: false,        // Simulator macht ab und zu lange Pausen, wie beim Notenlesen
   simSound: true,          // Simulator hörbar abspielen
   simVolume: 0.6,
+  tabletShelf: false,      // Tablet sieht die Titel im Regal und darf Stücke öffnen
+  tabletSound: false,      // Ton aus dem Tablet, solange eines verbunden ist
+  simDynamics: true,       // Simulator spielt laut und leise, Akzente, Staccato und Pedal
+  simVoicing: false,       // … hebt die Oberstimme hervor, auch ohne Zeichen; aus, weil es nicht in den Noten steht (früher simLively, ab Werk an)
+  simChords: 'held',       // … und zu Leadsheets eine Begleitung: 'off' | 'held' | 'beats' | 'broken', siehe score/backing.js
+  simChordVolume: 0.6,     // wie laut, gemessen an der Melodie
+  sound: 'grand',          // Klang beim Abspielen: 'grand' | 'epiano' | 'plain', siehe input/synth.js
   audioOutputId: '',       // Lautsprecher/Kopfhörer für den Simulator ('' = Standard)
   xmlZoom: 1,
   pdfZoom: 1,              // Faktor auf die eingepasste PDF-Seite
   rowZoom: 1,              // Notengröße in der Zeilen-Ansicht (1 = wie „Seiten auf Höhe“)
   xmlMeasuresPerSystem: 0, // 0 = automatisch
   autoTurn: true,
+  followMode: 'ueben',     // 'hier' | 'ueben' | 'frei': wie leicht die verfolgte Stelle springt
+  practiceMode: 'ueben',   // 'ueben' | 'frei': wohin „Üben“ nach „Spielen“ zurückkehrt
   showHighlight: true,
   fingerDigit: '1',
+  ink: null,               // zuletzt benutzter Stift { tool, color, pen, marker }
+  penSeen: false,          // ein Eingabestift war schon da: Finger wischen dann, statt zu schreiben
+  annotSize: 1,            // Größe neuer Fingersätze und Notizen
+  chords: false,           // Akkordnamen zu den Noten zeigen
+  chordPlace: 'under',     // 'over' | 'between' | 'under': wo sie stehen
+  chordPlacePrinted: 'over', // dasselbe, wo der eigene Notensatz die Namen schon über den Noten trägt
+  chordLook: 'band',       // 'name' | 'band' | 'tick'
+  chordTint: false,        // je Grundton eine Farbe
+  chordGerman: false,      // H und B statt B und B♭
+  fingerDraws: false,      // trotzdem auch mit dem Finger schreiben
 });
 
 export function loadSettings() {
   try {
     const raw = (localStorage.getItem(SETTINGS_KEY) ?? localStorage.getItem(LEGACY_SETTINGS_KEY));
     if (!raw) return { ...DEFAULT_SETTINGS };
-    return { ...DEFAULT_SETTINGS, ...JSON.parse(raw) };
+    const own = { ...DEFAULT_SETTINGS, ...JSON.parse(raw) };
+    if (own.input === 'sim') own.input = 'audio'; // früher eine Eingabe, heute die Tasten „Vorspielen“ und „Probelauf“
+    return own;
   } catch {
     return { ...DEFAULT_SETTINGS };
   }
@@ -68,14 +99,8 @@ export async function hashBytes(bytes) {
     const digest = await crypto.subtle.digest('SHA-256', buf);
     return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
   }
-  // Fallback (sollte auf localhost nicht nötig sein): FNV-1a 64 über die Bytes
-  const u8 = new Uint8Array(buf);
-  let h1 = 0x811c9dc5, h2 = 0x01000193;
-  for (let i = 0; i < u8.length; i++) {
-    h1 = Math.imul(h1 ^ u8[i], 16777619) >>> 0;
-    h2 = Math.imul(h2 ^ u8[(u8.length - 1 - i)], 2246822519) >>> 0;
-  }
-  return 'fnv' + h1.toString(16).padStart(8, '0') + h2.toString(16).padStart(8, '0');
+  // Ohne secure context (Tablet über http://192.168.…) fehlt crypto.subtle – derselbe Hash, nur langsamer
+  return sha256Hex(new Uint8Array(buf));
 }
 
 export function emptyAnnotationDoc(file) {
@@ -93,11 +118,34 @@ export function loadAnnotationDoc(hash, name = '') {
   }
 }
 
+/** Wie gespeichert, ohne ein leeres Dokument zu erfinden. @returns {object|null} */
+export function storedAnnotationDoc(hash) {
+  try {
+    const raw = localStorage.getItem(ANNOT_PREFIX + hash) ?? localStorage.getItem(LEGACY_ANNOT_PREFIX + hash);
+    return raw ? normalizeDoc(JSON.parse(raw)) : null;
+  } catch { return null; }
+}
+
+/** Hashes aller Dateien, zu denen etwas gespeichert ist. */
+export function annotatedHashes() {
+  const out = new Set();
+  for (let i = 0; i < localStorage.length; i++) {
+    const k = localStorage.key(i), prefix = [ANNOT_PREFIX, LEGACY_ANNOT_PREFIX].find((p) => k.startsWith(p));
+    if (prefix) out.add(k.slice(prefix.length));
+  }
+  return [...out];
+}
+
 export function saveAnnotationDoc(doc) {
   if (!doc?.file?.hash) return;
   try { writeMigrating(ANNOT_PREFIX + doc.file.hash, LEGACY_ANNOT_PREFIX + doc.file.hash, JSON.stringify(doc)); } catch (e) {
     console.warn('Annotationen konnten nicht gespeichert werden', e);
   }
+}
+
+/** Alle Eintragungen zu einer Datei samt Seitenzuordnung und Tempo löschen. */
+export function deleteAnnotationDoc(hash) {
+  for (const prefix of [ANNOT_PREFIX, LEGACY_ANNOT_PREFIX]) localStorage.removeItem(prefix + hash);
 }
 
 /** Prüft/ergänzt ein geladenes Dokument (Import oder localStorage). */
@@ -121,6 +169,21 @@ export function normalizeDoc(doc, file) {
   }
   const t = normalizeTempo(doc.tempo);
   if (t) out.tempo = t;
+  if (doc.skipRepeats === true) out.skipRepeats = true;
+  if (doc.steadyTempo === true) out.steadyTempo = true;
+  // Von Claude bestimmte Akkorde (src/ui/chords.js); welche noch gelten, zeigt die Kennung je Takt
+  if (Array.isArray(doc.chords?.bars)) out.chords = doc.chords;
+  // Beim Üben gezählt (src/ui/hardplaces.js): je notiertem Takt eine Ziffer je Mal
+  if (Number.isInteger(doc.practice?.n) && doc.practice.bars && typeof doc.practice.bars === 'object') {
+    const bars = Object.fromEntries(Object.entries(doc.practice.bars).filter(([m, v]) => +m >= 0 && +m < doc.practice.n && typeof v === 'string' && /^[0-7]{1,12}$/.test(v)));
+    if (Object.keys(bars).length) out.practice = { n: doc.practice.n, bars };
+  }
+  // Aus einem Scan gelesene Wörter (src/ui/terms.js), je Seite; eine neue Fassung der Suche liest neu
+  if (doc.words?.pages && typeof doc.words.pages === 'object') out.words = doc.words;
+  const swing = normalizeSwing(doc.swing);
+  if (swing) out.swing = swing;
+  const voices = normalizeVoices(doc.voices);
+  if (voices) out.voices = voices;
   // Takt-Layout (wo die Takte auf den Seiten stehen) – Inhalt prüft src/score/layout.js beim Benutzen
   if (doc.layout && typeof doc.layout === 'object' && Array.isArray(doc.layout.measures)) out.layout = doc.layout;
   return out;

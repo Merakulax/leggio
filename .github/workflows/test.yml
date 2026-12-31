@@ -1,0 +1,85 @@
+# Tests bei jeder Änderung. Das Repo ist öffentlich, die normalen Rechner von GitHub kosten hier nichts.
+name: Tests
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  rechnen:
+    name: Rechenteile (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm test
+
+  browser:
+    name: ${{ matrix.browser }} (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Die Windows-Rechner von GitHub haben keine Tonausgabe, dort bleibt Firefox stumm. Darum noch einmal unter Linux
+          - { os: windows-latest, browser: firefox, stumm: '1' }
+          - { os: windows-latest, browser: edge }
+          - { os: ubuntu-latest, browser: firefox }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Tonausgabe, die niemand hört
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -yqq pulseaudio
+          pulseaudio --start --exit-idle-time=-1
+          pactl load-module module-null-sink sink_name=still
+          echo "LEGGIO_FIREFOX=$(command -v firefox)" >> "$GITHUB_ENV"
+      - run: npm run test:browser -- --project=${{ matrix.browser }}
+        env:
+          LEGGIO_STUMM: ${{ matrix.stumm }}
+      # Bilder der Seite zum Zeitpunkt des Fehlers
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: fehlerbilder-${{ matrix.browser }}-${{ matrix.os }}
+          path: test-results
+          retention-days: 3
+
+  start:
+    name: start.bat auf frischem Windows
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      # Ohne vorheriges npm ci: das erledigt start.bat beim ersten Mal selbst
+      - shell: pwsh
+        run: |
+          Start-Process cmd -ArgumentList '/c', 'start.bat' -RedirectStandardOutput aus.txt -RedirectStandardError fehler.txt
+          for ($i = 0; $i -lt 90; $i++) {
+            Start-Sleep 1
+            try { $seite = Invoke-WebRequest http://localhost:8765/ -TimeoutSec 5; break } catch { }
+          }
+          Get-Content aus.txt, fehler.txt
+          if ($seite.Content -notmatch 'Dein Regal') { throw 'Leggio antwortet nicht' }
+          $stand = Invoke-RestMethod http://localhost:8765/api/status -Headers @{ 'X-Leggio' = '1' }
+          if (-not $stand.claude.sdk) { throw 'start.bat hat das Claude-Paket nicht installiert' }

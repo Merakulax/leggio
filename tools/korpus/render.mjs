@@ -466,8 +466,9 @@ function canvasToGray(ctx, width, height) {
 /** PDF-Seiten mit pdf.js rastern (für degrade({pdf})). */
 async function rasterPdf(bytes, dpi) {
   const { loadRenderLibs } = await import('../bench/render.mjs');
-  const { canvas: C, pdfjs, fonts } = await loadRenderLibs();
-  const task = pdfjs.getDocument({ data: new Uint8Array(bytes), isEvalSupported: false, standardFontDataUrl: fonts, verbosity: 0 });
+  const { canvas: C, pdfjs, fonts, wasm } = await loadRenderLibs();
+  // wasmUrl: Bild-Dekoder für Fax-/JPEG-2000-Scans (IMSLP), sonst bleiben solche Seiten weiß
+  const task = pdfjs.getDocument({ data: new Uint8Array(bytes), isEvalSupported: false, standardFontDataUrl: fonts, wasmUrl: wasm, verbosity: 0 });
   const doc = await task.promise;
   const out = [];
   try {

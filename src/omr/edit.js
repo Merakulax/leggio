@@ -60,13 +60,12 @@ function keyAlter(fifths, step) {
   return 0;
 }
 
-/** Aktuelle Tonart vor einem Takt (letztes <key><fifths> davor oder darin). */
-function fifthsAt(part, measure) {
+/** Aktuelle Tonart einer Zeile vor einem Takt (letztes <key><fifths> davor oder darin; mit number nur für diese Zeile). */
+function fifthsAt(part, measure, staff) {
   let f = 0;
   for (const m of part.children.filter((c) => c.name === 'measure')) {
-    for (const a of m.children.filter((c) => c.name === 'attributes')) {
-      const k = child(a, 'key');
-      const fi = k && child(k, 'fifths');
+    for (const a of m.children.filter((c) => c.name === 'attributes')) for (const k of a.children.filter((c) => c.name === 'key')) {
+      const fi = (k.attrs.number || staff) === staff && child(k, 'fifths');
       if (fi) f = parseInt(fi.text, 10) || 0;
     }
     if (m === measure) break;
@@ -81,7 +80,7 @@ function fifthsAt(part, measure) {
 function alterInEffect(part, measure, note, step, octave) {
   const staffOf = (n) => child(n, 'staff')?.text.trim() || '1';
   const staff = staffOf(note);
-  let alter = keyAlter(fifthsAt(part, measure), step);
+  let alter = keyAlter(fifthsAt(part, measure, staff), step);
   for (const n of measure.children) {
     if (n === note) break;
     if (n.name !== 'note' || staffOf(n) !== staff) continue;
@@ -166,4 +165,39 @@ export function shiftStep(note, steps, fifths = 0) {
   idx = ((idx % 7) + 7) % 7;
   const step = order[idx];
   return { step, octave, alter: keyAlter(fifths, step) };
+}
+
+const CLEF_AFTER = new Set(['staff-details', 'transpose', 'directive', 'measure-style']);
+
+/**
+ * Schlüssel einer Zeile ab einem Takt durch die gedruckten ersetzen. Tonhöhen bleiben, wie sie sind.
+ * @param {string} xmlText
+ * @param {{part:number, staff:number, from:number, clefs:Array<{measureIndex:number, noteId:string|null, sign:string, line:number, octaveChange:number}>}} o
+ *   part = Index des Parts, staff = Zeile im Part (ab 1), noteId = Note, vor der der Schlüssel steht (null = Taktanfang)
+ */
+export function replaceClefs(xmlText, { part: pi, staff, from, clefs }) {
+  const doc = parseXML(xmlText);
+  const root = doc.name === '#document' ? doc.children.find((c) => c.name.startsWith('score-')) : doc;
+  const measures = root.children.filter((c) => c.name === 'part')[pi].children.filter((c) => c.name === 'measure');
+  const places = clefs.map((c) => ({ c, note: c.noteId ? findNote(root, c.noteId).note : null }));
+  for (const m of measures.slice(from)) {
+    for (const a of m.children.filter((c) => c.name === 'attributes')) a.children = a.children.filter((c) => !(c.name === 'clef' && (c.attrs.number || '1') === String(staff)));
+    m.children = m.children.filter((c) => c.name !== 'attributes' || c.children.length);
+  }
+  for (const { c, note } of places) {
+    const m = measures[c.measureIndex];
+    const node = el('clef', '', [el('sign', c.sign), el('line', c.line), ...(c.octaveChange ? [el('clef-octave-change', c.octaveChange)] : [])], { number: String(staff) });
+    if (note) {
+      let at = m.children.indexOf(note);
+      while (at > 0 && child(m.children[at], 'chord')) at--;
+      m.children.splice(at, 0, el('attributes', '', [node]));
+      continue;
+    }
+    const first = m.children.findIndex((x) => ['note', 'backup', 'forward'].includes(x.name));
+    let a = m.children.slice(0, first < 0 ? m.children.length : first).find((x) => x.name === 'attributes');
+    if (!a) { a = el('attributes'); m.children.splice(m.children.findIndex((x) => x.name === 'print') + 1, 0, a); }
+    const k = a.children.findIndex((x) => CLEF_AFTER.has(x.name));
+    a.children.splice(k < 0 ? a.children.length : k, 0, node);
+  }
+  return serializeXML(root);
 }

@@ -150,3 +150,16 @@ test('Rechenaufwand: deutlich schneller als Echtzeit', () => {
   const r = runDetector(audio, SR);
   assert.ok(r.cpuMs / r.durMs < 0.15, `CPU-Anteil ${(r.cpuMs / r.durMs).toFixed(3)}`);
 });
+
+test('Leisefilter: nichts weit unter der letzten Lautstärke, leises Spiel bleibt', () => {
+  const seq = (from, n, vel, t0) => Array.from({ length: n }, (_, i) => ({ pitch: from + i, start: t0 + i * 0.4, dur: 0.35, vel }));
+  const laut = synthesizeNotes(seq(55, 8, 110, 0), { sampleRate: SR, noiseDb: -90, lead: 0.5, tail: 5 });
+  const nach = (db) => { // dieselben Töne, um db leiser, direkt nach der lauten Stelle
+    const leise = synthesizeNotes(seq(60, 8, 110, 4), { sampleRate: SR, noiseDb: -200, lead: 0.5 });
+    const audio = Float32Array.from(laut, (v, i) => v + (leise[i] || 0) * 10 ** (db / 20));
+    return runDetector(audio, SR).events;
+  };
+  const wahr = truthOf(seq(60, 8, 0, 4), 0.5);
+  assert.ok(scoreDetection(wahr, nach(-30)).recall >= 0.85, '30 dB leiser ist noch gespielt');
+  assert.ok(scoreDetection(wahr, nach(-60)).recall === 0, '60 dB leiser spielt niemand');
+});

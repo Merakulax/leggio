@@ -32,8 +32,10 @@ export async function loadRenderLibs() {
   } catch (e) {
     throw new Error(`Paket pdfjs-dist fehlt (${e.code || e.message}). Einmal „npm install“ im Leggio-Ordner ausführen.`);
   }
-  const fonts = join(dirname(req.resolve('pdfjs-dist/package.json')), 'standard_fonts') + '/';
-  libs = { canvas, pdfjs, fonts };
+  const pkg = dirname(req.resolve('pdfjs-dist/package.json'));
+  // wasm: Bild-Dekoder für Fax- (CCITT/JBIG2) und JPEG-2000-Scans. Ohne sie bleibt so eine Seite
+  // weiß, ohne Fehlermeldung – typisch für IMSLP-Scans.
+  libs = { canvas, pdfjs, fonts: join(pkg, 'standard_fonts') + '/', wasm: join(pkg, 'wasm') + '/' };
   return libs;
 }
 
@@ -49,8 +51,8 @@ export async function renderAvailable() {
  * @returns {Promise<Array<{num:number,width:number,height:number,gray:{data:Uint8Array,width:number,height:number},analysis:object}>>}
  */
 export async function renderPdf(bytes, { width = ANALYSIS_WIDTH, pages: only = null } = {}) {
-  const { canvas: C, pdfjs, fonts } = await loadRenderLibs();
-  const task = pdfjs.getDocument({ data: new Uint8Array(bytes), isEvalSupported: false, standardFontDataUrl: fonts, verbosity: 0 });
+  const { canvas: C, pdfjs, fonts, wasm } = await loadRenderLibs();
+  const task = pdfjs.getDocument({ data: new Uint8Array(bytes), isEvalSupported: false, standardFontDataUrl: fonts, wasmUrl: wasm, verbosity: 0 });
   const doc = await task.promise;
   const out = [];
   try {

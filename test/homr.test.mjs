@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { HOMR_INFO, homrCommand, homrSpawnSpec, mergePages, runHomr } from '../tools/bench/homr.mjs';
+import { homrCommand, homrSpawnSpec, mergePages, runHomr } from '../tools/homr.mjs';
 import { parseXML, parseMusicXML } from '../src/score/musicxml.js';
 import { compareScores } from '../src/score/compare.js';
 
@@ -136,10 +136,10 @@ test('homrCommand: PATH (Linux mit „:“, Windows mit „;“ und homr.exe), s
     mkdirSync(a); mkdirSync(b);
     const lin = touch(join(b, 'homr'));
     const win = touch(join(b, 'homr.exe'));
-    assert.deepEqual(homrCommand({ env: { PATH: `${a}:${b}` }, platform: 'linux' }), { file: lin, args: [] });
+    if (process.platform !== 'win32') assert.deepEqual(homrCommand({ env: { PATH: `${a}:${b}` }, platform: 'linux' }), { file: lin, args: [] }); // „C:“ zerfiele am Doppelpunkt
     assert.deepEqual(homrCommand({ env: { Path: `${a};${b}` }, platform: 'win32' }), { file: win, args: [] });
     // falsch eingetragenes HOMR → weiter im PATH suchen
-    assert.deepEqual(homrCommand({ env: { HOMR: join(d, 'gibtsnicht'), PATH: b }, platform: 'linux' }), { file: lin, args: [] });
+    assert.deepEqual(homrCommand({ env: { HOMR: join(d, 'gibtsnicht'), Path: b }, platform: 'win32' }), { file: win, args: [] });
     assert.equal(homrCommand({ env: { PATH: a }, platform: 'linux' }), null);
     assert.equal(homrCommand({ env: {}, platform: 'win32' }), null);
   } finally { rmSync(d, { recursive: true, force: true }); }
@@ -153,6 +153,19 @@ test('homrCommand: pip --user unter Windows (%APPDATA%\\Python\\Python3xx\\Scrip
     assert.deepEqual(homrCommand({ env: { APPDATA: join(d, 'AppData') }, platform: 'win32' }), { file: neu, args: [] });
     const local = touch(join(d, 'home', '.local', 'bin', 'homr'));
     assert.deepEqual(homrCommand({ env: { HOME: join(d, 'home') }, platform: 'linux' }), { file: local, args: [] });
+  } finally { rmSync(d, { recursive: true, force: true }); }
+});
+
+test('homrCommand: venv „homr-venv“ im Benutzerordner und unter %LOCALAPPDATA%', () => {
+  const d = tmp();
+  try {
+    for (const p of ['homr-venv/Scripts', 'lokal/homr-venv/Scripts', 'heim/homr-venv/bin']) mkdirSync(join(d, p), { recursive: true });
+    const local = touch(join(d, 'lokal', 'homr-venv', 'Scripts', 'homr.exe'));
+    assert.equal(homrCommand({ env: { USERPROFILE: d, LOCALAPPDATA: join(d, 'lokal') }, platform: 'win32' }).file, local);
+    const home = touch(join(d, 'homr-venv', 'Scripts', 'homr.exe'));
+    assert.equal(homrCommand({ env: { USERPROFILE: d, LOCALAPPDATA: join(d, 'lokal') }, platform: 'win32' }).file, home);
+    const lin = touch(join(d, 'heim', 'homr-venv', 'bin', 'homr'));
+    assert.equal(homrCommand({ env: { HOME: join(d, 'heim') }, platform: 'linux' }).file, lin);
   } finally { rmSync(d, { recursive: true, force: true }); }
 });
 
@@ -251,11 +264,4 @@ test('runHomr: Shell-Skript als homr (POSIX), Ausgabe neben dem Bild', { skip: p
     assert.match(xml, /<score-partwise/);
     assert.equal(readFileSync(join(d, 'p.musicxml'), 'utf8'), xml);
   } finally { rmSync(d, { recursive: true, force: true }); }
-});
-
-test('HOMR_INFO: belegte Angaben vorhanden', () => {
-  assert.match(HOMR_INFO.version, /^\d+\.\d+\.\d+$/);
-  assert.match(HOMR_INFO.install, /^pip install/);
-  assert.match(HOMR_INFO.license, /AGPL-3\.0/);
-  assert.ok(HOMR_INFO.hinweise.length >= 3);
 });

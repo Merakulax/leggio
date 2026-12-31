@@ -4,6 +4,10 @@
  * Seitenzuordnung von selbst.
  *
  * Eintrag: { hash, name, pdf: Blob?, xml: string, source, pageMap, review, updated }
+ * Aus einer großen PDF geholte Stücke (picker.js) haben dazu libPath (Pfad im Noten-Ordner) und
+ * origin: { hash, name, libPath?, first, last, from, to }: aus welcher PDF, welche Seiten, von welcher bis zu welcher Zeile.
+ * Noten ohne PDF (src/edit/page.js): Schlüssel = SHA-256 der Notendatei, original = ihr Text, xml = Fassung mit den Änderungen,
+ * fehlt ohne Änderungen; libPath wie oben, demo wie in app.js.
  */
 
 const DB = 'leggio-omr';
@@ -46,7 +50,7 @@ export async function putEntry(entry) {
 export async function listEntries() {
   try {
     const all = (await tx('readonly', (s) => s.getAll())) || [];
-    return all.map(({ pdf, xml, ...meta }) => ({ ...meta, hasPdf: !!pdf, xmlSize: xml?.length || 0 })).sort((a, b) => b.updated - a.updated);
+    return all.map(({ pdf, xml, original, ...meta }) => ({ ...meta, hasPdf: !!pdf, xmlSize: xml?.length || 0 })).sort((a, b) => b.updated - a.updated);
   } catch { return []; }
 }
 

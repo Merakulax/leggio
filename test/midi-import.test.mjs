@@ -119,3 +119,25 @@ test('Akkordsymbole: mehrere über einer Note bekommen <offset>, N.C. ohne sicht
   assert.ok(!xml.includes('\u0000'));
   assert.equal(parseMusicXML(xml).measures.length, 2);
 });
+
+test('Gehaltene Töne behalten beim Einlesen ihre Länge, auch wenn in derselben Zeile andere Töne einsetzen', () => {
+  const n = (midi, onset, dur) => ({ midi, onset, dur });
+  const lens = (notes) => parseMusicXML(neutralToMusicXML({ staves: [{ clef: 'G', notes }] })).events.map((e) => e.pitches.map((p, i) => [p, e.lens[i]]));
+  // Melodieton über bewegter Unterstimme, dann ein Ton über den Taktstrich unter zwei neuen
+  assert.deepEqual(lens([n(76, 0, 3), n(60, 0, 1), n(62, 1, 1), n(64, 2, 1), n(60, 3, 3), n(72, 4, 1), n(74, 5, 1)]),
+    [[[60, 1], [76, 3]], [[62, 1]], [[64, 1]], [[60, 3]], [[72, 1]], [[74, 1]]]);
+  // Legato gespielt: eine Sechzehntel Überlappung macht keine zweite Stimme
+  const legato = neutralToMusicXML({ staves: [{ clef: 'G', notes: [n(60, 0, 1.25), n(62, 1, 1.25), n(64, 2, 2)] }] });
+  assert.doesNotMatch(legato, /<voice>2</);
+  // Dieselbe Taste noch einmal: Der gehaltene Ton endet dort
+  assert.deepEqual(lens([n(60, 0, 4), n(64, 0, 1), n(60, 2, 2)]), [[[60, 2], [64, 1]], [[60, 2]]]);
+});
+
+test('Mehr gleichzeitige Stimmen als Platz: jeder Anschlag bleibt erhalten', () => {
+  const notes = [48, 52, 55, 60, 64, 67].map((midi, i) => ({ midi, onset: i * 0.5, dur: 8 - i }));
+  const sc = parseMusicXML(neutralToMusicXML({ staves: [{ clef: 'G', notes }] }));
+  assert.deepEqual(sc.events.map((e) => e.pitches), notes.map((x) => [x.midi]));
+  assert.equal(sc.measures.length, 2);
+  const same = notes.map((x, i) => ({ midi: x.midi, onset: 0, dur: 1 + i }));
+  assert.deepEqual(parseMusicXML(neutralToMusicXML({ staves: [{ clef: 'G', notes: same }] })).events[0].pitches, same.map((x) => x.midi));
+});

@@ -131,19 +131,20 @@ url, lizenz, lizenzUrl, lizenzGeprueft, standard, stil, hinweis}` und `export as
 das `{basis, werk?, variante, titel, komponist, url, musicxml, pdf? | bilder?, imslp?}` liefert; neue
 Quellen in `QUELLEN` in `tools/korpus.mjs` eintragen.
 
-## Ehrlich: Grenzen und was ungetestet ist (Stand 17.12.2026)
+## Ehrlich: Grenzen und was ungetestet ist (Stand 31.12.2026)
 
 - **Stichnoten** (`<cue/>`) und unsichtbare Noten werden in der Referenz zu unsichtbaren Pausen: Sie
   werden nicht gespielt und sollen nicht als Erkennungsfehler zählen.
 - **OLiMPiC sind keine echten Seiten:** Gesangszeile fehlt, Systeme stehen dichter und links bündig,
   an den Rändern hängen Textreste, selten Teile der Gesangszeile. Gut zum Vergleichen (A gegen B),
   als absolute Qualität vorsichtig lesen.
-- **Schräglage und die App:** Die Notenzeilen-Erkennung der App (`src/omr/staffdetect.js`) findet auf
-  schrägen Seiten nichts (laut Hill-Climb-Thread ab etwa 0,15°). Im Probelauf: `verovio-mittel` und
-  ein Joplin-Scan → „0 Systeme“, der Benchmark überspringt dort homr und die Pixelprüfung. Audiveris
-  liest die PDF selbst und ist nicht betroffen. Entzerren vor der Analyse wäre ein eigener Fix.
-- **homr** erreichte im Probelauf auf einem OLiMPiC-Scan F1 1,000 und auf einem Lieder-Druck 0,997.
-  homr wurde vermutlich auf ähnlichen Daten trainiert; für homr ist dieser Korpus also eher zu leicht.
+- **Schräglage:** Am 17.12. fand die Notenzeilen-Erkennung der App auf `verovio-mittel` (0,6–1,2°) und
+  auf Joplin-Scans keine Systeme. Mit dem heutigen Stand (neue Takterkennung, Fax-Dekoder in
+  `tools/bench/render.mjs`) findet sie auf je 4 Stücken jeder Quelle und Variante dieselbe Zahl Systeme
+  wie auf dem sauberen Satz.
+- **homr** ist laut seiner eigenen LICENSE_FAQ auf OpenScore Lieder (und PDMX) trainiert. Für homr sind
+  `olimpic-scanned` und `openscore-lieder` also kein unabhängiger Test (Probelauf: F1 1,000 und 0,997).
+  Unabhängig sind die Sapp-Scans; die Verovio-Fassungen zeigen dieselben Lieder nur in anderem Satz.
 - **Nicht getestet:** alles unter Windows (Schriften im Canvas, MuseScore-Aufruf, music21-Aufruf),
   Audiveris auf Korpus-Stücken, MuseScore 4 unter Windows.
 - OpenScore-Verzeichnis: 12 Lieder fehlen im GitHub-Spiegel (z. B. „Der Lindenbaum“), 106 weitere aus

@@ -6,7 +6,7 @@ Ein Befehl misst, wie gut die Einlese-Kette auf echten PDFs ist, gegen geprüfte
 | --- | --- | --- |
 | **A** | Wie gut ist Audiveris mit Werkseinstellungen? | `A` |
 | **B** | Bringen die Erkennungsschalter aus PR 7 (Vorschlagsnoten, Fingersatz …) etwas, und schaden sie woanders? | `B-orakel`: Schalter, die laut Referenz passen (= perfekter Vorabscan) · `B-vorabscan`: Schalter aus dem Claude-Vorabscan (braucht PR 7) · `B-alle`: Vorschlags-/Fingersatz-/Tremolo-Schalter immer an |
-| **C** | Wie viele *echte* Audiveris-Fehler finden die Prüfungen, und wie oft melden sie Unsinn? | Regel (Taktlängen), Pixel, KI (wie in der App), Kombinationen; optional „KI gezielt“, homr-Abgleich, Schiedsrichter |
+| **C** | Wie viele *echte* Audiveris-Fehler finden die Prüfungen, und wie oft melden sie Unsinn? | Regel (Taktlängen), Pixel, Verdacht (alle kostenlosen Hinweise verbunden, [VERDACHT.md](VERDACHT.md)), KI (wie in der App), Kombinationen; optional „KI gezielt“, homr-Abgleich, Schiedsrichter |
 
 Ergebnis ist ein Bericht `bericht.html` (dazu `bericht.md` und `ergebnis.json`) mit Noten-F1 je Variante,
 Vorschlagsnoten-/Fingersatz-Treffern, und für C je Prüfung: *gefunden* (Recall), *treffsicher*
@@ -25,10 +25,9 @@ eine Liste der fehlerhaften Takte zum Nachsehen.
    py -3.12 -m venv %LOCALAPPDATA%\homr-venv
    %LOCALAPPDATA%\homr-venv\Scripts\pip install "homr[cpu]"
    %LOCALAPPDATA%\homr-venv\Scripts\homr --init
-   setx HOMR %LOCALAPPDATA%\homr-venv
    ```
-   `homr --init` lädt rund 230 MB Modelle in die venv (darum eine eigene). Nach `setx` ein neues
-   Terminal öffnen. Ohne homr laufen alle anderen Teile trotzdem.
+   `homr --init` lädt rund 230 MB Modelle in die venv (darum eine eigene). Leggio findet
+   sie in diesem Ordner von selbst. Ohne homr laufen alle anderen Teile trotzdem.
 
 ## Ablauf
 
@@ -92,9 +91,9 @@ Holdout). Aufruf dann `node tools/benchmark.mjs .leggio\korpus\train`. Details, 
 | --- | --- |
 | `--varianten A,B-orakel,B-alle,B-vorabscan,homr` | nur diese Varianten |
 | `--nur slug1,slug2` | nur diese Stücke |
-| `--ki <modell\|aus>` | Modell der KI-Prüfung in C, Standard `claude-sonnet-5-5` |
+| `--ki <modell\|aus>` | Modell der KI-Prüfung in C, Standard `claude-sonnet-5-6` |
 | `--ki-modus alle\|verdaechtig` | alle Systeme (misst den echten Recall, Standard) oder nur verdächtige wie in der App |
-| `--ki-gezielt [modell]` | Erweiterung: verdächtige Takte (Regel/Pixel/homr) mit Takt-Ausschnitt (Systemkopf + Takt, höher aufgelöst) und den Befunden im Prompt prüfen lassen |
+| `--ki-gezielt [modell]` | Erweiterung: verdächtige Takte (Regel/Pixel/Verdacht/homr) mit Takt-Ausschnitt (Systemkopf + Takt, höher aufgelöst) und den Befunden im Prompt prüfen lassen |
 | `--schiedsrichter [modell]` | Erweiterung: wo Audiveris und homr sich in einem Takt widersprechen, entscheidet ein Vision-Modell anhand des Takt-Ausschnitts |
 | `--vorabscan-modell <m>` | Modell für B-vorabscan, Standard `claude-haiku-5-5` |
 | `--c-auf A,B-orakel` | Teil C auf weitere Varianten anwenden |
@@ -103,7 +102,7 @@ Holdout). Aufruf dann `node tools/benchmark.mjs .leggio\korpus\train`. Details, 
 | `--timeout 30` | Minuten je Audiveris-Lauf |
 
 **Modellvergleich:** Modelle werden als `anbieter:modell` angegeben (`tools/llm/providers.mjs`):
-`claude-opus-5-5`, `openai:<modell>` (Schlüssel `OPENAI_API_KEY`, optional `OPENAI_BASE_URL`),
+`claude-opus-5-6`, `openai:<modell>` (Schlüssel `OPENAI_API_KEY`, optional `OPENAI_BASE_URL`),
 `gemini:<modell>` (Schlüssel `GEMINI_API_KEY`). Beispiel – dieselben Audiveris-Ergebnisse, zweites Modell:
 ```bat
 npm run benchmark -- --ohne-audiveris --ki gemini:gemini-3.8-flash --ki-gezielt
@@ -131,6 +130,9 @@ Bericht, Demo, homr echt (Demo-Menuett und drei OSMD-Drucke: 224/224 Noten beim 
 - echte KI-Aufrufe (Claude, OpenAI, Gemini) – OpenAI/Gemini nur nach Doku gebaut;
 - alles unter Windows: `@napi-rs/canvas`-Rendering, homr-Installation, Abbruch per `taskkill`;
 - echte IMSLP-Scans (Schräglage, Rauschen) – genau dafür ist der Benchmark da.
+
+Die Einlese-Kette auf diesen Messungen automatisch verbessern lassen: `npm run hillclimb`, siehe
+[HILLCLIMB.md](HILLCLIMB.md).
 
 Bekannte Grenzen: Die Wahrheit hängt am Vergleich mit der Referenz. Weicht die Referenz vom Druck ab
 (ausgeschriebene Wiederholungen, Ossia), erscheint das als Audiveris-Fehler. Exportiert Audiveris

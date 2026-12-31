@@ -1,119 +1,12 @@
 /**
  * Leggio – Erzeugt die Beispielnoten in samples/ (eigene kleine Kompositionen) als MusicXML.
  * Aufruf: node tools/make-samples.mjs
- *
- * Kurznotation je Takt und Hand: "g4:q b3+d4:h r:q", Dauern w h q e s (mit Punkt: "h."),
- * "~" nach der Dauer = Haltebogen zur nächsten Note gleicher Tonhöhe.
+ * Kurzschrift je Takt und Hand: src/learn/notation.js
  */
 import { writeFileSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-
-const DIV = 4; // divisions per quarter
-const DUR = { w: 16, h: 8, q: 4, e: 2, s: 1 };
-const TYPE = { w: 'whole', h: 'half', q: 'quarter', e: 'eighth', s: '16th' };
-
-function parseTokens(str) {
-  return str.trim().split(/\s+/).filter(Boolean).map((tok) => {
-    const m = /^([^:]+):([whqes])(\.?)(~?)$/.exec(tok);
-    if (!m) throw new Error(`bad token "${tok}"`);
-    const dur = DUR[m[2]] * (m[3] ? 1.5 : 1);
-    const pitches = m[1] === 'r' ? [] : m[1].split('+').map((p) => {
-      const pm = /^([a-g])(#|b)?(\d)$/.exec(p);
-      if (!pm) throw new Error(`bad pitch "${p}" in "${tok}"`);
-      return { step: pm[1].toUpperCase(), alter: pm[2] === '#' ? 1 : pm[2] === 'b' ? -1 : 0, octave: +pm[3] };
-    });
-    return { pitches, dur, type: TYPE[m[2]], dot: !!m[3], tieStart: !!m[4] };
-  });
-}
-
-function notesXml(tokens, voice, staff, tieState) {
-  let out = '';
-  for (const t of tokens) {
-    if (!t.pitches.length) {
-      out += `      <note><rest/><duration>${t.dur}</duration><voice>${voice}</voice><type>${t.type}</type>${t.dot ? '<dot/>' : ''}<staff>${staff}</staff></note>\n`;
-      continue;
-    }
-    t.pitches.forEach((p, k) => {
-      const key = `${p.step}${p.alter}${p.octave}`;
-      const stop = tieState.has(key);
-      if (stop) tieState.delete(key);
-      if (t.tieStart) tieState.add(key);
-      const ties = (stop ? '<tie type="stop"/>' : '') + (t.tieStart ? '<tie type="start"/>' : '');
-      const tied = (stop ? '<tied type="stop"/>' : '') + (t.tieStart ? '<tied type="start"/>' : '');
-      out += `      <note>${k ? '<chord/>' : ''}<pitch><step>${p.step}</step>${p.alter ? `<alter>${p.alter}</alter>` : ''}<octave>${p.octave}</octave></pitch>`
-        + `<duration>${t.dur}</duration>${ties}<voice>${voice}</voice><type>${t.type}</type>${t.dot ? '<dot/>' : ''}`
-        + `<staff>${staff}</staff>${tied ? `<notations>${tied}</notations>` : ''}</note>\n`;
-    });
-  }
-  return out;
-}
-
-/**
- * @param {object} piece { title, composer, fifths, time:[n,d], tempo, measures:[{ rh, lh, ...flags }] }
- * measure flags: implicit, repeatStart, repeatEnd, endingStart:'1', endingStop:'1', endingDiscontinue:'2',
- *                words (text direction), sound ({dacapo:'yes'} …, placed at the end), soundStart ({segno:..})
- */
-function buildMusicXml(piece) {
-  const [tn, td] = piece.time;
-  let x = `<?xml version="1.0" encoding="UTF-8"?>\n`
-    + `<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 3.1 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">\n`
-    + `<score-partwise version="3.1">\n`
-    + `  <work><work-title>${piece.title}</work-title></work>\n`
-    + `  <identification><creator type="composer">${piece.composer}</creator>`
-    + `<rights>Für Leggio geschrieben, gemeinfrei (CC0)</rights>`
-    + `<encoding><software>Leggio tools/make-samples.mjs</software></encoding></identification>\n`
-    + `  <part-list><score-part id="P1"><part-name>Klavier</part-name></score-part></part-list>\n`
-    + `  <part id="P1">\n`;
-  const tieRh = new Set();
-  const tieLh = new Set();
-  let number = 0;
-  piece.measures.forEach((m, i) => {
-    const rh = parseTokens(m.rh);
-    const lh = parseTokens(m.lh);
-    const lenR = rh.reduce((a, t) => a + t.dur, 0);
-    const lenL = lh.reduce((a, t) => a + t.dur, 0);
-    const full = tn * DIV * 4 / td;
-    if (lenR !== lenL) throw new Error(`${piece.title}: measure ${i + 1}: hands differ (${lenR} vs ${lenL})`);
-    if (!m.implicit && lenR !== full) throw new Error(`${piece.title}: measure ${i + 1}: length ${lenR}, expected ${full}`);
-    if (!m.implicit) number++;
-    x += `    <measure number="${m.implicit ? 0 : number}"${m.implicit ? ' implicit="yes"' : ''}>\n`;
-    if (i === 0) {
-      x += `      <attributes><divisions>${DIV}</divisions><key><fifths>${piece.fifths}</fifths></key>`
-        + `<time><beats>${tn}</beats><beat-type>${td}</beat-type></time><staves>2</staves>`
-        + `<clef number="1"><sign>G</sign><line>2</line></clef><clef number="2"><sign>F</sign><line>4</line></clef></attributes>\n`
-        + `      <direction placement="above"><direction-type><metronome><beat-unit>quarter</beat-unit><per-minute>${piece.tempo}</per-minute></metronome></direction-type><staff>1</staff><sound tempo="${piece.tempo}"/></direction>\n`;
-    }
-    if (m.repeatStart || m.endingStart) {
-      x += `      <barline location="left">${m.repeatStart ? '<bar-style>heavy-light</bar-style>' : ''}`
-        + (m.endingStart ? `<ending number="${m.endingStart}" type="start">${m.endingStart}.</ending>` : '')
-        + (m.repeatStart ? '<repeat direction="forward"/>' : '') + `</barline>\n`;
-    }
-    if (m.soundStart) {
-      const attrs = Object.entries(m.soundStart).map(([k, v]) => `${k}="${v}"`).join(' ');
-      const sym = m.soundStart.segno ? '<segno/>' : m.soundStart.coda ? '<coda/>' : '<words/>';
-      x += `      <direction placement="above"><direction-type>${sym}</direction-type><staff>1</staff><sound ${attrs}/></direction>\n`;
-    }
-    x += notesXml(rh, 1, 1, tieRh);
-    x += `      <backup><duration>${lenR}</duration></backup>\n`;
-    x += notesXml(lh, 2, 2, tieLh);
-    if (m.sound) {
-      const attrs = Object.entries(m.sound).map(([k, v]) => `${k}="${v}"`).join(' ');
-      x += `      <direction placement="above"><direction-type><words>${m.words || ''}</words></direction-type><staff>1</staff><sound ${attrs}/></direction>\n`;
-    }
-    const last = i === piece.measures.length - 1;
-    if (m.repeatEnd || m.endingStop || m.endingDiscontinue || last) {
-      x += `      <barline location="right">${m.repeatEnd || last ? '<bar-style>light-heavy</bar-style>' : ''}`
-        + (m.endingStop ? `<ending number="${m.endingStop}" type="stop"/>` : '')
-        + (m.endingDiscontinue ? `<ending number="${m.endingDiscontinue}" type="discontinue"/>` : '')
-        + (m.repeatEnd ? '<repeat direction="backward"/>' : '') + `</barline>\n`;
-    }
-    x += `    </measure>\n`;
-  });
-  if (tieRh.size || tieLh.size) throw new Error(`${piece.title}: dangling tie`);
-  x += `  </part>\n</score-partwise>\n`;
-  return x;
-}
+import { buildMusicXml } from '../src/learn/notation.js';
 
 const M = (rh, lh, flags = {}) => ({ rh, lh, ...flags });
 

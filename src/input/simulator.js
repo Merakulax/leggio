@@ -16,6 +16,13 @@
  * Keine DOM-Abhängigkeiten (außer optional AudioContext in playThroughSpeakers).
  */
 
+import { pulseOf } from '../score/backing.js';
+import { NEUTRAL, dynamicsOf } from '../score/dynamics.js';
+import { expressionOf } from '../score/expression.js';
+import { normalizeSwing, swingWarp } from '../score/swing.js';
+import { tempoWarp } from '../score/tempomap.js';
+import { normalizeVoices, voicing } from '../score/voices.js';
+
 /** Deterministischer Zufall (mulberry32). */
 export function makeRng(seed = 1) {
   let a = seed >>> 0 || 1;
@@ -34,30 +41,67 @@ export function makeRng(seed = 1) {
 }
 
 const nowMs = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+/** Länge eines Vorschlags */
+const GRACE_MS = 90;
+/** Abstand der Töne eines gebrochenen Akkords; gemessen, siehe docs/ARCHITECTURE.md */
+const ROLL_MS = 65;
+/** Ein Ton eines Trillers, und so lange höchstens dauern Doppelschlag und Pralltriller zusammen */
+const TRILL_MS = 75;
+/** Streuung im Akkord; gemessen: die Hälfte aller Akkorde liegt binnen 14 ms */
+const FINGER_MS = 8;
+/** Anteil der Länge, den ein Ton der Begleitung klingt */
+const BACKING_LEGATO = 0.95;
 const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
+
+/**
+ * Töne einer Verzierung, der Hauptton zuerst; `step` ist die Dauer jedes Tons außer dem letzten. null: keine, oder der Ton ist zu kurz dafür
+ * @param {{kind:'trill'|'turn'|'mordent'|'short', up:number, down:number}|null} [o]  score/musicxml.js
+ */
+function ornament(o, pitch, ms) {
+  if (!o) return null;
+  const { up, down } = o, n = o.kind === 'trill' ? 2 * Math.floor((ms / TRILL_MS - 1) / 2) + 1 : 0;
+  const notes = { trill: Array.from({ length: Math.max(0, n) }, (_, k) => (k % 2 ? up : pitch)), turn: [pitch, up, pitch, down, pitch], mordent: [pitch, down, pitch], short: [pitch, up, pitch] }[o.kind];
+  if (notes.length < 3 || ms < notes.length * TRILL_MS * 0.6) return null;
+  return Object.assign(notes, { step: o.kind === 'trill' ? ms / n : Math.min(TRILL_MS, ms / notes.length) });
+}
 
 /**
  * @typedef {Object} SimOptions
  * @property {number} [tempoBpm]        Standard: score.tempoBpm || 100
+ * @property {{style?:string, ratio?:number}} [swing]  Spielweise statt der gedruckten, siehe score/swing.js
+ * @property {boolean} [flat=false]     p, f, Akzente, Staccato und Pedal der Partitur auslassen
+ * @property {boolean} [lively=false]   Oberstimme hervorheben, Töne nicht maschinengenau anschlagen (score/expression.js)
+ * @property {Object[]|null} [backing]  Begleitung aus den Akkordnamen (score/backing.js); geht nur an onBacking, nie an den bus
+ * @property {(ev:Object)=>void} [onBacking]
+ * @property {boolean} [count=false]    Zählzeiten als { type: 'click', strong }, ebenfalls nur an onBacking
+ * @property {boolean} [ownVelocity=false]  Anschlagstärken aus der MusicXML (events[].vels) statt Lautstärkezeichen und lebendig
+ * @property {{mute?:string[], front?:string[], level?:object}|null} [voices]  Stimmen stumm, lauter oder leiser (score/voices.js). Stumme Töne
+ *                                      kommen mit `mute: true`: Der Follower braucht sie für die Stelle, nur der Klang lässt sie aus
+ * @property {boolean} [steady=false]   Tempowechsel und Fermaten der Partitur auslassen
  * @property {number} [tempoDrift=0]    relative Zufallsdrift des Tempos pro Schlag (z.B. 0.02)
  * @property {number} [rubato=0]        Amplitude einer langsamen Tempowelle (z.B. 0.15 = ±15 %)
  * @property {number} [rubatoPeriodBeats=8]
  * @property {number} [wrongNoteRate=0] Anteil Töne, die um 1–2 Halbtöne verfehlt werden
  * @property {number} [dropRate=0]      Anteil ausgelassener Töne
  * @property {number} [extraNoteRate=0] Wahrscheinlichkeit pro Anschlag für einen Zusatzton
- * @property {number} [chordSpreadMs=0] max. Streuung der Akkordtöne (gebrochen/arpeggiert)
+ * @property {number} [rhythmErrorRate=0] Anteil Anschläge, die zu früh oder spät kommen, ebenso oft zu kurz oder lang sind (alles Weitere
+ *                                      verschiebt sich) und klingend zu kurz oder lang bleiben; ein Viertel so oft stockt es
+ * @property {number} [readPauseRate=0] Wahrscheinlichkeit je Takt, 5 bis 25 s anzuhalten (Noten lesen)
+ * @property {number} [chordSpreadMs=0] max. Streuung der Akkordtöne (ungenau gegriffen; Wellenlinien der Noten klingen immer gebrochen)
  * @property {number} [timingJitterMs=0]
  * @property {number} [startPerfIndex=0]
  * @property {number} [endPerfIndex]    exklusiv
  * @property {'midi'|'audio'} [mode='midi']  'audio' = Audio-Erkennung imitieren
  * @property {'sim'|'audio'|'midi'} [source='sim']
- * @property {number} [legato=0.9]      Tondauer relativ zum Abstand zum nächsten Anschlag
+ * @property {number} [legato=0.9]      klingender Anteil der notierten Länge; bei langen Tönen fehlt höchstens so viel wie bei einem Viertel.
+ *                                      Ohne notierte Längen (events[].lens) zählt der Abstand zum nächsten Anschlag
  * @property {number} [velocity=80]
  * @property {number} [seed=1]
  * @property {number} [latencyMs=0]     nur Modus 'audio': zusätzliche Verzögerung
  * @property {()=>number} [now]         Uhr (Standard performance.now)
  * @property {(ev:Object)=>void} [onEvent] zusätzlich zu bus.emit
  * @property {()=>void} [onEnd]
+ * @property {()=>void} [onPlan]        neu geplant: `ahead` beginnt von vorn
  */
 
 export class ScoreSimulator {
@@ -74,6 +118,7 @@ export class ScoreSimulator {
     this._timer = null;
     this._queue = [];
     this._qi = 0;
+    this._ai = 0;
     this.now = opts.now || nowMs;
     /** Index im performance-Array des zuletzt gespielten Anschlags (für Tests/Anzeige) */
     this.perfIndex = -1;
@@ -98,26 +143,62 @@ export class ScoreSimulator {
     const source = o.source || 'sim';
     const legato = o.legato ?? 0.9;
     const vel0 = o.velocity ?? 80;
+    const touch = o.flat ? null : dynamicsOf(sc);
+    const lively = o.lively ? expressionOf(sc) : null, hand = makeRng((o.seed ?? 1) + 7919); // eigene Zufallsfolge: Spielfehler bleiben dieselben
+    const voices = voicing(o.voices);
+    /** Anschlagstärke von Ton i: Zeichen der Noten, dazu die kleinen Zugaben */
+    const strength = (ev, i) => o.ownVelocity && !o.flat && ev.vels?.[i] ? ev.vels[i] : vel0 + (touch ? touch.velocity(ev, i) - NEUTRAL : 0) + (lively ? lively(ev, i) : 0);
     const out = [];
     if (end <= start) return out;
 
     // Onset-Zeiten der Anschläge (Tempo integriert über Schläge)
-    const times = [];
+    const times = [], stops = []; // stops: Stille nach Anschlag i, in der nichts weiterklingt
     let t = startTimeMs;
     let drift = 1;
     const beat0 = perf[start].perfBeat;
+    const warp = o.steady ? null : tempoWarp(sc);
+    const swing = swingWarp(sc, o.swing);
+    const heard = swing ? (beat) => swing.at(beat) : (beat) => beat;
+    const slip = makeRng((o.seed ?? 1) + 15485863), slips = o.rhythmErrorRate || 0; // eigene Zufallsfolge wie oben
+    const barLen = new Map(); // Anschläge je Takt
+    if (o.readPauseRate) for (const pe of perf) barLen.set(pe.measureIndex, (barLen.get(pe.measureIndex) || 0) + 1);
+    const visits = new Map(); // … und wie oft er gespielt wird
+    if (o.readPauseRate) for (const m of sc.performanceMeasures || []) visits.set(m.measureIndex, (visits.get(m.measureIndex) || 0) + 1);
     for (let i = start; i < end; i++) {
       times.push(t);
+      stops.push(0);
       if (i + 1 < end) {
-        const db = Math.max(0, perf[i + 1].perfBeat - perf[i].perfBeat);
+        const from = heard(perf[i].perfBeat), to = Math.max(from, heard(perf[i + 1].perfBeat));
+        const db = to - from;
         if (o.tempoDrift) drift = clamp(drift * Math.exp(rnd.normal() * o.tempoDrift * Math.sqrt(db || 0.25)), 0.6, 1.6);
         const phase = ((perf[i].perfBeat - beat0) / (o.rubatoPeriodBeats || 8)) * 2 * Math.PI;
         const rub = 1 + (o.rubato || 0) * Math.sin(phase);
         const bpm = baseBpm * drift * rub;
-        t += (db * 60000) / bpm;
+        let gap = ((warp ? warp.at(to) - warp.at(from) : db) * 60000) / bpm, stop = 0;
+        if (slips && slip() < slips) gap *= slip() < 0.5 ? 0.35 + 0.45 * slip() : 1.25 + 1.25 * slip();
+        if (slips && slip() < slips / 4) stop = 400 + 1400 * slip();
+        const m = perf[i].measureIndex;
+        if (o.readPauseRate && slip() < (o.readPauseRate * (visits.get(m) || 1)) / barLen.get(m)) stop = 5000 * 5 ** slip();
+        stops[i - start] = stop;
+        t += gap + stop;
       }
     }
-    const lastGap = (60000 / baseBpm) * 1;
+    // Einzelne Anschläge zu früh oder zu spät, ohne den Nachbarn zu erreichen; das Übrige bleibt
+    const strays = times.map((at, k) => (slips && k && k + 1 < times.length && slip() < slips
+      ? (slip() - 0.5) * 0.7 * Math.min(at - times[k - 1] - stops[k - 1], times[k + 1] - at - stops[k]) : 0));
+    strays.forEach((d, k) => { times[k] += d; });
+    // Der letzte Anschlag klingt einen Schlag, mit Tempowechseln und Fermaten bis zum Taktende
+    const lastBeat = perf[end - 1].perfBeat;
+    const lastGap = (60000 / baseBpm) * (warp ? Math.max(1, warp.barEnd(lastBeat) - warp.at(heard(lastBeat))) : 1);
+
+    /** Zeit zu einem Schlag der Spielfolge, zwischen zwei Anschlägen gleichmäßig verteilt */
+    const timeAt = (beat, from) => {
+      let j = from;
+      while (j + 1 < end && perf[j + 1].perfBeat <= beat) j++;
+      const at = heard(perf[j].perfBeat), over = Math.max(0, heard(beat) - at), gap = j + 1 < end ? heard(perf[j + 1].perfBeat) - at : 0;
+      if (j + 1 < end) return times[j - start] + (gap > 0 ? ((times[j + 1 - start] - times[j - start] - stops[j - start]) * over) / gap : 0);
+      return times[j - start] + (warp ? Math.min(lastGap, (60000 / baseBpm) * (warp.at(heard(beat)) - warp.at(at))) : (60000 / baseBpm) * over);
+    };
 
     for (let i = start; i < end; i++) {
       const pe = perf[i];
@@ -125,10 +206,35 @@ export class ScoreSimulator {
       if (!ev || !ev.pitches || !ev.pitches.length) continue;
       const on = times[i - start];
       const nextT = i + 1 < end ? times[i + 1 - start] : on + lastGap;
-      const dur = Math.max(40, (nextT - on) * legato);
+      const nextDur = Math.max(40, (nextT - on - stops[i - start]) * legato);
+      const hold = slips && slip() < slips ? (slip() < 0.5 ? 0.3 + 0.4 * slip() : 1.3 + 0.7 * slip()) : 1; // zu kurz oder zu lang gehalten
+      /** Gehaltene Töne klingen unter den anderen Stimmen weiter */
+      const durOf = (p) => {
+        const at = ev.pitches.indexOf(p), len = voices ? voices.tone(ev, at).len : ev.lens?.[at];
+        if (!(len > 0)) return nextDur;
+        const share = touch ? touch.share(ev, at) : 1, sounding = len * share, held = touch ? touch.held(ev, at, sounding) : len;
+        const full = timeAt(pe.perfBeat + held - (stops[i - start] ? 1e-6 : 0), i) - on; // vor einer Pause, nicht erst danach, loslassen
+        if (share < 1 || held > sounding) return Math.max(40, full);
+        if (touch?.joined(ev, at)) return Math.max(40, full);
+        return Math.max(40, full - (1 - legato) * Math.min(full, 60000 / baseBpm));
+      };
+      // Vorschläge kurz vor dem Schlag, höchstens über die halbe Zeit seit dem letzten Anschlag
+      const graces = audio ? [] : ev.graces || [], room = i > start ? (on - times[i - 1 - start]) / 2 : Infinity;
+      // Gebrochene Akkorde beginnen vor dem Schlag, ihr letzter Ton trifft ihn; Vorschläge kommen noch davor
+      const rolls = ev.rolls || [], rolling = Math.max(0, ...rolls.map((r) => r.pitches.length - 1)) * ROLL_MS;
+      const squeeze = Math.min(1, room / (rolling + graces.length * GRACE_MS || 1)), step = GRACE_MS * squeeze, first = on - rolling * squeeze;
+      const early = new Map(rolls.flatMap((r) => r.pitches.map((p, k) => [p, (r.pitches.length - 1 - k) * ROLL_MS * squeeze])));
+      graces.forEach((chord, g) => {
+        const time = first - step * (graces.length - g), part = voices?.grace(ev, g), mute = part?.mute && { mute: true };
+        for (const pitch of chord) {
+          out.push({ type: 'on', pitch, velocity: clamp(Math.round(0.85 * strength(ev, ev.pitches.length - 1) * (part?.gain ?? 1)), 1, 127), time, source, confidence: 1, sim: 'grace', ...mute });
+          out.push({ type: 'off', pitch, velocity: 0, time: time + step, source, confidence: 1, ...mute });
+        }
+      });
       const sorted = [...ev.pitches].sort((a, b) => a - b);
       const spreadDir = rnd() < 0.8 ? 1 : -1;
       sorted.forEach((p0, j) => {
+        const dur = Math.max(40, durOf(p0) * hold);
         if (o.dropRate && rnd() < o.dropRate) return;
         // Audio: Akkordtöne (nicht der oberste) gehen leichter verloren
         if (audio && sorted.length > 1 && j < sorted.length - 1 && rnd() < 0.2) return;
@@ -139,19 +245,31 @@ export class ScoreSimulator {
         }
         if (audio && rnd() < 0.06) { p = p + (rnd() < 0.7 ? 12 : -12); tag = 'octave'; }
         p = clamp(p, 0, 127);
-        let time = on;
-        if (o.chordSpreadMs && sorted.length > 1) {
+        const lead = early.get(p0) || 0;
+        let time = on - lead;
+        if (o.chordSpreadMs && sorted.length > 1 && !early.has(p0)) {
           const k = spreadDir > 0 ? j : sorted.length - 1 - j;
           time += (k / (sorted.length - 1)) * o.chordSpreadMs * (0.6 + 0.4 * rnd());
         }
+        // Finger treffen einen Akkord nie ganz gleichzeitig; bei schnellen Noten weniger
+        if (lively) time += clamp(hand.normal() * FINGER_MS, -1.5 * FINGER_MS, 1.5 * FINGER_MS) * Math.min(1, room / 100);
         if (o.timingJitterMs) time += rnd.normal() * o.timingJitterMs;
         if (audio) time += (o.latencyMs || 0) + rnd.normal() * 12;
-        const velocity = clamp(Math.round(vel0 + rnd.normal() * 8), 1, 127);
+        const part = voices?.tone(ev, ev.pitches.indexOf(p0)), mute = part?.mute && { mute: true };
+        const velocity = clamp(Math.round(strength(ev, ev.pitches.indexOf(p0)) * (part?.gain ?? 1)), 1, 127);
+        rnd.normal(); // die Zufallsfolge bleibt, wie sie war: gleiche Fehler bei gleichem Startwert
         const confidence = audio ? Math.round((0.35 + 0.55 * rnd()) * 100) / 100 : 1;
-        const e = { type: 'on', pitch: p, velocity, time, source, confidence, perfIndex: i };
+        const e = { type: 'on', pitch: p, velocity, time, source, confidence, perfIndex: i, ...mute };
         if (tag) e.sim = tag;
         out.push(e);
-        out.push({ type: 'off', pitch: p, velocity: 0, time: time + dur, source, confidence: 1, perfIndex: i });
+        // Verzierungen: Der Hauptton zählt als Anschlag, was danach kommt, ist nur zu hören wie ein Vorschlag
+        const turns = audio || tag || p !== p0 ? null : ornament(ev.ornaments?.[ev.pitches.indexOf(p0)], p, dur);
+        if (turns) turns.forEach((q, k) => {
+          const from = time + k * turns.step, to = k === turns.length - 1 ? Math.max(from + turns.step, time + lead + dur) : from + turns.step;
+          if (k) out.push({ type: 'on', pitch: q, velocity: clamp(velocity - 8, 1, 127), time: from, source, confidence: 1, sim: 'grace', ...mute });
+          out.push({ type: 'off', pitch: q, velocity: 0, time: to, source, confidence: 1, ...(!k && { perfIndex: i }), ...mute });
+        });
+        else out.push({ type: 'off', pitch: p, velocity: 0, time: time + lead + dur, source, confidence: 1, perfIndex: i, ...mute });
         // Audio: gelegentlich Oberton als Geisterton
         if (audio && rnd() < 0.05) {
           const g = p + (rnd() < 0.6 ? 12 : 19);
@@ -166,33 +284,135 @@ export class ScoreSimulator {
         const p = clamp(ref + (Math.round(rnd.normal() * 5) || 3), 21, 108);
         const time = on + rnd() * Math.min(150, nextT - on);
         out.push({ type: 'on', pitch: p, velocity: 50, time, source, confidence: audio ? 0.4 : 1, perfIndex: i, sim: 'extra' });
-        out.push({ type: 'off', pitch: p, velocity: 0, time: time + dur * 0.5, source, confidence: 1, perfIndex: i });
+        out.push({ type: 'off', pitch: p, velocity: 0, time: time + nextDur * 0.5, source, confidence: 1, perfIndex: i });
       }
     }
+    // Eine Taste kann nur einmal unten sein: Wird ein klingender Ton neu angeschlagen, endet er dort. Stummes beendet nichts
+    const down = new Map();
+    const strikes = out.flatMap((e, i) => (e.type === 'on' ? [{ on: e, off: out[i + 1] }] : [])).sort((a, b) => a.on.time - b.on.time);
+    for (const s of strikes) {
+      const key = s.on.mute ? -s.on.pitch : s.on.pitch, last = down.get(key);
+      if (last && last.time > s.on.time) last.time = s.on.time;
+      down.set(key, s.off);
+    }
+    const span = { from: beat0, to: end < perf.length ? perf[end].perfBeat : sc.totalPerfBeats ?? Infinity, timeAt: (beat) => timeAt(beat, start) };
+    if (o.backing?.length) out.push(...this._backing(strikes, { ...span, touch, vel0, lively }));
+    if (o.count) out.push(...this._count(span));
     // Note-offs vor gleichzeitigem Neuanschlag desselben Tons
     out.sort((a, b) => a.time - b.time || (a.type === 'off' ? -1 : 1) - (b.type === 'off' ? -1 : 1));
     return out;
   }
 
-  /** Echtzeit-Wiedergabe starten (performance.now-Uhr). */
-  start() {
+  /**
+   * Begleitung zu den schon geplanten Tönen, mit `backing: true` markiert. Beginnt das Spiel mitten in einem Akkord, klingt
+   * er gleich mit. Töne, die die Melodie gerade hält, fehlen; schlägt sie einen an, gibt die Begleitung ihn frei.
+   */
+  _backing(strikes, { from, to, timeAt, touch, vel0, lively }) {
+    const out = [], hand = makeRng((this.opts.seed ?? 1) + 104729), source = this.opts.source || 'sim';
+    const close = Math.max(...strikes.map((s) => s.off.time)); // auch stumme: Die Begleitung geht weiter, wenn die Melodie schweigt
+    const tune = new Map();
+    for (const s of strikes) if (!s.on.mute) tune.set(s.on.pitch, [...(tune.get(s.on.pitch) || []), s]);
+    const sounding = new Map(); // Ton → sein letztes Ende
+    for (const b of this.opts.backing) {
+      if (b.beat >= to - 1e-6 || b.end <= from + 1e-6) continue;
+      const on = timeAt(Math.max(b.beat, from)), off = Math.min(close, on + (timeAt(Math.min(b.end, to)) - on) * BACKING_LEGATO);
+      const level = vel0 + (touch ? touch.velocity({ writtenBeat: b.written }, 0) - NEUTRAL : 0);
+      for (const pitch of b.pitches) {
+        const time = on + (lively ? clamp(hand.normal() * FINGER_MS, 0, 1.5 * FINGER_MS) : 0), mine = tune.get(pitch) || [];
+        if (mine.some((s) => s.on.time < time + 30 && s.off.time > time)) continue;
+        const stop = Math.min(off, ...mine.filter((s) => s.on.time > time).map((s) => s.on.time));
+        if (stop - time < 40) continue;
+        const last = sounding.get(pitch);
+        if (last && last.time > time) last.time = time;
+        const end = { type: 'off', pitch, velocity: 0, time: stop, source, confidence: 1, backing: true };
+        out.push({ type: 'on', pitch, velocity: clamp(Math.round(level), 1, 127), time, source, confidence: 1, backing: true }, end);
+        sounding.set(pitch, end);
+      }
+    }
+    return out;
+  }
+
+  /** Ein Klick je Zählzeit, der erste im Takt betont */
+  _count({ from, to, timeAt }) {
+    return (this.score.performanceMeasures || []).flatMap(({ measureIndex, perfBeat }) => {
+      const m = this.score.measures[measureIndex], pulse = pulseOf(m.timeSig), out = [];
+      for (let b = 0; b < m.beats - 1e-6; b += pulse) {
+        const beat = perfBeat + b;
+        if (beat > from - 1e-6 && beat < to - 1e-6) out.push({ type: 'click', strong: b === 0, time: timeAt(beat), backing: true });
+      }
+      return out;
+    });
+  }
+
+  /** Echtzeit-Wiedergabe starten (performance.now-Uhr), erster Ton nach `waitMs`. */
+  start(waitMs = 50) {
     this.stop();
-    const t0 = this.now() + 50;
+    const t0 = this.now() + waitMs;
     this._queue = this.generate(t0);
-    this._qi = 0;
+    // Beginnt das Stück mit einem gebrochenen Akkord oder Vorschlag, liegt dessen erster Ton vor dem Schlag
+    const late = t0 - (this._queue[0]?.time ?? t0);
+    if (late > 0) for (const e of this._queue) e.time += late;
+    this._qi = this._ai = 0;
     this.playing = true;
+    this.opts.onPlan?.();
     this._tick();
     return this;
   }
 
-  /** Tempo ändern; laufende Wiedergabe setzt am nächsten Anschlag fort. */
-  setTempo(bpm) {
-    this.opts.tempoBpm = bpm;
-    if (this.playing) {
-      const next = this._queue[this._qi];
-      this.opts.startPerfIndex = next ? next.perfIndex : this.opts.startPerfIndex;
-      this.start();
-    }
+  /** Was bis `until` zu spielen ist und hier noch nicht abgeholt wurde, für eine Ausgabe, die im Voraus planen muss. */
+  ahead(until) {
+    const from = this._ai;
+    while (this.playing && this._ai < this._queue.length && this._queue[this._ai].time < until) this._ai++;
+    return this._queue.slice(from, this._ai);
+  }
+
+  /** `ahead` erst ab jetzt */
+  skipAhead() { this._ai = this._qi; }
+
+  /** Tempo oder Spielweise ändern; laufende Wiedergabe setzt am nächsten Anschlag fort. */
+  setTempo(bpm, steady = this.opts.steady, swing = this.opts.swing) {
+    const old = this.opts.tempoBpm || this.score.tempoBpm || 100;
+    const same = JSON.stringify(normalizeSwing(swing)) === JSON.stringify(normalizeSwing(this.opts.swing));
+    if (bpm === old && !!steady === !!this.opts.steady && same) return;
+    this._replan({ tempoBpm: bpm, steady, swing: swing && { ...swing } }, old / bpm);
+  }
+
+  /** Begleitung wechseln oder weglassen (null), auch mitten im Spiel. */
+  setBacking(backing) { this._replan({ backing }, 1); }
+
+  /** Stimmen stumm schalten oder hervorheben, auch mitten im Spiel. */
+  setVoices(voices) {
+    if (JSON.stringify(normalizeVoices(voices)) !== JSON.stringify(normalizeVoices(this.opts.voices))) this._replan({ voices }, 1);
+  }
+
+  /** Zählzeit an oder aus, auch mitten im Spiel. */
+  setCount(count) { this._replan({ count }, 1); }
+
+  /** Zeichen der Noten auslassen (`flat`) oder lebendig spielen (`lively`), auch mitten im Spiel. */
+  setStyle({ flat = this.opts.flat, lively = this.opts.lively }) {
+    if (!!flat !== !!this.opts.flat || !!lively !== !!this.opts.lively) this._replan({ flat, lively }, 1);
+  }
+
+  /** Fehler ändern (wrongNoteRate, dropRate, extraNoteRate, rhythmErrorRate, readPauseRate), auch mitten im Spiel. */
+  setMistakes(rates) { this._replan(rates, 1, rates.readPauseRate ? Infinity : 3000); } // eine laufende Lesepause endet mit dem Ausschalten
+
+  /** Rest neu planen; der Weg bis zum nächsten Anschlag wird mit `stretch` gestreckt. */
+  _replan(opts, stretch, longest = Infinity) {
+    Object.assign(this.opts, opts);
+    if (!this.playing) return;
+    // Was schon klingt, wird nicht noch einmal angeschlagen
+    const last = this._queue.findLast((e, i) => i < this._qi && e.type === 'on' && !e.backing)?.perfIndex ?? -1;
+    const next = this._queue.find((e, i) => i >= this._qi && e.type === 'on' && e.perfIndex > last);
+    if (!next) return; // der letzte Anschlag klingt nur noch aus
+    const first = this._queue.find((e, i) => i >= this._qi && e.type === 'on' && (e === next || e.sim === 'grace'));
+    this.opts.startPerfIndex = next.perfIndex;
+    this.start(Math.max(50, Math.min(longest, (first.time - this.now()) * stretch)));
+  }
+
+  /** Laufende Wiedergabe an einer anderen Stelle fortsetzen. */
+  jumpTo(perfIndex) {
+    this.opts.startPerfIndex = perfIndex;
+    if (this.playing) this.start();
   }
 
   stop() {
@@ -204,15 +424,17 @@ export class ScoreSimulator {
       const open = new Map();
       for (let i = 0; i < this._qi; i++) {
         const e = this._queue[i];
-        if (e.type === 'on') open.set(e.pitch, (open.get(e.pitch) || 0) + 1);
-        else open.set(e.pitch, (open.get(e.pitch) || 0) - 1);
+        if (e.type === 'click') continue;
+        const key = e.backing ? -e.pitch : e.pitch; // Töne der Begleitung getrennt zählen
+        open.set(key, (open.get(key) || 0) + (e.type === 'on' ? 1 : -1));
       }
-      for (const [p, n] of open) if (n > 0) this._send({ type: 'off', pitch: p, velocity: 0, time: t, source: this.opts.source || 'sim', confidence: 1 });
+      for (const [p, n] of open) if (n > 0) this._send({ type: 'off', pitch: Math.abs(p), velocity: 0, time: t, source: this.opts.source || 'sim', confidence: 1, ...(p < 0 && { backing: true }) });
     }
     this.playing = false;
   }
 
   _send(e) {
+    if (e.backing) { this.opts.onBacking?.(e); return; }
     if (e.type === 'on' && e.perfIndex !== undefined) this.perfIndex = e.perfIndex;
     if (this.bus && this.bus.emit) this.bus.emit(e);
     if (this.opts.onEvent) this.opts.onEvent(e);

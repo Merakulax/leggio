@@ -133,6 +133,7 @@ test('Anthropic: Fehlerabbildung', async () => {
   const err = (status, message = 'x') => Object.assign(new Error(message), { status });
   const mk = (reply, error) => createProvider('claude-sonnet-5-5', { anthropicClient: fakeAnthropic(reply, error) });
   await rejectsWith(ask(mk(null, err(401))), 401, /Schlüssel/);
+  await rejectsWith(ask(mk(null, err(403, 'model not enabled'))), 403, /Kein Zugriff auf claude-sonnet-5-5.*403/);
   await rejectsWith(ask(mk(null, err(429))), 429, /Zu viele Anfragen/);
   await rejectsWith(ask(mk(null, err(400, 'schema zu groß'))), 400, /schema zu groß/);
   await rejectsWith(ask(mk(null, err(529, 'overloaded'))), 502, /Claude-API-Fehler 529/);
@@ -140,6 +141,7 @@ test('Anthropic: Fehlerabbildung', async () => {
   await rejectsWith(ask(mk(claudeReply('', { stop_reason: 'refusal', content: [] }))), 422, /abgelehnt/);
   await rejectsWith(ask(mk(claudeReply('das ist kein JSON'))), 422, /kein gültiges JSON/);
   await rejectsWith(ask(mk(claudeReply('{"a', { stop_reason: 'max_tokens' }))), 502, /abgeschnitten/);
+  await rejectsWith(ask(mk(claudeReply(JSON.stringify(ANSWER), { stop_reason: 'schema_enforcement_failed' }))), 502, /JSON-Schema/);
 });
 
 // --- OpenAI ----------------------------------------------------------------------------------
@@ -299,6 +301,8 @@ test('toGeminiSchema: behält additionalProperties, enum, integer; entfernt Unbe
 });
 
 test('PRICES: Claude-Preise wie vorgegeben, Einträge sind [Eingabe, Ausgabe]', () => {
+  assert.deepEqual(PRICES['claude-sonnet-5-6'], [2, 10]);
+  assert.deepEqual(PRICES['claude-opus-5-6'], [4, 20]);
   assert.deepEqual(PRICES['claude-sonnet-5-5'], [2, 10]);
   assert.deepEqual(PRICES['claude-haiku-5-5'], [0.1, 0.5]);
   assert.deepEqual(PRICES['claude-opus-5-5'], [4, 20]);

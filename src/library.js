@@ -1,13 +1,20 @@
 /**
- * Leggio – Startseite: „Zuletzt geöffnet“ und Noten-Ordner.
+ * Leggio – die Stücke im Regal und ihre Dateien. Gezeichnet wird das Regal in src/ui/regal.js.
  *
  * Zuletzt geöffnet: localStorage `leggio.recent` (Name, Pfad im Noten-Ordner falls vorhanden, Zeit)
  * plus eingelesene Stücke aus IndexedDB (omr/store.js). Noten-Ordner: über die lokale API
- * (tools/library.mjs). Läuft der Python-Notbehelf statt Node, bleibt der Ordner-Teil ausgeblendet.
+ * (tools/library.mjs). Läuft der Python-Notbehelf statt Node, fehlt der Noten-Ordner.
  */
 
+import { tr } from './i18n.js';
+import { FREE, freePiece } from './learn/free.js';
+
 const RECENT_KEY = 'leggio.recent';
-const RECENT_MAX = 12;
+const RECENT_MAX = 1000; // auch der Weg von der Datei zu ihrem Hash, darum viel mehr, als vorn im Regal steht
+
+/** Aus dem Regal gelöschte Stücke, die nur im Browser liegen: hash → Zeitpunkt. Die anderen hat der Server im Papierkorb. */
+const TRASH_KEY = 'leggio.trash';
+export const TRASH_DAYS = 30;
 
 const api = (path, opts = {}) => fetch(path, { ...opts, headers: { 'X-Leggio': '1', ...(opts.headers || {}) } });
 
@@ -19,13 +26,33 @@ export function loadRecent() {
 export function rememberRecent(entry) {
   if (!entry?.name) return;
   // Gleiches Stück = gleicher Ordnerpfad oder gleiche PDF (Hash); einen bekannten Ordnerpfad behalten
-  const same = (e) => (entry.libPath && e.libPath === entry.libPath) || (entry.hash && e.hash === entry.hash) || (!entry.libPath && !entry.hash && e.name === entry.name);
+  const same = (e) => (entry.demo ? e.demo === entry.demo : entry.libPath && e.libPath === entry.libPath) || (entry.hash && e.hash === entry.hash) || (!entry.libPath && !entry.hash && e.name === entry.name);
   const all = loadRecent();
   const old = all.find(same);
   const list = all.filter((e) => !same(e));
   const clean = Object.fromEntries(Object.entries(entry).filter(([, v]) => v !== undefined && v !== null));
   list.unshift({ ...(old || {}), ...clean, at: Date.now() });
   try { localStorage.setItem(RECENT_KEY, JSON.stringify(list.slice(0, RECENT_MAX))); } catch { /* voll */ }
+}
+
+/** Aus „zuletzt geöffnet“ nehmen. */
+export function forgetRecent(hash) {
+  try { localStorage.setItem(RECENT_KEY, JSON.stringify(loadRecent().filter((e) => e.hash !== hash))); } catch { /* voll */ }
+}
+
+/** Nach Umbenennen oder Verschieben: die Einträge zeigen auf den neuen Ort. */
+export function moveRecent(from, to) {
+  const list = loadRecent().map((e) => (e.libPath === from ? { ...e, libPath: to, name: to.split('/').pop() } : e));
+  try { localStorage.setItem(RECENT_KEY, JSON.stringify(list)); } catch { /* voll */ }
+}
+
+export function loadTrash() {
+  try { const v = JSON.parse(localStorage.getItem(TRASH_KEY)); return v && typeof v === 'object' ? v : {}; } catch { return {}; }
+}
+/** @param {number|null} at  null = wieder heraus */
+export function markTrash(hash, at) {
+  const { [hash]: _, ...rest } = loadTrash();
+  localStorage.setItem(TRASH_KEY, JSON.stringify(at ? { ...rest, [hash]: at } : rest));
 }
 
 export async function fetchLibrary() {
@@ -51,7 +78,77 @@ export async function saveScoreBeside(pdfPath, xmlText) {
   return data.path;
 }
 
-export function revealLibrary() { return api('/api/library/reveal', { method: 'POST' }); }
+/** Neue Datei in den Noten-Ordner legen, vorhandene bleiben. @returns {Promise<string>} Pfad, unter dem sie jetzt liegt */
+export async function saveNewFile(folder, name, bytes) {
+  const r = await api(`/api/library/file?ordner=${encodeURIComponent(folder)}&name=${encodeURIComponent(name)}`, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: bytes });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`);
+  return data.path;
+}
+
+async function post(path, body) {
+  const r = await api(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`);
+  return data;
+}
+/** Ordner im Explorer öffnen, mit Pfad bei dieser Datei. */
+export const revealLibrary = (path) => post('/api/library/reveal', { path });
+/** @param {{folder?:string, name?:string}} to @returns {Promise<string>} neuer Pfad (weicht ab, wenn der Name vergeben war) */
+export const movePiece = async (path, to) => (await post('/api/library/move', { path, ...to })).path;
+export const trashPiece = (path) => post('/api/library/trash', { path });
+export const restorePiece = async (id) => (await post('/api/library/trash', { restore: id })).path;
+export const purgePiece = (id) => post('/api/library/trash', { purge: id });
+/** Hashes der PDFs, die der Server noch nicht kannte, in die Liste eintragen. */
+export async function fillHashes(files) {
+  if (files.every((f) => f.kind !== 'pdf' || f.hash)) return files;
+  try {
+    const r = await api('/api/library/hashes');
+    const all = r.ok ? await r.json() : {};
+    return files.map((f) => (all[f.path] ? { ...f, hash: all[f.path] } : f));
+  } catch { return files; }
+}
+
+const EXT = { pdf: /\.pdf$/i, midi: /\.midi?$/i, mxl: /\.mxl$/i, capx: /\.capx$/i, xml: /\.(musicxml|xml)$/i };
+/**
+ * Dateien in den Noten-Ordner legen. Eine PDF und eine Notendatei gehören zusammen, wenn sie gleich heißen oder allein
+ * kommen. Liegt genau diese Datei schon dort, wird sie genommen, statt sie zu verdoppeln.
+ * @param {{kind:string, name:string, bytes:Uint8Array}[]} items  kind: pdf | xml | mxl | capx | midi
+ * @param {object[]} files  aus fetchLibrary
+ * @param {(bytes:Uint8Array) => Promise<string>} hashOf
+ * @param {{save?:Function, load?:Function, hashes?:Function}} [io]  für Tests
+ * @returns {Promise<{path:string, hash?:string, score?:string, name:string, known:boolean, kept:boolean}[]>}
+ *   known: lag schon da; kept: mitgebrachte Noten blieben draußen, weil dort andere liegen
+ */
+export async function storeFiles(items, files, hashOf, { save = saveNewFile, load = fetchLibraryFile, hashes = fillHashes } = {}) {
+  const pdfs = items.filter((i) => i.kind === 'pdf'), rest = items.filter((i) => i.kind !== 'pdf');
+  const low = (n) => stem(n).toLowerCase();
+  const full = (i) => (EXT[i.kind].test(i.name) ? i.name : `${i.name}.${{ pdf: 'pdf', midi: 'mid', mxl: 'mxl', capx: 'capx', xml: 'musicxml' }[i.kind]}`);
+  if (pdfs.length) files = await hashes(files);
+  const out = [];
+  for (const pdf of pdfs) {
+    const at = rest.findIndex((i) => i.kind !== 'midi' && (low(i.name) === low(pdf.name) || (pdfs.length === 1 && rest.length === 1)));
+    const score = at >= 0 ? rest.splice(at, 1)[0] : null;
+    const hash = await hashOf(pdf.bytes), same = files.find((f) => f.hash === hash);
+    const path = same?.path || await save('', full(pdf), pdf.bytes);
+    const piece = { path, name: stem(path.split('/').pop()), hash, known: !!same, kept: false, score: same?.score || undefined };
+    if (score && piece.score) piece.kept = true;
+    else if (score) piece.score = await save(path.split('/').slice(0, -1).join('/'), `${piece.name}.${score.kind === 'xml' ? 'musicxml' : score.kind}`, score.bytes);
+    out.push(piece);
+  }
+  for (const i of rest) {
+    let path = null;
+    for (const f of files) {
+      if (path || f.kind === 'pdf' || f.size !== i.bytes.length) continue;
+      const there = new Uint8Array(await (await load(f.path)).arrayBuffer());
+      if (there.every((b, n) => b === i.bytes[n])) path = f.path;
+    }
+    const known = !!path;
+    path ??= await save('', full(i), i.bytes);
+    out.push({ path, name: stem(path.split('/').pop()), known, kept: false });
+  }
+  return out;
+}
 
 export async function setLibraryDir(dir) {
   const r = await api('/api/config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ libraryDir: dir }) });
@@ -59,100 +156,55 @@ export async function setLibraryDir(dir) {
   if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`);
 }
 
-const fmtDate = (t) => {
-  const d = new Date(t), now = new Date();
-  if (d.toDateString() === now.toDateString()) return `heute ${d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}`;
-  return d.toLocaleDateString('de-DE', { day: 'numeric', month: 'short' });
-};
-const KIND_LABEL = { pdf: 'PDF', musicxml: 'MusicXML', midi: 'MIDI' };
-
-function el(tag, cls, text) {
-  const e = document.createElement(tag);
-  if (cls) e.className = cls;
-  if (text != null) e.textContent = text;
-  return e;
-}
+export const stem = (name) => name.replace(/\.[^.]+$/, '');
+/** Die Demo steht als letzte im Regal und rückt wie jedes Stück nach vorn, wenn man sie öffnet. */
+const DEMOS = [
+  { key: 'demo-pdf', demo: 'pdf', name: 'Kleines Menuett in G', kind: 'pdf', file: 'samples/demo-minuet.pdf' },
+  { key: 'demo-xml', demo: 'xml', name: 'Kleines Menuett in G', kind: 'score', file: 'samples/demo-minuet.musicxml' },
+];
 
 /**
- * Zeichnet die Startseiten-Liste.
- * @param {HTMLElement} host
- * @param {{ openLib:(f:object)=>void, openStored:(hash:string)=>void, listStored?:()=>Promise<object[]>, toast:(m:string,o?:object)=>void }} h
+ * Alle Stücke, zuletzt geöffnete zuerst: der Noten-Ordner, was nur im Browser liegt und die Demo, jedes einmal.
+ * Eine PDF im Ordner wird am Pfad erkannt, nach Umbenennen oder Verschieben im Explorer an ihrem Hash.
+ * @param {object[]|null} files  null: kein Noten-Ordner erreichbar
+ * @param {{trash?:{hash:string|null}[], gone?:Record<string, number>}} [bin]  Papierkorb des Servers und des Browsers
+ * @returns {{key:string, name:string, folder:string, path?:string, score?:string, beside?:string[], stored?:string, demo?:string, kind:string, at:number, notes:boolean, open:number, hash?:string}[]}
+ *   notes = Leggio kennt die Noten (eingelesen oder MusicXML/MIDI), open = Stellen, die beim Prüfen offen blieben
  */
-export async function renderLibrary(host, h) {
-  const [lib, stored] = await Promise.all([fetchLibrary(), h.listStored ? h.listStored().catch(() => []) : []]);
-  host.textContent = '';
-  const libFiles = lib?.files || [];
-  const byPath = new Map(libFiles.map((f) => [f.path, f]));
-
-  // Zuletzt geöffnet: Einträge mit Ordnerpfad (noch vorhanden) oder eingelesene Stücke im Browser
-  const recent = [];
-  const seen = new Set();
-  for (const r of loadRecent()) {
-    if ((r.libPath && seen.has(r.libPath)) || (r.hash && seen.has(r.hash))) continue;
-    if (r.libPath && byPath.has(r.libPath)) recent.push({ ...byPath.get(r.libPath), at: r.at });
-    else if (r.hash && stored.some((s) => s.hash === r.hash)) recent.push({ name: r.name, stored: r.hash, at: r.at });
-    else continue;
-    if (r.libPath) seen.add(r.libPath);
-    if (r.hash) seen.add(r.hash);
+export function listPieces(files, stored, recent, { trash = [], gone = {} } = {}) {
+  const server = !!files;
+  files ||= [];
+  const belongs = new Set(files.flatMap((f) => (f.kind === 'pdf' ? f.beside || [f.score] : [])));
+  const out = files.filter((f) => !belongs.has(f.path)).map((f) => {
+    const r = recent.find((x) => x.libPath === f.path && !(f.hash && x.hash && x.hash !== f.hash)) || (f.hash && recent.find((x) => x.hash === f.hash));
+    const hash = f.hash || r?.hash, s = hash && stored.find((x) => x.hash === hash);
+    return {
+      key: hash || `${f.path}|${f.mtime}`, name: stem(f.name), folder: f.path.split('/').slice(0, -1).join('/'), path: f.path, score: f.score, beside: f.beside, kind: f.kind, at: r?.at || 0,
+      notes: f.kind !== 'pdf' || !!f.score || s?.xmlSize > 0, open: s?.review?.open || 0, hash,
+    };
+  });
+  for (const s of stored) {
+    const r = recent.find((x) => x.hash === s.hash);
+    if (!s.hasPdf || r?.demo || gone[s.hash] || out.some((p) => p.hash === s.hash) || trash.some((t) => t.hash === s.hash)) continue;
+    if (server && (s.libPath || r?.libPath)) continue; // lag im Ordner und wurde dort gelöscht: ist weg, bis die PDF wiederkommt
+    out.push({ key: s.hash, name: stem(s.name), folder: '', stored: s.hash, kind: 'pdf', at: r?.at || s.updated, notes: s.xmlSize > 0, open: s.review?.open || 0, hash: s.hash });
   }
-  for (const s of stored) if (!seen.has(s.hash) && s.hasPdf && recent.length < 8) recent.push({ name: s.name, stored: s.hash, at: s.updated, review: s.review });
-
-  if (recent.length) {
-    const sec = el('section', 'lib-sec');
-    sec.append(el('h2', null, 'Zuletzt geöffnet'));
-    const ul = el('ul', 'lib-list');
-    for (const f of recent.slice(0, 8)) ul.append(row(f, h, true));
-    sec.append(ul);
-    host.append(sec);
-  }
-
-  if (lib) {
-    const sec = el('section', 'lib-sec');
-    const head = el('div', 'lib-head');
-    const h2 = el('h2', null, 'Noten-Ordner');
-    const path = el('code', 'lib-dir', lib.dir);
-    path.title = 'Ordner ändern: Einstellungen (E) → Noten-Ordner';
-    const reveal = el('button', 'btn small', 'Im Explorer öffnen');
-    reveal.onclick = () => revealLibrary();
-    head.append(h2, path, reveal);
-    sec.append(head);
-    const pdfs = libFiles.filter((f) => f.kind === 'pdf' || !libFiles.some((p) => p.kind === 'pdf' && p.score === f.path));
-    if (!pdfs.length) {
-      sec.append(el('p', 'hint small', 'Noch leer. PDFs, MusicXML oder MIDI-Dateien in diesen Ordner legen – sie erscheinen dann hier. Eingelesene Noten werden als .musicxml neben die PDF gespeichert.'));
-    } else {
-      const ul = el('ul', 'lib-list');
-      for (const f of pdfs.slice(0, 60)) ul.append(row(f, h, false));
-      sec.append(ul);
-      if (pdfs.length > 60) sec.append(el('p', 'hint small', `… und ${pdfs.length - 60} weitere.`));
-    }
-    host.append(sec);
-  }
-  host.hidden = !host.childElementCount;
+  for (const d of DEMOS) out.push({ ...d, folder: '', name: tr(d.name), at: recent.find((x) => x.demo === d.demo)?.at || 0, notes: true, open: 0 });
+  // Freie Stücke stehen im Regal, sobald man sie einmal offen hatte
+  for (const p of FREE.map(freePiece)) { const at = recent.find((x) => x.demo === p.demo)?.at; if (at) out.push({ ...p, at }); }
+  return out.sort((a, b) => b.at - a.at || !!a.demo - !!b.demo || byName(a, b));
 }
-
-function row(f, h, showTime) {
-  const li = el('li', 'lib-row');
-  const main = el('button', 'lib-open');
-  main.append(el('span', 'lib-name', f.name.replace(/\.[^.]+$/, '')));
-  const meta = el('span', 'lib-meta');
-  if (f.stored) meta.textContent = 'eingelesen';
-  else {
-    const parts = [KIND_LABEL[f.kind] || f.kind];
-    if (f.kind === 'pdf') parts.push(f.score ? 'mit Noten' : 'nur Bild');
-    if (f.path?.includes('/')) parts.push(f.path.split('/').slice(0, -1).join('/'));
-    meta.textContent = parts.join(' · ');
-  }
-  if (showTime && f.at) meta.textContent += ` · ${fmtDate(f.at)}`;
-  main.append(meta);
-  main.onclick = () => (f.stored ? h.openStored(f.stored) : h.openLib(f));
-  li.append(main);
-  if (f.kind === 'pdf') {
-    // Ohne Noten: einlesen. Mit Noten: nachbessern (bisheriger Stand wird geladen, falls im Browser gespeichert)
-    const a = el('a', 'btn small lib-act', f.score ? 'nachbessern' : 'einlesen');
-    a.href = `einlesen.html?lib=${encodeURIComponent(f.path)}`;
-    a.title = f.score ? 'Erkannte Noten mit der PDF vergleichen und korrigieren' : 'Noten aus dieser PDF erkennen und prüfen';
-    if (f.score) a.classList.add('quiet');
-    li.append(a);
-  }
-  return li;
+/**
+ * Stücke, die seit dem letzten Blick von außen in den Noten-Ordner gekommen sind. Umbenanntes und Verschobenes zählt nicht,
+ * Noten neben einer PDF auch nicht.
+ * @param {object[]} before  aus fetchLibrary
+ * @param {object[]} now
+ */
+export function arrivals(before, now) {
+  const old = new Set(before.map((f) => f.path)), here = new Set(now.map((f) => f.path));
+  const same = (f) => `${f.size}|${f.mtime}`;
+  const moved = new Set(before.filter((f) => !here.has(f.path)).map(same));
+  const belongs = new Set(now.flatMap((f) => (f.kind === 'pdf' ? f.beside || [f.score] : [])));
+  return now.filter((f) => !old.has(f.path) && !belongs.has(f.path) && !moved.has(same(f)));
 }
+export const byName = (a, b) => a.name.localeCompare(b.name, 'de', { numeric: true });

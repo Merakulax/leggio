@@ -6,18 +6,27 @@
   "type": "module",
   "scripts": {
     "start": "node tools/serve.mjs",
+    "hillclimb": "node tools/hillclimb.mjs",
     "test": "node --test test/*.test.mjs",
+    "test:browser": "playwright test",
     "benchmark": "node tools/benchmark.mjs",
-    "korpus": "node tools/korpus.mjs"
+    "korpus": "node tools/korpus.mjs",
+    "takterkennung": "node tools/takterkennung.mjs",
+    "leseprobe": "node tools/leseprobe.mjs",
+    "verdacht": "node tools/verdacht.mjs",
+    "kernprobe": "node tools/kernprobe.mjs",
+    "scanprobe": "node tools/scanprobe.mjs"
   },
-  "license": "MIT",
   "dependencies": {
     "@anthropic-ai/sdk": "^1.21.0"
   },
   "optionalDependencies": {
     "@napi-rs/canvas": "^1.2.1",
-    "pdfjs-dist": "6.5.438",
     "pdf-lib": "^1.17.1",
+    "pdfjs-dist": "6.5.438",
     "verovio": "6.4.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.1"
   }
 }

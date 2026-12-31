@@ -6,7 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  buildMeasureLayout, validLayout, hitMeasure, pageMapFromLayout, flowRows, measureBoxes, measureRect, layoutCoverage,
+  buildMeasureLayout, validLayout, hitMeasure, pageMapFromLayout, flowRows, measureBoxes, measureRect, layoutCoverage, beatX, validSpots, SPOTS_VERSION, pickLayout, BARS_VERSION,
 } from '../src/score/layout.js';
 import { quarterBpm, convertTempo, defaultTempo, metronomeFromXml, naturalUnit, tempoLabel } from '../src/score/tempo.js';
 import { normalizeDoc, normalizeTempo } from '../src/annot/storage.js';
@@ -155,4 +155,35 @@ test('PageTurner: drei Seiten nebeneinander blättern als ein Blatt', () => {
   assert.equal(t.spreadStart(5), 4);
   t.setSpread(2);
   assert.equal(t.spreadStart(4), 3);
+});
+
+test('Markierung: läuft über die gedruckten Einsätze, ohne sie gleichmäßig hinter dem Kopf der Zeile', () => {
+  const pages = fakePages(), L = buildMeasureLayout(pages, fakeAssignment(pages), extracted);
+  const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-6, `${a} statt ${b}`);
+  near(beatX(L, 0, 0, 4), L.systems[0].headerX1);
+  near(beatX(L, 1, 1, 4), 0.25);
+  near(beatX(L, 1, 4, 4), 0.34);
+  L.spots = { version: SPOTS_VERSION, bars: L.measures.map((_, i) => (i === 1 ? [[0, 0.24], [2, 0.3], [3, 0.31]] : i === 2 ? [[1, 0.4]] : null)) };
+  assert.ok(validSpots(L));
+  near(beatX(L, 1, 0, 4), 0.24);
+  near(beatX(L, 1, 1, 4), 0.27);
+  near(beatX(L, 1, 3.5, 4), 0.325);
+  near(beatX(L, 1, 1, 2), 0.29); // kürzerer Takt: Einsätze dahinter zählen nicht
+  near(beatX(L, 2, 0, 4), 0.34);
+  L.spots.bars[1][2][1] = 0.29;
+  assert.ok(!validSpots(L), 'rückwärts');
+  assert.ok(!validSpots({ ...L, spots: { version: SPOTS_VERSION, bars: [] } }));
+});
+
+test('Layout aussuchen: altes vom Einlesen einmal neu suchen, von Hand gerichtetes nie', () => {
+  const pages = fakePages(), now = buildMeasureLayout(pages, fakeAssignment(pages), extracted);
+  const { bars, ...old } = { ...now, source: 'einlesen' };
+  assert.equal(bars, BARS_VERSION);
+  assert.deepEqual(pickLayout(old, null), { layout: old, stale: true });
+  assert.deepEqual(pickLayout(old, now), { layout: now, stale: false });
+  assert.deepEqual(pickLayout(old, now, true), { layout: old, stale: false });
+  assert.deepEqual(pickLayout({ ...old, bars }, now).layout.source, 'einlesen');
+  assert.equal(pickLayout(null, old).stale, false, 'ohne Einlese-Stand unklar, ob gerichtet');
+  assert.equal(pickLayout(null, { ...old, source: 'berechnet' }).stale, true);
+  assert.deepEqual(pickLayout(null, null), { layout: null, stale: false });
 });

@@ -6,6 +6,7 @@
  *
  *   regel          Taktlängen-Prüfung (src/score/rhythmcheck.js), kostenlos
  *   pixel          Geisterköpfe gegen gedruckte Köpfe (src/omr/geometry.js), kostenlos
+ *   verdacht       alle kostenlosen Hinweise zu einer Zahl verbunden (src/omr/suspicion.js), kostenlos
  *   ki             Validator wie in der App: System-Ausschnitt + Overlay + Text (tools/prompts.mjs)
  *   ki-gezielt     NEU, optional: nur verdächtige Takte, Takt-Ausschnitt in hoher Auflösung und die
  *                  Befunde von Regel/Pixel/homr im Prompt
@@ -16,11 +17,28 @@
 import { checkRhythm } from '../../src/score/rhythmcheck.js';
 import { compareScores } from '../../src/score/compare.js';
 import { extractNotes, measureToText, noteLabel } from '../../src/omr/notes.js';
-import { assignMeasures, layoutNotes } from '../../src/omr/geometry.js';
+import { assignMeasures, layoutNotes, refineAssignment } from '../../src/omr/geometry.js';
+import { assessMeasures } from '../../src/omr/suspicion.js';
 import { STYLE_HINTS, VALIDATE_SCHEMA, validatePrompt } from '../prompts.mjs';
 import { cropSystem, cropMeasure } from './render.mjs';
 
 const addFinding = (map, mi, text) => { if (!map.has(mi)) map.set(mi, []); map.get(mi).push(text); };
+
+/**
+ * Fehlerverdacht: Regel-, Pixel- und Gegenprobe zu einer Zahl je Takt verbunden.
+ * @param {ReturnType<typeof pixelDetector>} px
+ */
+export function suspicionDetector(candText, pages, px) {
+  const flagged = new Set(), findings = new Map();
+  const measures = assessMeasures(px.extracted, checkRhythm(candText), pages.map((p) => p.analysis), pages.map((p) => p.gray), px.placed);
+  measures.forEach((m, mi) => {
+    if (!m.level) return;
+    flagged.add(mi);
+    for (const h of m.hints) addFinding(findings, mi, `Verdacht: ${h.text}`);
+    if (!m.hints.length) addFinding(findings, mi, `Verdacht: ${Math.round(100 * m.p)} %`);
+  });
+  return { flagged, findings, measures };
+}
 
 // ---------------------------------------------------------------------------------------------
 // Kostenlose Prüfungen
@@ -45,8 +63,9 @@ export function ruleDetector(candText) {
 export function pixelDetector(candText, pages) {
   const extracted = extractNotes(candText);
   const analyses = pages.map((p) => p.analysis);
-  const assignment = assignMeasures(analyses, extracted);
-  const placed = layoutNotes(extracted, analyses, pages.map((p) => p.gray), assignment);
+  const images = pages.map((p) => p.gray);
+  const assignment = refineAssignment(extracted, analyses, images, assignMeasures(analyses, extracted));
+  const placed = layoutNotes(extracted, analyses, images, assignment);
   const flagged = new Set(), findings = new Map();
   let notesAll = 0, notesOk = 0;
   for (const pm of placed) {
@@ -78,14 +97,16 @@ export function createBudget(limitUsd) {
 }
 
 /** Grobe Preise ($ je 1 Mio. Token rein/raus) als Rückfall, wenn der Provider keine Kosten liefert. */
-const FALLBACK_PRICES = { 'claude-sonnet-5-5': [2, 10], 'claude-haiku-5-5': [0.1, 0.5], 'claude-opus-5-5': [4, 20] };
+const FALLBACK_PRICES = { 'claude-sonnet-5-6': [2, 10], 'claude-opus-5-6': [4, 20], 'claude-sonnet-5-5': [2, 10], 'claude-haiku-5-5': [0.1, 0.5], 'claude-opus-5-5': [4, 20] };
 
+/** Preis eines Modells, auch mit Anbieter-Präfix („openai:gpt-…“, „anthropic:claude-…“). */
 export function priceOf(model, providerPrices = {}) {
-  return providerPrices[model] || FALLBACK_PRICES[model] || null;
+  const name = String(model || '').replace(/^(anthropic|claude|openai|gemini|google):/i, '');
+  return providerPrices[name] || FALLBACK_PRICES[name] || null;
 }
 
 async function askBudgeted(provider, budget, req) {
-  if (budget.stopped || budget.spentUsd >= budget.limitUsd) { budget.stopped = true; budget.skipped++; return null; }
+  if (budget.stopped || budget.spentUsd >= budget.limitUsd) { budget.stopGrund ||= 'Kostengrenze erreicht'; budget.stopped = true; budget.skipped++; return null; }
   try {
     const r = await provider.ask(req);
     budget.calls++;
@@ -98,9 +119,13 @@ async function askBudgeted(provider, budget, req) {
     budget.spentUsd += cost;
     return r;
   } catch (e) {
+    // Kostengrenze, erst beim Start des eigentlichen Aufrufs erkannt (Hill-Climb: tools/hillclimb.mjs)
+    if (e?.budgetStop) { budget.stopGrund ||= 'Kostengrenze erreicht'; budget.stopped = true; budget.skipped++; return null; }
     budget.failed++;
     budget.errors.push(e.message || String(e));
-    if (/401|Schlüssel|Zugang|api key|credential|authentication/i.test(String(e.message))) budget.stopped = true;
+    // Nur fehlender/ungültiger Schlüssel stoppt alles; 403 (Modell nicht freigeschaltet) betrifft nur diesen Aufruf
+    const auth = e?.status === 401 || (e?.status === undefined && /\b401\b|Schlüssel ungültig|Kein Claude-Zugang|api key|credential|authentication/i.test(String(e?.message)));
+    if (auth) { budget.stopped = true; budget.stopGrund ||= `KI-Zugang fehlt: ${String(e.message).slice(0, 160)}`; }
     return null;
   }
 }
@@ -153,7 +178,7 @@ export async function kiDetector({ provider, pages, px, style = 'engraved', budg
     const text = j.placed.map((p) => measureToText(px.extracted.measures[p.measureIndex], names)).join('\n');
     const content = [
       { type: 'text', text: 'Bild 1 – Original-Ausschnitt aus der PDF:' }, orig.image,
-      { type: 'text', text: 'Bild 2 – derselbe Ausschnitt mit eingeblendeter Erkennung (farbige Punkte = erkannte Notenköpfe, Kästen = erkannte Takte):' }, over.image,
+      { type: 'text', text: 'Bild 2 – derselbe Ausschnitt mit eingeblendeter Erkennung (farbige Punkte = erkannte Notenköpfe, kleine Felder mit Pausenzeichen = erkannte Pausen, große Kästen = erkannte Takte):' }, over.image,
       { type: 'text', text: validatePrompt({ text, style, pageInfo: `page ${j.pg.num}, system ${j.si + 1}` }) },
     ];
     const r = await askBudgeted(provider, budget, { system: STYLE_HINTS.system, content, schema: VALIDATE_SCHEMA, maxTokens: 16000, effort: 'medium' });

@@ -7,13 +7,22 @@
  * Läuft ohne DOM in Node und im Browser (eigener kleiner XML-Parser, eigener ZIP-Leser).
  */
 
+import { splitLines } from './sublines.js';
+import { assignEndings, parseEndingNumbers, performanceFrom, readPrintedJumps, unfoldSteps } from './playorder.js';
+import { quartersPerMinute } from './tempo.js';
+import { readDynamic, readDynamicWord, readTouchWord, touchOf } from './dynamics.js';
+import { readSwingWord, swingOf } from './swing.js';
+import { readTempoWord } from './tempomap.js';
+
+export { performanceFrom, unfoldMeasureOrder, unfoldSteps } from './playorder.js';
+
 // ---------------------------------------------------------------------------------------------
 // Minimal XML parser
 // ---------------------------------------------------------------------------------------------
 
 const NAMED_ENTITIES = { lt: '<', gt: '>', amp: '&', quot: '"', apos: "'" };
 
-function decodeEntities(s) {
+export function decodeEntities(s) {
   if (s.indexOf('&') < 0) return s;
   return s.replace(/&(#x[0-9a-fA-F]+|#[0-9]+|[A-Za-z][A-Za-z0-9]*);/g, (m, body) => {
     if (body[0] === '#') {
@@ -166,20 +175,34 @@ function descend(node, name, out = []) {
 // ---------------------------------------------------------------------------------------------
 
 const STEP_SEMITONE = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+
+/** MIDI-Nummer einer <note>, null ohne brauchbare Tonhöhe. */
+function midiOf(el, transpose) {
+  const p = child(el, 'pitch');
+  const step = p && STEP_SEMITONE[textOf(p, 'step').toUpperCase()], octave = p ? numOf(p, 'octave') : NaN;
+  if (!p || step === undefined || !Number.isFinite(octave)) return null;
+  const midi = Math.round(12 * (octave + 1) + step + numOf(p, 'alter', 0) + transpose);
+  return midi < 0 || midi > 127 ? null : midi;
+}
+const ORNAMENTS = { 'trill-mark': 'trill', turn: 'turn', 'delayed-turn': 'turn', mordent: 'mordent', 'inverted-mordent': 'short' };
+const ALTER = { sharp: 1, flat: -1, natural: 0, 'double-sharp': 2, 'flat-flat': -2 };
+/**
+ * Verzierung einer <note> mit den Nachbartönen aus der Tonart; ein Vorzeichen am Zeichen geht vor. Vorzeichen im Takt zählen nicht mit.
+ * @returns {null | {kind:'trill'|'turn'|'mordent'|'short', up:number, down:number}}  short: Pralltriller
+ */
+function ornamentOf(el, midi, fifths) {
+  const signs = childrenOf(el, 'notations').flatMap((n) => childrenOf(n, 'ornaments')).flatMap((o) => o.children), kind = signs.map((s) => ORNAMENTS[s.name]).find(Boolean), p = child(el, 'pitch');
+  if (!kind || !p) return null;
+  const letters = 'CDEFGAB', i = letters.indexOf(textOf(p, 'step').toUpperCase()), home = midi - numOf(p, 'alter', 0), marks = signs.filter((s) => s.name === 'accidental-mark');
+  const next = (dir) => {
+    const k = (i + dir + 7) % 7, order = 'FCGDAEB'.indexOf(letters[k]), wrap = k === 0 && dir > 0 ? 12 : k === 6 && dir < 0 ? -12 : 0;
+    const given = marks.find((m) => (m.attrs.placement === 'below') === (dir < 0)), alter = ALTER[given?.text.trim()] ?? (order < fifths ? 1 : 6 - order < -fifths ? -1 : 0);
+    return home - STEP_SEMITONE[letters[i]] + STEP_SEMITONE[letters[k]] + wrap + alter;
+  };
+  return { kind, up: next(1), down: next(-1) };
+}
 const BEAT_KEY = 5040; // beat quantisation for merging parts (divisible by 2..10, 12, 16, ...)
 const isYes = (v) => v !== undefined && v !== null && v !== '' && v !== 'no';
-
-function parseEndingNumbers(str) {
-  const out = [];
-  for (const tok of String(str || '').split(/[,\s]+/)) {
-    if (!tok) continue;
-    const r = /^(\d+)\s*-\s*(\d+)$/.exec(tok);
-    if (r) { for (let k = +r[1]; k <= +r[2] && k < +r[1] + 32; k++) out.push(k); continue; }
-    const v = parseInt(tok, 10);
-    if (Number.isFinite(v)) out.push(v);
-  }
-  return out;
-}
 
 /** Convert score-timewise (measure > part) into partwise structure (part > measure). */
 function timewiseToPartwise(root) {
@@ -192,6 +215,40 @@ function timewiseToPartwise(root) {
     }
   }
   return [...parts.values()];
+}
+
+/** <sound><swing>: straight, or how long the first note of a pair is compared to the second. */
+function readSwing(sound) {
+  const s = child(sound, 'swing');
+  if (!s) return null;
+  return child(s, 'straight') ? { style: 'straight' } : swingOf(numOf(s, 'first', 0), numOf(s, 'second', 0), textOf(s, 'swing-type'));
+}
+
+/** <metronome> written with notes: two eighths = quarter and eighth under a triplet, or dotted eighth and 16th. */
+function swingFromNotes(metronome) {
+  const notes = metronome ? childrenOf(metronome, 'metronome-note') : [];
+  if (notes.length !== 4) return null;
+  const [a, b, c, d] = notes.map((n) => ({ type: textOf(n, 'metronome-type'), dots: childrenOf(n, 'metronome-dot').length, triplet: !!child(n, 'metronome-tuplet') }));
+  const longer = { eighth: 'quarter', '16th': 'eighth' }[a.type], shorter = { eighth: '16th', '16th': '32nd' }[a.type];
+  if (!longer || b.type !== a.type || a.triplet || a.dots || b.dots) return null;
+  if (c.triplet && c.type === longer && d.type === a.type) return swingOf(2, 1, a.type);
+  return !c.triplet && c.type === a.type && c.dots === 1 && d.type === shorter ? swingOf(3, 1, a.type) : null;
+}
+
+/**
+ * Gebrochene Akkorde eines Anschlags. Steht die Wellenlinie nur an einem Ton, gilt sie dem ganzen Akkord. Gleiche Nummer = eine
+ * Linie durch beide Notenzeilen; ohne Nummer bricht jede Zeile für sich.
+ * @returns {Array<{pitches:number[], down:boolean}>} Töne in Spielfolge
+ */
+function rollsOf(chords) {
+  const rolls = new Map();
+  for (const { tones, waves } of chords) for (const w of waves) {
+    if (!rolls.has(w.id)) rolls.set(w.id, { pitches: new Set(), down: false });
+    const roll = rolls.get(w.id);
+    for (const p of waves.length > 1 ? tones.filter((t) => t === w.midi) : tones) roll.pitches.add(p);
+    roll.down ||= w.down;
+  }
+  return [...rolls.values()].filter((r) => r.pitches.size > 1).map((r) => ({ pitches: [...r.pitches].sort((a, b) => (r.down ? b - a : a - b)), down: r.down }));
 }
 
 /**
@@ -216,29 +273,40 @@ export function parseMusicXML(text, opts = {}) {
     if (cw) title = cw.text.trim();
   }
 
+  const composer = (childrenOf(child(root, 'identification'), 'creator').find((c) => c.attrs.type === 'composer')?.text || '').replace(/\s+/g, ' ').trim();
+
+  const names = new Map(childrenOf(child(root, 'part-list'), 'score-part').map((p) => [p.attrs.id, textOf(p, 'part-name').replace(/\s+/g, ' ')]));
+  const partInfo = parts.map((p) => ({ name: names.get(p.attrs.id) || '', staves: 1, clef: '' })); // clef: Zeichen des ersten Schlüssels
   const partMeasures = parts.map((p) => childrenOf(p, 'measure'));
   const measureCount = Math.max(...partMeasures.map((m) => m.length));
-  const partState = parts.map(() => ({ divisions: 1, transpose: 0 }));
+  const partState = parts.map(() => ({ divisions: 1, transpose: 0, held: new Map() })); // held: „Ton|Schlag“, an dem ein Haltebogen ankommt → angeschlagene Note
 
   const measures = [];
-  const events = [];
+  const census = new Map();    // Zeile → je Takt: welche Stimmen darin stehen, siehe sublines.js
+  const events = [], sounding = [];
   let timeSig = [4, 4];
   let startBeat = 0;
   let tempoBpm = null;
-  let openEnding = null;       // ending numbers currently open (spans measures)
-  let endingGroup = -1;
-  let prevHadEnding = false;
+  const tempoMarks = [];       // tempo changes and fermatas where they are written, see tempomap.js
+  const dynamicMarks = [];     // p, f, hairpins, pedal where they are written, see dynamics.js
+  const open = new Map();      // hairpins and pedals still running: „kind/part/number“ → mark
+  const swingMarks = [];       // „Swing“, „Straight“, <swing>, see swing.js
+  const dashes = new Map();    // open dashed lines after a tempo word: number → its mark
+  const brackets = [], print = []; // was an den Taktstrichen und als Text dasteht, gedeutet in playorder.js
+  let fifths = null;
 
   for (let mi = 0; mi < measureCount; mi++) {
     const info = {
       repeatForward: false, repeatBackward: false, times: 0,
-      endingStart: null, endingStop: false,
       segno: false, coda: false, fine: false, tocoda: false, dacapo: false, dalsegno: false,
     };
-    const onsets = new Map(); // beatKey → { beat, pitches:Set }
+    const bracket = { start: null, stop: false, stopNumbers: [] }, printed = { words: [], segno: false, coda: false, key: false, sectionEnd: false };
+    const onsets = new Map(); // beatKey → { beat, pitches:Set, lens:Map, graces }
     let maxLen = 0;
     let number = String(mi + 1);
     let implicit = false;
+    let endHold = false, sectionEnd = false;
+    const movement = partMeasures[0]?.[mi]?.attrs.id?.startsWith('satz-');
 
     for (let pi = 0; pi < parts.length; pi++) {
       const mNode = partMeasures[pi][mi];
@@ -250,6 +318,9 @@ export function parseMusicXML(text, opts = {}) {
       }
       let cursor = 0;      // in beats (quarter notes)
       let lastOnset = 0;
+      let chord = null;    // Töne des laufenden Akkords und die Wellenlinien an ihnen
+      let touch = null;    // Artikulation der Note, zu der auch die folgenden Akkordtöne gehören
+      let graces = [], before = []; // Vorschläge: noch ohne Hauptnote, vor der aktuellen Note
       let partMax = 0;
 
       const handleSound = (s) => {
@@ -264,6 +335,63 @@ export function parseMusicXML(text, opts = {}) {
         if (isYes(a.tocoda)) info.tocoda = true;
         if (isYes(a.dacapo)) info.dacapo = true;
         if (isYes(a.dalsegno)) info.dalsegno = true;
+        if (isYes(a['forward-repeat'])) info.repeatForward = true;
+      };
+      const readPrint = (el) => {
+        for (const t of childrenOf(el, 'direction-type')) for (const x of t.children) {
+          if (x.name === 'words') printed.words.push(x.text.trim());
+          else if (x.name === 'segno' || x.name === 'coda') printed[x.name] = true;
+        }
+      };
+
+      const mark = (beat, x) => { const m = { measureIndex: mi, beat: Math.max(0, beat), ...x }; tempoMarks.push(m); return m; };
+      const readDynamics = (el, beat, staff) => {
+        const at = { measureIndex: mi, beat: Math.max(0, beat) }, percent = Number(child(el, 'sound')?.attrs.dynamics);
+        const add = (x) => { const m = { ...at, part: pi, staff, ...x }; dynamicMarks.push(m); return m; };
+        const close = (key) => { const m = open.get(key); if (m) m.until = at; open.delete(key); return m; };
+        for (const type of el.name === 'direction' ? childrenOf(el, 'direction-type') : [el]) {
+          for (const d of childrenOf(type, 'dynamics')) for (const x of d.children) {
+            const name = (x.name === 'other-dynamics' ? x.text : x.name).trim(), read = readDynamic(name, percent);
+            if (read) add({ ...read, name });
+          }
+          for (const w of childrenOf(type, 'wedge')) {
+            const key = `wedge/${pi}/${w.attrs.number || 1}`;
+            if (w.attrs.type === 'stop') close(key);
+            else if (w.attrs.type === 'crescendo' || w.attrs.type === 'diminuendo') open.set(key, add({ way: w.attrs.type === 'crescendo' ? 1 : -1 }));
+          }
+          for (const p of childrenOf(type, 'pedal')) {
+            const key = `pedal/${pi}/`, kind = p.attrs.type;
+            if (['start', 'resume', 'change'].includes(kind)) { close(key); open.set(key, add({ kind: 'pedal' })); }
+            if (['stop', 'discontinue'].includes(kind)) close(key);
+          }
+        }
+        const text = childrenOf(el, 'direction-type').flatMap((t) => childrenOf(t, 'words')).map((w) => w.text).join(' '), way = readDynamicWord(text), word = readTouchWord(text);
+        if (way) add({ way });
+        if (word) add(word);
+      };
+      const readTempo = (el) => {
+        const beat = cursor + numOf(el, 'offset', 0) / st.divisions;
+        const types = childrenOf(el, 'direction-type');
+        const metronome = types.map((t) => child(t, 'metronome')).find(Boolean);
+        const said = [el, ...childrenOf(el, 'sound')].map((s) => Number(s.attrs.tempo)).find((t) => t > 0);
+        const bpm = said || (metronome && quartersPerMinute(textOf(metronome, 'beat-unit'), childrenOf(metronome, 'beat-unit-dot').length, textOf(metronome, 'per-minute')));
+        if (bpm) mark(beat, { kind: 'bpm', bpm });
+        const text = types.flatMap((t) => childrenOf(t, 'words')).map((w) => w.text).join(' ');
+        const swing = [el, ...childrenOf(el, 'sound')].map(readSwing).find(Boolean) || types.map((t) => swingFromNotes(child(t, 'metronome'))).find(Boolean) || readSwingWord(text);
+        if (swing) swingMarks.push({ measureIndex: mi, beat: Math.max(0, beat), ...swing });
+        const read = readTempoWord(text);
+        const wordMark = read && mark(beat, read);
+        for (const d of types.flatMap((t) => childrenOf(t, 'dashes'))) {
+          const key = `${pi}/${d.attrs.number || 1}`;
+          if (d.attrs.type === 'start') {
+            // the line may be a direction of its own right after the word
+            const word = wordMark || tempoMarks.findLast((x) => x.kind === 'ramp' && x.measureIndex === mi && Math.abs(x.beat - beat) < 1e-6);
+            if (word?.kind === 'ramp') dashes.set(key, word); else dashes.delete(key);
+          } else if (d.attrs.type === 'stop' && dashes.has(key)) {
+            dashes.get(key).until = { measureIndex: mi, beat: Math.max(0, beat) };
+            dashes.delete(key);
+          }
+        }
       };
 
       for (const el of mNode.children) {
@@ -271,6 +399,8 @@ export function parseMusicXML(text, opts = {}) {
           case 'attributes': {
             const d = numOf(el, 'divisions');
             if (d > 0) st.divisions = d;
+            partInfo[pi].staves = Math.max(partInfo[pi].staves, numOf(el, 'staves', 1));
+            partInfo[pi].clef ||= textOf(child(el, 'clef'), 'sign');
             const time = child(el, 'time');
             if (time) {
               const b = textOf(time, 'beats');
@@ -279,21 +409,40 @@ export function parseMusicXML(text, opts = {}) {
               const bn = b.split('+').reduce((a, x) => a + Number(x), 0);
               if (bn > 0 && bt > 0) timeSig = [bn, bt];
             }
+            const signs = numOf(child(el, 'key'), 'fifths');
+            if (Number.isFinite(signs)) {
+              st.fifths = signs; // Nachbartöne der Verzierungen, je Stimme
+              if (pi === 0) { if (fifths !== null && signs !== fifths) printed.key = true; fifths = signs; }
+            }
             const tr = child(el, 'transpose');
             if (tr) st.transpose = numOf(tr, 'chromatic', 0) + 12 * numOf(tr, 'octave-change', 0);
             break;
           }
           case 'note': {
-            if (child(el, 'grace')) break; // grace notes carry no time; ignored for following
+            if (child(el, 'grace')) { // ohne Zählzeit: zählt beim Mitlesen nicht, klingt aber beim Abspielen vor der nächsten Note
+              const midi = midiOf(el, st.transpose);
+              if (midi === null || child(el, 'rest') || child(el, 'cue')) break;
+              if (child(el, 'chord') && graces.length) graces.at(-1).push(midi); else graces.push([midi]);
+              break;
+            }
             const dur = Math.max(0, numOf(el, 'duration', 0)) / st.divisions;
             const isChord = !!child(el, 'chord');
             const onset = isChord ? lastOnset : cursor;
-            if (!isChord) { lastOnset = cursor; cursor += dur; }
+            if (!isChord) { lastOnset = cursor; cursor += dur; before = graces; graces = []; }
+            const line = `${pi}/${numOf(el, 'staff', 1)}`, voice = textOf(el, 'voice') || '1', singer = `${line}|${voice}`;
+            if (!census.has(line)) census.set(line, []);
+            const sung = ((census.get(line)[mi] ||= new Map()).get(voice) || census.get(line)[mi].set(voice, { onsets: 0, chords: 0, sum: 0 }).get(voice));
+            partInfo[pi].staves = Math.max(partInfo[pi].staves, numOf(el, 'staff', 1));
+            // die Artikulation eines Akkords steht an seinem ersten Ton
+            if (!isChord || !chord) chord = { tones: [], waves: [] };
+            for (const a of childrenOf(el, 'notations').flatMap((n) => childrenOf(n, 'arpeggiate'))) chord.waves.push({ midi: midiOf(el, st.transpose), id: a.attrs.number || line, down: a.attrs.direction === 'down' });
+            const signs = childrenOf(el, 'notations').flatMap((n) => childrenOf(n, 'articulations')).flatMap((a) => a.children.map((x) => x.name));
+            if (!isChord || signs.length) touch = touchOf(signs);
+            for (const n of childrenOf(el, 'notations')) readDynamics(n, onset, numOf(el, 'staff', 0));
+            if (childrenOf(el, 'notations').some((n) => child(n, 'fermata'))) mark(onset, { kind: 'hold', len: dur });
             if (cursor > partMax) partMax = cursor;
             if (isChord && onset + dur > partMax) partMax = onset + dur;
             if (child(el, 'rest') || child(el, 'cue')) break;
-            const p = child(el, 'pitch');
-            if (!p) break; // unpitched percussion etc.
             let tieStop = false;
             for (const t of el.children) {
               if (t.name === 'tie' && t.attrs.type === 'stop') tieStop = true;
@@ -303,19 +452,42 @@ export function parseMusicXML(text, opts = {}) {
                 }
               }
             }
-            if (tieStop) break; // tied continuation: no new onset
-            const step = STEP_SEMITONE[textOf(p, 'step').toUpperCase()];
-            const octave = numOf(p, 'octave');
-            if (step === undefined || !Number.isFinite(octave)) break;
-            const midi = Math.round(12 * (octave + 1) + step + numOf(p, 'alter', 0) + st.transpose);
-            if (midi < 0 || midi > 127) break;
+            const midi = midiOf(el, st.transpose);
+            if (midi === null) break; // unpitched percussion etc.
+            if (isChord) sung.chords++; else { sung.onsets++; sung.sum += midi; }
+            const at = startBeat + onset, tied = `${midi}|${Math.round(at * BEAT_KEY)}`, tieStart = childrenOf(el, 'tie').some((t) => t.attrs.type === 'start') || childrenOf(el, 'notations').some((n) => childrenOf(n, 'tied').some((t) => ['start', 'continue'].includes(t.attrs.type)));
+            const hold = (note) => { if (tieStart) st.held.set(`${midi}|${Math.round((at + dur) * BEAT_KEY)}`, note); };
+            const own = tieStop && !st.held.has(tied) ? before.findIndex((g) => g.includes(midi)) : -1;
+            if (own >= 0) before.splice(own, 1); // vom Vorschlag aus gehalten: ein Anschlag
+            else if (tieStop) { // tied continuation: no new onset, der erste Anschlag klingt länger
+              const note = st.held.get(tied);
+              if (note) {
+                const len = at + dur - note.at, owners = note.g.owners.get(midi);
+                note.g.lens.set(midi, Math.max(note.g.lens.get(midi), len));
+                owners.set(note.singer, Math.max(owners.get(note.singer), len));
+                hold(note);
+              }
+              break;
+            }
             const key = Math.round(onset * BEAT_KEY);
             let g = onsets.get(key);
-            if (!g) { g = { beat: key / BEAT_KEY, pitches: new Set() }; onsets.set(key, g); }
+            if (!g) { g = { beat: key / BEAT_KEY, pitches: new Set(), lens: new Map(), graces: [], graceLines: [], graceSingers: [], lines: new Map(), owners: new Map(), touch: new Map(), ornaments: new Map(), vels: new Map(), chords: new Set() }; onsets.set(key, g); }
             g.pitches.add(midi);
+            chord.tones.push(midi); g.chords.add(chord);
+            if (!g.lines.has(midi)) g.lines.set(midi, line);
+            if (touch) g.touch.set(midi, touch);
+            const turned = ornamentOf(el, midi, st.fifths || 0);
+            if (turned) g.ornaments.set(midi, turned);
+            if (el.attrs.dynamics > 0) g.vels.set(midi, Math.round(el.attrs.dynamics * 0.9)); // Prozent von f = 90
+            g.lens.set(midi, Math.max(g.lens.get(midi) || 0, dur));
+            const owners = g.owners.get(midi) || new Map(); // spielen zwei Stimmen denselben Ton, gehört er beiden
+            g.owners.set(midi, owners.set(singer, Math.max(owners.get(singer) || 0, dur)));
+            if (before.length) { g.graces.push(...before); g.graceLines.push(...before.map(() => line)); g.graceSingers.push(...before.map(() => singer)); before = []; }
+            hold({ g, at, singer });
             break;
           }
           case 'backup':
+            graces = []; before = [];
             cursor = Math.max(0, cursor - numOf(el, 'duration', 0) / st.divisions);
             break;
           case 'forward':
@@ -323,6 +495,10 @@ export function parseMusicXML(text, opts = {}) {
             if (cursor > partMax) partMax = cursor;
             break;
           case 'barline': {
+            if (el.attrs.location !== 'left' && el.attrs.location !== 'middle') {
+              if (child(el, 'fermata')) endHold = true;
+              if (['light-light', 'light-heavy'].includes(textOf(el, 'bar-style'))) sectionEnd = true;
+            }
             const rep = child(el, 'repeat');
             if (rep) {
               if (rep.attrs.direction === 'forward') info.repeatForward = true;
@@ -334,16 +510,22 @@ export function parseMusicXML(text, opts = {}) {
             }
             const end = child(el, 'ending');
             if (end) {
-              if (end.attrs.type === 'start') info.endingStart = parseEndingNumbers(end.attrs.number);
-              else if (end.attrs.type === 'stop' || end.attrs.type === 'discontinue') info.endingStop = true;
+              const numbers = parseEndingNumbers(end.attrs.number);
+              if (end.attrs.type === 'start') bracket.start = bracket.start?.length ? bracket.start : numbers;
+              else if (end.attrs.type === 'stop' || end.attrs.type === 'discontinue') { bracket.stop = true; if (numbers.length) bracket.stopNumbers = numbers; }
             }
+            for (const sign of ['segno', 'coda']) if (child(el, sign)) printed[sign] = true;
             break;
           }
           case 'direction':
             for (const s of childrenOf(el, 'sound')) handleSound(s);
+            readPrint(el);
+            readTempo(el);
+            readDynamics(el, cursor + numOf(el, 'offset', 0) / st.divisions, numOf(el, 'staff', 0));
             break;
           case 'sound':
             handleSound(el);
+            readTempo(el);
             break;
           default:
             break;
@@ -355,135 +537,83 @@ export function parseMusicXML(text, opts = {}) {
     const nominal = timeSig[0] * 4 / timeSig[1];
     const beats = maxLen > 1e-9 ? Math.round(maxLen * BEAT_KEY) / BEAT_KEY : nominal;
 
-    // endings (voltas) may span several measures
-    if (info.endingStart && info.endingStart.length) {
-      openEnding = info.endingStart;
-      if (!prevHadEnding) endingGroup++;
-    }
-    const ending = openEnding ? openEnding.slice() : null;
+    if (sectionEnd) tempoMarks.push({ measureIndex: mi, beat: beats, kind: 'section' });
+    if (endHold) tempoMarks.push({ measureIndex: mi, beat: beats, kind: 'hold', len: 0 });
+
+    printed.sectionEnd = sectionEnd;
+    brackets.push(bracket);
+    print.push(printed);
     const m = {
       index: mi, number, startBeat, beats, timeSig: timeSig.slice(),
-      implicit,
+      implicit, ...(movement ? { movement } : {}),
       repeat: { forward: info.repeatForward, backward: info.repeatBackward, times: info.times },
-      ending, endingGroup: ending ? endingGroup : -1, endingEnd: !!(ending && info.endingStop),
       jump: {
         segno: info.segno, coda: info.coda, fine: info.fine,
         tocoda: info.tocoda, dacapo: info.dacapo, dalsegno: info.dalsegno,
       },
     };
     measures.push(m);
-    prevHadEnding = !!ending;
-    if (info.endingStop) openEnding = null;
 
     const keys = [...onsets.keys()].sort((a, b) => a - b);
     for (const k of keys) {
       const g = onsets.get(k);
-      events.push({
-        id: events.length, measureIndex: mi, beatInMeasure: g.beat, writtenBeat: startBeat + g.beat,
-        pitches: [...g.pitches].sort((a, b) => a - b),
-      });
+      const pitches = [...g.pitches].sort((a, b) => a - b), ev = {
+        id: events.length, measureIndex: mi, beatInMeasure: g.beat, writtenBeat: startBeat + g.beat, pitches,
+      };
+      if (g.graces.length) { ev.graces = g.graces; ev.graceLines = g.graceLines; }
+      ev.lines = pitches.map((p) => g.lines.get(p));
+      const rolls = rollsOf(g.chords);
+      if (rolls.length) ev.rolls = rolls;
+      if (g.touch.size) ev.touch = pitches.map((p) => g.touch.get(p) || null);
+      if (g.ornaments.size) ev.ornaments = pitches.map((p) => g.ornaments.get(p) || null);
+      if (g.vels.size) ev.vels = pitches.map((p) => g.vels.get(p) || null);
+      events.push(ev);
+      sounding.push([ev, g]);
     }
     startBeat += beats;
   }
 
-  // mark the last ending of each volta group (used after D.C./D.S.)
-  const groupMax = new Map();
-  for (const m of measures) {
-    if (!m.ending) continue;
-    const mx = Math.max(...m.ending);
-    if (!groupMax.has(m.endingGroup) || groupMax.get(m.endingGroup) < mx) groupMax.set(m.endingGroup, mx);
+  const sub = splitLines(census);
+  partInfo.forEach((p, pi) => { p.split = Array.from({ length: p.staves }, (_, k) => k + 1).filter((k) => sub.split.has(`${pi}/${k}`)); });
+  for (const [ev, g] of sounding) { // erst jetzt: Haltebögen reichen über Taktstriche
+    ev.lens = ev.pitches.map((p) => g.lens.get(p));
+    const owners = ev.pitches.map((p, i) => {
+      const all = sub.owners(g.owners.get(p), ev, p);
+      return all.length > 1 || all[0].line !== ev.lines[i] ? all : null;
+    });
+    if (owners.some(Boolean)) ev.shared = owners;
+    if (g.graces.length && sub.split.size) ev.graceVoices = g.graceSingers.map((s) => sub.lineOf(s, ev.measureIndex));
   }
-  for (const m of measures) m.endingIsLast = !!m.ending && Math.max(...m.ending) === groupMax.get(m.endingGroup);
 
-  const order = unfoldMeasureOrder(measures, opts);
-
-  const firstEventOfMeasure = new Array(measures.length + 1).fill(0);
-  {
-    let e = 0;
-    for (let mi = 0; mi < measures.length; mi++) {
-      while (e < events.length && events[e].measureIndex < mi) e++;
-      firstEventOfMeasure[mi] = e;
-    }
-    firstEventOfMeasure[measures.length] = events.length;
-  }
-  const performance = [];
-  const performanceMeasures = [];
-  let perfBeat = 0;
-  for (const mi of order) {
-    performanceMeasures.push({ measureIndex: mi, perfBeat });
-    for (let e = firstEventOfMeasure[mi]; e < firstEventOfMeasure[mi + 1]; e++) {
-      performance.push({ eventId: events[e].id, perfBeat: perfBeat + events[e].beatInMeasure, measureIndex: mi });
-    }
-    perfBeat += measures[mi].beats;
-  }
+  assignEndings(measures, brackets);
+  readPrintedJumps(measures, print);
 
   return {
     title: title || '',
+    composer,
     divisionsNote: 'beats are quarter notes',
+    parts: partInfo,
+    choir: sub.choir,
     measures,
     events,
-    performance,
-    performanceMeasures,
-    totalPerfBeats: perfBeat,
+    ...performanceFrom(measures, events, unfoldSteps(measures, opts)),
+    tempoMarks,
+    swingMarks,
+    dynamicMarks,
     tempoBpm: tempoBpm || opts.defaultTempo || 100,
   };
-}
-
-/**
- * Unfold repeats, voltas and D.C./D.S./Fine/Coda into the performed order of measure indices.
- * Conventions: jump marks act at the end of their measure (segno/coda mark its beginning);
- * after a D.C./D.S. repeats are not taken again and only the last volta is played.
- * @param {Array} measures
- * @returns {number[]}
- */
-export function unfoldMeasureOrder(measures, opts = {}) {
-  const M = measures.length;
-  const order = [];
-  const maxLen = opts.maxPerformedMeasures || Math.max(2000, M * 20);
-  const segnoIndex = measures.findIndex((m) => m.jump && m.jump.segno);
-  const codaIndex = measures.findIndex((m) => m.jump && m.jump.coda);
-  let i = 0;
-  let repStart = 0;
-  let pass = 1;
-  let afterJump = false;
-  let codaTaken = false;
-  while (i < M && order.length < maxLen) {
-    const m = measures[i];
-    const rep = m.repeat || {};
-    const jump = m.jump || {};
-    if (rep.forward && repStart !== i) { repStart = i; pass = 1; }
-    if (m.ending) {
-      const play = afterJump ? m.endingIsLast : (m.ending.includes(pass) || (m.endingIsLast && pass > Math.max(...m.ending)));
-      if (!play) { i++; continue; }
-    }
-    order.push(i);
-    if (afterJump && jump.fine) break;
-    if (afterJump && jump.tocoda && codaIndex >= 0 && !codaTaken) { codaTaken = true; i = codaIndex; continue; }
-    if (rep.backward && !afterJump) {
-      let times = rep.times > 0 ? rep.times : 2;
-      if (m.ending) times = Math.max(times, Math.max(...m.ending) + (m.endingIsLast ? 0 : 1));
-      if (pass < times) { pass++; i = repStart; continue; }
-      pass = 1;
-      repStart = i + 1;
-    } else if (m.ending && m.endingEnd && m.endingIsLast) {
-      pass = 1;
-      repStart = i + 1;
-    }
-    if (!afterJump && jump.dacapo) { afterJump = true; i = 0; repStart = 0; pass = 1; continue; }
-    if (!afterJump && jump.dalsegno) { afterJump = true; i = segnoIndex >= 0 ? segnoIndex : 0; repStart = i; pass = 1; continue; }
-    i++;
-  }
-  return order;
 }
 
 // ---------------------------------------------------------------------------------------------
 // Files: plain XML and compressed .mxl (ZIP)
 // ---------------------------------------------------------------------------------------------
 
-function decodeText(bytes) {
+/** Bytes einer XML-Datei → Text, in der Kodierung, die sie nennt (sonst UTF-8). */
+export function decodeText(bytes) {
   if (bytes.length >= 2 && bytes[0] === 0xff && bytes[1] === 0xfe) return new TextDecoder('utf-16le').decode(bytes);
   if (bytes.length >= 2 && bytes[0] === 0xfe && bytes[1] === 0xff) return new TextDecoder('utf-16be').decode(bytes);
-  return new TextDecoder('utf-8').decode(bytes);
+  const named = /^\s*<\?xml[^>]*encoding=["']([\w.-]+)["']/.exec(String.fromCharCode(...bytes.subarray(0, 200)))?.[1];
+  try { return new TextDecoder(named || 'utf-8').decode(bytes); } catch { return new TextDecoder('utf-8').decode(bytes); }
 }
 
 async function inflateRaw(bytes) {
@@ -534,6 +664,9 @@ export async function unzip(buffer) {
   }
   return out;
 }
+
+/** Text of a score file, plain or compressed. */
+export const readScoreText = async (bytes) => (bytes[0] === 0x50 && bytes[1] === 0x4b ? extractMxl(bytes) : decodeText(bytes));
 
 /** Extract the MusicXML text from a compressed .mxl container. */
 export async function extractMxl(buffer) {
