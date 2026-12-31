@@ -21,16 +21,25 @@ function draw(bitmap, turn, most) {
 
 /** @param {{blob:Blob, turn:number, quad?:number[][]|null}} job  quad: Ecken in Anteilen des Fotos, null = ganzes Foto, fehlt = selbst suchen */
 async function work({ blob, turn, quad }) {
+  const t0 = performance.now();
   const bitmap = await createImageBitmap(blob, { imageOrientation: 'from-image' });
   const c = draw(bitmap, turn, MOST), { width, height } = c, img = { data: c.getContext('2d').getImageData(0, 0, width, height).data, width, height };
   const view = await draw(bitmap, turn, VIEW).convertToBlob({ type: 'image/jpeg', quality: 0.8 });
+  const size = [bitmap.width, bitmap.height];
   bitmap.close();
+  const share = (q) => q && q.map(([x, y]) => [x / width, y / height]);
+  let found = null;
   let corners = quad ? quad.map(([x, y]) => [x * width, y * height]) : null, sure = quad !== undefined;
-  if (quad === undefined) { const f = findPage(img); sure = f.sure; corners = f.sure ? f.quad : null; }
+  if (quad === undefined) { const f = found = findPage(img); sure = f.sure; corners = f.sure ? f.quad : null; }
   const page = flatten(img, corners);
   return {
     jpeg: await jpeg(page, 0.88), view, width: page.width, height: page.height, sure, staves: page.staves, sharp: page.sharp, photoSpacing: page.photoSpacing,
-    quad: corners ? corners.map(([x, y]) => [x / width, y / height]) : null,
+    quad: share(corners),
+    // Für die Auswertung (docs/FOTOS.md, „Test-Scans“): Bruchteile des gedrehten Fotos, Zeilen in Pixeln der geraden Seite
+    trace: {
+      turn, by: quad === undefined ? 'auto' : quad ? 'hand' : 'ganz', size, used: [width, height], quad: share(corners), sure, ...(found && !found.sure ? { why: found.why, guess: share(found.guess) } : {}),
+      page: [page.width, page.height], staves: page.staves, systems: page.systems.map((s) => [s.x0, s.top, s.x1, s.bottom, s.staffIdx.length, s.measures?.length ?? 0].map(Math.round)), spacing: page.spacing, photoSpacing: page.photoSpacing, sharp: page.sharp, skew: page.skew, bend: page.bend, ms: Math.round(performance.now() - t0),
+    },
   };
 }
 

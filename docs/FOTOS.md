@@ -45,6 +45,26 @@ dem Nahfoto nicht und sagte das, bei 2 kam wieder etwas Falsches heraus. Von 15 
 nur 3 von 88 Takten falsch, und davon half das Nahfoto bei keinem. Das Nachscannen hilft also bei einzelnen unscharfen Stellen (ein übersehenes Vorzeichen, ein Ton
 daneben), eine schlechte Seite rettet es nicht: Dann hilft ein neues Foto der ganzen Seite mehr.
 
+## Test-Scans (`tools/scanlog.mjs`)
+
+Ist am Laptop „Scans zum Auswerten aufheben“ an (ab Werk, hinter dem Zahnrad unter „Tablet“), entsteht im Noten-Ordner je Scan ein Ordner
+`.leggio/scans/<Zeit>_<Kennung>/`:
+
+| Datei | Inhalt |
+|---|---|
+| `foto-1.jpg` … | Originalfotos vom Tablet, unverändert, auch verworfene |
+| `tablet.json` | je Foto Größe, Drehung und jeder Versuch: gefundene oder von Hand gesetzte Ecken, warum kein Blatt gefunden wurde, Schieflage, Wölbung, Notenzeilen, Schärfe, Dauer, Hinweis |
+| `gerade-1.jpg` …, `datei.pdf` | was zum Laptop ging |
+| `laptop.json` | Ablauf am Laptop mit Zeiten, Fehler, ob ein neu gelesener Takt angenommen wurde |
+| `gelesen.musicxml`, `eintrag.json` | ganze Seiten: die Noten, wie zuerst gelesen, und Lage der Takte, Verdachtsstellen |
+| `seite-1.png`, `takte.json`, `vorher.musicxml`, `streifen-1.png`, `streifen-1.musicxml` | einzelner Takt: Seite, Kästen und Noten vorher, der Streifen für homr und seine Lesung |
+
+Das Original folgt erst nach dem Scan und hält ihn nicht auf; geht das WLAN dabei weg, fehlt es. Ab 5 GB hebt Leggio nichts Neues mehr auf, gelöscht wird nichts von selbst.
+Die Bilder können geschützte Noten und in den Fotodaten den Aufnahmeort enthalten: **nie ins Repo.**
+
+`npm run testscans -- <Noten-Ordner>/.leggio/scans --noten <Noten-Ordner> --neu` fasst alles zusammen: `--neu` lässt den jetzigen Code das Blatt noch einmal suchen und
+vergleicht mit den Ecken von Hand, `--noten` zeigt, welche Takte seit dem Einlesen verbessert wurden.
+
 ## Grenzen
 
 - Nachscannen geht nur bei Takten, deren Kasten Leggio auf der Seite gefunden hat. Auf sehr schlechten Fotos fehlt er oft: dann die ganze Seite neu fotografieren.
