@@ -172,6 +172,13 @@ export function beatX(layout, mi, beat, beats) {
   return x0 + ((beat - b0) / (b1 - b0)) * (x1 - x0);
 }
 
+/** Der Schlag aus `list`, der am nächsten bei `x` liegt; `at` sagt zu jedem Schlag die Lage. */
+export function nearestBeat(list, x, at) {
+  let best = null, gap = Infinity;
+  for (const beat of list) { const d = Math.abs(at(beat) - x); if (d < gap) { best = beat; gap = d; } }
+  return best;
+}
+
 /** Taktindizes je System (in Lesereihenfolge). */
 export function measuresBySystem(layout) {
   const out = layout.systems.map(() => []);

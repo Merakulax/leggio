@@ -104,6 +104,7 @@ export function createHost(app) {
     else if (m.t === 'cover') cover(m.id);
     else if (m.t === 'sound') app.onSound(m.on);
     else if (m.t === 'jump') { if (pieceOf(m.piece)) app.onJump(m.perfIndex, m.skip); }
+    else if (m.t === 'hush') { if (pieceOf(m.piece)) app.onHush(m.ms); }
     else if (m.t === 'follow') { if (pieceOf(m.piece)) app.onFollow(m); }
     else if (m.t === 'view') { if (pieceOf(m.piece)) app.onTabletView(seen = m.range, m.byHand); }
     else if (m.t === 'ear') { if (published && pieceOf(m.piece)) app.onEar(m); }

@@ -208,6 +208,8 @@ export function createTablet(app) {
     cover(id) { return connected && link.send({ t: 'cover', id }); },
     /** perfIndex gilt nur für denselben Ablauf, daher `skip` (ohne Wiederholungen) dazu */
     jump(perfIndex, skip) { return !!piece && connected && link.send({ t: 'jump', piece: piece.id, perfIndex, skip: !!skip }); },
+    /** Hier klingt gleich etwas: Das Mikrofon am Laptop soll es so lange nicht für Klavierspiel halten. */
+    hush(ms) { return !!piece && connected && link.send({ t: 'hush', piece: piece.id, ms }); },
     /** Mithören einstellen: { mode } | { range } | { drill } | { recount } | { refuse }, im Kurs { again } | { passed } */
     follow(m) { return !!piece && connected && link.send({ t: 'follow', piece: piece.id, ...m }); },
     /** Dieses Tablet hört selbst zu (oder hört auf damit) und ist an dieser Stelle; -1 = noch nichts gehört */
