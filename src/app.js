@@ -27,6 +27,7 @@ import { createRuhe } from './ui/ruhe.js';
 import { createWhere } from './ui/wo.js';
 import { createHardPlaces } from './ui/hardplaces.js';
 import { createLessons } from './ui/lessons.js';
+import { createFalling } from './ui/falling.js';
 import { FREE, freePiece } from './learn/free.js';
 import { createChords } from './ui/chords.js';
 import { createFingers } from './ui/fingers.js';
@@ -493,6 +494,7 @@ async function loadDemo(withPdf = false) {
 }
 
 function destroyView() {
+  falling.close();
   flushSave(); // solange S.doc noch zu dieser Ansicht gehört
   if (S.view) { S.view.destroy(); S.view = null; chords.refresh(); fingers.refresh(); terms.reload(); }
   stage.textContent = '';
@@ -1353,6 +1355,66 @@ function recountHard() {
   hard.reset();
   saveNow();
 }
+
+// ---- Fallende Tasten: die Noten als Spiel (src/ui/falling.js) ----
+
+const falling = createFalling($('#fall'), {
+  settings, persist: persistSettings, synth: synthMod, label: (mi) => measureLabel(mi),
+  piece: () => (S.score?.performance.length ? {
+    score: S.score, key: (S.files.pdf || S.files.xml)?.hash, bpm: S.score.tempoBpm, range: S.range, from: S.state?.perfIndex ?? 0,
+    steady: !!S.doc?.steadyTempo, swing: S.doc?.swing, song: !!S.song,
+    german: S.song ? !!S.song.german : settings.chordGerman || lang() === 'de', hidden: voiceChoice().hidden, lesson: !!$('#btnLesson') && !$('#btnLesson').hidden, ...fromText(),
+  } : null),
+  inputs: () => [{ kind: 'audio', can: canHear() }, ...(TABLET ? [] : [{ kind: 'midi', can: !!midiMod?.isMidiSupported() }]), { kind: 'screen', can: true }],
+  async listen(kind, bus) {
+    if (kind === 'audio') {
+      stopMicTest();
+      return openMicrophone(bus).catch((e) => { throw new Error(micErrorText(e)); });
+    }
+    const h = await midiMod.startMidi(bus, { inputId: settings.midiInputId || null }).catch((e) => { throw new Error(/NotAllowed|Security/.test(e?.name) ? tr('Leggio darf dein E-Piano nicht benutzen. Erlaube MIDI im Browser.') : inputErrorText(kind, e)); });
+    if (h.inputs.some((i) => i.active)) return h;
+    h.stop();
+    throw new Error(tr('Kein MIDI-Gerät gefunden. Ist es angeschlossen und an?'));
+  },
+  async sound() {
+    if (!synthMod) return;
+    try {
+      await synthMod.resumeSynth();
+      synthMod.setVolume(settings.simVolume);
+      if (settings.audioOutputId) await synthMod.setOutput(settings.audioOutputId);
+    } catch (e) { console.warn('Klang:', e?.message); } // auch ohne Ton lässt sich spielen
+  },
+  onOpen(on) {
+    for (const el of [$('#pult'), stage, $('#rest')]) el.inert = on;
+    keepAwake(on, 'falling');
+    if (on) return;
+    synthMod?.allOff();
+    if ($('#btnFalling').offsetParent) $('#btnFalling').focus({ preventScroll: true });
+  },
+  /** Im Klavierkurs ist der Schritt damit gespielt */
+  played(smooth, trial) { for (const mi of new Set(S.score.performance.map((p) => p.measureIndex).sort((a, b) => a - b))) lessons?.bar(mi, smooth ? 0 : 1, trial); },
+});
+/** Was nur in der MusicXML steht: gedruckte Akkordnamen, die Schreibweise der Töne (Dis oder Es) und der Text eingefügter Lieder */
+function fromText() {
+  try {
+    const notes = extractNotes(S.xmlText), all = notes.measures.flatMap((m) => m.notes.map((n) => [m.index, n]));
+    return {
+      chords: printedChords(notes), spelled: new Map(all.filter(([, n]) => !n.rest).map(([mi, n]) => [`${mi}|${n.midi}`, { step: n.step, alter: n.alter }])),
+      sung: S.song ? all.filter(([, n]) => n.lyric).map(([measureIndex, n]) => ({ measureIndex, beat: n.onset, text: n.lyric })) : [],
+    };
+  } catch (e) { console.warn('Fallende Tasten:', e?.message); return {}; }
+}
+function openFalling() {
+  if (!S.score) { toast(tr(NO_SCORE), { error: true }); return; }
+  if (!remote()) stopListening();
+  pult.close();
+  hidePassMenu();
+  setTool('none');
+  annots.select(null);
+  falling.open();
+}
+$('#btnFalling').onclick = openFalling;
+annots.blocked = () => falling.shown;
 
 const followPanel = createFollowPanel({
   ask: $('#jumpAsk'), button: $('#btnRange'), from: $('#rangeFrom'), to: $('#rangeTo'), quick: $('#chkQuick'), now: $('#whereNow'), map: $('#whereMap'),
@@ -2700,7 +2762,7 @@ const where = createWhere({ list: $('#whereList'), search: $('#whereSearch') }, 
     if (what === 'fullscreen') { toggleFullscreen(); return; }
     pult.close(); // die Noten zeigen
     ({
-      listen: toggleListening, play: togglePlay, start: fromStart, pieces: () => tabShelf.toggle(), range: () => setTool('range'), hard: () => pult.show('hard'), tool: () => { if (b) showStamps(b); setTool(a); },
+      listen: toggleListening, play: togglePlay, start: fromStart, pieces: () => tabShelf.toggle(), range: () => setTool('range'), falling: openFalling, hard: () => pult.show('hard'), tool: () => { if (b) showStamps(b); setTool(a); },
       jump: () => pult.show('jump'), tempo: () => pult.show('tempo'), view: () => pult.show('view'), turning: () => pult.show('turning'), drawer: () => pult.openDrawer(a),
       open: () => openDialog(), close: showEmpty, read: openStudio, chords: () => { location.href = 'akkorde.html'; }, harmony: () => pult.show('chords'), terms: () => pult.show('terms'), song: () => pult.show('song'), search: () => { if (S.kind !== 'empty') showEmpty(); shelf?.focusSearch(); },
       photo: () => kamera.open(), barscan: () => $('#btnBarScan').click(),
@@ -2997,6 +3059,7 @@ window.addEventListener('keydown', (e) => {
   const t = e.target;
   if (t.isContentEditable || /INPUT|SELECT|TEXTAREA/.test(t.tagName)) return;
   if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (falling.key(e)) return;
   const k = e.key;
   const has = !!S.view;
   if (!$('#passMenu').hidden && /^[1-9]$/.test(k)) { $('#passRow').children[k - 1]?.click(); return; }
@@ -3028,6 +3091,7 @@ window.addEventListener('keydown', (e) => {
   if (lower === 'w') { pult.show(pult.deck === 'terms' ? null : 'terms'); return; }
   if (lower === 'p' && S.score) { togglePlay(); return; }
   if (lower === 'b' && S.score) { toggleTool('range'); return; }
+  if (lower === 'f') { openFalling(); return; }
   if (lower === 'g') toggleTool('finger');
   else if (lower === 'n') toggleTool('text');
   else if (lower === 's') toggleTool('ink');
@@ -3144,7 +3208,7 @@ if (!TABLET) navigator.mediaDevices?.addEventListener?.('devicechange', () => re
 // Stücke nebenbei einlesen: nie, während Leggio zuhört oder vorspielt. Was das Fenster länger anhält, wartet, bis kein
 // Stück mehr zu sehen ist: Auch wer ohne Mithören spielt, will umblättern können. Außer jemand steht mit dem Tablet da und wartet
 // auf die Noten, die er eben fotografiert hat
-if (shelf) runQueue({ idle: (long) => !S.listening && (!long || S.kind === 'empty' || document.hidden || !!host?.awaited), onChange: shelf.queueChanged, onDone: (item) => toast(doneText(item), { error: item.state !== 'done', ms: 6000 }) });
+if (shelf) runQueue({ idle: (long) => !S.listening && !falling.shown && (!long || S.kind === 'empty' || document.hidden || !!host?.awaited), onChange: shelf.queueChanged, onDone: (item) => toast(doneText(item), { error: item.state !== 'done', ms: 6000 }) });
 
 refreshLibrary();
 backup?.syncAll();
@@ -3190,6 +3254,7 @@ function listenForTablet(on, play) {
   if (!on) { S.trouble = ''; stopListening(); host.stateChanged(); return; }
   if (starting ? starting.aloud === play : S.listening && (S.input.kind === 'sim') === play) { host.stateChanged(); return; }
   stopListening();
+  falling.close();
   startListening(play ? 'sim' : settings.input, play);
 }
 
@@ -3334,4 +3399,4 @@ function startTablet() {
 
 // Für automatisierte Tests
 window.leggioApi = {
-  get remote() { return (host || tablet)?.debug; }, openFiles, loadDemo, jumpToMeasure, manualTurn, setTool, setFollowMode, setPracticeRange, startDrill, startListening, stopListening, get state() { return S; } };
+  get remote() { return (host || tablet)?.debug; }, openFiles, loadDemo, jumpToMeasure, manualTurn, setTool, setFollowMode, setPracticeRange, startDrill, falling, startListening, stopListening, get state() { return S; } };

@@ -41,6 +41,7 @@ export class AnnotationManager {
     this.onSize = onSize || (() => {});
     this.history = new History();
     this.doc = null;
+    this.blocked = () => false;    // liegt etwas über den Noten? Dann gehört die Tastatur ihm
     this.mode = 'none';            // 'none' | 'finger' | 'text' | 'ink' | 'erase' | 'select'
     this.digit = '1';
     this.size = 1;                 // Größe neuer Fingersätze und Notizen (A− / A+)
@@ -499,6 +500,7 @@ export class AnnotationManager {
   _selected() { return this.items.find((x) => x.id === this.selectedId) || null; }
 
   _onKey(e) {
+    if (this.blocked()) return;
     if (e.target.isContentEditable || /INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return;
     if ((e.ctrlKey || e.metaKey) && /^[zy]$/i.test(e.key)) {
       e.preventDefault(); e.stopImmediatePropagation();

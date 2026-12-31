@@ -46,7 +46,7 @@ const withShift = (clef, shift) => ({ ...clef, octaveChange: (clef.octaveChange 
  *     clefs:Array<{sign:string,line:number,octaveChange:number}>,
  *     notes:Array<{id:string, staff:number, voice:string, rest:boolean, step?:string, alter?:number, octave?:number,
  *       midi?:number, onset:number, dur:number, type:string, dots:number, chord:boolean, grace:boolean,
- *       tieStop:boolean, defaultX:number|null, fifths:number, finger?:number}>}>
+ *       tieStop:boolean, defaultX:number|null, fifths:number, finger?:number, lyric?:string}>}>
  * }}
  */
 export function extractNotes(text) {
@@ -174,6 +174,8 @@ export function extractNotes(text) {
             if (el.attrs['print-object'] === 'no') n.hidden = true; // Füllpause, steht nicht im Druck
             if (/^[A-G]$/.test(ds) && Number.isFinite(dOct)) n.display = { step: ds, octave: dOct };
           }
+          const lyric = child(el, 'lyric');
+          if (lyric) n.lyric = txt(lyric, 'text');
           notes.push(n);
         } else if (el.name === 'harmony') {
           const off = num(el, 'offset', 0) / st.divisions;

@@ -186,7 +186,7 @@ export function createKamera(app) {
     keys.replaceChildren(
       key(tr('Ecken anpassen'), '', () => { mode = 'corners'; draw(); }, p.busy || !!p.error),
       key(tr('Drehen'), '', () => { p.turn = (p.turn + 1) % 4; flat(p); }, p.busy || !!p.error),
-      key(tr('Noch einmal'), '', () => { replace = true; shot.click(); }),
+      key(tr('Neu aufnehmen'), '', () => { replace = true; shot.click(); }),
       ...(bar ? [] : [
         ...(pages.length > 1 ? [key(tr('Seite weglassen'), '', () => { drop(p); pages.splice(at, 1); at = Math.min(at, pages.length - 1); draw(); })] : []),
         key(tr('Nächste Seite'), 'lift', () => { replace = false; shot.click(); }),

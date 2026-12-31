@@ -18,7 +18,6 @@
     "fotoprobe": "node tools/fotoprobe.mjs",
     "nahprobe": "node tools/nahprobe.mjs"
   },
-  "license": "MIT",
   "dependencies": {
     "@anthropic-ai/sdk": "^1.21.0"
   },

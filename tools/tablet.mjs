@@ -46,7 +46,7 @@ const LIST_MS = 1000, OPEN_MS = 2000; // so oft darf ein Tablet höchstens nach 
 const MAX_PIECES = 5000;
 const PING_MS = 5000;
 const MAX_BUFFER = 8e6;        // so viel darf sich für ein eingeschlafenes Tablet höchstens stauen
-const STYLES = ['/styles.css', '/griffkarte.css']; // was index.html lädt; akkorde.css und werkstatt.css gehören zu Seiten, die es nur am Laptop gibt
+const STYLES = ['/styles.css', '/griffkarte.css', '/fallend.css']; // was index.html lädt; akkorde.css und werkstatt.css gehören zu Seiten, die es nur am Laptop gibt
 // Fotos vom Tablet: je Seite, Seiten je Stück, alles zusammen, so viele Sendungen nebeneinander, so lange aufgehoben
 const PHOTO_MAX = 15e6, PDF_MAX = 80e6, PHOTO_PAGES = 60, PHOTO_ALL = 300e6, SCANS = 6, SCAN_MS = 20 * 60e3;
 const PARTS = { pdf: 'application/pdf', xml: 'application/xml; charset=utf-8' };

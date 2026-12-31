@@ -195,6 +195,48 @@ Neuansatz oft kurz daneben, das kostet Treffer. Mit echtem Flügelklang durch de
 nacheinander (`--aufnahmen`, ASAP-Datensatz, CC BY-NC-SA, nicht im Repo), meldet Leggio 0,97 Stellen je Stück, obwohl niemand
 übt: freies Tempo und Triller sehen wie Zögern und Fehlgriffe aus.
 
+## Fallende Tasten (`src/game/falling.js`, `src/ui/falling.js`)
+
+Das Spiel verfolgt keine Stelle, es kennt den nächsten Griff und fragt nur: Kam er? Übers Mikrofon überhört die Erkennung
+in Akkorden einzelne Töne und meldet Anschläge verspätet. Deshalb gilt dort (`EAR`):
+
+- Die Hälfte der Töne eines Griffs reicht. Fehlt einer und klang gleichzeitig eine Taste höchstens zwei Halbtöne daneben, war es
+  ein anderer Griff (C-Dur statt c-Moll), und Leggio wartet weiter.
+- Die Bahn hält nicht an jeder Note, bis die Meldung da ist (110 bis 230 ms), sonst ruckt sie. Eine Note darf kurz über die Tasten
+  hinauslaufen (`GLIDE`); bleibt sie aus, bremst die Bahn und gleitet zu ihr zurück. Kommt der Ton, zählt der Anschlag, nicht die Meldung.
+- „Geht mit dir mit“ zieht das Tempo mit jedem Griff ein Stück zu dem, wie schnell gespielt wird (`FOLLOW`).
+- Wird ein Griff überhört und weitergespielt, geht die Bahn mit, sobald zwei Griffe hintereinander passen (weiter weg: drei).
+- Im Tempo: Liegen die letzten Treffer alle gleich weit daneben, gilt das als Verzögerung des Mikrofons und wird abgezogen (`SHIFT`).
+- Entschieden wird im nächsten Bild, weil alle Töne eines Anschlags auf einmal gemeldet werden.
+- Falsche Tasten werden nur gezeigt, nie gezählt. Per MIDI und am Bildschirm zählen sie; dort muss der ganze Griff kommen.
+- Bei eingefügten Liedern gilt jede Lage des Akkords. Vorschläge und Verzierungen werden nicht verlangt und sind nie falsch.
+
+Gemessen mit `node tools/eval-fallend.mjs --griffe 10` an Stücken, mit denen nicht abgestimmt wurde (280 richtige, 716 falsche
+Griffe). „ohne“ ist ohne die Regel mit der Nachbartaste, „streng“ verlangt zusätzlich immer zwei Töne:
+
+| % der Griffe, nach einem Anschlag | ohne | **jetzt** | streng |
+|---|---|---|---|
+| richtig, geht weiter: Einzelnoten / zwei Hände / Lied | 96 / 100 / 93 | **96 / 96 / 95** | 90 / 93 / 92 |
+| falsch, geht trotzdem weiter: Einzelnoten / zwei Hände / Lied | 10 / 31 / 38 | **9 / 23 / 24** | 4 / 10 / 16 |
+| … ein Ton im Griff einen Halbton daneben | 73 | **30** | 22 |
+| … Dur statt Moll | 63 | **20** | 13 |
+| … nur eine von zwei Händen | 68 | **68** | 36 |
+
+Wie ruhig die Bahn dabei läuft, misst `node tools/eval-fallend-lauf.mjs` an einem gedachten Spieler mit leicht ungleichem Takt und
+den gemessenen Verzögerungen. „ruckt“: Anteil der Bilder, in denen sie nicht halb bis doppelt so schnell läuft wie das Spiel;
+„daneben“: Abstand zur gespielten Stelle, Mitte. „vorher“ hielt sie an jeder Note und sprang dann nach:
+
+| | vorher: ruckt, daneben | **jetzt** |
+|---|---|---|
+| Mikrofon, im eingestellten Tempo | 12 %, 196 ms | **0 %, 27 ms** |
+| Mikrofon, ein Drittel langsamer | 30 %, 99 ms | **0 %, 28 ms** |
+| Mikrofon, ein Drittel schneller | 19 %, 283 ms | **1 %, 27 ms** |
+| E-Piano, ein Drittel langsamer | 31 %, 100 ms | **0 %, 23 ms** |
+| Mikrofon überhört jeden 25. Griff, es wird weitergespielt | bleibt hängen | **11 %, 32 ms** |
+
+„Streng“ ist nicht gewählt: Ein richtiger Griff, der nicht zählt, stört beim Spielen mehr als ein falscher, der durchgeht.
+Der Klang ist aus Einzeltönen addiert, ohne Raum und Laptop-Mikrofon. Am echten Klavier ist nichts davon geprüft.
+
 ## Grenzen
 
 - **Alles simuliert.** Auch mit echtem Klang: Einzeltöne sind addiert, ohne Pedal, leise heißt nur leiser. Das Fehlerbild ist ausgedacht, echtes Üben kann anders aussehen. Echte Aufnahmen entscheiden.
