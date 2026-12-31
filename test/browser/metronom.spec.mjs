@@ -5,7 +5,7 @@ import { expect, test } from './buehne.mjs';
 const listen = (page) => page.evaluate(() => {
   const { start, stop } = AudioBufferSourceNode.prototype;
   window.klicks = [];
-  AudioBufferSourceNode.prototype.start = function (at, ...rest) { if (this.buffer.duration < 0.03) window.klicks.push({ node: this, at }); return start.call(this, at, ...rest); };
+  AudioBufferSourceNode.prototype.start = function (at, ...rest) { if (this.buffer.duration < 1) window.klicks.push({ node: this, at }); return start.call(this, at, ...rest); };
   AudioBufferSourceNode.prototype.stop = function (...a) { window.klicks = window.klicks.filter((k) => k.node !== this); return stop.apply(this, a); };
 });
 const gaps = (page) => page.evaluate(() => window.klicks.map((k) => k.at).slice(-3).map((t, i, a) => (i ? Math.round((t - a[i - 1]) * 1000) : 0)).slice(1));
@@ -29,6 +29,10 @@ test('Im Regal, ohne Stück: einschalten, schneller stellen, Tempo tippen, ausma
   await page.locator('#inpMetro').fill('200');
   await page.keyboard.press('Enter');
   expect(await gaps(page)).toEqual([300, 300]);
+  await expect(page.locator('#metroSoundText')).toHaveText('Holz');
+  await page.locator('#btnMetroSound').click();
+  await expect(page.locator('#metroSoundText')).toHaveText('Pendel');
+  expect(await gaps(page)).toEqual([300, 300]);
   await page.locator('#btnBeatsLess').click();
   await expect(page.locator('#metroDots i')).toHaveCount(3);
   for (let i = 0; i < 4; i++) { await page.locator('#btnMetroTap').click(); await page.waitForTimeout(400); }
@@ -43,6 +47,8 @@ test('Im Regal, ohne Stück: einschalten, schneller stellen, Tempo tippen, ausma
   expect(await page.evaluate(() => window.klicks.length)).toBe(left);
   await page.reload();
   await expect(page.locator('#btnMetroHome')).toContainText(String(bpm)); // gemerkt
+  await page.locator('#btnMetroHome').click();
+  await expect(page.locator('#metroSoundText')).toHaveText('Pendel');
 });
 
 test('Mit Stück: Tempo übernehmen, und Vorspielen macht das Metronom aus', async ({ page, leggio }) => {
@@ -65,4 +71,29 @@ test('Mit Stück: Tempo übernehmen, und Vorspielen macht das Metronom aus', asy
   await run(page).click();
   await expect(page.locator('body')).not.toHaveClass(/listening/);
   await expect(run(page)).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('Solange das Mikrofon zuhört, klingt der Klick, den es überhört, danach wieder der gewählte', async ({ page, leggio }) => {
+  test.skip(silent, 'ohne Tonausgabe läuft kein Metronom');
+  await page.addInitScript(() => {
+    navigator.mediaDevices.getUserMedia = async () => new AudioContext().createMediaStreamDestination().stream; // ein stilles Mikrofon
+  });
+  await leggio.put('demo-rondo.pdf', 'Rondo.pdf');
+  await leggio.put('demo-rondo.musicxml', 'Rondo.musicxml');
+  await page.reload();
+  await page.locator('#library .row', { hasText: 'Rondo' }).first().getByRole('button', { name: 'Öffnen', exact: true }).click();
+  await expect.poll(() => page.evaluate(() => leggio.layoutStatus), { timeout: 20_000 }).toBe('ready');
+  await listen(page);
+  const last = () => page.evaluate(() => Math.round((window.klicks.at(-1)?.node.buffer.duration ?? 0) * 1000));
+  await page.locator('#btnMetro').click();
+  await page.locator('.metro-go').click();
+  await expect(page.locator('#metroSoundText')).toHaveText('Holz');
+  await expect.poll(last).toBeGreaterThan(150);
+  await page.locator('#btnListen').click();
+  await expect(page.locator('#metroSoundText')).toHaveText('Becken');
+  await expect.poll(last).toBe(75);
+  await expect(page.locator('body')).toHaveClass(/listening/);
+  await page.locator('#btnListen').click();
+  await expect(page.locator('#metroSoundText')).toHaveText('Holz');
+  await expect.poll(last).toBeGreaterThan(150);
 });

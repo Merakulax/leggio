@@ -1701,6 +1701,7 @@ function showRemoteListening(on) {
   if (on) armAutoHide(); else showChrome();
 }
 function updateListenLabel() {
+  metro?.render(); // solange zugehört wird, klingt es anders
   const r = S.remote;
   $('#btnListen .label').textContent = S.listening ? tr('Stopp') : r?.starting === 'hear' ? tr('Startet …') : tr('Zuhören');
   const plays = TABLET ? r?.play : S.input?.aloud, tries = !!S.input?.sim && !S.input.aloud;
@@ -1796,7 +1797,7 @@ function setEar(on) {
   setupFollower();
 }
 
-let starting = null; // { aloud, slow }: Eingabe geht gerade an; verhindert zwei bei schnellem Doppelklick
+let starting = null; // { aloud, kind, slow }: Eingabe geht gerade an; verhindert zwei bei schnellem Doppelklick
 async function startListening(kind = settings.input, aloud = false) {
   if (S.listening || starting || !S.follower) return;
   hidePassMenu();
@@ -1804,7 +1805,7 @@ async function startListening(kind = settings.input, aloud = false) {
   S.expectedFor = -1;
   S.trouble = '';
   if (kind === 'sim') metro.stop(); // zwei Takte nebeneinander helfen niemandem
-  const mine = (starting = { aloud, slow: false });
+  const mine = (starting = { aloud, kind, slow: false });
   // Dauert das Mikrofon länger, wartet meist die Frage des Browsers auf jemanden am Laptop
   const slow = kind === 'audio' ? setTimeout(() => { mine.slow = true; host?.stateChanged(); }, 2500) : 0;
   host?.stateChanged();
@@ -3097,6 +3098,12 @@ for (const b of $$('#earSetup [data-copy]')) b.onclick = () => {
 
 /** Klickt hier oder am anderen Gerät ein Metronom? Dann darf das Mikrofon den Klick nicht für einen Ton halten. */
 const clicksAround = () => !!metro?.running || !!S.remoteClicks;
+/** Hört hier oder am anderen Gerät ein Mikrofon zu, oder geht es gerade an? */
+function micOpen() {
+  if (S.input?.kind === 'audio' || micTest || S.away) return true;
+  if (TABLET && !S.ear) { const r = S.remote; return !!r && r.input === 'audio' && !r.play && (laptopListens || r.starting === 'hear' || r.starting === 'ask'); }
+  return !!starting && !starting.aloud && starting.kind === 'audio';
+}
 function tellMic() { for (const h of [S.input?.obj, micTest?.h]) h?.setClicks?.(clicksAround()); }
 function tellMetro(on = metro.running) { host?.stateChanged(); tablet?.metro(on); }
 metro = createMetronom({
@@ -3105,6 +3112,7 @@ metro = createMetronom({
     const m = S.score?.measures?.[S.state?.measureIndex ?? 0], unit = m && naturalUnit(m.timeSig);
     return m && S.tempo ? pieceBeat({ quarterBpm: quarterBpm(S.tempo), unitQuarters: unitQuarters(S.tempo.beatUnit, S.tempo.dots), measure: m, pulse: unitQuarters(unit.beatUnit, unit.dots) }) : null;
   },
+  micOpen,
   before() { if (S.input?.sim) stopListening(); else if (remote() && S.remote?.play) askLaptop(false); },
   changed(on) { keepAwake(on, 'metronome'); tellMic(); tellMetro(on); },
 });

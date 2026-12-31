@@ -544,6 +544,7 @@ body:is(.tablet, :not([data-view="pdf"]), :not(.has-score)) .act[data-activity="
   .metro-dots { flex: none; height: 62px; }
   .deck[data-for="metro"] > .big { flex: 0 0 96px; }
   .deck[data-for="metro"] > .steps { flex: 1 0 200px; }
+  .deck[data-for="metro"] > .metro-two { flex: 1 0 160px; }
   .deck[data-for="metro"] > .metro-loud { flex: 1 0 180px; }
   .deck[data-for="metro"] > .metro-go { flex: 1 0 120px; }
 }

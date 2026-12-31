@@ -57,6 +57,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   audioOutputId: '',       // Lautsprecher/Kopfhörer für den Simulator ('' = Standard)
   metroBpm: 80,            // freies Metronom: Schläge pro Minute
   metroBeats: 4,           // … Schläge je Takt, 1 = keiner betont
+  metroSound: 'wood',      // … Klang: 'wood' | 'tick' | 'drum' | 'beep' | 'hihat', siehe input/metronome.js
   metroLoud: 'mid',        // … 'soft' | 'mid' | 'loud'
   xmlZoom: 1,
   pdfZoom: 1,              // Faktor auf die eingepasste PDF-Seite, Bildschirm quer

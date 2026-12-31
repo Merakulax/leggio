@@ -2,26 +2,40 @@
  * Leggio – Oberfläche des freien Metronoms: Deck „Metronom“ im Pult und die Taste daneben, die es sofort an- und ausmacht.
  * Es klingt auf dem Gerät, auf dem man es einschaltet, ohne Stück und ohne den Laptop. Takt und Klick: src/input/metronome.js.
  */
-import { clickSamples, limitBpm, MAX_BEATS, Metronome, TapTempo } from '../input/metronome.js';
-import { num, onLang, said, tr } from '../i18n.js';
+import { CLICKS, clickSamples, limitBpm, MAX_BEATS, Metronome, TapTempo } from '../input/metronome.js';
+import { marked, num, onLang, said, tr } from '../i18n.js';
 
+const NAMES = { wood: marked('Holz'), tick: marked('Pendel'), drum: marked('Trommel'), beep: marked('Piepton'), hihat: marked('Becken') };
 const LOUD = { soft: 0.12, mid: 0.35, loud: 1 };
 
 /**
  * @param {{ settings:object, persist:()=>void, synth:object|null, toast:Function, piece:()=>({bpm:number, beats:number}|null),
- *   before:()=>void, changed:(on:boolean)=>void }} app
+ *   micOpen:()=>boolean, before:()=>void, changed:(on:boolean)=>void }} app
+ *   micOpen: Hört hier oder am anderen Gerät ein Mikrofon zu? Dann gilt der Klang, den es überhört.
  *   piece: Tempo und Takt des offenen Stücks; before: gleich geht es los, alles andere soll schweigen
  */
-export function createMetronom({ settings, persist, synth, toast, piece, before, changed }) {
+export function createMetronom({ settings, persist, synth, toast, piece, micOpen, before, changed }) {
   const $ = (s) => document.querySelector(s), $$ = (s) => [...document.querySelectorAll(s)];
   const taps = new TapTempo();
-  let ctx = null, out = null, sounds = null, starting = false;
+  let ctx = null, out = null, starting = false, heard = false;
+  const buffers = new Map();
+  const kind = () => (micOpen() ? 'hihat' : CLICKS.includes(settings.metroSound) ? settings.metroSound : CLICKS[0]);
+  function sound(strong, name) {
+    const key = `${name}${strong}`;
+    if (!buffers.has(key)) {
+      const x = clickSamples(ctx.sampleRate, strong, name), b = ctx.createBuffer(1, x.length, ctx.sampleRate);
+      b.copyToChannel(x, 0);
+      buffers.set(key, b);
+    }
+    return buffers.get(key);
+  }
 
   const metro = new Metronome({
     now: () => ctx?.currentTime ?? 0,
-    click(strong, at) {
+    kind() { if (heard !== micOpen()) { heard = !heard; render(); } return kind(); },
+    click(strong, at, name) {
       const s = ctx.createBufferSource();
-      s.buffer = sounds[strong ? 1 : 0];
+      s.buffer = sound(strong, name);
       s.connect(out);
       s.onended = () => s.disconnect();
       s.start(at);
@@ -38,11 +52,6 @@ export function createMetronom({ settings, persist, synth, toast, piece, before,
       before();
       ({ ctx, out } = await synth.clickOut(settings.audioOutputId));
       if (!starting) return; // inzwischen wieder ausgemacht
-      sounds ||= [false, true].map((strong) => {
-        const x = clickSamples(ctx.sampleRate, strong), b = ctx.createBuffer(1, x.length, ctx.sampleRate);
-        b.copyToChannel(x, 0);
-        return b;
-      });
       if (ctx.state !== 'running') { toast(tr('Dieses Gerät gibt keinen Ton aus. Ist ein Lautsprecher oder Kopfhörer angeschlossen?'), { error: true, ms: 6000 }); return; }
       loud();
       apply();
@@ -59,6 +68,16 @@ export function createMetronom({ settings, persist, synth, toast, piece, before,
     render();
   }
   const toggle = () => (metro.running || starting ? stop() : start());
+  /** Den gewählten Klang einmal vorführen, wenn das Metronom gerade nicht läuft */
+  async function sample() {
+    if (metro.running) return;
+    try {
+      ({ ctx, out } = await synth.clickOut(settings.audioOutputId));
+      if (metro.running || micOpen()) return;
+      loud();
+      [0, 0.4, 0.8].forEach((at, i) => { const s = ctx.createBufferSource(); s.buffer = sound(!i, kind()); s.connect(out); s.start(ctx.currentTime + 0.03 + at); });
+    } catch { /* ohne Ton geht das Umstellen trotzdem */ }
+  }
   function loud() { if (out) out.gain.value = LOUD[settings.metroLoud] ?? LOUD.mid; }
 
   function set(change) {
@@ -89,6 +108,8 @@ export function createMetronom({ settings, persist, synth, toast, piece, before,
     }
     dots.classList.toggle('flat', beats === 1);
     for (const b of $$('[data-metro-loud]')) b.setAttribute('aria-pressed', String(b.dataset.metroLoud === settings.metroLoud));
+    $('#metroSoundText').textContent = tr(NAMES[kind()]);
+    $('#btnMetroSound').title = micOpen() ? tr('Solange Leggio zuhört, klingt das Metronom so hell, damit das Mikrofon es nicht für Noten hält. Danach gilt wieder dein Klang.') : tr('Anderer Klang');
     const p = piece();
     $('#btnMetroPiece').hidden = !p;
     if (p) {
@@ -100,6 +121,11 @@ export function createMetronom({ settings, persist, synth, toast, piece, before,
   for (const b of $$('.metro-run')) b.onclick = toggle;
   for (const b of $$('[data-metro]')) b.onclick = () => setBpm(settings.metroBpm + +b.dataset.metro);
   for (const b of $$('[data-metro-loud]')) b.onclick = () => { set({ metroLoud: b.dataset.metroLoud }); loud(); };
+  $('#btnMetroSound').onclick = () => {
+    if (micOpen()) { toast($('#btnMetroSound').title, { ms: 6000 }); return; }
+    set({ metroSound: CLICKS[(CLICKS.indexOf(kind()) + 1) % CLICKS.length] });
+    sample();
+  };
   $('#btnBeatsLess').onclick = () => set({ metroBeats: settings.metroBeats - 1 });
   $('#btnBeatsMore').onclick = () => set({ metroBeats: settings.metroBeats + 1 });
   $('#btnMetroPiece').onclick = () => { const p = piece(); if (p) set({ metroBpm: p.bpm, metroBeats: p.beats }); };

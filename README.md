@@ -171,7 +171,7 @@ Fehler gefunden oder eine Idee? [Schreib ein Issue](https://github.com/Merakulax
 | Eingang **Mikrofon** → eigene polyphone Noten-Erkennung → MIDI-artige Note-Events | ✅ mit künstlichem Klang und aufgenommenen Einzeltönen getestet, am echten Klavier noch nicht |
 | Eingang **MIDI** (Web MIDI, Hot-Plug, Sustain-Pedal) | ✅ (gebaut, mangels Gerät nicht live getestet) |
 | Score Following: Tempo, Verspieler, Pausen, Wiederholungen/Volten/D.C., Neuanfang an beliebiger Stelle | ✅ |
-| **Metronom** (`M`), auch ohne Stück und allein am Tablet: Tempo eingeben, tippen oder vom Stück übernehmen, im Lauf ändern; das Mikrofon überhört den Klick | ✅ am echten Klavier und Tablet ungetestet |
+| **Metronom** (`M`), auch ohne Stück und allein am Tablet: Tempo eingeben, tippen oder vom Stück übernehmen, im Lauf ändern; fünf Klänge, beim Zuhören ein heller, den das Mikrofon überhört | ✅ am echten Klavier und Tablet ungetestet |
 | **Vorspielen mit Tempowechseln**: neue Metronomzahlen, rit., accel., a tempo, Fermaten; abschaltbar beim Tempo | ✅ |
 | **Vorspielen, laut und leise**: p, f, Gabeln, cresc./dim., Akzente, Staccato und Pedal, wie sie in den Noten stehen; das Pult zeigt, welches Zeichen gerade gilt. Ohne Zeichen klingt alles gleich laut. Abschaltbar unter „Klang“ | ✅ |
 | **Lebendig spielen** (ab Werk aus): Oberstimme tritt etwas hervor, Anschläge nicht maschinengenau, auch wo keine Zeichen stehen | ✅ |

@@ -1,17 +1,17 @@
 /** Freies Metronom: Takt halten, im Lauf umstellen, Tempo tippen, und der Klick darf für die Tonerkennung nicht da sein. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ClickFilter, clickSamples, Metronome, pieceBeat, TapTempo } from '../src/input/metronome.js';
+import { ClickFilter, CLICKS, clickSamples, Metronome, pieceBeat, TapTempo } from '../src/input/metronome.js';
 import { synthesizeNotes, makeRng } from '../src/input/simulator.js';
 import { runDetector, scoreDetection, SCENARIOS } from '../tools/eval-detector.mjs';
 
 /** Metronom mit gestellter Uhr; heard: was wirklich erklungen ist */
 function rig(t) {
   t.mock.timers.enable({ apis: ['setInterval'] });
-  let now = 0, all = [];
-  const m = new Metronome({ now: () => now, click(strong, at) { const c = { at, strong }; all.push(c); return () => { all = all.filter((x) => x !== c); }; } });
+  let now = 0, all = [], kind = 'wood';
+  const m = new Metronome({ now: () => now, kind: () => kind, click(strong, at, name) { const c = { at, strong, name }; all.push(c); return () => { all = all.filter((x) => x !== c); }; } });
   const run = (s, step = 0.025) => { for (let i = Math.round(s / step); i > 0; i--) { now += step; t.mock.timers.tick(step * 1000); } };
-  return { m, run, heard: () => all.filter((c) => c.at <= now), skip: (s) => { now += s; }, get planned() { return all.length; } };
+  return { m, run, heard: () => all.filter((c) => c.at <= now), sound: (k) => { kind = k; }, skip: (s) => { now += s; }, get planned() { return all.length; } };
 }
 const gaps = (list) => list.slice(1).map((c, i) => +(c.at - list[i].at).toFixed(3));
 
@@ -22,6 +22,25 @@ test('hält den Takt und betont die Eins', (t) => {
   assert.deepEqual(r.heard().map((c) => c.strong), [true, false, false, true, false, false, true]);
   r.m.stop();
   assert.equal(r.planned, 7, 'nach dem Stopp klingt nichts nach');
+});
+
+test('Klang wechselt im Lauf: ab dem nächsten Schlag, Takt und Eins bleiben', (t) => {
+  const r = rig(t);
+  r.m.set({ bpm: 120, beats: 3 }); r.m.start(); r.run(1.2);
+  r.sound('hihat'); r.run(1);
+  r.sound('wood'); r.run(1);
+  assert.deepEqual(gaps(r.heard()), [0.5, 0.5, 0.5, 0.5, 0.5, 0.5]);
+  assert.deepEqual(r.heard().map((c) => c.strong), [true, false, false, true, false, false, true]);
+  assert.deepEqual(r.heard().map((c) => c.name), ['wood', 'wood', 'wood', 'hihat', 'hihat', 'wood', 'wood']);
+  r.m.stop();
+});
+
+test('Alle Klänge: hörbar, nicht übersteuert, enden still', () => {
+  for (const kind of CLICKS) for (const strong of [false, true]) {
+    const x = clickSamples(44100, strong, kind), top = x.reduce((a, v) => Math.max(a, Math.abs(v)), 0);
+    assert.ok(top > 0.3 && top <= 1.0001, `${kind}: ${top}`);
+    assert.ok(Math.abs(x[0]) < 0.01 && Math.abs(x.at(-1)) < 0.01, kind);
+  }
 });
 
 test('ein verdecktes Fenster (ein Aufruf je Sekunde) lässt keinen Schlag aus', (t) => {

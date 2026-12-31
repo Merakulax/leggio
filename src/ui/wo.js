@@ -23,7 +23,7 @@ export const ORTE = [
     ['Klavier lernen, Kurs für den Anfang', 'Stücke: Klavier lernen', '', 'course', 'tablet mayopen', 'anfänger einsteiger tutorial lernen schritte leichte stücke notenlesen unterricht'],
     ['Schwere Stellen aller Stücke', 'Stücke: Schwere Stellen', '', 'hardall', 'tablet mayopen', 'schwierig lernen lernmodus fehler stocken hängen bleiben wiederholen üben'],
     ['Tempo und Bezugsnote', 'auf das Tempo tippen', '', 'tempo', 'score', 'bpm metronom achtel punktiert schneller langsamer ritardando fermate tempowechsel'],
-    ['Metronom', 'Leiste: Metronom', 'M', 'metro', '', 'klick takt schlag bpm tempo üben zählen einzähler langsam schnell tippen'],
+    ['Metronom', 'Leiste: Metronom', 'M', 'metro', '', 'klick takt schlag bpm tempo üben zählen einzähler langsam schnell tippen klang holz trommel becken'],
     ['Swing und Spielweise', 'auf das Tempo tippen', '', 'tempo', 'score', 'swing shuffle jazz gerade triolisch ternär sechzehntel spielweise groove'],
     ['Ohne Wiederholungen spielen', 'Stücktitel', '', 'topic:piece:repeats', 'score', 'klammer da capo'],
     ['Durchgang wählen', 'fragt „Hier bin ich“', '', '', 'score', 'wiederholung mal'],

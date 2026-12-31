@@ -2,17 +2,53 @@
  * @file metronome.js – freies Metronom: Taktgeber, Klick und der Filter, der den Klick vor der Tonerkennung verbirgt.
  *
  * Läuft Leggio gleichzeitig am Mikrofon mit, hört es den eigenen Klick. Ein gewöhnlicher Klick (Holz, Rauschen, 1 kHz) kommt
- * dort als Töne an, die keiner gespielt hat. Dieser liegt deshalb ganz über dem höchsten Klavierton (C8, 4186 Hz), mit weichem
- * Rand, damit er auch im ersten Augenblick nichts darunter hat. Solange ein Metronom läuft, nimmt `ClickFilter` alles über
+ * dort als Töne an, die keiner gespielt hat. Solange zugehört wird, klingt deshalb statt des gewählten Klangs ein kurzes
+ * Zischen (`hihat`), das ganz über dem höchsten Klavierton (C8, 4186 Hz) liegt, auch im ersten Augenblick. Solange ein Metronom läuft, nimmt `ClickFilter` alles über
  * 5 kHz aus dem Mikrofonsignal; der Erkennung fehlt dabei nichts. Messwerte: docs/MITHOEREN.md, „Metronom“.
  */
 
 export const MIN_BPM = 20, MAX_BPM = 400, MAX_BEATS = 12;
 
-/** Der Klick, die Eins im Takt höher und lauter */
-export function clickSamples(rate, strong) {
-  const n = Math.round(rate * 0.025), out = new Float32Array(n), hz = strong ? 8000 : 6600;
-  for (let i = 0; i < n; i++) out[i] = (strong ? 1 : 0.75) * blackman((i + 0.5) / n) * Math.sin(2 * Math.PI * hz * i / rate);
+/**
+ * Klänge zur Auswahl. Alle bis auf `hihat` hält die Tonerkennung für gespielte Töne; solange ein Mikrofon zuhört, erklingt
+ * deshalb immer `hihat`. partials: [Frequenz in Hz, Anteil, Abklingzeit in s], danach dasselbe für die Eins.
+ */
+const TONES = {
+  wood: [[[820, 1, 0.022], [2130, 0.35, 0.009], [410, 0.25, 0.03]], [[1090, 1, 0.026], [2830, 0.4, 0.01], [545, 0.25, 0.034]]],
+  tick: [[[1900, 0.8, 0.005], [3100, 0.5, 0.003], [640, 0.6, 0.012]], [[1900, 0.8, 0.005], [640, 0.6, 0.012], [1568, 0.25, 0.12], [4230, 0.07, 0.05]]],
+  drum: [[[260, 1, 0.055], [417, 0.55, 0.035], [680, 0.3, 0.015]], [[350, 1, 0.06], [560, 0.6, 0.04], [910, 0.35, 0.018]]],
+  beep: [[[784, 1, 0.03], [1568, 0.08, 0.02]], [[1175, 1, 0.034], [2350, 0.08, 0.022]]],
+};
+const LEVEL = { wood: 0.8, beep: 0.5 }; // damit alle etwa gleich laut wirken
+export const CLICKS = [...Object.keys(TONES), 'hihat'];
+
+/** Ein Klick; `strong` ist die Eins im Takt, höher und lauter */
+export function clickSamples(rate, strong, kind = 'hihat') {
+  const x = TONES[kind] ? tone(rate, TONES[kind][strong ? 1 : 0], kind === 'beep' ? 0.004 : 0.0008) : hihat(rate, strong);
+  const top = x.reduce((a, v) => Math.max(a, Math.abs(v)), 0), peak = (strong ? 1 : 0.7) * (LEVEL[kind] ?? 1);
+  return x.map((v) => v * peak / top);
+}
+function tone(rate, partials, attack) {
+  const long = Math.max(...partials.map((p) => p[2])) * 7, n = Math.round(rate * long), out = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const t = i / rate, edge = Math.min(1, t / attack) * Math.min(1, (n - i) / (rate * 0.005));
+    for (const [hz, share, decay] of partials) out[i] += edge * share * Math.exp(-t / decay) * Math.sin(2 * Math.PI * hz * t);
+  }
+  return out;
+}
+/** Kurzes Rauschen wie ein geschlossenes Becken. Der Bandpass zuletzt lässt unter 5,5 kHz auch vom Einsatz nichts übrig. */
+function hihat(rate, strong) {
+  const mid = Math.round(rate * 0.003), n = Math.round(rate * 0.075), [low, high] = strong ? [7000, 13000] : [6200, 10500];
+  const raw = new Float32Array(n), out = new Float32Array(n);
+  let seed = 7;
+  for (let i = mid; i < n - mid; i++) {
+    seed = seed * 16807 % 2147483647;
+    const t = (i - mid) / rate;
+    raw[i] = (seed / 1073741824 - 1) * Math.min(1, t / 0.0015) * Math.exp(-t / (strong ? 0.016 : 0.011));
+  }
+  const pass = (hz, k) => (k ? Math.sin(2 * Math.PI * hz / rate * k) / (Math.PI * k) : 2 * hz / rate);
+  const band = Float64Array.from({ length: 2 * mid + 1 }, (_, j) => blackman(j / (2 * mid)) * (pass(high, j - mid) - pass(low, j - mid)));
+  for (let i = 0; i < n; i++) for (let j = 0; j < band.length; j++) out[i] += band[j] * (raw[i + j - mid] || 0);
   return out;
 }
 const blackman = (u) => 0.42 - 0.5 * Math.cos(2 * Math.PI * u) + 0.08 * Math.cos(4 * Math.PI * u);
@@ -53,8 +89,8 @@ const AHEAD = 2.2;
 /** Taktgeber. Tempo und Takt lassen sich im Lauf ändern: Was schon geplant ist, wird zurückgenommen und neu gelegt. */
 export class Metronome {
   /**
-   * @param {{ now:() => number, click:(strong:boolean, at:number) => (() => void), onBeat?:(beat:number) => void }} o
-   *   now: Uhr des Klangs in Sekunden; click plant einen Klick und gibt zurück, wie man ihn zurücknimmt
+   * @param {{ now:() => number, click:(strong:boolean, at:number, kind:string) => (() => void), kind?:() => string, onBeat?:(beat:number) => void }} o
+   *   kind: welcher Klang jetzt gilt; wechselt er, wird Geplantes neu gelegt. now: Uhr des Klangs in Sekunden; click plant einen Klick und gibt zurück, wie man ihn zurücknimmt
    */
   constructor(o) { this.o = o; this.timer = 0; this.planned = []; this.bpm = 80; this.beats = 4; }
 
@@ -76,7 +112,10 @@ export class Metronome {
 
   /** beats: Schläge je Takt, 1 = keiner betont */
   set({ bpm = this.bpm, beats = this.beats }) {
-    if (bpm === this.bpm && beats === this.beats) return;
+    if (bpm !== this.bpm || beats !== this.beats) this.replan(bpm, beats);
+  }
+
+  replan(bpm, beats) {
     this.settle();
     const first = this.planned[0];
     for (const p of this.planned.splice(0)) p.cancel();
@@ -103,11 +142,13 @@ export class Metronome {
 
   pump() {
     this.settle();
+    const kind = this.o.kind?.();
+    if (kind !== this.kind) { this.kind = kind; if (this.planned.length) { this.replan(this.bpm, this.beats); return; } }
     const now = this.o.now(), gap = 60 / this.bpm;
     while (this.next < now - 0.05) { this.next += gap; this.beat = (this.beat + 1) % this.beats; } // die Seite stand still: im Takt weiter, nichts nachholen
     while (this.next < now + AHEAD) {
       const beat = this.beat, at = this.next;
-      this.planned.push({ at, beat, cancel: this.o.click(this.beats > 1 && beat === 0, at) });
+      this.planned.push({ at, beat, cancel: this.o.click(this.beats > 1 && beat === 0, at, kind) });
       this.next += gap;
       this.beat = (beat + 1) % this.beats;
     }
