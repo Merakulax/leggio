@@ -10,7 +10,7 @@ import { keyboard } from './chordcard.js';
 import { ask } from './regal.js';
 
 const KEY = 'leggio.kurs'; // Schritt → 'done' (durchgespielt) | 'smooth' (ohne Stocken)
-const load = () => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; } };
+const stored = () => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; } };
 
 function el(tag, cls, text) {
   const e = document.createElement(tag);
@@ -33,9 +33,18 @@ function button(cls, text, onclick) {
  * @param {() => void} app.listen   zuhören, nie über den Simulator
  * @param {() => void} app.play     vorspielen
  * @param {() => void} app.again    zurück an den Anfang
+ * @param {() => void} [app.changed]  durchgespielt oder von vorn: Das Tablet soll es gleich wissen
  * @param {() => void} app.close    zurück zum Kurs
+ * @param {object} [far]            am Tablet: der Kurs läuft am Laptop, dieses Gerät zeigt und bedient ihn
+ * @param {() => Record<string,string>} far.progress  Stand, vom Laptop
+ * @param {(id:string) => boolean} far.open
+ * @param {() => boolean} far.can   darf dieses Tablet Schritte öffnen?
+ * @param {() => object|null} far.score
+ * @param {(how:string) => void} far.passed  hier durchgespielt, weil das Tablet selbst zuhört
  */
-export function createLessons(els, app) {
+export function createLessons(els, app, far = null) {
+  const load = far ? far.progress : stored;
+  let wanted = null; // Tablet: diesen Schritt hat es gerade geöffnet
   let lesson = null, through = null, ended = null; // ended: null | 'done' | 'smooth'
 
   const german = () => lang() === 'de';
@@ -44,8 +53,19 @@ export function createLessons(els, app) {
   /** Der erste Schritt, der noch offen ist. */
   const current = (done) => LESSONS.find((l) => !done[l.id]);
 
-  async function open(l) {
-    if (await app.open(l, lessonXml(l, german()))) await explain();
+  /** @param {boolean} [quiet]  ohne die Erklärung, die liest gerade jemand am Tablet */
+  async function open(l, quiet = false) {
+    if (far) { if (far.open(l.id)) wanted = l.id; return true; }
+    if (quiet) return app.open(l, lessonXml(l, german()));
+    if (!await app.open(l, lessonXml(l, german()))) return false;
+    explain();
+    return true;
+  }
+  const barsOf = (score) => new Through([...new Set(score.performance.map((p) => p.measureIndex))].sort((a, b) => a - b));
+  function again() { ended = null; through?.again(); render(); app.again(); app.changed?.(); }
+  function save(how) {
+    const done = stored();
+    if (done[lesson.id] !== 'smooth') try { localStorage.setItem(KEY, JSON.stringify({ ...done, [lesson.id]: how })); } catch { /* gesperrt: gilt dann nur jetzt */ }
   }
 
   async function explain() {
@@ -67,10 +87,10 @@ export function createLessons(els, app) {
     if (!lesson) return;
     els.step.textContent = tr`Schritt ${number(lesson)} von ${LESSONS.length}`;
     if (!ended) return;
-    const next = after(lesson), row = el('div', 'g2');
-    row.append(button('mid', tr('Noch mal'), () => { ended = null; through.again(); render(); app.again(); }), button('mid', tr('Zum Kurs'), app.close));
+    const may = !far || far.can(), next = may && after(lesson), row = el('div', 'g2');
+    row.append(button('mid', tr('Noch mal'), again), ...(may ? [button('mid', tr('Zum Kurs'), app.close)] : []));
     els.ask.replaceChildren(
-      el('p', '', `${ended === 'smooth' ? tr('Ohne Stocken durchgespielt!') : tr('Durchgespielt!')} ${next ? tr('Weiter?') : tr('Das war der ganze Kurs.')}`),
+      el('p', '', `${ended === 'smooth' ? tr('Ohne Stocken durchgespielt!') : tr('Durchgespielt!')} ${next ? tr('Weiter?') : after(lesson) ? '' : tr('Das war der ganze Kurs.')}`),
       ...(next ? [button('lit', tr`Schritt ${number(next)}`, () => open(next))] : []), row,
     );
   }
@@ -101,16 +121,32 @@ export function createLessons(els, app) {
     /** Ein anderes Stück ist offen, vielleicht ein Schritt des Kurses. */
     opened(l, score) {
       lesson = l; ended = null;
-      through = l && new Through([...new Set(score.performance.map((p) => p.measureIndex))].sort((a, b) => a - b));
+      through = l && barsOf(score);
       render();
     },
     /** Ein Takt wurde gespielt; vom Simulator zählt er nur zum Ausprobieren. */
     bar(measureIndex, what, trial) {
-      const how = lesson && !ended && through.bar(measureIndex, what);
+      const how = lesson && !ended && through?.bar(measureIndex, what);
       if (!how) return;
       ended = how;
-      const done = load();
-      if (!trial && done[lesson.id] !== 'smooth') try { localStorage.setItem(KEY, JSON.stringify({ ...done, [lesson.id]: how })); } catch { /* gesperrt: gilt dann nur jetzt */ }
+      if (far) far.passed(how); else if (!trial) save(how);
+      render(); app.changed?.();
+    },
+    /** Laptop: Das Tablet hat selbst zugehört, und der Schritt ist durch. */
+    passed(how) { if (!lesson) return; ended = how; save(how); render(); app.changed?.(); },
+    open, again, progress: load,
+    get now() { return lesson; },
+    /** Laptop: was das Tablet vom offenen Schritt wissen muss, und dort */
+    get state() { return lesson && { id: lesson.id, ended }; },
+    set state(s) {
+      const l = s && LESSONS.find((x) => x.id === s.id);
+      if ((l || null) !== lesson) {
+        lesson = l || null;
+        through = l && far.score() ? barsOf(far.score()) : null;
+        if (l && l.id === wanted) explain();
+        wanted = null;
+      } else if ((s?.ended || null) === ended) return;
+      ended = s?.ended || null;
       render();
     },
     refresh: render,

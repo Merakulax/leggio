@@ -63,7 +63,11 @@ Damit der Laptop auch in einem anderen Raum stehen kann:
   eingestellt ist. **Von vorn** springt an den Anfang des Stücks oder des Übebereichs.
 - Klappt etwas am Laptop nicht (Mikrofon getrennt, belegt, nicht erlaubt), steht es im Pult, bis es wieder läuft.
 - **Stücke öffnen:** Am Laptop hinter dem Zahnrad unter „Tablet“ den Schalter **„Tablet darf Stücke öffnen“** einschalten, ab Werk ist
-  er aus. Am Tablet steht dann oben links „Stücke“, mit Suche, Mappen und den zuletzt geöffneten. Das Stück geht auch am Laptop auf.
+  er aus. Am Tablet steht dann „Dein Regal“ wie am Laptop: Vorschaubilder, die drei zuletzt geöffneten vorn, Suche, Mappen, Sortierung nach
+  Name oder Zuletzt. Eine ganze Zeile ist eine Taste, „Üben“ öffnet gleich zum Üben. Das Stück geht auch am Laptop auf.
+- **Klavier lernen:** derselbe Kurs, dieselben Schritte, derselbe Stand wie am Laptop. Erklärung und „Weiter?“ stehen am Tablet.
+- **Schwere Stellen:** alle Takte, an denen es beim Üben hakte, über alle Stücke. Antippen öffnet das Stück und bleibt an der Stelle, bis sie sitzt.
+- **Freie Stücke** haben ihre eigene Seite; die Suche findet sie mit.
 
 Leggio muss am Laptop auf der Seite mit den Noten oder dem Regal stehen. Auf „Noten einlesen“ und im Liedblatt ist das Tablet getrennt.
 
@@ -154,7 +158,7 @@ Der Hauptserver (Port 8765) bleibt nur über `localhost` erreichbar; dort liegen
 Noten-Ordner. Fürs Tablet lauscht erst nach Knopfdruck ein **zweiter Server** (Port 8766, `tools/tablet.mjs`):
 
 - Er kennt keine der `/api/`-Funktionen. Ausgeliefert werden die Tablet-Ansicht und das gerade geöffnete Stück.
-- Titel und Mappen des Regals gibt er nur heraus, wenn am Laptop „Tablet darf Stücke öffnen“ an ist, und nie Pfade oder Datei-Hashes. Öffnen
+- Titel, Mappen, Vorschaubilder und den Stand beim Üben (Kurs, schwere Stellen) gibt er nur heraus, wenn am Laptop „Tablet darf Stücke öffnen“ an ist, und nie Pfade oder Datei-Hashes. Öffnen
   lässt sich nur, was in der letzten Liste stand, über eine zufällige Kennung und höchstens alle zwei Sekunden. Das prüfen Server und Laptop-Fenster.
 - Vom Tablet nimmt er nur an: Vorspielen und Zuhören an/aus, Titel anfordern und Stück öffnen (siehe oben), „Hier bin ich“, „hier klingt gleich etwas, höchstens zehn Sekunden nicht hinhören“, Mithören einstellen (Stufe, Übebereich, Nachfrage, schwere Stelle üben, neu zählen), sichtbare Takte, „höre selbst zu, Stelle …“, Ton aus dem Tablet an/aus, „hier klickt ein Metronom“, Annotationen, Stückeinstellungen (Tempo, ohne Wiederholungen) und beim eigenen Zuhören Gezähltes (`practice`).
 - Fotos (JPEG) und PDFs nimmt er nur an, wenn „Tablet darf Noten hinzufügen“ an ist: höchstens 15 MB je Foto, 80 MB je PDF, 60 Seiten, 300 MB
@@ -170,7 +174,7 @@ Noten-Ordner. Fürs Tablet lauscht erst nach Knopfdruck ein **zweiter Server** (
 
 **Grenze:** Die Übertragung ist unverschlüsselt (http), weil es für Heimnetz-Adressen keine Zertifikate gibt,
 denen Browser vertrauen. Wer im selben WLAN mitlesen kann, sieht die geöffneten Noten und könnte das Tablet
-nachahmen (Zuhören schalten, Annotationen ändern, Fotos in den Noten-Ordner legen, einzelne Takte ändern; mit dem Schalter auch alle Titel sehen und Stücke öffnen). An Schlüssel und Dateien kommt er nicht. In fremden Netzen
+nachahmen (Zuhören schalten, Annotationen ändern, Fotos in den Noten-Ordner legen, einzelne Takte ändern; mit dem Schalter auch alle Titel und Vorschaubilder sehen und Stücke öffnen). An Schlüssel und Dateien kommt er nicht. In fremden Netzen
 nicht freigeben.
 
 ## Technik
@@ -196,6 +200,11 @@ Laptop-Browser ── localhost:8765 ──► Node ◄── 192.168.x.x:8766 �
   300 ms künstlicher Schwankung und viermal langsamerer CPU: 80 % binnen 4 ms, nur die Stelle hinkt dann im Mittel 75 ms nach. Echtes Tablet ungetestet.
 - Stücke öffnen: `t:'list'` und `t:'open'` gehen vom Tablet an das Laptop-Fenster, denn nur dieses kennt das ganze Regal (Ordner, Browser, Lieder).
   Es antwortet mit `t:'pieces'` und lädt das Stück selbst; das Tablet bekommt es auf demselben Weg wie sonst. Oberfläche: `src/ui/tabletregal.js`.
+  `t:'open'` kann `act` (play, practice) und `place` (schwere Stelle, zwei Takte) mitbringen.
+- Vorschaubilder: Erst wenn eine Zeile zu sehen ist, schickt das Tablet `t:'cover'`. Das Laptop-Fenster zeichnet eines nach dem anderen
+  (`POST /api/tablet/cover`), der Server hält höchstens 400 im Speicher, das Tablet holt sie über `GET /tablet/cover/<kennung>`.
+- Klavierkurs: Er läuft am Laptop (`src/ui/lessons.js`), der offene Schritt steht als `lesson` in `t:'state'`. Das Tablet zeigt und bedient ihn; hört
+  es selbst zu, meldet es `passed`.
 - Fotografieren: Oberfläche in `src/ui/kamera.js`, Laptop-Seite in `src/remote/scans.js`, gerechnet wird in `src/scan/` (siehe [FOTOS.md](FOTOS.md)).
   Das Tablet lädt Seite für Seite hoch (`POST /tablet/photo`), dann `POST /tablet/scan`. Das Laptop-Fenster bekommt `t:'scan'` oder `t:'barscan'`, holt die
   Bilder ab und meldet `t:'scanned'` bzw. `t:'bar'` zurück. Die Kamera-App (`<input capture>`) braucht keine sichere Adresse, eine Kamera in der Seite schon.

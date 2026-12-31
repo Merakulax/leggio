@@ -34,13 +34,15 @@ const MAY_MISS = /\/api\/library\/file\?path=[^&]*\.musicxml$/;
 export const test = base.extend({
   /** Wo der Ordner des Tests entsteht */
   place: [tmpdir(), { option: true }],
+  /** Für ein zweites Fenster als Tablet: Der Rechner tut, als wäre er in einem Heimnetz */
+  homeNet: [false, { option: true }],
   /** { url, dir (Noten-Ordner), desk (Merkzettel für die Attrappe), put(sample, name) } */
-  leggio: async ({ place }, use, info) => {
+  leggio: async ({ place, homeNet }, use, info) => {
     const home = await mkdtemp(join(place, 'Sören Müller ')), dir = join(home, 'Documents', 'Leggio'), desk = join(home, 'attrappe');
     await mkdir(dir, { recursive: true });
     await mkdir(desk);
     const port = await freePort();
-    const server = spawn(process.execPath, [join(root, 'tools', 'serve.mjs'), String(port)], {
+    const server = spawn(process.execPath, [...(homeNet ? ['--import', new URL('heimnetz.mjs', import.meta.url).href] : []), join(root, 'tools', 'serve.mjs'), String(port)], {
       env: { ...process.env, HOME: home, USERPROFILE: home, LEGGIO_CONFIG_DIR: join(home, 'config'), AUDIVERIS: await fakeAudiveris(home), LEGGIO_ATTRAPPE: desk, HOMR: '', ANTHROPIC_API_KEY: '' },
     });
     let said = '';

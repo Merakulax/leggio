@@ -26,9 +26,11 @@ import { createPult } from './ui/pult.js';
 import { createRuhe } from './ui/ruhe.js';
 import { createWhere } from './ui/wo.js';
 import { createHardPlaces } from './ui/hardplaces.js';
+import { hardPlaces } from './follow/practice.js';
 import { createLessons } from './ui/lessons.js';
 import { createFalling } from './ui/falling.js';
 import { FREE, freePiece } from './learn/free.js';
+import { LESSONS } from './learn/course.js';
 import { createChords } from './ui/chords.js';
 import { createFingers } from './ui/fingers.js';
 import { createTerms } from './ui/terms.js';
@@ -38,7 +40,7 @@ import { fitVoices, hiddenLines, MOST_VOICES, voicesOf } from './score/voices.js
 import { createVoicePanel } from './ui/voicepanel.js';
 import { printedChords } from './score/harmony.js';
 import { extractNotes } from './omr/notes.js';
-import { askStore, createShelf } from './ui/regal.js';
+import { askStore, createShelf, drawCover } from './ui/regal.js';
 import { doneText } from './ui/nebenbei.js';
 import { enqueue, runQueue } from './omr/queue.js';
 import { grayOf } from './remote/scans.js';
@@ -321,7 +323,7 @@ async function loadScore({ pdf, xml, xmlKeep = false, pageMapDefault = null, dem
     }
     const pdfFile = pdf ? { name: pdf.name, hash: pdf.hash || await hashBytes(pdf.bytes) } : null;
     const libPath = (pdf || xml)?.libPath || null;
-    if (!remote && !song && !lesson && (pdfFile || xml)) libMod?.rememberRecent({ name: (pdf || xml).name, hash: pdfFile?.hash, libPath: libPath || undefined, demo, kind: pdf ? 'pdf' : 'xml' });
+    if (!remote && !song && !lesson && (pdfFile || xml)) libMod?.rememberRecent({ name: (pdf || xml).name, hash: pdfFile?.hash, libPath: libPath || undefined, demo, kind: pdf ? 'pdf' : 'xml', doc: pdf ? undefined : xmlFile.hash });
     if (token !== S.pending) return;
 
     destroyView();
@@ -605,7 +607,15 @@ async function forgetPiece(hash) {
 }
 // ---- Klavierkurs (src/ui/lessons.js) ----
 
-const lessons = TABLET ? null : createLessons({ now: $('#btnLesson'), step: $('#lessonStep'), ask: $('#lessonAsk') }, {
+const lessonKeys = { now: $('#btnLesson'), step: $('#lessonStep'), ask: $('#lessonAsk') };
+const lessons = TABLET ? createLessons(lessonKeys, {
+  listen: () => { if (!S.listening || S.remote?.play) toggleListening(); },
+  play: () => { jumpToPerf(0); if (!S.remote?.play) togglePlay(); },
+  again: () => { if (S.ear) jumpToPerf(0); else tablet.follow({ again: true }); },
+  close: () => tabShelf.page('learn'),
+}, {
+  progress: () => tabShelf?.progress() || {}, open: (id) => tabShelf.openLesson(id), can: () => !!tabShelf?.canLearn, score: () => S.score, passed: (how) => tablet.follow({ passed: how }),
+}) : createLessons(lessonKeys, {
   open: async (lesson, text) => {
     const ok = await loadScore({ xml: { kind: 'xml', name: `${tr(lesson.title)}.musicxml`, bytes: new TextEncoder().encode(text) }, lesson });
     if (ok) { setTool('none'); setActivity('practice'); }
@@ -613,7 +623,7 @@ const lessons = TABLET ? null : createLessons({ now: $('#btnLesson'), step: $('#
   },
   listen: () => { stopListening(); startListening(); },
   play: () => { stopListening(); jumpToPerf(0); startListening('sim', true); },
-  again: () => jumpToPerf(0),
+  again: () => jumpToPerf(0), changed: () => host?.stateChanged(),
   close: () => { showEmpty(); shelf?.showCourse(); },
 });
 
@@ -870,7 +880,8 @@ async function resolveLayout(token, saved) {
   if (lay && old) {
     applyLayout(lay); // damit geht es sofort los, ersetzt wird es nur durch ein sicheres
     const mod = await import('./view/pageanalysis.js');
-    const next = await mod.analyzePdfLayout(S.view.doc, xmlText, { scoreKey: key, isCancelled: stale, beforePage: () => S.view?.whenIdle?.() }).catch((e) => { console.warn('Takt-Layout erneuern:', e?.message, e); return null; });
+    if (stale()) return;
+    const next = await mod.analyzePdfLayout(S.view.doc, xmlText, { scoreKey: key, isCancelled: stale, beforePage: () => S.view?.whenIdle?.() }).catch((e) => { if (!stale()) console.warn('Takt-Layout erneuern:', e?.message, e); return null; });
     if (stale() || !next) return;
     const better = next.exact && validLayout(next, want);
     S.doc.layout = better ? next : { ...lay, bars: next.bars }; // sonst gilt das alte als geprüft
@@ -889,6 +900,7 @@ async function resolveLayout(token, saved) {
         onProgress: (d, n) => { S.layoutProgress = d / n; updateLayoutUi(); },
       });
     } catch (e) {
+      if (stale()) return; // Stück inzwischen geschlossen
       console.warn('Takt-Layout:', e?.message, e);
       S.layoutError = e.message || String(e);
       lay = null;
@@ -1740,6 +1752,7 @@ function onRemoteState(m, jumped, late) {
   if (!!m.skip !== !!S.score?.skipRepeats) return; // anderer Ablauf: Stellen nicht vergleichbar, gleich kommt der passende
   S.heardNote = m.heard;
   S.followMode = m.mode; S.ask = m.ask ?? -1;
+  lessons.state = m.lesson;
   if (String(m.range) !== String(S.range)) { S.range = m.range || null; S.turner?.setRange?.(S.range); }
   hard.drill = m.drill;
   if (m.layout === 'failed' && S.layoutStatus === 'searching') { S.layoutStatus = 'failed'; updateLayoutUi(); }
@@ -1757,6 +1770,7 @@ let followTold = '';       // … Stufe und Übebereich
 function followLaptop(m) {
   $('#chkTabletSound').checked = !!m.sound; updateSoundUi();
   if (m.layout === 'failed' && S.layoutStatus === 'searching') { S.layoutStatus = 'failed'; updateLayoutUi(); }
+  lessons.state = m.lesson;
   const told = JSON.stringify([m.mode, m.range]);
   if (told === followTold) return;
   followTold = told;
@@ -2903,9 +2917,9 @@ const where = createWhere({ list: $('#whereList'), search: $('#whereSearch') }, 
     ({
       listen: toggleListening, play: togglePlay, start: fromStart, pieces: () => tabShelf.toggle(), range: () => setTool('range'), falling: openFalling, hard: () => pult.show('hard'), tool: () => { if (b) showStamps(b); setTool(a); },
       metro: () => pult.show('metro'), jump: () => pult.show('jump'), tempo: () => pult.show('tempo'), view: () => pult.show('view'), turning: () => pult.show('turning'), drawer: () => pult.openDrawer(a),
-      open: () => openDialog(), close: showEmpty, read: openStudio, chords: () => { location.href = 'akkorde.html'; }, harmony: () => pult.show('chords'), terms: () => pult.show('terms'), song: () => pult.show('song'), search: () => { if (S.kind !== 'empty') showEmpty(); shelf?.focusSearch(); },
+      open: () => openDialog(), close: showEmpty, read: openStudio, chords: () => { location.href = 'akkorde.html'; }, harmony: () => pult.show('chords'), terms: () => pult.show('terms'), song: () => pult.show('song'), search: () => { if (TABLET) { tabShelf.focusSearch(); return; } if (S.kind !== 'empty') showEmpty(); shelf?.focusSearch(); },
       photo: () => kamera.open(), barscan: () => $('#btnBarScan').click(),
-      course: () => { if (S.kind !== 'empty') showEmpty(); shelf?.showCourse(); }, free: () => { if (S.kind !== 'empty') showEmpty(); shelf?.showFree(); },
+      course: () => { if (TABLET) { tabShelf.page('learn'); return; } if (S.kind !== 'empty') showEmpty(); shelf?.showCourse(); }, hardall: () => tabShelf.page('hard'), free: () => { if (TABLET) { tabShelf.page('free'); return; } if (S.kind !== 'empty') showEmpty(); shelf?.showFree(); },
     })[what]();
   },
 });
@@ -3415,18 +3429,34 @@ function listenForTablet(on, play) {
 
 /** Was das Tablet von einem Stück erfährt, siehe host.js. */
 async function piecesForTablet() {
-  const pieces = (await shelf?.list() || []).filter((p) => !p.notesFile);
-  const recent = [...pieces, ...FREE.map((f) => ({ ...freePiece(f), folder: tr('Freie Stücke'), at: 0 }))];
+  const pieces = await shelf?.list() || [], recent = libMod?.loadRecent() || [], done = lessons.progress();
+  const free = FREE.map((f) => ({ ...(pieces.find((p) => p.demo === freePiece(f).demo) || { ...freePiece(f), at: 0 }), ref: f.id }));
   return [
-    ...recent.map((p) => ({ key: p.key, piece: p, name: p.name, folder: p.folder, kind: p.demo && !p.notesFile ? `demo-${p.demo}` : p.notes ? 'score' : 'image', at: p.at })),
+    ...[...pieces.filter((p) => !p.notesFile), ...free].map((p) => ({
+      key: p.key, piece: p, name: p.name, folder: p.folder, kind: p.notesFile ? 'free' : p.demo ? `demo-${p.demo}` : p.notes ? 'score' : 'image', at: p.at, ref: p.ref,
+      hard: p.at && p.notes ? hardOf(recent.find((r) => (p.path ? r.libPath === p.path : p.demo && r.demo === p.demo))?.doc || p.hash || recent.find((r) => p.demo && r.demo === p.demo)?.hash) : [],
+    })),
+    ...LESSONS.map((l) => ({ key: `kurs:${l.id}`, piece: { lesson: l.id }, name: tr(l.title), folder: '', kind: 'lesson', at: 0, ref: l.id, done: done[l.id] })),
     ...loadSongs().map((s) => ({ key: `lied:${s.id}`, piece: { song: s.id }, name: s.title, folder: '', kind: 'song', at: s.at })),
   ];
 }
+/** Was an einem Stück beim Üben zuletzt hakte, ohne es zu öffnen. */
+function hardOf(hash) {
+  const { bars, names = {} } = (hash && loadAnnotationDoc(hash).practice) || {};
+  return bars ? hardPlaces(bars).map((h) => ({ ...h, a: names[h.from], b: names[h.to] })) : [];
+}
+async function coverForTablet(p) {
+  if (p.song || p.lesson) return null;
+  const c = await drawCover(p, 720, omrStore);
+  return new Promise((done) => { c.toBlob(done, 'image/jpeg', 0.8); });
+}
 /** @returns {Promise<boolean>} ist es jetzt offen? */
-async function openForTablet(p, name) {
+async function openForTablet(p, name, { act, place } = {}) {
   setTool('none');
   pult.close();
-  const ok = await (p.song ? openSong(p.song) : openPiece(p, null, true));
+  const ok = await (p.lesson ? lessons.open(LESSONS.find((l) => l.id === p.lesson), true) : p.song ? openSong(p.song) : openPiece(p, act, true));
+  if (ok && p.song && act) setActivity(act);
+  if (ok && place && S.score && place[1] < S.score.measures.length) startDrill(place);
   if (ok) toast(tr`Vom Tablet geöffnet: „${name}“.`);
   return !!ok;
 }
@@ -3487,7 +3517,7 @@ function startHost() {
         listening: S.listening, play: !!S.input && S.input.kind === 'sim', input: settings.input, trouble: S.trouble,
         starting: !starting ? '' : starting.slow ? 'ask' : starting.aloud ? 'play' : 'hear',
         heard: S.heardNote, skip: !!S.score?.skipRepeats, layout: S.layoutStatus,
-        mode: settings.followMode, range: S.range, drill: hard.drill, sound: settings.tabletSound, metro: metro.running,
+        mode: settings.followMode, range: S.range, drill: hard.drill, lesson: lessons.state, sound: settings.tabletSound, metro: metro.running,
         ask: S.listening ? S.follower?.suggestion ?? -1 : -1, // S.ask zieht erst mit dem nächsten Bild nach
         st: st ? { perfIndex: st.perfIndex, eventId: st.eventId, measureIndex: st.measureIndex, perfBeat: st.perfBeat, confidence: st.confidence, tempoBpm: st.tempoBpm, lost: st.lost, waiting: st.waiting } : null,
       };
@@ -3497,9 +3527,10 @@ function startHost() {
     onListen: listenForTablet,
     listPieces: piecesForTablet,
     openPiece: openForTablet,
+    cover: coverForTablet,
     onJump: (pi, skip) => jumpToPerf(pi, skip),
     onHush: hush,
-    onFollow: (m) => { if (m.mode) setFollowMode(m.mode); if (m.range !== undefined) setPracticeRange(m.range); if (m.refuse) answerJump(-1, false); if (m.drill) startDrill(m.drill); if (m.recount) recountHard(); },
+    onFollow: (m) => { if (m.mode) setFollowMode(m.mode); if (m.range !== undefined) setPracticeRange(m.range); if (m.refuse) answerJump(-1, false); if (m.drill) startDrill(m.drill); if (m.recount) recountHard(); if (m.again) lessons.again(); if (m.passed) lessons.passed(m.passed); },
     onTabletView,
     onEar: onTabletEar,
     onSound: setTabletSound,
@@ -3524,7 +3555,7 @@ function startTablet() {
   $$('[data-photo]').forEach((b) => { b.onclick = () => { pult.close(); kamera.open(); }; });
   $('#btnBarScan').onclick = () => { pult.close(); setTool('none'); askBar(true); };
   $('#btnBarAskNo').onclick = () => askBar(false);
-  tabShelf = createTabletShelf({ list: () => tablet.list(), open: (id) => tablet.openPiece(id), toast });
+  tabShelf = createTabletShelf({ list: () => tablet.list(), open: (id, o) => tablet.openPiece(id, o), cover: (id) => tablet.cover(id), lessons, toast });
   tablet = createTablet({
     openPiece: async (p, load) => {
       const has = { pdf: p.kind === 'pdf', xml: !!p.files.xml };
@@ -3545,6 +3576,7 @@ function startTablet() {
     onShelf: (on) => tabShelf.allow(on),
     onPieces: (list) => tabShelf.show(list),
     onOpenFailed: (id) => tabShelf.failed(id),
+    onCover: (id) => tabShelf.covered(id),
     getDoc: () => S.doc,
     onDocChanged,
     onState: onRemoteState,
