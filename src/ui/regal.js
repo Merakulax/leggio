@@ -6,7 +6,7 @@
  */
 
 import {
-  arrivals, byName, fetchLibrary, fetchLibraryFile, fillHashes, listPieces, loadRecent, loadTrash, markTrash, movePiece, moveRecent,
+  arrivals, byName, fetchLibrary, fetchLibraryFile, fillHashes, freshScans, listPieces, loadRecent, loadTrash, markTrash, movePiece, moveRecent,
   purgePiece, restorePiece, revealLibrary, saveNewFile, stem, trashPiece, TRASH_DAYS,
 } from '../library.js';
 import { lang, locale, onLang, said, tr } from '../i18n.js';
@@ -102,7 +102,7 @@ export const askStore = (dir) => ask({
 export function createShelf(els, h) {
   const { host, search } = els;
   let pieces = [], bin = [], queue = [], dir = '', state = '', folder = null, inBin = false, extra = null; // extra: 'learn' = Klavier lernen, 'free' = Freie Stücke
-  let sort = 'name';
+  let sort = 'name', coming = ''; // coming: was gerade vom Tablet unterwegs ist
   try { if (localStorage.getItem(SORT_KEY) === 'last') sort = 'last'; } catch { /* gesperrt */ }
 
   // ---- Laden ----
@@ -250,8 +250,9 @@ export function createShelf(els, h) {
       const empty = key(tr('Papierkorb leeren …'), 'lift', emptyBin);
       out.push(bar(tr('Papierkorb'), [empty]), ...bin.map(binRow));
     } else if (folder) {
-      out.push(bar(folderName(folder)), ...order(pieces.filter((p) => p.folder === folder)).map(row));
+      out.push(...fromTablet(), bar(folderName(folder)), ...order(pieces.filter((p) => p.folder === folder)).map(row));
     } else {
+      out.push(...fromTablet());
       const last = pieces.filter((p) => p.at).slice(0, RECENT);
       if (last.length) {
         const box = el('section', `recent n${last.length}`);
@@ -262,6 +263,17 @@ export function createShelf(els, h) {
       out.push(bar(tr('Alle Stücke')), ...order(pieces).map(row));
     }
     host.replaceChildren(...out);
+  }
+
+  /** Vom Tablet: was gerade ankommt und was noch niemand geöffnet hat, in jeder Mappe obenan. */
+  function fromTablet() {
+    const fresh = freshScans(pieces);
+    if (!fresh.length && !coming) return [];
+    const box = el('section', 'from-tablet');
+    box.append(bar(tr('Vom Tablet'), []));
+    if (coming) { const p = el('p', 'coming', coming); p.setAttribute('role', 'status'); box.append(p); }
+    box.append(...fresh.map((p) => row(p, 'small scan'))); // eigenes Bild: Dasselbe Stück steht unten noch einmal
+    return [box];
   }
 
   function bar(title, keys) {
@@ -318,9 +330,9 @@ export function createShelf(els, h) {
     a.append(cover(p, hero ? 'big' : 'card'), board);
     return a;
   }
-  function row(p) {
+  function row(p, size) {
     const r = el('article', 'row');
-    r.append(cover(p, 'small'), title('h3', p), el('span', 'where-in', folder ? '' : folderName(p.folder)), status(p), next(p), dots(p));
+    r.append(cover(p, typeof size === 'string' ? size : 'small'), title('h3', p), el('span', 'where-in', folder ? '' : folderName(p.folder)), status(p), next(p), dots(p));
     return r;
   }
   function freeRow(p) {
@@ -499,7 +511,7 @@ export function createShelf(els, h) {
   place();
   onLang(() => { state = ''; });
 
-  return { refresh, poll, store, queueChanged, /** @param {string[]} hashes  eben ins Regal gelegt */ offerReading(hashes) { return readMany(unread().filter((p) => hashes.includes(p.hash))); }, async list() { await refresh(); return pieces; }, focusSearch() { search.focus(); }, showAll() { folder = null; inBin = false; extra = null; search.value = ''; if (state) draw(); els.scroll.scrollTop = 0; }, showCourse() { go({ extra: 'learn' }); }, showFree() { go({ extra: 'free' }); } };
+  return { refresh, poll, store, queueChanged, /** @param {string} text  leer: nichts mehr unterwegs */ setComing(text) { if (text === coming) return; coming = text; if (state) draw(); }, /** @param {string[]} hashes  eben ins Regal gelegt */ offerReading(hashes) { return readMany(unread().filter((p) => hashes.includes(p.hash))); }, async list() { await refresh(); return pieces; }, focusSearch() { search.focus(); }, showAll() { folder = null; inBin = false; extra = null; search.value = ''; if (state) draw(); els.scroll.scrollTop = 0; }, showCourse() { go({ extra: 'learn' }); }, showFree() { go({ extra: 'free' }); } };
 }
 
 // ---- Vorschau der ersten Seite: erst wenn sie zu sehen ist, eine nach der anderen ----

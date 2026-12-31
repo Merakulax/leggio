@@ -11,6 +11,7 @@
  * Eintrag: { key, name, path?, stored?, state, job?, sheet?, say? }
  *   by: wer liest; first: Bewertung der gespeicherten ersten Lesung, während homr dasselbe Stück liest (secondreader.js)
  *   key: Hash der PDF; path: Ort im Noten-Ordner; stored: Hash, wenn sie nur im Browser liegt
+ *   single: sicher nur ein Stück, auch wenn eine Seite wie ein neuer Anfang aussieht (Fotos vom Tablet)
  *   state: new → wait → read → ready → done, oder look (braucht einen Menschen) oder error; say: warum, auf Deutsch
  */
 
@@ -34,7 +35,7 @@ export function enqueue(items, store = localStorage) {
   const again = new Set(add.map((i) => i.key));
   // Ist von der letzten Runde nichts mehr offen, zählt die Anzeige von vorn
   const kept = old.filter((i) => !again.has(i.key) && (waiting.size || i.state !== 'done'));
-  save([...kept, ...add.map(({ key, name, path, stored }) => ({ key, name, path, stored, state: 'new' }))], store);
+  save([...kept, ...add.map(({ key, name, path, stored, single }) => ({ key, name, path, stored, single, state: 'new' }))], store);
   return add.length;
 }
 /** @returns {boolean} false: Das Stück steht nicht mehr in der Liste */

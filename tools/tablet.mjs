@@ -149,8 +149,11 @@ export function createTabletShare({ root, cfgDir, port, serveStatic, readBody, a
   function allowAdding(on, keep = false) {
     if (on === adding && keep === keeping) return;
     adding = on; keeping = on && keep;
-    if (!on) scans.clear();
     toTablets({ t: 'adding', on, keep: keeping });
+  }
+  /** Am Laptop ist jetzt ein anderes Fenster zuständig: Was das vorige nicht zu Ende gebracht hat, bekommt dieses. */
+  function handOver() {
+    for (const [id, s] of scans) if (s.scan && (s.piece || s.pages.size)) toHost({ ...s.scan, ...(s.piece ? { piece: s.piece, over: s.over } : {}) });
   }
   /** Für die Auswertung mitschreiben. Das darf einen Scan nie aufhalten. */
   const jot = (id, file, bytes) => { if (keeping) log.save(id, file, bytes).catch((e) => console.warn('Test-Scan:', e.message)); };
@@ -202,6 +205,8 @@ export function createTabletShare({ root, cfgDir, port, serveStatic, readBody, a
     }
     if (scanBytes() + bytes.length > PHOTO_ALL) throw httpError(507, marked('Zu viele Fotos auf einmal. Schick das Stück in Teilen.'));
     s.at = Date.now(); s.pages.set(n, bytes);
+    const of = Number(q.get('of'));
+    if (Number.isInteger(of) && of >= s.pages.size && of <= PHOTO_PAGES) toHost({ t: 'coming', n: s.pages.size, of });
   }
   function sendScan(m, device) {
     const s = scanOf(String(m.id || ''), device), n = m.n;
@@ -212,7 +217,7 @@ export function createTabletShare({ root, cfgDir, port, serveStatic, readBody, a
     if (m.mi !== undefined) {
       if (n !== 1 || kind !== 'jpg' || !piece || m.piece !== piece.id || !Number.isInteger(m.mi) || m.mi < 0) throw httpError(409, marked('Dieses Stück ist am Laptop nicht mehr offen.'));
       toHost({ t: 'barscan', id: m.id, piece: piece.id, mi: m.mi });
-    } else toHost({ t: 'scan', id: m.id, n, kind, name: String(m.name || '').slice(0, 120) });
+    } else { s.scan = { t: 'scan', id: m.id, n, kind, name: String(m.name || '').slice(0, 120) }; toHost(s.scan); }
     s.sent = true; s.at = Date.now();
     for (const [i, bytes] of s.pages) jot(m.id, kind === 'pdf' ? 'datei.pdf' : `gerade-${i + 1}.jpg`, bytes);
   }
@@ -346,7 +351,7 @@ export function createTabletShare({ root, cfgDir, port, serveStatic, readBody, a
       if (host && host.id !== id) { write(host.res, line({ t: 'replaced' })); host.res.end(); }
       openStream(res);
       if (host?.id !== id) { allowShelf(false); allowAdding(false); } // ein anderes Fenster hat andere Kennungen und meldet seinen Schalter gleich
-      const me = (host = { id, res, piece: q.get('piece') || null });
+      const fresh = host?.id !== id, me = (host = { id, res, piece: q.get('piece') || null, fresh });
       res.on('close', () => { if (host === me) { host = null; toTablets({ t: 'host', online: false }); } });
       toHost({ ...snapshot(), running: !!server, tablets: tablets.size });
       // Kennt das Fenster den Stand schon, dürfen Tablets jetzt Offenes nachreichen. Sonst meldet es gleich
@@ -395,12 +400,21 @@ export function createTabletShare({ root, cfgDir, port, serveStatic, readBody, a
       } else if (m.t === 'state') { lastState = m; toTablets(m); }
       else if (m.t === 'notes') toTablets(m); // Ton aus dem Tablet, src/remote/sound.js
       else if (m.t === 'shelf') allowShelf(m.on === true);
-      else if (m.t === 'adding') allowAdding(m.on === true, m.keep === true);
+      else if (m.t === 'adding') {
+        allowAdding(m.on === true, m.keep === true);
+        if (!m.on) scans.clear(); else if (host.fresh) handOver();
+        host.fresh = false;
+      }
       else if (m.t === 'scanned' || m.t === 'bar') {
         const s = scans.get(String(m.id));
         if (s && m.state !== 'busy') s.pages.clear(); // abgeholt oder gescheitert
-        if (s && m.t === 'scanned' && ['stored', 'done'].includes(m.state)) s.ready = true;
-        toTablets(m);
+        if (s && m.t === 'scanned') {
+          if (['stored', 'done'].includes(m.state)) s.ready = true;
+          if (m.piece) s.piece = m.piece;
+          if (m.state !== 'stored') s.over = true;
+        }
+        const { piece: _, ...rest } = m; // Pfad und Hash gehen das Tablet nichts an
+        toTablets(rest);
       } else if (m.t === 'pieces') offer(m.list);
       else if (m.t === 'openfail') toTablets({ t: 'openfail', id: String(m.id) });
       else if (m.t === 'note') toTablets({ t: 'note', text: String(m.text || '').slice(0, 500), error: !!m.error });

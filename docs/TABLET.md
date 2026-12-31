@@ -74,6 +74,10 @@ Am Tablet oben links **„Noten fotografieren“**. Es öffnet sich die Kamera-A
    Es warnt, wenn die Noten zu klein oder unscharf sind.
 2. **„Nächste Seite“** für weitere Seiten, Namen eintragen, **„An den Laptop schicken“**.
 3. Der Laptop legt eine PDF in den Noten-Ordner und liest sie nebenbei ein. Das Bild lässt sich gleich öffnen, die Noten kommen nach.
+   Im Regal am Laptop steht der Scan oben unter „Vom Tablet“, bis du ihn einmal geöffnet hast.
+
+Alle Seiten einer Sendung werden als ein Stück gelesen. Angefangene Fotos bleiben am Tablet, auch wenn Chrome die Seite neu lädt oder am Laptop
+die Seite wechselt, bis sie angekommen sind oder du sie mit ✕ wegwirfst.
 
 Statt der Kamera geht auch ein Bild aus der Galerie oder eine PDF vom Tablet.
 
@@ -157,7 +161,7 @@ Noten-Ordner. Fürs Tablet lauscht erst nach Knopfdruck ein **zweiter Server** (
   lässt sich nur, was in der letzten Liste stand, über eine zufällige Kennung und höchstens alle zwei Sekunden. Das prüfen Server und Laptop-Fenster.
 - Vom Tablet nimmt er nur an: Vorspielen und Zuhören an/aus, Titel anfordern und Stück öffnen (siehe oben), „Hier bin ich“, Mithören einstellen (Stufe, Übebereich, Nachfrage, schwere Stelle üben, neu zählen), sichtbare Takte, „höre selbst zu, Stelle …“, Ton aus dem Tablet an/aus, Annotationen, Stückeinstellungen (Tempo, ohne Wiederholungen) und beim eigenen Zuhören Gezähltes (`practice`).
 - Fotos (JPEG) und PDFs nimmt er nur an, wenn „Tablet darf Noten hinzufügen“ an ist: höchstens 15 MB je Foto, 80 MB je PDF, 60 Seiten, 300 MB
-  zusammen. Sie liegen im Arbeitsspeicher, bis das Leggio-Fenster sie abholt. Wohin sie kommen, bestimmt der Laptop: immer als neue Datei,
+  zusammen. Sie liegen im Arbeitsspeicher, bis das Leggio-Fenster sie abholt; öffnet sich am Laptop ein anderes, bekommt es das Unerledigte. Wohin sie kommen, bestimmt der Laptop: immer als neue Datei,
   überschrieben wird nichts. Beim Nachscannen ändert sich ein Takt nur im gerade offenen Stück und nur nach Zustimmung am Tablet.
 - Ist „Scans zum Auswerten aufheben“ an, schreibt er Originalfotos (bis 40 MB, 100 je Scan) und ein Protokoll nach `.leggio/scans`. Ordner und Namen
   bestimmt er selbst, höchstens 800 MB je Scan und 5 GB zusammen. Herausgegeben wird davon nichts.
