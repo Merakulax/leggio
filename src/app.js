@@ -877,7 +877,8 @@ async function resolveLayout(token, saved) {
   if (lay && old) {
     applyLayout(lay); // damit geht es sofort los, ersetzt wird es nur durch ein sicheres
     const mod = await import('./view/pageanalysis.js');
-    const next = await mod.analyzePdfLayout(S.view.doc, xmlText, { scoreKey: key, isCancelled: stale, beforePage: () => S.view?.whenIdle?.() }).catch((e) => { console.warn('Takt-Layout erneuern:', e?.message, e); return null; });
+    if (stale()) return;
+    const next = await mod.analyzePdfLayout(S.view.doc, xmlText, { scoreKey: key, isCancelled: stale, beforePage: () => S.view?.whenIdle?.() }).catch((e) => { if (!stale()) console.warn('Takt-Layout erneuern:', e?.message, e); return null; });
     if (stale() || !next) return;
     const better = next.exact && validLayout(next, want);
     S.doc.layout = better ? next : { ...lay, bars: next.bars }; // sonst gilt das alte als geprüft
@@ -896,6 +897,7 @@ async function resolveLayout(token, saved) {
         onProgress: (d, n) => { S.layoutProgress = d / n; updateLayoutUi(); },
       });
     } catch (e) {
+      if (stale()) return; // Stück inzwischen geschlossen
       console.warn('Takt-Layout:', e?.message, e);
       S.layoutError = e.message || String(e);
       lay = null;
@@ -3329,7 +3331,7 @@ function notesForScan() {
   if (S.kind !== 'pdf' || !S.score || !S.xmlText) return null;
   const { doc } = S.view;
   return {
-    layout: S.layout, xmlText: S.xmlText, own: async () => !!await ownEntry(),
+    layout: S.layout, xmlText: S.xmlText, hash: S.files.pdf.hash, path: S.libPath, own: async () => !!await ownEntry(),
     page: async (num) => grayOf(await doc.render(num, 1800 / doc.sizes[num - 1].w)), // Breite wie beim Einlesen
   };
 }
@@ -3350,7 +3352,7 @@ async function putScannedBar(mi, reading, xmlText) {
 function startHost() {
   host = createHost({
     settings, saveSettings: persistSettings,
-    scans: { store: storeScan, open: (p, name) => openForTablet({ ...p, score: undefined }, name), notes: notesForScan, putBar: putScannedBar },
+    scans: { store: storeScan, open: (p, name) => openForTablet({ ...p, score: undefined }, name), notes: notesForScan, putBar: putScannedBar, entry: (hash) => omrStore?.getEntry(hash) },
     getPiece: () => (shownDoc() ? {
       kind: S.kind, title: S.score?.title || '', files: S.files, doc: S.doc, xmlText: S.xmlText, pdf: () => S.view.doc.getData(),
     } : null),
@@ -3412,7 +3414,7 @@ function startTablet() {
       tabShelf.opened(); kamera.opened();
     },
     closePiece: () => { askBar(false); showEmpty(); tabShelf.closed(); },
-    onAdding: (on) => { kamera.allow(on); if (!on) askBar(false); },
+    onAdding: (on, keep) => { kamera.allow(on, keep); if (!on) askBar(false); },
     onScan: (m) => kamera.answer(m),
     onShelf: (on) => tabShelf.allow(on),
     onPieces: (list) => tabShelf.show(list),

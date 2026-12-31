@@ -88,6 +88,9 @@ bisherige und neue Lesung. Geändert wird erst, wenn du zustimmst.
 Das geht nur bei Stücken, die Leggio selbst eingelesen hat, und nur bei Takten, deren Lage auf der Seite bekannt ist. Eingelesen wird nur,
 wenn am Laptop ein Leseprogramm eingerichtet ist; das Nachscannen braucht homr.
 
+**Scans zum Auswerten aufheben** (am Laptop, ab Werk an): Originalfotos, Ecken, Zwischenbilder und Lesung bleiben im Noten-Ordner unter `.leggio/scans`,
+nur auf dem Laptop. Was dort liegt: [FOTOS.md](FOTOS.md#test-scans-toolsscanlogmjs).
+
 Ausschalten: am Laptop hinter dem Zahnrad unter „Tablet“, **„Tablet darf Noten hinzufügen“**. Was dabei gemessen ist: [FOTOS.md](FOTOS.md).
 Am echten Tablet ungetestet.
 
@@ -160,6 +163,8 @@ Noten-Ordner. Fürs Tablet lauscht erst nach Knopfdruck ein **zweiter Server** (
 - Fotos (JPEG) und PDFs nimmt er nur an, wenn „Tablet darf Noten hinzufügen“ an ist: höchstens 15 MB je Foto, 80 MB je PDF, 60 Seiten, 300 MB
   zusammen. Sie liegen im Arbeitsspeicher, bis das Leggio-Fenster sie abholt. Wohin sie kommen, bestimmt der Laptop: immer als neue Datei,
   überschrieben wird nichts. Beim Nachscannen ändert sich ein Takt nur im gerade offenen Stück und nur nach Zustimmung am Tablet.
+- Ist „Scans zum Auswerten aufheben“ an, schreibt er Originalfotos (bis 40 MB, 100 je Scan) und ein Protokoll nach `.leggio/scans`. Ordner und Namen
+  bestimmt er selbst, höchstens 800 MB je Scan und 5 GB zusammen. Herausgegeben wird davon nichts.
 - Antworten nur an private Netzadressen und nur unter der eigenen IP (gegen DNS-Rebinding).
 - Kopplung per Einmal-Code oder Einmal-Link, zehn Minuten gültig, höchstens zehn Fehlversuche. Danach
   gilt ein Cookie; auf dem Laptop liegt davon nur der Hash (`tablets.json` neben `config.json`). Nach 180 Tagen nimmt ihn

@@ -28,7 +28,7 @@ const boxKey = (hash) => `leggio.outbox.v1.${hash}`;
  * @param {(list:object[]) => void} app.onPieces   Titel aus dem Regal des Laptops
  * @param {(id:string) => void} app.onOpenFailed
  * @param {(id:string) => void} app.onCover        ein Vorschaubild liegt bereit
- * @param {(on:boolean) => void} app.onAdding       darf dieses Tablet Fotos schicken? (Schalter am Laptop)
+ * @param {(on:boolean, keep:boolean) => void} app.onAdding  darf dieses Tablet Fotos schicken, und werden sie zum Auswerten aufgehoben? (Schalter am Laptop)
  * @param {(m:object) => void} app.onScan           Antwort zu einem Foto, siehe ui/kamera.js
  * @param {object|null} app.synth                  src/input/synth.js
  * @param {(connected:boolean) => void} app.onConnection
@@ -76,7 +76,7 @@ export function createTablet(app) {
     if (m.t === 'hello') {
       player?.resetClock();
       setConnected(m.host);
-      app.onShelf(!!m.shelf); app.onAdding(!!m.adding);
+      app.onShelf(!!m.shelf); app.onAdding(!!m.adding, !!m.keep);
       if (!m.piece) { leave(); piece = null; ready = false; app.closePiece(); return; }
       if (piece?.id === m.piece.id) {
         if (!ready) { // lädt noch
@@ -92,7 +92,7 @@ export function createTablet(app) {
     else if (m.t === 'shelf') app.onShelf(m.on);
     else if (m.t === 'pieces') app.onPieces(m.list);
     else if (m.t === 'cover') app.onCover(m.id);
-    else if (m.t === 'adding') app.onAdding(m.on);
+    else if (m.t === 'adding') app.onAdding(m.on, !!m.keep);
     else if (m.t === 'scanned' || m.t === 'bar') app.onScan(m);
     else if (m.t === 'openfail') { app.onOpenFailed(m.id); app.onScan(m); }
     else if (m.t === 'state') { player?.heard(m.at); state(m); }

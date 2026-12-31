@@ -15,6 +15,7 @@
  *                   POST /tablet/msg                     Vorspielen, Zuhören, „Hier bin ich“, Annotationen, Tempo;
  *                                                        Titel ansehen und Stück öffnen, wenn es am Laptop erlaubt ist
  *                   POST /tablet/photo?id=&n=            fotografierte Seite (JPEG) oder PDF, wenn es am Laptop erlaubt ist
+ *                   POST /tablet/trace?id=&n=            Originalfoto, ohne n das Protokoll dazu (JSON), wenn Test-Scans aufgehoben werden
  *                   POST /tablet/scan                    Fotos vollständig: { id, n, name } neues Stück, { id, n:1, piece, mi } ein Takt
  *
  * Auf der Laptop-Seite (nur localhost, geprüft in serve.mjs/api.mjs) unter /api/tablet…: siehe handleLocal.
@@ -36,6 +37,9 @@ import { marked } from '../src/i18n.js';
 import { EN } from '../src/i18n.en.js';
 import { firewallVerdict, isPrivateAddress, lanAddresses, netOf, deviceAnswers, readWindows, sameNet } from './netz.mjs';
 import { jpegSize } from '../src/scan/imagepdf.js';
+import { loadConfig } from './config.mjs';
+import { defaultLibraryDir } from './library.mjs';
+import { createScanLog, LOG_BYTES, PHOTO_BYTES, PHOTOS, photoKind } from './scanlog.mjs';
 import { applyPatch, cleanPatch, HOST_FIELDS, TABLET_FIELDS } from '../src/remote/docsync.js';
 
 const COOKIE = 'leggio_tablet';
@@ -80,6 +84,9 @@ export function createTabletShare({ root, cfgDir, port, serveStatic, readBody, a
   let lastState = null;
   let shelf = null;                 // null = Tablet darf keine Stücke öffnen, sonst { list, ids, listed, opened, covers: Map<id, JPEG> }
   let adding = false;               // darf das Tablet Fotos schicken?
+  let keeping = false;              // Scans zum Auswerten aufheben?
+  const traces = new Map();         // Kennung → Gerät, das sie zuerst benutzt hat
+  const log = createScanLog(async () => (await loadConfig(cfgDir)).libraryDir || defaultLibraryDir());
   const scans = new Map();          // Kennung vom Tablet → { device, pages: Map<n, bytes>, at, sent, ready }
   let host = null;                  // { id, res, piece }
   const tablets = new Set();        // { res, device }
@@ -110,7 +117,7 @@ export function createTabletShare({ root, cfgDir, port, serveStatic, readBody, a
   }
   const toTablets = (m) => { const l = line(m); for (const t of tablets) write(t.res, l); };
   const toHost = (m) => { if (host) write(host.res, line(m)); };
-  const snapshot = () => ({ t: 'hello', host: !!host, piece: piece ? { id: piece.id, ...piece.meta, doc: piece.doc } : null, state: lastState, shelf: !!shelf, adding });
+  const snapshot = () => ({ t: 'hello', host: !!host, piece: piece ? { id: piece.id, ...piece.meta, doc: piece.doc } : null, state: lastState, shelf: !!shelf, adding, keep: keeping });
   const tellCount = () => toHost({ t: 'tablets', n: tablets.size });
 
   function ping() {
@@ -150,11 +157,30 @@ export function createTabletShare({ root, cfgDir, port, serveStatic, readBody, a
 
   // ---- Fotos vom Tablet ----
 
-  function allowAdding(on) {
-    if (on === adding) return;
-    adding = on;
+  function allowAdding(on, keep = false) {
+    if (on === adding && keep === keeping) return;
+    adding = on; keeping = on && keep;
     if (!on) scans.clear();
-    toTablets({ t: 'adding', on });
+    toTablets({ t: 'adding', on, keep: keeping });
+  }
+  /** Für die Auswertung mitschreiben. Das darf einen Scan nie aufhalten. */
+  const jot = (id, file, bytes) => { if (keeping) log.save(id, file, bytes).catch((e) => console.warn('Test-Scan:', e.message)); };
+  async function takeTrace(req, q, device) {
+    const id = String(q.get('id') || ''), n = q.get('n');
+    if (!keeping) throw httpError(403, 'Verboten');
+    if (!/^[\w-]{8,40}$/.test(id)) throw httpError(400, 'Kennung fehlt');
+    const mine = scans.get(id)?.device ?? traces.get(id);
+    if (mine && mine !== device) throw httpError(403, 'Verboten');
+    traces.set(id, device);
+    if (n === null) {
+      const o = await readObj(req, LOG_BYTES);
+      await log.save(id, 'tablet.json', JSON.stringify(o, null, 1));
+      return;
+    }
+    if (!/^\d+$/.test(n) || Number(n) >= PHOTOS) throw httpError(400, 'Seite fehlt');
+    const bytes = await readBody(req, PHOTO_BYTES), kind = photoKind(bytes);
+    if (!kind) throw httpError(415, marked('Das ist weder ein Foto noch eine PDF.'));
+    if (!await log.save(id, `foto-${Number(n) + 1}.${kind}`, bytes)) throw httpError(507, 'Kein Platz für Test-Scans');
   }
   /** Vergessen, was zu lange liegt; die Kennung bleibt noch für „Öffnen“. */
   function tidyScans() {
@@ -199,6 +225,7 @@ export function createTabletShare({ root, cfgDir, port, serveStatic, readBody, a
       toHost({ t: 'barscan', id: m.id, piece: piece.id, mi: m.mi });
     } else toHost({ t: 'scan', id: m.id, n, kind, name: String(m.name || '').slice(0, 120) });
     s.sent = true; s.at = Date.now();
+    for (const [i, bytes] of s.pages) jot(m.id, kind === 'pdf' ? 'datei.pdf' : `gerade-${i + 1}.jpg`, bytes);
   }
 
   function applyDoc(msg, fields) {
@@ -279,7 +306,7 @@ export function createTabletShare({ root, cfgDir, port, serveStatic, readBody, a
   }
 
   async function stop() {
-    shelf = null; adding = false; scans.clear();
+    shelf = null; adding = false; keeping = false; scans.clear(); traces.clear();
     pairing = null; piece = null; staged = null; lastState = null; // Noten nicht länger im Speicher halten
     clearInterval(pinger); pinger = 0;
     host?.res.end(); // auch ein anderes Leggio-Fenster soll merken, dass die Freigabe aus ist
@@ -298,6 +325,7 @@ export function createTabletShare({ root, cfgDir, port, serveStatic, readBody, a
    * GET  /api/tablet/stream?host=<id>      Nachrichten der Tablets an dieses Leggio-Fenster
    * POST /api/tablet/file?piece=&part=     Datei des Stücks hinterlegen (Rohbytes)
    * GET  /api/tablet/photo?id=&n=          Foto vom Tablet abholen (Rohbytes)
+   * POST /api/tablet/trace?id=&file=       etwas zu einem Test-Scan ablegen (tools/scanlog.mjs)
    * POST /api/tablet/msg?host=<id>         { t:'piece'|'state'|'doc'|'note'|'notes'|'shelf'|'pieces'|'openfail'|'adding'|'scanned'|'bar', … } an die Tablets
    */
   async function handleLocal(req, res, url, sendJson) {
@@ -363,6 +391,10 @@ export function createTabletShare({ root, cfgDir, port, serveStatic, readBody, a
       toTablets({ t: 'cover', id });
       return sendJson(res, 200, { ok: true });
     }
+    if (act === '/trace') {
+      const bytes = await readBody(req, 200e6);
+      return sendJson(res, 200, { ok: keeping && await log.save(String(q.get('id') || ''), String(q.get('file') || ''), bytes) });
+    }
     if (act === '/msg') {
       const m = await readObj(req, 30e6);
       if (!host || host.id !== q.get('host')) throw httpError(409, 'Ein anderes Leggio-Fenster versorgt gerade das Tablet');
@@ -382,7 +414,7 @@ export function createTabletShare({ root, cfgDir, port, serveStatic, readBody, a
       } else if (m.t === 'state') { lastState = m; toTablets(m); }
       else if (m.t === 'notes') toTablets(m); // Ton aus dem Tablet, src/remote/sound.js
       else if (m.t === 'shelf') allowShelf(m.on === true);
-      else if (m.t === 'adding') allowAdding(m.on === true);
+      else if (m.t === 'adding') allowAdding(m.on === true, m.keep === true);
       else if (m.t === 'scanned' || m.t === 'bar') {
         const s = scans.get(String(m.id));
         if (s && m.state !== 'busy') s.pages.clear(); // abgeholt oder gescheitert
@@ -466,6 +498,7 @@ export function createTabletShare({ root, cfgDir, port, serveStatic, readBody, a
         return;
       }
       if (req.method === 'POST' && path === '/tablet/msg') { fromTablet(await readObj(req, 5e6)); json(202, { ok: true }); return; }
+      if (req.method === 'POST' && path === '/tablet/trace') { await takeTrace(req, new URL(req.url, 'http://x').searchParams, device); json(202, { ok: true }); return; }
       if (req.method === 'POST' && (path === '/tablet/photo' || path === '/tablet/scan')) {
         if (path === '/tablet/photo') await takePhoto(req, new URL(req.url, 'http://x').searchParams, device); else sendScan(await readObj(req, 5000), device);
         json(202, { ok: true });

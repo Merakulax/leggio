@@ -174,11 +174,13 @@ function inkOutside(q, r, g, b, w, h) {
 
 /**
  * Das Blatt im Foto suchen: die größte helle, wenig bunte Fläche mit vier geraden Kanten.
- * @returns {{quad:number[][], sure:boolean}} sure=false: nichts Eindeutiges gefunden, quad ist das ganze Foto
+ * @returns {{quad:number[][], sure:boolean, why?:string, guess?:number[][]|null}} sure=false: nichts Eindeutiges gefunden, quad ist das ganze Foto;
+ *   warum, und welches Viereck es fast gewesen wäre (zum Auswerten)
  */
 export function findPage(img) {
-  const none = { quad: wholeImage(img), sure: false };
+  const none = (why, guess = null) => ({ quad: wholeImage(img), sure: false, why, guess });
   const { r, g, b, w, h, scale } = shrink(img, SMALL);
+  const big = (z) => z.map(([x, y]) => [clamp(x * scale, 0, img.width), clamp(y * scale, 0, img.height)]);
   const paper = Float32Array.from(r, (v, i) => { const hi = Math.max(v, g[i], b[i]), lo = Math.min(v, g[i], b[i]); return Math.max(0, hi - 1.2 * (hi - lo)); });
   // Druck wegnehmen: erst alles Helle ausdehnen, dann wieder zurück
   const rad = 4, shut = spread(spread(paper, w, h, rad, true), w, h, rad, false), cut = otsu(shut);
@@ -193,7 +195,7 @@ export function findPage(img) {
     }
     if (!best || list.length > best.length) best = list;
   }
-  if (!best || best.length < 0.15 * w * h || best.length > 0.985 * w * h) return none;
+  if (!best || best.length < 0.15 * w * h || best.length > 0.985 * w * h) return none('area');
   const inside = new Uint8Array(w * h);
   for (const i of best) inside[i] = 1;
   // Rand: je Bildzeile und -spalte der erste und letzte Punkt der Fläche
@@ -208,7 +210,7 @@ export function findPage(img) {
     const a = q[(i + 3) % 4], c = q[(i + 1) % 4];
     q[i] = far((p) => -cross(a, c, p) * 1 + 0); // am weitesten von der Diagonale weg, auf der Seite dieser Ecke
   }
-  if (!goodQuad(q, 0.2 * Math.min(w, h))) return none;
+  if (!goodQuad(q, 0.2 * Math.min(w, h))) return none('shape', big(q));
   // Kanten genau legen: Gerade durch die Randpunkte in der Nähe jeder Seite
   const sides = q.map((a, i) => {
     const c = q[(i + 1) % 4], L = dist(a, c), d = [(c[0] - a[0]) / L, (c[1] - a[1]) / L];
@@ -218,10 +220,10 @@ export function findPage(img) {
   const fine = sides.map((s, i) => meet(sides[(i + 3) % 4], s));
   if (fine.every(Boolean) && fine.every((p, i) => dist(p, q[i]) < 0.12 * Math.max(w, h)) && goodQuad(fine, 0.2 * Math.min(w, h))) q = fine;
   const A = area(q);
-  if (best.length < 0.85 * A || A < 0.15 * w * h) return none; // ausgefranst: eher ein heller Tisch als ein Blatt
-  if (q.some((a, i) => softEdge(a, q[(i + 1) % 4], paper, w, h))) return none;
-  if (inkOutside(q, r, g, b, w, h) > 0.25) return none; // Noten auch daneben: Die Kante war nur ein Schatten
-  return { quad: q.map(([x, y]) => [clamp(x * scale, 0, img.width), clamp(y * scale, 0, img.height)]), sure: true };
+  if (best.length < 0.85 * A || A < 0.15 * w * h) return none('frayed', big(q)); // ausgefranst: eher ein heller Tisch als ein Blatt
+  if (q.some((a, i) => softEdge(a, q[(i + 1) % 4], paper, w, h))) return none('soft', big(q));
+  if (inkOutside(q, r, g, b, w, h) > 0.25) return none('beside', big(q)); // Noten auch daneben: Die Kante war nur ein Schatten
+  return { quad: big(q), sure: true };
 }
 
 // ---------------------------------------------------------------- Geradeziehen
