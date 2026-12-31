@@ -27,6 +27,8 @@ const boxKey = (hash) => `leggio.outbox.v1.${hash}`;
  * @param {(on:boolean) => void} app.onShelf        darf dieses Tablet Stücke öffnen? (Schalter am Laptop)
  * @param {(list:object[]) => void} app.onPieces   Titel aus dem Regal des Laptops
  * @param {(id:string) => void} app.onOpenFailed
+ * @param {(on:boolean) => void} app.onAdding       darf dieses Tablet Fotos schicken? (Schalter am Laptop)
+ * @param {(m:object) => void} app.onScan           Antwort zu einem Foto, siehe ui/kamera.js
  * @param {object|null} app.synth                  src/input/synth.js
  * @param {(connected:boolean) => void} app.onConnection
  * @param {(msg:string, o?:object) => void} app.toast
@@ -73,7 +75,7 @@ export function createTablet(app) {
     if (m.t === 'hello') {
       player?.resetClock();
       setConnected(m.host);
-      app.onShelf(!!m.shelf);
+      app.onShelf(!!m.shelf); app.onAdding(!!m.adding);
       if (!m.piece) { leave(); piece = null; ready = false; app.closePiece(); return; }
       if (piece?.id === m.piece.id) {
         if (!ready) { // lädt noch
@@ -88,7 +90,9 @@ export function createTablet(app) {
     } else if (m.t === 'host') setConnected(m.online);
     else if (m.t === 'shelf') app.onShelf(m.on);
     else if (m.t === 'pieces') app.onPieces(m.list);
-    else if (m.t === 'openfail') app.onOpenFailed(m.id);
+    else if (m.t === 'adding') app.onAdding(m.on);
+    else if (m.t === 'scanned' || m.t === 'bar') app.onScan(m);
+    else if (m.t === 'openfail') { app.onOpenFailed(m.id); app.onScan(m); }
     else if (m.t === 'state') { player?.heard(m.at); state(m); }
     else if (m.t === 'notes') { if (sounding) player?.take(m); }
     else if (m.t === 'note') app.toast(m.text, { error: m.error, ms: 5000 });
@@ -193,6 +197,9 @@ export function createTablet(app) {
     sound(on) { return connected && link.send({ t: 'sound', on }); },
     /** play: vorspielen statt zuhören */
     listen(on, play = false) { return connected && link.send({ t: 'listen', on, play }); },
+    /** Fotos: openscan, takebar */
+    scan(m) { return connected && link.send(m); },
+    get pieceId() { return ready ? piece.id : null; },
     list() { return connected && link.send({ t: 'list' }); },
     openPiece(id) { return connected && link.send({ t: 'open', id }); },
     /** perfIndex gilt nur für denselben Ablauf, daher `skip` (ohne Wiederholungen) dazu */

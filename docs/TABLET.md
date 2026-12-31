@@ -19,8 +19,9 @@ am Tablet die alte Seite (solange der Laptop dieselbe IP-Adresse hat, sonst neu 
 
 | | Laptop | Tablet |
 |---|---|---|
-| Noten einlesen, Dateien ordnen und löschen, Eingabegerät wählen, Seitenanfänge | ✅ | – |
+| Noten einlesen (PDF), Dateien ordnen und löschen, Eingabegerät wählen, Seitenanfänge | ✅ | – |
 | Stück öffnen | ✅ | wenn es am Laptop erlaubt ist |
+| Noten fotografieren und einlesen lassen, einen Takt genauer scannen | – | ✅ abschaltbar, siehe „Noten fotografieren“ |
 | Mikrofon | ✅ | ✅ zur Probe, siehe „Das Tablet hört selbst zu“ |
 | Vorspielen, Zuhören starten/stoppen, Spielen/Üben, Übebereich, schwere Stellen, „Hier bin ich“, Tempo, ohne Wiederholungen | ✅ | ✅ |
 | „Ton aus dem Tablet“ an/aus (Klang und Lautstärke am Laptop) | ✅ | ✅ |
@@ -64,6 +65,27 @@ Damit der Laptop auch in einem anderen Raum stehen kann:
   er aus. Am Tablet steht dann oben links „Stücke“, mit Suche, Mappen und den zuletzt geöffneten. Das Stück geht auch am Laptop auf.
 
 Leggio muss am Laptop auf der Seite mit den Noten oder dem Regal stehen. Auf „Noten einlesen“ und im Liedblatt ist das Tablet getrennt.
+
+## Noten fotografieren
+
+Am Tablet oben links **„Noten fotografieren“**. Es öffnet sich die Kamera-App, jedes Foto wird eine Seite.
+
+1. Leggio sucht das Blatt und zieht es gerade. Sitzt der Rand falsch: **„Ecken anpassen“** und die vier Punkte auf die Ecken ziehen.
+   Es warnt, wenn die Noten zu klein oder unscharf sind.
+2. **„Nächste Seite“** für weitere Seiten, Namen eintragen, **„An den Laptop schicken“**.
+3. Der Laptop legt eine PDF in den Noten-Ordner und liest sie nebenbei ein. Das Bild lässt sich gleich öffnen, die Noten kommen nach.
+
+Statt der Kamera geht auch ein Bild aus der Galerie oder eine PDF vom Tablet.
+
+**Einen Takt genauer scannen:** Ist ein Takt falsch gelesen, am Tablet auf den Stücktitel tippen, dann „Einen Takt genauer scannen“ und auf
+den Takt tippen. Fotografier ihn aus der Nähe, mit den Takten daneben und beiden Händen. Leggio liest nur ihn neu und zeigt Foto,
+bisherige und neue Lesung. Geändert wird erst, wenn du zustimmst.
+
+Das geht nur bei Stücken, die Leggio selbst eingelesen hat, und nur bei Takten, deren Lage auf der Seite bekannt ist. Eingelesen wird nur,
+wenn am Laptop ein Leseprogramm eingerichtet ist; das Nachscannen braucht homr.
+
+Ausschalten: am Laptop hinter dem Zahnrad unter „Tablet“, **„Tablet darf Noten hinzufügen“**. Was dabei gemessen ist: [FOTOS.md](FOTOS.md).
+Am echten Tablet ungetestet.
 
 ## Ton aus dem Tablet
 
@@ -131,6 +153,9 @@ Noten-Ordner. Fürs Tablet lauscht erst nach Knopfdruck ein **zweiter Server** (
 - Titel und Mappen des Regals gibt er nur heraus, wenn am Laptop „Tablet darf Stücke öffnen“ an ist, und nie Pfade oder Datei-Hashes. Öffnen
   lässt sich nur, was in der letzten Liste stand, über eine zufällige Kennung und höchstens alle zwei Sekunden. Das prüfen Server und Laptop-Fenster.
 - Vom Tablet nimmt er nur an: Vorspielen und Zuhören an/aus, Titel anfordern und Stück öffnen (siehe oben), „Hier bin ich“, Mithören einstellen (Stufe, Übebereich, Nachfrage, schwere Stelle üben, neu zählen), sichtbare Takte, „höre selbst zu, Stelle …“, Ton aus dem Tablet an/aus, Annotationen, Stückeinstellungen (Tempo, ohne Wiederholungen) und beim eigenen Zuhören Gezähltes (`practice`).
+- Fotos (JPEG) und PDFs nimmt er nur an, wenn „Tablet darf Noten hinzufügen“ an ist: höchstens 15 MB je Foto, 80 MB je PDF, 60 Seiten, 300 MB
+  zusammen. Sie liegen im Arbeitsspeicher, bis das Leggio-Fenster sie abholt. Wohin sie kommen, bestimmt der Laptop: immer als neue Datei,
+  überschrieben wird nichts. Beim Nachscannen ändert sich ein Takt nur im gerade offenen Stück und nur nach Zustimmung am Tablet.
 - Antworten nur an private Netzadressen und nur unter der eigenen IP (gegen DNS-Rebinding).
 - Kopplung per Einmal-Code oder Einmal-Link, zehn Minuten gültig, höchstens zehn Fehlversuche. Danach
   gilt ein Cookie; auf dem Laptop liegt davon nur der Hash (`tablets.json` neben `config.json`). Nach 180 Tagen nimmt ihn
@@ -139,7 +164,7 @@ Noten-Ordner. Fürs Tablet lauscht erst nach Knopfdruck ein **zweiter Server** (
 
 **Grenze:** Die Übertragung ist unverschlüsselt (http), weil es für Heimnetz-Adressen keine Zertifikate gibt,
 denen Browser vertrauen. Wer im selben WLAN mitlesen kann, sieht die geöffneten Noten und könnte das Tablet
-nachahmen (Zuhören schalten, Annotationen ändern; mit dem Schalter auch alle Titel sehen und Stücke öffnen). An Schlüssel und Dateien kommt er nicht. In fremden Netzen
+nachahmen (Zuhören schalten, Annotationen ändern, Fotos in den Noten-Ordner legen, einzelne Takte ändern; mit dem Schalter auch alle Titel sehen und Stücke öffnen). An Schlüssel und Dateien kommt er nicht. In fremden Netzen
 nicht freigeben.
 
 ## Technik
@@ -165,6 +190,9 @@ Laptop-Browser ── localhost:8765 ──► Node ◄── 192.168.x.x:8766 �
   300 ms künstlicher Schwankung und viermal langsamerer CPU: 80 % binnen 4 ms, nur die Stelle hinkt dann im Mittel 75 ms nach. Echtes Tablet ungetestet.
 - Stücke öffnen: `t:'list'` und `t:'open'` gehen vom Tablet an das Laptop-Fenster, denn nur dieses kennt das ganze Regal (Ordner, Browser, Lieder).
   Es antwortet mit `t:'pieces'` und lädt das Stück selbst; das Tablet bekommt es auf demselben Weg wie sonst. Oberfläche: `src/ui/tabletregal.js`.
+- Fotografieren: Oberfläche in `src/ui/kamera.js`, Laptop-Seite in `src/remote/scans.js`, gerechnet wird in `src/scan/` (siehe [FOTOS.md](FOTOS.md)).
+  Das Tablet lädt Seite für Seite hoch (`POST /tablet/photo`), dann `POST /tablet/scan`. Das Laptop-Fenster bekommt `t:'scan'` oder `t:'barscan'`, holt die
+  Bilder ab und meldet `t:'scanned'` bzw. `t:'bar'` zurück. Die Kamera-App (`<input capture>`) braucht keine sichere Adresse, eine Kamera in der Seite schon.
 - Zustand: `play`, `starting`, `input` und `trouble` stehen in `t:'state'`; `trouble` bleibt, bis die Eingabe wieder läuft oder ein anderes Stück offen ist.
 - Annotationen: je Eintrag (`id`) werden Änderungen verschickt. Der Server legt die Reihenfolge fest und schickt sie
   an alle zurück; es gilt die zuletzt angekommene. Neue Eintragsarten brauchen hier keine Anpassung.

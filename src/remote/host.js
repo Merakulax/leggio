@@ -8,6 +8,7 @@ import { Link, randomId } from './link.js';
 import { DocSync, HOST_FIELDS, applyPatch } from './docsync.js';
 import { keepAwake } from './awake.js';
 import { addressHint, addressLabel, choices, firewallText, knockText, reachText } from './netzhilfe.js';
+import { createScans } from './scans.js';
 import { onLang, said, tr } from '../i18n.js';
 
 const STATE_MS = 60; // höchstens so oft wird die Position gemeldet
@@ -34,7 +35,8 @@ const api = async (path, opts = {}) => {
  * @param {(m:{on:boolean, perfIndex?:number, skip?:boolean}) => void} app.onEar  ein Tablet hört selbst zu und ist an dieser Stelle
  * @param {(on:boolean) => void} app.onSound      Ton aus dem Tablet an/aus
  * @param {(n:number) => void} app.onTablets      so viele Tablets sind jetzt verbunden
- * @param {object} app.settings               tabletShelf: Tablet darf Stücke öffnen
+ * @param {object} app.scans                   Fotos vom Tablet: store, open, notes, putBar, siehe scans.js
+ * @param {object} app.settings               tabletShelf: Tablet darf Stücke öffnen, tabletAdd: neue Noten schicken
  * @param {() => void} app.saveSettings
  * @param {(msg:string, o?:object) => void} app.toast
  */
@@ -47,6 +49,7 @@ export function createHost(app) {
   let pieceId = null, published = false, jump = 0;
   let publishing = 0, stateTimer = 0, lastSent = 0;
   const hashOf = new Map(); // Kennung → Datei-Hash der zuletzt gemeldeten Stücke; beim Wechsel ist app.getPiece() dem Tablet voraus
+  const scans = createScans({ ...app.scans, send: (m) => link?.send(m) });
   let seen = null; // was das Tablet zuletzt gezeigt hat; es meldet das nach einer Unterbrechung hier nicht von selbst neu
 
   /** Kein Tablet mehr da */
@@ -82,7 +85,7 @@ export function createHost(app) {
   function onMessage(m) {
     if (m.t === 'hello') {
       if (!m.running) { disconnect(); refresh(); return; } // Server neu gestartet: Freigabe ist wieder aus
-      tellShelf();
+      tellShelf(); tellAdding();
       setTablets(m.tablets);
       if (published && pieceId && m.piece?.id === pieceId) {
         const p = pieceOf(pieceId);
@@ -94,6 +97,7 @@ export function createHost(app) {
     else if (m.t === 'paired') refresh();
     else if (m.t === 'replaced') { disconnect(); app.toast(tr('Das Tablet wird jetzt von einem anderen Leggio-Fenster versorgt.'), { ms: 5000 }); }
     else if (m.t === 'listen') app.onListen(m.on, m.play);
+    else if (scans.on(m)) return;
     else if (m.t === 'list') sendPieces();
     else if (m.t === 'open') openPiece(m.id);
     else if (m.t === 'sound') app.onSound(m.on);
@@ -123,6 +127,7 @@ export function createHost(app) {
 
   const mayOpen = () => settings.tabletShelf === true;
   const tellShelf = () => link?.send({ t: 'shelf', on: mayOpen() });
+  const tellAdding = () => link?.send({ t: 'adding', on: settings.tabletAdd !== false });
   const idOf = new Map(), offered = new Map(); // Stück → Kennung, nur für dieses Fenster; Kennung → { piece, name }
   let opening = false;
 
@@ -346,6 +351,8 @@ export function createHost(app) {
   onLang(() => { renderPanel(); renderChip(); });
   $('#chkTabletShelf').checked = mayOpen();
   $('#chkTabletShelf').onchange = (e) => { settings.tabletShelf = e.target.checked; app.saveSettings(); e.target.blur(); tellShelf(); };
+  $('#chkTabletAdd').checked = settings.tabletAdd !== false;
+  $('#chkTabletAdd').onchange = (e) => { settings.tabletAdd = e.target.checked; app.saveSettings(); e.target.blur(); tellAdding(); };
   $('#tabStart').onclick = () => act('/start');
   $('#tabStop').onclick = () => act('/stop');
   $('#tabUnpair').onclick = () => { if (confirm(tr('Alle gekoppelten Tablets vergessen? Sie müssen danach neu gekoppelt werden.'))) act('/unpair'); };
@@ -370,6 +377,8 @@ export function createHost(app) {
     jumped() { jump++; sendState(); },
     docChanged,
     get tablets() { return tablets; },
+    /** Wartet am Tablet jemand auf ein eben fotografiertes Stück? */
+    get awaited() { return scans.waiting; },
     /** Töne für den Klang am Tablet, siehe sound.js */
     notes(m) { if (tablets) link?.send(m); },
     note(text, error = false) { if (tablets) link?.send({ t: 'note', text, error }); },

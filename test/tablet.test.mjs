@@ -117,7 +117,7 @@ test('Tablet: neuer Gesamtstand während des Ladens ersetzt ältere Patches', as
   let doc = null, loaded;
   tablet = createTablet({
     openPiece: async (p) => { await new Promise((r) => { loaded = r; }); doc = structuredClone(p.doc); },
-    closePiece: nop, getDoc: () => doc, onDocChanged: nop, onState: nop, onShelf: nop, onConnection: nop, toast: nop,
+    closePiece: nop, getDoc: () => doc, onDocChanged: nop, onState: nop, onShelf: nop, onAdding: nop, onConnection: nop, toast: nop,
   });
   const tick = () => new Promise((r) => setTimeout(r, 5));
   const say = async (m) => { out.enqueue(new TextEncoder().encode(JSON.stringify(m) + '\n')); await tick(); };
@@ -198,7 +198,7 @@ test('Tablet: Eintragung kurz vor dem Stückwechsel geht nicht verloren', async 
   let doc = null;
   const tablet = createTablet({
     openPiece: async (p) => { doc = structuredClone(p.doc); }, closePiece: () => { doc = null; },
-    getDoc: () => doc, onDocChanged: nop, onState: nop, onShelf: nop, onConnection: nop, toast: nop,
+    getDoc: () => doc, onDocChanged: nop, onState: nop, onShelf: nop, onAdding: nop, onConnection: nop, toast: nop,
   });
   last.push(() => tablet.close());
   const hello = (id, hash) => ({ t: 'hello', host: true, piece: { id, kind: 'pdf', files: { pdf: { hash } }, doc: { items: [] } } });
