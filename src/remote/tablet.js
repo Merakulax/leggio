@@ -27,6 +27,7 @@ const boxKey = (hash) => `leggio.outbox.v1.${hash}`;
  * @param {(on:boolean) => void} app.onShelf        darf dieses Tablet Stücke öffnen? (Schalter am Laptop)
  * @param {(list:object[]) => void} app.onPieces   Titel aus dem Regal des Laptops
  * @param {(id:string) => void} app.onOpenFailed
+ * @param {(id:string) => void} app.onCover        ein Vorschaubild liegt bereit
  * @param {(on:boolean, keep:boolean) => void} app.onAdding  darf dieses Tablet Fotos schicken, und werden sie zum Auswerten aufgehoben? (Schalter am Laptop)
  * @param {(m:object) => void} app.onScan           Antwort zu einem Foto, siehe ui/kamera.js
  * @param {object|null} app.synth                  src/input/synth.js
@@ -90,6 +91,7 @@ export function createTablet(app) {
     } else if (m.t === 'host') setConnected(m.online);
     else if (m.t === 'shelf') app.onShelf(m.on);
     else if (m.t === 'pieces') app.onPieces(m.list);
+    else if (m.t === 'cover') app.onCover(m.id);
     else if (m.t === 'adding') app.onAdding(m.on, !!m.keep);
     else if (m.t === 'scanned' || m.t === 'bar') app.onScan(m);
     else if (m.t === 'openfail') { app.onOpenFailed(m.id); app.onScan(m); }
@@ -201,12 +203,14 @@ export function createTablet(app) {
     scan(m) { return connected && link.send(m); },
     get pieceId() { return ready ? piece.id : null; },
     list() { return connected && link.send({ t: 'list' }); },
-    openPiece(id) { return connected && link.send({ t: 'open', id }); },
+    /** @param {{act?:'play'|'practice', place?:number[]}} [o]  womit es losgeht; place: diese schwere Stelle üben */
+    openPiece(id, { act, place } = {}) { return connected && link.send({ t: 'open', id, act, place }); },
+    cover(id) { return connected && link.send({ t: 'cover', id }); },
     /** perfIndex gilt nur für denselben Ablauf, daher `skip` (ohne Wiederholungen) dazu */
     jump(perfIndex, skip) { return !!piece && connected && link.send({ t: 'jump', piece: piece.id, perfIndex, skip: !!skip }); },
     /** Hier klingt gleich etwas: Das Mikrofon am Laptop soll es so lange nicht für Klavierspiel halten. */
     hush(ms) { return !!piece && connected && link.send({ t: 'hush', piece: piece.id, ms }); },
-    /** Mithören einstellen: { mode } | { range } | { drill } | { recount } | { refuse } */
+    /** Mithören einstellen: { mode } | { range } | { drill } | { recount } | { refuse }, im Kurs { again } | { passed } */
     follow(m) { return !!piece && connected && link.send({ t: 'follow', piece: piece.id, ...m }); },
     /** Dieses Tablet hört selbst zu (oder hört auf damit) und ist an dieser Stelle; -1 = noch nichts gehört */
     ear(m) { if (piece && connected && (ready || !m.on)) link.send({ t: 'ear', piece: piece.id, ...m }, 'ear'); },

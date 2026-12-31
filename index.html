@@ -115,7 +115,7 @@
     <div class="deck" data-for="listen">
       <button class="key quiet back only-tall" id="btnSetupBack"><svg class="i s" aria-hidden="true"><use href="#i-back"/></svg>Einstellen</button>
       <div class="g3 song-only host-side" role="group" aria-label="Lied"><button class="key mid" aria-pressed="true">Noten</button><button class="key mid" id="btnSongText" title="Der Text mit den Akkorden, jeder Griff einmal oben">Liedblatt</button><button class="key mid" id="btnSong" title="Tonart und Begleitung" aria-pressed="false">Tonart</button></div>
-      <button class="key two host-side" id="btnLesson" hidden title="Was in diesem Schritt neu ist"><span id="lessonStep"></span><small>Erklärung</small></button>
+      <button class="key two" id="btnLesson" hidden title="Was in diesem Schritt neu ist"><span id="lessonStep"></span><small>Erklärung</small></button>
       <p class="say tablet-only" id="remoteSay" role="status" hidden></p>
       <p class="say no-score">Nur das Bild der Noten. Eingelesen kann Leggio mithören und umblättern.</p>
       <div class="score-only stack">
@@ -389,9 +389,12 @@
 
   <!-- Nur am Tablet: Stücke vom Laptop öffnen (src/ui/tabletregal.js) -->
   <section id="tabShelf" class="tab-shelf" hidden aria-label="Stücke">
-    <header><h1>Stücke</h1><div class="acts"><button class="key lift add-allowed" data-photo><svg class="i" aria-hidden="true"><use href="#i-camera"/></svg>Noten fotografieren</button><button class="key" id="btnTabShelfClose">Zu den Noten</button></div></header>
-    <div class="search"><svg class="i" aria-hidden="true"><use href="#i-search"/></svg><input type="search" id="tabShelfSearch" placeholder="Stück suchen" aria-label="Stück suchen" autocomplete="off"></div>
-    <div class="maps" id="tabShelfMaps"></div>
+    <header><div class="shelf-title"><h1>Dein Regal</h1><p id="tabShelfInfo"></p></div><div class="acts"><button class="key lift add-allowed" data-photo><svg class="i" aria-hidden="true"><use href="#i-camera"/></svg>Noten fotografieren</button><button class="key" id="btnTabShelfClose">Zu den Noten</button></div></header>
+    <!-- quer im Pult, solange kein Stück offen ist -->
+    <div class="shelf-nav" id="tabShelfNav" hidden>
+      <div class="search"><svg class="i" aria-hidden="true"><use href="#i-search"/></svg><input type="search" id="tabShelfSearch" placeholder="Stück suchen" aria-label="Stück suchen" autocomplete="off"></div>
+      <div class="maps" id="tabShelfMaps"></div>
+    </div>
     <div id="tabShelfList" aria-live="polite"></div>
   </section>
 
@@ -664,7 +667,7 @@
         <section data-topic="shelf">
           <h3>Was das Tablet darf</h3>
           <label class="key switch"><span>Tablet darf Stücke öffnen</span><input type="checkbox" id="chkTabletShelf"></label>
-          <p class="say">Gekoppelte Tablets sehen dann alle Titel und Mappen aus deinem Regal und können jedes Stück öffnen. Ändern oder löschen können sie im Regal nichts.</p>
+          <p class="say">Gekoppelte Tablets sehen dann alle Titel, Mappen und Vorschaubilder aus deinem Regal, deinen Stand beim Üben, und können jedes Stück öffnen. Ändern oder löschen können sie im Regal nichts.</p>
           <label class="key switch"><span>Tablet darf Noten hinzufügen</span><input type="checkbox" id="chkTabletAdd"></label>
           <p class="say">Mit der Kamera des Tablets fotografierte Noten kommen ins Regal und werden hier eingelesen. Vorhandene Stücke bleiben, wie sie sind. Einzelne Takte lassen sich nachscannen; geändert werden sie erst, wenn jemand am Tablet zustimmt.</p>
           <label class="key switch"><span>Scans zum Auswerten aufheben</span><input type="checkbox" id="chkKeepScans"></label>
