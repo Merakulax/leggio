@@ -178,7 +178,8 @@ export function normalizeDoc(doc, file) {
   // Beim Üben gezählt (src/ui/hardplaces.js): je notiertem Takt eine Ziffer je Mal
   if (Number.isInteger(doc.practice?.n) && doc.practice.bars && typeof doc.practice.bars === 'object') {
     const bars = Object.fromEntries(Object.entries(doc.practice.bars).filter(([m, v]) => +m >= 0 && +m < doc.practice.n && typeof v === 'string' && /^[0-7]{1,12}$/.test(v)));
-    if (Object.keys(bars).length) out.practice = { n: doc.practice.n, bars };
+    const names = Object.fromEntries(Object.entries(doc.practice.names || {}).filter(([m, v]) => bars[m] && typeof v === 'string' && v.length <= 12)); // gedruckte Taktnummern
+    if (Object.keys(bars).length) out.practice = { n: doc.practice.n, bars, ...(Object.keys(names).length && { names }) };
   }
   // Aus einem Scan gelesene Wörter (src/ui/terms.js), je Seite; eine neue Fassung der Suche liest neu
   if (doc.words?.pages && typeof doc.words.pages === 'object') out.words = doc.words;

@@ -358,6 +358,9 @@ test('Tablet-Server: Freigabe, Kopplung, Umfang, Nachrichten', { timeout: 20000 
   const j = await host.next('jump');
   assert.deepEqual([j.perfIndex, j.skip], [7, true]);
   await send({ t: 'jump', piece: 'p1', perfIndex: -4 });
+  await send({ t: 'hush', piece: 'p1', ms: 1e9 });
+  await send({ t: 'hush', piece: 'p1', ms: 2500, extra: 1 });
+  assert.deepEqual(await host.next('hush'), { t: 'hush', piece: 'p1', ms: 2500 }, 'höchstens zehn Sekunden');
   await send({ t: 'listen', on: true });
   assert.equal((await host.next('listen')).on, true);
   await send({ t: 'sound', on: 'ja', extra: 1 });
@@ -389,15 +392,28 @@ test('Tablet-Server: Freigabe, Kopplung, Umfang, Nachrichten', { timeout: 20000 
   assert.equal((await tab.next('shelf')).on, true);
   await send({ t: 'open', id: 'k1' });
   await send({ t: 'list' });
-  await post('/msg?host=h1', { t: 'pieces', list: [{ id: 'k2', name: 'Menuett', folder: 'Bach', kind: 'score', last: 1, path: 'Bach/Menuett.pdf', hash: 'x' }] });
-  assert.deepEqual((await tab.next('pieces')).list, [{ id: 'k2', name: 'Menuett', folder: 'Bach', kind: 'score', last: 1 }], 'nur diese Felder');
+  await post('/msg?host=h1', { t: 'pieces', list: [{ id: 'k2', name: 'Menuett', folder: 'Bach', kind: 'score', last: 1, at: 7, path: 'Bach/Menuett.pdf', hash: 'x', ref: '../x', done: 'ja', hard: [{ from: 3, to: 4, a: '3', b: '4', broke: 2, slow: 0, wrong: 0, score: 9 }, { from: 'x', to: 1 }] }] });
+  assert.deepEqual((await tab.next('pieces')).list, [{ id: 'k2', name: 'Menuett', folder: 'Bach', kind: 'score', last: 1, at: 7, hard: [{ from: 3, to: 4, a: '3', b: '4', broke: 2, slow: 0, wrong: 0 }] }], 'nur diese Felder');
+  // Vorschaubild: der Laptop liefert es auf Anfrage, nur zu Titeln aus der Liste und nur gekoppelten Tablets
+  await send({ t: 'cover', id: 'fremd' }); await send({ t: 'cover', id: 'k2' });
+  const asked = [];
+  for (let m; (m = await host.next('*')).t !== 'cover';) if (m.t !== 'ping') asked.push(m);
+  assert.deepEqual(asked, [{ t: 'list' }]);
+  const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xc0, 0, 11, 8, 0, 9, 0, 7, 1, 1, 0x11, 0, 0xff, 0xd9]);
+  const bring = (id, body) => fetch(`http://localhost:${port}/api/tablet/cover?id=${id}`, { method: 'POST', headers: H, body });
+  assert.deepEqual([(await bring('fremd', jpeg)).status, (await bring('k2', 'kein Bild')).status, (await bring('k2', jpeg)).status], [400, 400, 200]);
+  assert.equal((await tab.next('cover')).id, 'k2');
+  assert.equal((await get('/tablet/cover/k2', C)).status, 200);
+  assert.equal((await get('/tablet/cover/k2')).status, 401);
+  await send({ t: 'follow', piece: 'p1', again: true, passed: 'erfunden' });
+  assert.deepEqual(await host.next('follow'), { t: 'follow', piece: 'p1', again: true });
   await send({ t: 'open', id: 'Bach/Menuett.pdf' });
-  await send({ t: 'open', id: 'k2', path: 'C:/geheim.pdf' });
+  await send({ t: 'open', id: 'k2', path: 'C:/geheim.pdf', act: 'loeschen', place: [3, 4] });
   await send({ t: 'open', id: 'k2' }); // zu schnell danach
   await send({ t: 'listen', on: true, play: true });
   const seenByHost = [];
   for (let m; (m = await host.next('*')).t !== 'listen';) if (m.t !== 'ping') seenByHost.push(m);
-  assert.deepEqual(seenByHost, [{ t: 'list' }, { t: 'open', id: 'k2' }]);
+  assert.deepEqual(seenByHost, [{ t: 'open', id: 'k2', place: [3, 4] }]);
   await shelf(false);
   assert.equal((await tab.next('shelf')).on, false);
   await shelf(true); await tab.next('shelf');
@@ -453,7 +469,7 @@ test('Laptop: Regal fürs Tablet nur mit Schalter, ohne Pfade, und nur Angeboten
   settings.tabletShelf = true;
   await say({ t: 'list' }); await tick();
   const { list } = sent.find((m) => m.t === 'pieces');
-  assert.deepEqual(list.map(({ id, ...p }) => p), [{ name: 'Menuett', folder: 'Bach', kind: 'score', last: 2 }, { name: 'Lied', folder: '', kind: 'image', last: 1 }]);
+  assert.deepEqual(list.map(({ id, ...p }) => p), [{ name: 'Menuett', folder: 'Bach', kind: 'score', last: 2, at: 5 }, { name: 'Lied', folder: '', kind: 'image', last: 1, at: 9 }]);
   assert.ok(!JSON.stringify(list).match(/\.pdf|hashwert/), 'weder Pfad noch Hash');
   await say({ t: 'open', id: 'Bach/Menuett.pdf' });
   await say({ t: 'open', id: list[0].id }); await tick();
@@ -472,5 +488,6 @@ test('Regal am Tablet: Suche, Mappe, Demos hinten', () => {
   const names = (...a) => pick(list, ...a).map((p) => p.name);
   assert.deepEqual(names([]), ['Arie 2', 'Arie 10', 'Zug', 'Kleines Menuett']);
   assert.deepEqual(names([], 'A'), ['Arie 2', 'Arie 10']);
+  assert.deepEqual(pick([{ name: 'A', folder: '', kind: 'score', at: 1 }, { name: 'B', folder: '', kind: 'score', at: 2 }, { name: 'C', folder: '', kind: 'free', at: 3 }, { name: 'D', folder: '', kind: 'lesson' }], [], null, 'last').map((p) => p.name), ['B', 'A'], 'Zuletzt zuerst; Freies und der Kurs haben eigene Seiten');
   assert.deepEqual(names(['arie', '10'], 'B'), ['Arie 10'], 'Suche geht über alle Mappen');
 });

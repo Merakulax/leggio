@@ -145,6 +145,7 @@ test('Schwer: Gezähltes bleibt im Dokument des Stücks, Unsinn nicht', () => {
   const doc = normalizeDoc({ practice: { n: 10, bars: { 3: '0121', 12: '1', 4: 'x', 5: 7000, '-1': '1' } } }, file);
   assert.equal(doc.practice.bars[3], '0121');
   assert.deepEqual(Object.keys(doc.practice.bars), ['3']);
+  assert.deepEqual(normalizeDoc({ practice: { n: 10, bars: { 3: '1' }, names: { 3: '2a', 4: '5' } } }, file).practice.names, { 3: '2a' });
   assert.equal(normalizeDoc({ practice: { n: 'x', bars: { 1: '1' } } }, file).practice, undefined);
   assert.equal(normalizeDoc({}, file).practice, undefined);
 });

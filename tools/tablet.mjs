@@ -11,6 +11,7 @@
  *   mit Kopplung    GET  /            index.html als Tablet-Ansicht; dazu ihre Stylesheets, src/, vendor/, icons/
  *                   GET  /tablet/stream                  Position, Annotationen … (eine JSON-Zeile je Nachricht)
  *                   GET  /tablet/file/<stück>/<pdf|xml>  das gerade geöffnete Stück, sonst keines
+ *                   GET  /tablet/cover/<kennung>         Vorschaubild zu einem Titel aus der Liste, wenn das Regal erlaubt ist
  *                   POST /tablet/msg                     Vorspielen, Zuhören, „Hier bin ich“, Annotationen, Tempo;
  *                                                        Titel ansehen und Stück öffnen, wenn es am Laptop erlaubt ist
  *                   POST /tablet/photo?id=&n=            fotografierte Seite (JPEG) oder PDF, wenn es am Laptop erlaubt ist
@@ -48,6 +49,7 @@ const PAIRED_MS = 180 * 86400e3; // so lange gilt eine Kopplung
 const MAX_DEVICES = 20;
 const LIST_MS = 1000, OPEN_MS = 2000; // so oft darf ein Tablet höchstens nach Titeln fragen und ein Stück öffnen
 const MAX_PIECES = 5000;
+const COVER_MAX = 1e6, COVERS = 400; // Vorschaubilder: Größe, so viele bleiben im Speicher
 const PING_MS = 5000;
 const MAX_BUFFER = 8e6;        // so viel darf sich für ein eingeschlafenes Tablet höchstens stauen
 const STYLES = ['/styles.css', '/griffkarte.css', '/fallend.css']; // was index.html lädt; akkorde.css und werkstatt.css gehören zu Seiten, die es nur am Laptop gibt
@@ -80,7 +82,7 @@ export function createTabletShare({ root, cfgDir, port, serveStatic, readBody, a
   let piece = null;                 // { id, meta, doc, files: {pdf?,xml?} }
   let staged = null;                // Dateien, deren Stück noch angemeldet wird: { id, files }
   let lastState = null;
-  let shelf = null;                 // null = Tablet darf keine Stücke öffnen, sonst { list, ids, listed, opened }
+  let shelf = null;                 // null = Tablet darf keine Stücke öffnen, sonst { list, ids, listed, opened, covers: Map<id, JPEG> }
   let adding = false;               // darf das Tablet Fotos schicken?
   let keeping = false;              // Scans zum Auswerten aufheben?
   const traces = new Map();         // Kennung → Gerät, das sie zuerst benutzt hat
@@ -132,14 +134,23 @@ export function createTabletShare({ root, cfgDir, port, serveStatic, readBody, a
 
   function allowShelf(on) {
     if (on === !!shelf) return;
-    shelf = on ? { list: null, ids: new Set(), listed: 0, opened: 0 } : null;
+    shelf = on ? { list: null, ids: new Set(), listed: 0, opened: 0, covers: new Map() } : null;
     toTablets({ t: 'shelf', on });
+  }
+  /** Kurs, freie Stücke und schwere Stellen: ref = Name des Schritts oder Stücks in Leggio, done = Stand */
+  function learned(p) {
+    const out = {}, count = (v) => Math.max(0, Math.min(999, Number(v) || 0)), short = (v) => String(v ?? '').slice(0, 12);
+    if (/^[\w-]{1,60}$/.test(p?.ref || '')) out.ref = p.ref;
+    if (['done', 'smooth'].includes(p?.done)) out.done = p.done;
+    const hard = (Array.isArray(p?.hard) ? p.hard : []).slice(0, 5).filter((h) => cleanRange([h?.from, h?.to]));
+    if (hard.length) out.hard = hard.map((h) => ({ from: h.from, to: h.to, a: short(h.a), b: short(h.b), broke: count(h.broke), slow: count(h.slow), wrong: count(h.wrong) }));
+    return out;
   }
   /** Titel fürs Tablet. Nur diese Felder gehen hinaus, keine Pfade, keine Hashes. */
   function offer(list) {
     if (!shelf || !Array.isArray(list)) return;
     const text = (v) => String(v ?? '').slice(0, 300);
-    shelf.list = list.slice(0, MAX_PIECES).map((p) => ({ id: text(p?.id), name: text(p?.name), folder: text(p?.folder), kind: text(p?.kind), last: Number(p?.last) || 0 }));
+    shelf.list = list.slice(0, MAX_PIECES).map((p) => ({ id: text(p?.id), name: text(p?.name), folder: text(p?.folder), kind: text(p?.kind), last: Number(p?.last) || 0, at: Number(p?.at) || 0, ...learned(p) }));
     shelf.ids = new Set(shelf.list.map((p) => p.id));
     toTablets({ t: 'pieces', list: shelf.list });
   }
@@ -372,6 +383,14 @@ export function createTabletShare({ root, cfgDir, port, serveStatic, readBody, a
       staged.files[part] = bytes;
       return sendJson(res, 200, { ok: true });
     }
+    if (act === '/cover') {
+      const id = String(q.get('id') || ''), bytes = await readBody(req, COVER_MAX);
+      if (!shelf?.ids.has(id) || !jpegSize(bytes)) throw httpError(400, 'Kein Vorschaubild');
+      if (shelf.covers.size >= COVERS) shelf.covers.delete(shelf.covers.keys().next().value);
+      shelf.covers.set(id, bytes);
+      toTablets({ t: 'cover', id });
+      return sendJson(res, 200, { ok: true });
+    }
     if (act === '/trace') {
       const bytes = await readBody(req, 200e6);
       return sendJson(res, 200, { ok: keeping && await log.save(String(q.get('id') || ''), String(q.get('file') || ''), bytes) });
@@ -485,6 +504,13 @@ export function createTabletShare({ root, cfgDir, port, serveStatic, readBody, a
         json(202, { ok: true });
         return;
       }
+      const cv = /^\/tablet\/cover\/([\w-]+)$/.exec(path);
+      if (isGet && cv) {
+        const bytes = shelf?.covers.get(cv[1]);
+        if (!bytes) { text(404, say('Nicht gefunden')); return; }
+        res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Content-Length': bytes.length, 'Cache-Control': 'private, max-age=3600' }).end(req.method === 'HEAD' ? undefined : bytes);
+        return;
+      }
       const fm = /^\/tablet\/file\/([\w-]+)\/(pdf|xml)$/.exec(path);
       if (isGet && fm) {
         const bytes = piece?.id === fm[1] ? piece.files[fm[2]] : null;
@@ -511,13 +537,21 @@ export function createTabletShare({ root, cfgDir, port, serveStatic, readBody, a
   function fromTablet(m) {
     if (m.t === 'listen') toHost({ t: 'listen', on: m.on === true, play: m.play === true });
     else if (m.t === 'list' && shelf) {
-      if (Date.now() - shelf.listed >= LIST_MS) { shelf.listed = Date.now(); toHost({ t: 'list' }); }
-      else if (shelf.list) toTablets({ t: 'pieces', list: shelf.list });
-    } else if (m.t === 'open' && shelf?.ids.has(m.id) && Date.now() - shelf.opened >= OPEN_MS) { shelf.opened = Date.now(); toHost({ t: 'open', id: m.id }); }
+      const mine = shelf, early = LIST_MS - (Date.now() - mine.listed), ask = () => { mine.listed = Date.now(); mine.later = 0; if (shelf === mine) toHost({ t: 'list' }); };
+      if (early <= 0) ask();
+      else { // zu früh: erst die alte Liste, gleich darauf die neue
+        if (mine.list) toTablets({ t: 'pieces', list: mine.list });
+        if (!mine.later) { mine.later = setTimeout(ask, early); mine.later.unref(); }
+      }
+    } else if (m.t === 'open' && shelf?.ids.has(m.id) && Date.now() - shelf.opened >= OPEN_MS) {
+      shelf.opened = Date.now();
+      toHost({ t: 'open', id: m.id, ...(['play', 'practice'].includes(m.act) && { act: m.act }), ...(cleanRange(m.place) && { place: cleanRange(m.place) }) });
+    } else if (m.t === 'cover' && shelf?.ids.has(m.id)) { if (shelf.covers.has(m.id)) toTablets({ t: 'cover', id: m.id }); else toHost({ t: 'cover', id: m.id }); }
     else if (m.t === 'openscan' && adding && scans.get(m.id)?.ready && Date.now() - openedScan >= OPEN_MS) { openedScan = Date.now(); toHost({ t: 'openscan', id: m.id }); }
     else if (m.t === 'takebar' && adding && scans.get(m.id)?.sent && typeof m.on === 'boolean') toHost({ t: 'takebar', id: m.id, on: m.on });
     else if (m.t === 'sound') toHost({ t: 'sound', on: m.on === true });
     else if (m.t === 'jump' && piece && m.piece === piece.id && Number.isInteger(m.perfIndex) && m.perfIndex >= 0) toHost({ t: 'jump', piece: piece.id, perfIndex: m.perfIndex, skip: m.skip === true });
+    else if (m.t === 'hush' && piece && m.piece === piece.id && Number.isInteger(m.ms) && m.ms >= 0 && m.ms <= 10000) toHost({ t: 'hush', piece: piece.id, ms: m.ms });
     else if (m.t === 'follow' && piece && m.piece === piece.id) {
       const out = { t: 'follow', piece: piece.id };
       if (['hier', 'ueben', 'frei'].includes(m.mode)) out.mode = m.mode;
@@ -525,6 +559,8 @@ export function createTabletShare({ root, cfgDir, port, serveStatic, readBody, a
       if (m.drill !== undefined) out.drill = cleanRange(m.drill);
       if (m.refuse === true) out.refuse = true;
       if (m.recount === true) out.recount = true;
+      if (m.again === true) out.again = true;
+      if (['done', 'smooth'].includes(m.passed)) out.passed = m.passed;
       toHost(out);
     } else if (m.t === 'view' && piece && m.piece === piece.id) toHost({ t: 'view', piece: piece.id, range: cleanRange(m.range), byHand: m.byHand === true });
     else if (m.t === 'ear' && piece && m.piece === piece.id && Number.isInteger(m.perfIndex) && m.perfIndex >= -1) toHost({ t: 'ear', piece: piece.id, on: m.on === true, perfIndex: m.perfIndex, skip: m.skip === true });

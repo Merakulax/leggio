@@ -8,6 +8,16 @@ import { tr } from '../i18n.js';
 
 const NOTHING = [];
 
+/** Was an einer Stelle hakt, in Worten. @param {{broke:number, slow:number, wrong:number}} p */
+export function whyHard(p) {
+  const parts = [];
+  if (p.broke) parts.push(p.broke === 1 ? tr('1-mal neu angesetzt') : tr`${p.broke}-mal neu angesetzt`);
+  if (p.slow) parts.push(p.slow === 1 ? tr('1-mal gezögert') : tr`${p.slow}-mal gezögert`);
+  if (p.wrong) parts.push(p.wrong === 1 ? tr('1-mal falsch gegriffen') : tr`${p.wrong}-mal falsch gegriffen`);
+  return parts;
+}
+export const hardCount = (n) => (n === 1 ? tr('1 schwere Stelle') : tr`${n} schwere Stellen`);
+
 /**
  * @param {{list:HTMLElement, say:HTMLElement, text:HTMLElement[], reset:HTMLElement, now:HTMLElement, ask:HTMLElement}} els
  *   Liste, Satz darunter, Zweitzeile der Tasten, „Neu zählen“, Fortschritt neben der Taktzahl, Frage nach der nächsten Stelle
@@ -62,14 +72,6 @@ export function createHardPlaces(els, app) {
     return p ? [p.from, p.to] : null;
   }
 
-  function why(p) {
-    const parts = [];
-    if (p.broke) parts.push(p.broke === 1 ? tr('1-mal neu angesetzt') : tr`${p.broke}-mal neu angesetzt`);
-    if (p.slow) parts.push(p.slow === 1 ? tr('1-mal gezögert') : tr`${p.slow}-mal gezögert`);
-    if (p.wrong) parts.push(p.wrong === 1 ? tr('1-mal falsch gegriffen') : tr`${p.wrong}-mal falsch gegriffen`);
-    return parts;
-  }
-
   function button(text, small, onclick, pressed) {
     const b = document.createElement('button');
     b.className = small == null ? 'key mid' : 'key two';
@@ -81,16 +83,18 @@ export function createHardPlaces(els, app) {
   }
 
   function find() {
-    const bars = counts(false);
+    const bars = counts(false), kept = !trial && bars && app.doc().practice;
+    // Das Regal am Tablet nennt die Takte, ohne das Stück zu laden; dort kennt niemand ihre gedruckten Nummern
+    if (kept) kept.names = Object.fromEntries(Object.keys(bars).map((m) => [m, app.label(+m)]));
     // Der Probelauf ist zum Ausprobieren da, dort zählt nicht, ob das Stück noch neu ist
-    places = trial ? hardPlaces(trial) : bars ? placesToShow(app.doc().practice) : NOTHING;
+    places = kept ? placesToShow(kept) : bars ? hardPlaces(bars) : NOTHING;
     app.show(places);
   }
   function refresh() { find(); render(); }
 
   function render() {
     const same = (p) => !!drill && drill.place[0] === p.from && drill.place[1] === p.to;
-    const rows = places.map((p) => [nameOf([p.from, p.to]), why(p), same(p)]), key = JSON.stringify(rows);
+    const rows = places.map((p) => [nameOf([p.from, p.to]), whyHard(p), same(p)]), key = JSON.stringify(rows);
     if (key !== listed) { // nur wenn nötig: Beim Spielen läuft das je Takt, und wer gerade tippt, soll die Taste treffen
       listed = key;
       els.list.replaceChildren(...rows.map(([name, reasons, on], i) => {
