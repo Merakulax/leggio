@@ -108,6 +108,7 @@
     <div class="deck" data-for="home">
       <button class="key" id="btnBin" hidden><svg class="i" aria-hidden="true"><use href="#i-trash"/></svg><span>Papierkorb</span><small id="binCount"></small></button>
       <button class="key host-only" id="btnReveal" title="Noten-Ordner im Explorer öffnen"><svg class="i" aria-hidden="true"><use href="#i-folder"/></svg>Im Explorer zeigen</button>
+      <div class="split metro-row"><button class="key two" id="btnMetroHome" title="Tempo, Takt und Lautstärke des Metronoms" aria-pressed="false"><span>Metronom</span><small class="metro-text"></small></button><button class="key mid metro-run icon-only"><svg class="i s" aria-hidden="true"><use href="#i-play"/></svg></button></div>
       <button class="key host-only" id="btnTabletEmpty"><svg class="i" aria-hidden="true"><use href="#i-tablet"/></svg>Tablet verbinden</button>
     </div>
 
@@ -130,6 +131,7 @@
         <button class="key two score-only" id="btnSound" title="Wie es klingt, wenn Leggio vorspielt: Instrument, Lautstärke" aria-pressed="false"><span>Klang</span><small id="soundText"></small></button>
       </div>
       <button class="key score-only only-tall" id="btnSetup"><span>Einstellen</span></button>
+      <div class="split metro-row"><button class="key two" id="btnMetro" title="Tempo, Takt und Lautstärke des Metronoms" aria-pressed="false"><span>Metronom</span><small class="metro-text"></small></button><button class="key mid metro-run icon-only"><svg class="i s" aria-hidden="true"><use href="#i-play"/></svg></button></div>
       <div class="g2 score-only play-row"><button class="key mid" id="btnPlay" title="Leggio spielt die Noten vor (P)" aria-pressed="false"><svg class="i s" aria-hidden="true"><use href="#i-play" id="playIcon"/></svg><span id="playText">Vorspielen</span></button><button class="key mid" id="btnFromStart" title="An den Anfang springen"><span>Von vorn</span></button></div>
       <button class="key score-only" id="btnHere" title="Leggio sagen, wo du bist: Takt antippen oder Zahl eingeben (H)" aria-pressed="false"><svg class="i" aria-hidden="true"><use href="#i-here"/></svg><span>Hier bin ich</span><kbd>H</kbd></button>
     </div>
@@ -236,6 +238,21 @@
         <label class="key switch"><span>Tempowechsel mitspielen</span><input type="checkbox" id="chkTempoChanges"></label>
         <p class="say">Leggio spielt rit., accel., neue Tempi und Fermaten.</p>
       </div>
+    </div>
+
+    <!-- Freies Metronom, siehe src/ui/metronom.js -->
+    <div class="deck" data-for="metro">
+      <button class="key quiet back" data-back><svg class="i s" aria-hidden="true"><use href="#i-back"/></svg>Metronom</button>
+      <div class="metro-dots" id="metroDots" aria-hidden="true"></div>
+      <input id="inpMetro" class="big" inputmode="numeric" autocomplete="off" aria-label="Schläge pro Minute">
+      <div class="g4 steps">
+        <button class="key mid" data-metro="-5" aria-label="Fünf langsamer">−5</button><button class="key mid" data-metro="-1" aria-label="Langsamer">−</button><button class="key mid" data-metro="1" aria-label="Schneller">+</button><button class="key mid" data-metro="5" aria-label="Fünf schneller">+5</button>
+      </div>
+      <button class="key" id="btnMetroTap" title="Im gewünschten Tempo ein paarmal tippen"><span>Tempo tippen</span></button>
+      <button class="key two" id="btnMetroPiece" title="Tempo und Takt des offenen Stücks übernehmen" aria-pressed="false" hidden><span>Wie im Stück</span><small id="metroPieceText"></small></button>
+      <div class="step" role="group" aria-label="Schläge im Takt"><button class="key mid" id="btnBeatsLess" aria-label="Weniger Schläge im Takt"><svg class="i" aria-hidden="true"><use href="#i-minus"/></svg></button><span class="cell" id="metroBeats"></span><button class="key mid" id="btnBeatsMore" aria-label="Mehr Schläge im Takt"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg></button></div>
+      <div class="g3 metro-loud" role="group" aria-label="Lautstärke"><button class="key mid" data-metro-loud="soft">Leise</button><button class="key mid" data-metro-loud="mid">Mittel</button><button class="key mid" data-metro-loud="loud">Laut</button></div>
+      <button class="key metro-run metro-go"><svg class="i s" aria-hidden="true"><use href="#i-play"/></svg><span id="metroRunText"></span></button>
     </div>
 
     <!-- Ansicht -->

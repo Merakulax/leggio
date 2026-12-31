@@ -517,6 +517,7 @@ export function createTabletShare({ root, cfgDir, port, serveStatic, readBody, a
     else if (m.t === 'openscan' && adding && scans.get(m.id)?.ready && Date.now() - openedScan >= OPEN_MS) { openedScan = Date.now(); toHost({ t: 'openscan', id: m.id }); }
     else if (m.t === 'takebar' && adding && scans.get(m.id)?.sent && typeof m.on === 'boolean') toHost({ t: 'takebar', id: m.id, on: m.on });
     else if (m.t === 'sound') toHost({ t: 'sound', on: m.on === true });
+    else if (m.t === 'metro') toHost({ t: 'metro', on: m.on === true });
     else if (m.t === 'jump' && piece && m.piece === piece.id && Number.isInteger(m.perfIndex) && m.perfIndex >= 0) toHost({ t: 'jump', piece: piece.id, perfIndex: m.perfIndex, skip: m.skip === true });
     else if (m.t === 'follow' && piece && m.piece === piece.id) {
       const out = { t: 'follow', piece: piece.id };

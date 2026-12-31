@@ -21,6 +21,7 @@ Follower kennt nur `NoteEvent`s und weiß über `source`/`confidence`, wie sehr 
 |---|---|---|
 | `src/core/bus.js` | `NoteBus` (Event-Verteiler), Typen | Kern |
 | `src/input/midi.js` | Web MIDI → NoteEvents | Pipeline |
+| `src/input/metronome.js`, `src/ui/metronom.js` | freies Metronom: Taktgeber, Klick, Filter gegen den Klick im Mikrofon; Deck „Metronom“ | UI |
 | `src/input/audio.js` | Mikrofon → AudioNoteDetector → NoteEvents | Pipeline |
 | `src/input/detector.js` | `AudioNoteDetector`, rein rechnend, in Node testbar | Pipeline |
 | `src/input/simulator.js` | spielt ein Score-Modell als NoteEvents ab (Tempo, Fehler) | Pipeline |

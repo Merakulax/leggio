@@ -33,6 +33,7 @@ const api = async (path, opts = {}) => {
  * @param {(m:{mode?:string, range?:number[]|null, drill?:number[]|null, recount?:boolean, refuse?:boolean}) => void} app.onFollow  Mithören einstellen
  * @param {(range:number[]|null, byHand:boolean) => void} app.onTabletView  was das Tablet zeigt; null = kein Tablet mehr
  * @param {(m:{on:boolean, perfIndex?:number, skip?:boolean}) => void} app.onEar  ein Tablet hört selbst zu und ist an dieser Stelle
+ * @param {(on:boolean) => void} app.onMetro      am Tablet klickt ein Metronom
  * @param {(on:boolean) => void} app.onSound      Ton aus dem Tablet an/aus
  * @param {(n:number) => void} app.onTablets      so viele Tablets sind jetzt verbunden
  * @param {object} app.scans                   Fotos vom Tablet: store, open, notes, putBar, siehe scans.js
@@ -101,6 +102,7 @@ export function createHost(app) {
     else if (m.t === 'list') sendPieces();
     else if (m.t === 'open') openPiece(m.id);
     else if (m.t === 'sound') app.onSound(m.on);
+    else if (m.t === 'metro') app.onMetro(m.on);
     else if (m.t === 'jump') { if (pieceOf(m.piece)) app.onJump(m.perfIndex, m.skip); }
     else if (m.t === 'follow') { if (pieceOf(m.piece)) app.onFollow(m); }
     else if (m.t === 'view') { if (pieceOf(m.piece)) app.onTabletView(seen = m.range, m.byHand); }

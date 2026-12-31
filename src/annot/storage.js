@@ -55,6 +55,9 @@ export const DEFAULT_SETTINGS = Object.freeze({
   simChordVolume: 0.6,     // wie laut, gemessen an der Melodie
   sound: 'grand',          // Klang beim Abspielen: 'grand' | 'epiano' | 'plain', siehe input/synth.js
   audioOutputId: '',       // Lautsprecher/Kopfhörer für den Simulator ('' = Standard)
+  metroBpm: 80,            // freies Metronom: Schläge pro Minute
+  metroBeats: 4,           // … Schläge je Takt, 1 = keiner betont
+  metroLoud: 'mid',        // … 'soft' | 'mid' | 'loud'
   xmlZoom: 1,
   pdfZoom: 1,              // Faktor auf die eingepasste PDF-Seite
   rowZoom: 1,              // Notengröße in der Zeilen-Ansicht (1 = wie „Seiten auf Höhe“)

@@ -136,6 +136,25 @@ in der Nähe gilt oder der erste Ton nach der Pause weniger zählt. Die Verfolgu
 Dieselben Fehler macht der Probelauf in der App („Falscher Rhythmus“, „Pausen zum Notenlesen“). Er spielt immer in der Reihenfolge
 der Noten weiter; Neuansätze gibt es nur im Messstand.
 
+## Metronom (`src/input/metronome.js`)
+
+Ein gewöhnlicher Klick kommt am Mikrofon als Töne an, die keiner gespielt hat: 16 Klicks von 1100/1600 Hz mit etwas Raumhall ergaben
+rund 95 gemeldete Töne, Holz- und Rauschklicks ebenso viele Fehler. Zwei Dinge zusammen beheben das:
+
+- Der Klick liegt bei 6600 und 8000 Hz (Eins), über dem höchsten Klavierton (4186 Hz), mit weichem Rand (25 ms, Blackman).
+- Solange ein Metronom läuft, hier oder am anderen Gerät, nimmt ein Tiefpass bei 5 kHz (rund 12 ms lang) ihn aus dem Mikrofonsignal.
+
+Präzision / Trefferquote der Tonerkennung, künstlicher Klavierklang, Klick halb so laut wie die lauteste Stelle, mit Raumhall:
+
+| | ohne Metronom | gewöhnlicher Klick | neuer Klick, kein Filter | Klick und Filter |
+|---|---|---|---|---|
+| Melodie und Akkorde | 91 / 73 % | 24 / 75 % | 56 / 72 % | 91 / 72 % |
+| Dreiklänge | 90 / 98 % | 30 / 97 % | 60 / 98 % | 89 / 98 % |
+| schnelle Tonleiter | 98 / 98 % | 65 / 96 % | 98 / 98 % | 98 / 98 % |
+
+Der Filter allein ändert an der Erkennung nichts Messbares. Mit dem Klick viermal so laut fällt nur der verrauschte Raum ab (86 auf 76 %).
+Nicht messbar ohne echtes Gerät: wie sehr ein kleiner Lautsprecher den Klick verzerrt. Dann läge doch etwas unter 5 kHz.
+
 ## Mit echtem Klavierklang
 
     node tools/eval-klang.mjs --toene <datei.json> --korpus <ordner> [--detektor <datei.js>]

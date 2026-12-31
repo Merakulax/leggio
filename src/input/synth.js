@@ -38,6 +38,16 @@ export async function resumeSynth() {
   return c;
 }
 
+let clicks = null;
+/** Ausgang für das Metronom: eigene Lautstärke, ohne Raum und ohne auf den Flügel zu warten. Aus einer Berührung heraus aufrufen. */
+export async function clickOut(deviceId) {
+  const c = ensureContext();
+  if (!clicks) { clicks = c.createGain(); clicks.connect(c.destination); }
+  if (c.state !== 'running') await Promise.race([c.resume(), new Promise((done) => { setTimeout(done, 3000); })]);
+  if (deviceId) await setOutput(deviceId).catch(() => {}); // abgezogen: dann das Standardgerät
+  return { ctx: c, out: clicks };
+}
+
 /** Klang schon laden, bevor jemand auf Abspielen drückt. Zu hören ist erst nach `resumeSynth` etwas. */
 export async function prepareSynth() { ensureContext(); await soundReady(); }
 

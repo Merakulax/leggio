@@ -20,6 +20,7 @@ export const ORTE = [
     ['Fallende Tasten: die Noten als Spiel', 'Üben: Fallende Tasten', 'F', 'falling', 'score', 'game spielerisch spielmodus herunterfallen runterfließen klaviatur punkte sterne serie synthesia'],
     ['Klavier lernen, Kurs für den Anfang', 'Regal: Klavier lernen', '', 'course', 'host', 'anfänger einsteiger tutorial lernen schritte leichte stücke notenlesen unterricht'],
     ['Tempo und Bezugsnote', 'auf das Tempo tippen', '', 'tempo', 'score', 'bpm metronom achtel punktiert schneller langsamer ritardando fermate tempowechsel'],
+    ['Metronom', 'Leiste: Metronom', 'M', 'metro', '', 'klick takt schlag bpm tempo üben zählen einzähler langsam schnell tippen'],
     ['Swing und Spielweise', 'auf das Tempo tippen', '', 'tempo', 'score', 'swing shuffle jazz gerade triolisch ternär sechzehntel spielweise groove'],
     ['Ohne Wiederholungen spielen', 'Stücktitel', '', 'topic:piece:repeats', 'score', 'klammer da capo'],
     ['Durchgang wählen', 'fragt „Hier bin ich“', '', '', 'score', 'wiederholung mal'],

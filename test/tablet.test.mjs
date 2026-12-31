@@ -362,6 +362,8 @@ test('Tablet-Server: Freigabe, Kopplung, Umfang, Nachrichten', { timeout: 20000 
   assert.equal((await host.next('listen')).on, true);
   await send({ t: 'sound', on: 'ja', extra: 1 });
   assert.deepEqual(await host.next('sound'), { t: 'sound', on: false });
+  await send({ t: 'metro', on: true, extra: 1 });
+  assert.deepEqual(await host.next('metro'), { t: 'metro', on: true });
   await send({ t: 'notes', run: 'x', ev: [] }); // Töne kommen nur vom Laptop
   await send({ t: 'follow', piece: 'p1', mode: 'boese', range: [8, 3], extra: 1 });
   assert.deepEqual(await host.next('follow'), { t: 'follow', piece: 'p1', range: null }, 'nur bekannte Stufen, nur gültige Bereiche');
