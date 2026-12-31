@@ -545,14 +545,18 @@ function preview(cover, p, size, store) {
     const w = Math.max(200, cover.clientWidth * Math.min(2, devicePixelRatio || 1)); // sehr klein gezeichnet laufen die Notenlinien zu
     const have = previews.get(id);
     if (have?.w >= w) { if (!cover.contains(have.canvas)) put(have.canvas); return; } // für eine frühere Karte fertig geworden
-    const file = p.path ? await fetchLibraryFile(p.path) : p.demo ? await fetch(p.file) : (await store.getEntry(p.stored)).pdf;
-    const bytes = new Uint8Array(await file.arrayBuffer());
-    const c = p.kind === 'pdf' ? await drawPdfCover(bytes, w)
-      : await (await import('../view/xmlcover.js')).drawScoreCover(bytes, { midi: p.kind === 'midi', capx: /\.capx$/i.test(p.path), title: p.name, width: w, edited: async (hash) => (await store?.getEntry(hash))?.xml });
+    const c = await drawCover(p, w, store);
     previews.set(id, { canvas: c, w });
     put(c);
   };
   watch?.observe(cover);
+}
+/** Erste Seite eines Stücks. @returns {Promise<HTMLCanvasElement>} */
+export async function drawCover(p, w, store) {
+  const file = p.path ? await fetchLibraryFile(p.path) : p.demo ? await fetch(p.file) : (await store.getEntry(p.stored)).pdf;
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  return p.kind === 'pdf' ? drawPdfCover(bytes, w)
+    : (await import('../view/xmlcover.js')).drawScoreCover(bytes, { midi: p.kind === 'midi', capx: /\.capx$/i.test(p.path), title: p.name, width: w, edited: async (hash) => (await store?.getEntry(hash))?.xml });
 }
 async function drawPdfCover(bytes, w) {
   const { openPdf } = await import('../view/pdfhost.js'), doc = await openPdf(bytes);

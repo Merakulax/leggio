@@ -27,8 +27,9 @@ const api = async (path, opts = {}) => {
  * @param {(changed:{items:boolean, fields:string[]}) => void} app.onDocChanged
  * @param {(hash:string, patch:object) => void} app.onOtherDoc  Eintragung zu einem Stück, das hier nicht mehr offen ist
  * @param {(on:boolean, play:boolean) => void} app.onListen  play: vorspielen statt zuhören
- * @param {() => Promise<{key:string, piece:object, name:string, folder:string, kind:string, at:number}[]>} app.listPieces  für das Regal am Tablet
- * @param {(piece:object, name:string) => Promise<boolean>} app.openPiece
+ * @param {() => Promise<{key:string, piece:object, name:string, folder:string, kind:string, at:number, ref?:string, done?:string, hard?:object[]}[]>} app.listPieces  für das Regal am Tablet
+ * @param {(piece:object, name:string, o:{act?:string, place?:number[]}) => Promise<boolean>} app.openPiece
+ * @param {(piece:object) => Promise<Blob|null>} app.cover  Vorschaubild (JPEG)
  * @param {(perfIndex:number, skip:boolean) => void} app.onJump
  * @param {(m:{mode?:string, range?:number[]|null, drill?:number[]|null, recount?:boolean, refuse?:boolean}) => void} app.onFollow  Mithören einstellen
  * @param {(range:number[]|null, byHand:boolean) => void} app.onTabletView  was das Tablet zeigt; null = kein Tablet mehr
@@ -99,9 +100,11 @@ export function createHost(app) {
     else if (m.t === 'listen') app.onListen(m.on, m.play);
     else if (scans.on(m)) return;
     else if (m.t === 'list') sendPieces();
-    else if (m.t === 'open') openPiece(m.id);
+    else if (m.t === 'open') openPiece(m);
+    else if (m.t === 'cover') cover(m.id);
     else if (m.t === 'sound') app.onSound(m.on);
     else if (m.t === 'jump') { if (pieceOf(m.piece)) app.onJump(m.perfIndex, m.skip); }
+    else if (m.t === 'hush') { if (pieceOf(m.piece)) app.onHush(m.ms); }
     else if (m.t === 'follow') { if (pieceOf(m.piece)) app.onFollow(m); }
     else if (m.t === 'view') { if (pieceOf(m.piece)) app.onTabletView(seen = m.range, m.byHand); }
     else if (m.t === 'ear') { if (published && pieceOf(m.piece)) app.onEar(m); }
@@ -140,16 +143,34 @@ export function createHost(app) {
       if (!idOf.has(p.key)) idOf.set(p.key, randomId());
       const id = idOf.get(p.key);
       offered.set(id, { piece: p.piece, name: p.name });
-      return { id, name: p.name, folder: p.folder, kind: p.kind, last: last.indexOf(p) + 1 };
+      return { id, name: p.name, folder: p.folder, kind: p.kind, last: last.indexOf(p) + 1, at: p.at, ref: p.ref, done: p.done, hard: p.hard };
     });
     if (mayOpen()) link?.send({ t: 'pieces', list });
   }
 
-  async function openPiece(id) {
+  // Vorschaubilder: eines nach dem anderen, damit das Mithören flüssig bleibt
+  const covers = [];
+  let drawing = false;
+  async function cover(id) {
+    covers.push(id);
+    if (drawing) return;
+    drawing = true;
+    for (let next; (next = covers.shift());) {
+      const p = offered.get(next);
+      if (!p || !mayOpen()) continue;
+      try {
+        const jpeg = await app.cover(p.piece);
+        if (jpeg) await api(`/cover?id=${next}`, { method: 'POST', body: jpeg });
+      } catch (e) { console.warn('Vorschau fürs Tablet:', e.message); }
+    }
+    drawing = false;
+  }
+
+  async function openPiece({ id, act, place }) {
     const p = offered.get(id);
     if (!p || !mayOpen() || opening) return;
     opening = true;
-    const ok = await app.openPiece(p.piece, p.name).catch(() => false);
+    const ok = await app.openPiece(p.piece, p.name, { act, place }).catch(() => false);
     opening = false;
     if (!ok) link?.send({ t: 'openfail', id });
   }
