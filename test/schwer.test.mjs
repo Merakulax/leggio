@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { parseMusicXML } from '../src/score/musicxml.js';
 import { normalizeDoc } from '../src/annot/storage.js';
-import { BROKE, CLEAN, Drill, KEPT, PracticeLog, SLOW, WRONG, hardPlaces, remember } from '../src/follow/practice.js';
+import { BROKE, CLEAN, Drill, KEPT, PracticeLog, SLOW, WRONG, hardPlaces, placesToShow, remember, stillNew } from '../src/follow/practice.js';
 
 const score = parseMusicXML(readFileSync(new URL('../samples/demo-minuet.musicxml', import.meta.url), 'utf8'));
 const perf = score.performance;
@@ -112,6 +112,18 @@ test('Schwer: eine Stelle wird, wo es öfter hakt als sonst; sitzt sie, fällt s
   assert.deepEqual(rest, []);
   assert.deepEqual(hardPlaces({ ...easy, 5: '111111000' }), [], 'dreimal ohne Stocken');
   assert.ok(hardPlaces(Object.fromEntries(Array.from({ length: 40 }, (_, m) => [m * 2, '1111']))).length <= 5);
+});
+
+test('Schwer: in einem neuen Stück wird nichts gezeigt, erst wenn die Hälfte flüssig geht', () => {
+  const bars = (easy, rest) => Object.fromEntries(Array.from({ length: 20 }, (_, m) => [m, m < easy ? '000' : rest]));
+  const spot = { 15: '011011' };
+  assert.equal(stillNew({ n: 20, bars: {} }), true, 'nie gespielt');
+  assert.equal(stillNew({ n: 20, bars: Object.fromEntries(Array.from({ length: 20 }, (_, m) => [m, '00'])) }), true, 'erst zweimal gespielt');
+  assert.deepEqual(placesToShow({ n: 20, bars: { ...bars(4, '1101'), ...spot } }), [], 'fast überall hakt es');
+  assert.deepEqual(placesToShow({ n: 20, bars: { 0: '000', 1: '000', 2: '000', 3: '000000', 4: '011011' } }), [], 'nur der Anfang geübt');
+  assert.deepEqual(placesToShow({ n: 20, bars: { ...bars(20, ''), ...spot } }).map((p) => p.from), [15]);
+  assert.equal(stillNew({ n: 20, bars: bars(10, '1') }), false, 'die Hälfte reicht');
+  assert.equal(stillNew({ n: 20, bars: { ...bars(20, ''), 3: '111000', 4: '000100' } }), false, 'frühere Fehler zählen nicht mehr');
 });
 
 test('Schwer: wiederholen, bis es dreimal hintereinander ohne Stocken ging', () => {

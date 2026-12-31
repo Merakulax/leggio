@@ -35,6 +35,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   leadBeats: 2,
   sensitivity: 0.5,
   input: 'audio',          // 'audio' | 'midi'
+  hardMarks: false,        // schwere Stellen auch im Blatt markieren, nicht nur im Pult nennen
   tabletMic: false,        // Tablet: selbst zuhören statt des Laptops
   cameraGesture: 'head',   // Blättern mit der Kamera: 'head' (Kopf drehen) | 'wink' (zwinkern); an ist sie nie von selbst
   cameraSensitivity: 0.5,

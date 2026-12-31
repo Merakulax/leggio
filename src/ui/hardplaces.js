@@ -3,7 +3,7 @@
  * sie sitzt. Gezählt wird auf dem Gerät, das zuhört (src/follow/practice.js); das andere zeigt es nur an.
  */
 
-import { CLEAN, Drill, PracticeLog, hardPlaces, remember } from '../follow/practice.js';
+import { CLEAN, Drill, PracticeLog, hardPlaces, placesToShow, remember, stillNew } from '../follow/practice.js';
 import { tr } from '../i18n.js';
 
 const NOTHING = [];
@@ -82,7 +82,8 @@ export function createHardPlaces(els, app) {
 
   function find() {
     const bars = counts(false);
-    places = bars ? hardPlaces(bars) : NOTHING;
+    // Der Probelauf ist zum Ausprobieren da, dort zählt nicht, ob das Stück noch neu ist
+    places = trial ? hardPlaces(trial) : bars ? placesToShow(app.doc().practice) : NOTHING;
     app.show(places);
   }
   function refresh() { find(); render(); }
@@ -103,6 +104,7 @@ export function createHardPlaces(els, app) {
     els.reset.hidden = !counted;
     els.say.textContent = trial ? tr('Im Probelauf gezählt, das wird nicht gespeichert.')
       : places.length ? tr('Antippen, dann bleibt Leggio dort, bis die Stelle sitzt.')
+        : counted && stillNew(app.doc().practice) ? tr('Das Stück ist noch neu, da ist fast alles schwer. Die Stellen stehen hier, sobald du die Hälfte flüssig spielst.')
         : counted ? tr('Bisher keine Stelle, an der du öfter hängen bleibst.')
           : tr('Üb mit „Zuhören“. Leggio merkt sich, wo du neu ansetzt oder zögerst, und nennt dir hier die Stellen.');
     const many = places.length === 1 ? tr('1 Stelle') : places.length ? tr`${places.length} Stellen` : tr('noch keine');

@@ -1328,7 +1328,7 @@ function answerJump(perfIndex, yes) {
 
 const hard = createHardPlaces({ list: $('#hardList'), say: $('#hardSay'), text: $$('.hard-text'), reset: $('#btnHardReset'), now: $('#drillNow'), ask: $('#drillAsk') }, {
   score: () => S.score, doc: shownDoc, label: (mi) => measureLabel(mi),
-  show: (places) => S.view?.setHard(places),
+  show: (places) => S.view?.setHard(settings.hardMarks ? places : []),
   onStart: (place) => {
     pult.show(null);
     toast(tr('Wiederhol die Stelle, bis sie dreimal ohne Stocken geht.'), { ms: 4500 });
@@ -1340,6 +1340,8 @@ const hard = createHardPlaces({ list: $('#hardList'), say: $('#hardSay'), text: 
   onCount: () => { countTimer ||= setTimeout(flushSave, 15000); },
   onDrill: () => host?.stateChanged(),
 });
+$('#chkHardMarks').checked = settings.hardMarks;
+$('#chkHardMarks').onchange = (e) => { settings.hardMarks = e.target.checked; persistSettings(); hard.refresh(); };
 /** Mitzählen, wo es hakt; nur dort, wo der Follower läuft. Was der Simulator spielt, wird nicht gespeichert. */
 const countHard = () => hard.listen(S.score, S.range, S.input?.kind === 'sim');
 function startDrill(place) {

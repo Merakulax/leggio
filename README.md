@@ -265,8 +265,8 @@ Simulator ─────────────────────┘    
   klar wahrscheinlicher ist, je weiter weg, desto klarer. Einstellbar („Spielen“, „Üben“, „Schneller mitspringen“, Übebereich),
   Messwerte: [docs/MITHOEREN.md](docs/MITHOEREN.md). Tempo wird laufend geschätzt.
   Übst du nur eine Hand oder eine Stimme, merkt Leggio das von selbst (`src/follow/hands.js`).
-- **Schwere Stellen** (`src/follow/practice.js`): zählt beim Üben je Takt mit, wo du neu ansetzt oder zögerst, markiert die
-  Stellen im Blatt und wiederholt sie mit dir, bis sie dreimal ohne Stocken gehen.
+- **Schwere Stellen** (`src/follow/practice.js`): zählt beim Üben je Takt mit, wo du neu ansetzt oder zögerst, nennt dir die
+  Stellen (auf Wunsch auch im Blatt) und wiederholt sie mit dir, bis sie dreimal ohne Stocken gehen.
 - **Blätterlogik** (`src/turn/pageturner.js`): blättert, wenn die nächste gespielte Stelle auf einer anderen
   Seite liegt und weniger als *Vorlauf* Schläge fehlen; nie bei geringer Sicherheit; nach manuellem
   Blättern 4 s Sperre.

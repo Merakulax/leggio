@@ -8,6 +8,7 @@
  *
  * schwer:    in einem Zehntel der Takte passieren viermal so viele Fehler, sonst halb so viele (uebung.mjs, `schwereTakte`)
  *            (wahr% prüft, ob es dort wirklich gehakt hat: dasselbe Mitzählen, aber mit der wirklich gespielten Stelle)
+ * neu%:      so oft gilt das Stück am Ende der Sitzung noch als neu, dann zeigt Leggio gar nichts (`stillNew`)
  * fehlerlos: dieselben Stücke ohne einen Spielfehler, nur mit Hörfehlern. Jede gemeldete Stelle ist ein Hörfehler.
  */
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
@@ -17,7 +18,7 @@ import { Worker, isMainThread, parentPort, workerData } from 'node:worker_thread
 import { parseMusicXML } from '../src/score/musicxml.js';
 import { parseMidi } from '../src/score/midifile.js';
 import { HandFollower } from '../src/follow/hands.js';
-import { PracticeLog, hardPlaces, remember } from '../src/follow/practice.js';
+import { PracticeLog, hardPlaces, remember, stillNew } from '../src/follow/practice.js';
 import { AudioNoteDetector } from '../src/input/detector.js';
 import { hoere, proben } from './eval-klang.mjs';
 import { stuecke } from './eval-uebung.mjs';
@@ -84,6 +85,7 @@ function rechne({ aufgaben, log, opts, toene }) {
     const treffer = (s, d) => { for (let m = s.from; m <= s.to; m++) if (nah(m, d)) return true; return false; };
     const geuebt = schwer ? [...schwer.schwer].filter((m) => (mal.get(m) || 0) >= 4) : [];
     out.push({
+      neu: stillNew({ n: score.measures.length, bars: p.bars }),
       art: a.art, gruppe: `${a.art} ${a.profil} ${a.quelle}`, minuten: a.minuten, stellen,
       wahr: stellen.filter((s) => { for (let m = s.from - 1; m <= s.to + 1; m++) if ([...(p.wahr[m] || '')].filter((v) => v !== '0').length >= 2) return true; return false; }).length,
       genau: stellen.filter((s) => treffer(s, 0)).length, nah: stellen.filter((s) => treffer(s, 1)).length,
@@ -126,7 +128,7 @@ else if (isMainThread && process.argv[1] && resolve(process.argv[1]) === fileURL
     const sum = (f) => xs.reduce((a, x) => a + (f(x) || 0), 0);
     const n = sum((x) => x.stellen.length), erste = xs.filter((x) => x.erste != null);
     return {
-      sitzungen: xs.length, stellen: n / xs.length, leer: 100 * xs.filter((x) => !x.stellen.length).length / xs.length,
+      sitzungen: xs.length, stellen: n / xs.length, neu: 100 * sum((x) => x.neu) / xs.length, leer: 100 * xs.filter((x) => !x.stellen.length).length / xs.length,
       ...(xs[0].art !== 'aufnahme' && { wahr: 100 * sum((x) => x.wahr) / n }),
       ...(xs[0].art === 'schwer' && { genau: 100 * sum((x) => x.genau) / n, nah: 100 * sum((x) => x.nah) / n, erste: 100 * sum((x) => x.erste) / erste.length, gefunden: 100 * sum((x) => x.gefunden) / sum((x) => x.geuebt), zufall: 100 * sum((x) => x.zufall) / xs.length }),
     };
@@ -136,7 +138,7 @@ else if (isMainThread && process.argv[1] && resolve(process.argv[1]) === fileURL
   for (const a of new Set(alle.map((x) => x.art))) erg[`= ${a}`] = zeile(alle.filter((x) => x.art === a));
   if (process.argv.includes('--json')) console.log(JSON.stringify(erg));
   else {
-    const spalten = [['sitzungen', 'Sitzung', 0], ['stellen', 'Stellen', 2], ['leer', 'leer%', 0], ['wahr', 'wahr%', 0], ['genau', 'genau%', 0], ['nah', '±1Takt%', 0], ['erste', 'erste%', 0], ['gefunden', 'gefunden%', 0], ['zufall', 'Zufall%', 0]];
+    const spalten = [['sitzungen', 'Sitzung', 0], ['stellen', 'Stellen', 2], ['neu', 'neu%', 0], ['leer', 'leer%', 0], ['wahr', 'wahr%', 0], ['genau', 'genau%', 0], ['nah', '±1Takt%', 0], ['erste', 'erste%', 0], ['gefunden', 'gefunden%', 0], ['zufall', 'Zufall%', 0]];
     console.log(''.padEnd(28) + spalten.map(([, n]) => n.padStart(10)).join(''));
     for (const [g, e] of Object.entries(erg)) console.log(g.padEnd(28) + spalten.map(([k, , d]) => (Number.isFinite(e[k]) ? e[k].toFixed(d) : '–').padStart(10)).join(''));
     console.log('Stellen = gemeldete je Sitzung; wahr = Anteil davon, wo es wirklich mindestens zweimal gehakt hat;\ngenau/±1Takt = Anteil, der eine schwer gemachte Stelle trifft; erste = dasselbe für die oberste; gefunden = Anteil der schweren Takte (mindestens viermal gespielt), die gemeldet sind; Zufall = Treffer, wenn man Takte würfelt.');

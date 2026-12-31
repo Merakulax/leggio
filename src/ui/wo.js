@@ -17,6 +17,7 @@ export const ORTE = [
     ['Sagen, wo du bist, zu Takt springen', 'auf den Takt tippen', 'T, H', 'jump', 'piece', 'hier bin ich position stelle seite gehe zu'],
     ['Nur einen Bereich üben', 'Üben: Nur hier üben', 'B', 'range', 'score', 'übebereich schleife loop takte'],
     ['Schwere Stellen üben', 'Üben: Schwere Stellen', '', 'hard', 'score', 'schwierig lernen lernmodus fehler stocken hängen bleiben wiederholen langsam'],
+    ['Schwere Stellen im Blatt anzeigen oder nicht', 'Üben: Schwere Stellen', '', 'hard', 'score', 'wellenlinie markierung ausschalten ausblenden stört nervt'],
     ['Fallende Tasten: die Noten als Spiel', 'Üben: Fallende Tasten', 'F', 'falling', 'score', 'game spielerisch spielmodus herunterfallen runterfließen klaviatur punkte sterne serie synthesia'],
     ['Klavier lernen, Kurs für den Anfang', 'Regal: Klavier lernen', '', 'course', 'host', 'anfänger einsteiger tutorial lernen schritte leichte stücke notenlesen unterricht'],
     ['Tempo und Bezugsnote', 'auf das Tempo tippen', '', 'tempo', 'score', 'bpm metronom achtel punktiert schneller langsamer ritardando fermate tempowechsel'],
