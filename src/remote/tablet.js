@@ -197,6 +197,8 @@ export function createTablet(app) {
     },
     /** Ton aus dem Tablet an/aus; es gilt, was der Laptop danach meldet. */
     sound(on) { return connected && link.send({ t: 'sound', on }); },
+    /** Hier klickt ein Metronom: Der Laptop soll es beim Zuhören überhören. */
+    metro(on) { if (connected) link.send({ t: 'metro', on }, 'metro'); },
     /** play: vorspielen statt zuhören */
     listen(on, play = false) { return connected && link.send({ t: 'listen', on, play }); },
     /** Fotos: openscan, takebar */

@@ -86,6 +86,7 @@ Die Leiste mit allen Tasten, neu gegliedert Ende Dezember 2026. Bitte einmal ohn
 - Auf die **Taktzahl** tippen und eine Zahl eingeben, auf das **Tempo** tippen und es ändern.
 - Hinter dem **Stücktitel** steht, was zum Stück gehört, hinter dem **Zahnrad**, was für Leggio gilt. Suchst du etwas auf
   der falschen Seite?
+- **Metronom** (Taste M): Welcher der fünf Klänge (Taste „Klang“) gefällt dir, sind sie etwa gleich laut? Hörst du den Klick beim Spielen gut, auch vom Tablet? Zuhören und Metronom zusammen einschalten und nichts spielen: Die Stelle darf nicht loslaufen.
 - **Aufbau** (Taste ?): Findet die Suche, was du suchst, mit deinem Wort dafür?
 - **Englisch** (Zahnrad, „Sprache“): Klingt etwas hölzern, passt ein Wort nicht auf seine Taste, bleibt irgendwo Deutsch
   stehen? „Noten einlesen“ und das Tablet haben ihre englische Fassung auch.

@@ -6,14 +6,14 @@
  * aus. Was die Tasten bewirken, steht in app.js.
  *
  *   data-activity  play | practice | write   was du gerade tust (kommt von app.js)
- *   data-deck      home | listen | setup | write | jump | tempo | view | turning | chords | terms | song | range | hard | more   Mitte des Pults
+ *   data-deck      home | listen | setup | write | jump | tempo | metro | view | turning | chords | terms | song | range | hard | more   Mitte des Pults
  *   data-main      listen | done | back | read | ''                                    die Haupttaste
  */
 
 import { tr } from '../i18n.js';
 
 // Deck → Tasten, die es öffnen. „setup“ gibt es nur hochkant: Ansicht, Umblättern, Mikrofon und Klang hinter einer Taste
-const DECKS = { jump: ['btnMeasure', 'btnHere'], tempo: ['btnTempo'], view: ['btnView'], turning: ['btnTurning'], chords: ['btnHarmony'], terms: ['btnTerms'], song: ['btnSong'], range: ['btnRange'], hard: ['btnHard'] };
+const DECKS = { jump: ['btnMeasure', 'btnHere'], tempo: ['btnTempo'], metro: ['btnMetro', 'btnMetroHome'], view: ['btnView'], turning: ['btnTurning'], chords: ['btnHarmony'], terms: ['btnTerms'], song: ['btnSong'], range: ['btnRange'], hard: ['btnHard'] };
 const DRAWER = { mic: 'btnMic', sound: 'btnSound' }; // Reiter der Schublade → Taste im Pult; „camera“ gehört zu „Umblättern“
 
 /**
@@ -33,7 +33,7 @@ export function createPult(app) {
   function sync() {
     const empty = body.dataset.view === 'empty', write = !empty && body.dataset.activity === 'write';
     const score = body.classList.contains('has-score');
-    body.dataset.deck = more ? 'more' : empty ? 'home' : deck || (write ? 'write' : 'listen');
+    body.dataset.deck = more ? 'more' : empty ? (deck === 'metro' ? deck : 'home') : deck || (write ? 'write' : 'listen');
     body.dataset.main = more ? 'back' : empty ? '' : write ? 'done' : score ? 'listen'
       : body.dataset.view === 'pdf' && !body.classList.contains('tablet') ? 'read' : '';
     for (const [name, keys] of Object.entries(DECKS)) for (const id of keys) press(id, deck === name && !more);
@@ -111,6 +111,7 @@ export function createPult(app) {
     else openDrawer('camera'); // ohne eingelesene Noten gibt es sonst nichts einzustellen
   };
   $('#btnTempo').onclick = () => toggle('tempo');
+  $('#btnMetro').onclick = $('#btnMetroHome').onclick = () => toggle('metro');
   $('#btnView').onclick = () => toggle('view');
   $('#btnHarmony').onclick = () => toggle('chords');
   $('#btnTerms').onclick = () => toggle('terms');

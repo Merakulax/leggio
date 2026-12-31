@@ -17,6 +17,7 @@
 
 import { marked } from '../i18n.js';
 import { AudioNoteDetector } from './detector.js';
+import { ClickFilter } from './metronome.js';
 
 const WORKLET_CODE = `
 class LeggioCapture extends AudioWorkletProcessor {
@@ -99,13 +100,14 @@ class StreamClock {
  * @param {number} [opts.sensitivity=0.5]   0..1
  * @param {number} [opts.inputLatencyMs]    zusätzliche Eingangslatenz (Standard: Track-Angabe oder 10 ms)
  * @param {boolean} [opts.listenExpected=true] bus.on('expected', pitches) → detector.setExpected
+ * @param {boolean} [opts.clicks=false]     ein Metronom klickt im Raum, siehe metronome.js
  * @param {(ev:Object)=>void} [opts.onEvent] zusätzlich zum Bus
  * @param {(meter:number, level:Object)=>void} [opts.onLevel] Pegel 0..1 (+ Details), ~20×/s
  * @param {Object} [opts.detector]          weitere Optionen für AudioNoteDetector
  * @param {AudioContext} [opts.context]     vorhandenen AudioContext verwenden
  * @returns {Promise<{stop:()=>Promise<void>, detector:AudioNoteDetector, context:AudioContext,
  *   deviceLabel:string, deviceId:string, sampleRate:number, stream:MediaStream,
- *   setSensitivity:(s:number)=>void, setExpected:(p:number[])=>void, latencyMs:{treble:number,bass:number}}>}
+ *   setSensitivity:(s:number)=>void, setClicks:(on:boolean)=>void, setExpected:(p:number[])=>void, latencyMs:{treble:number,bass:number}}>}
  */
 export async function startMicrophone(bus, opts = {}) {
   if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
@@ -131,6 +133,9 @@ export async function startMicrophone(bus, opts = {}) {
   const trackLatency = typeof settings.latency === 'number' ? settings.latency * 1000 : 10;
   const clock = new StreamClock(sr, opts.inputLatencyMs ?? trackLatency);
 
+  const filter = new ClickFilter(sr);
+  filter.on = !!opts.clicks;
+
   const emit = (ev) => {
     if (bus?.emit) bus.emit(ev);
     if (opts.onEvent) opts.onEvent(ev);
@@ -139,7 +144,7 @@ export async function startMicrophone(bus, opts = {}) {
     sampleRate: sr,
     sensitivity: opts.sensitivity ?? 0.5,
     ...(opts.detector || {}),
-    clock: (ms) => clock.toPerf(ms),
+    clock: (ms) => clock.toPerf(ms) - (filter.on ? filter.delayMs : 0),
     onEvent: emit,
     onLevel: (lvl) => {
       // meter: 0..1 für Pegelanzeigen (−60 dBFS … 0 dBFS)
@@ -158,7 +163,7 @@ export async function startMicrophone(bus, opts = {}) {
   let node, blobUrl = null;
   const onBlock = (samples, endFrame) => {
     clock.update(endFrame, samples.length, performance.now());
-    detector.process(samples);
+    detector.process(filter.process(samples));
   };
   if (context.audioWorklet && typeof AudioWorkletNode !== 'undefined') {
     blobUrl = URL.createObjectURL(new Blob([WORKLET_CODE], { type: 'application/javascript' }));
@@ -198,6 +203,7 @@ export async function startMicrophone(bus, opts = {}) {
     deviceId: settings.deviceId || opts.deviceId || '',
     latencyMs: detector.latencyMs,
     setSensitivity: (s) => detector.setSensitivity(s),
+    setClicks: (on) => { filter.on = !!on; },
     setExpected: (p) => detector.setExpected(p),
     async stop() {
       if (stopped) return;

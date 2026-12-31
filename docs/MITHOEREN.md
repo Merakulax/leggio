@@ -136,6 +136,30 @@ in der Nähe gilt oder der erste Ton nach der Pause weniger zählt. Die Verfolgu
 Dieselben Fehler macht der Probelauf in der App („Falscher Rhythmus“, „Pausen zum Notenlesen“). Er spielt immer in der Reihenfolge
 der Noten weiter; Neuansätze gibt es nur im Messstand.
 
+## Metronom (`src/input/metronome.js`)
+
+Ein gewöhnlicher Klick kommt am Mikrofon als Töne an, die keiner gespielt hat: 16 Klicks von 1100/1600 Hz mit etwas Raumhall ergaben
+rund 95 gemeldete Töne, Holz- und Rauschklicks ebenso viele Fehler. Darum gibt es zwei Sorten Klang:
+
+- **Frei gewählt** (Holz, Pendel, Trommel, Piepton, Becken), solange kein Mikrofon zuhört, auch beim E-Piano über MIDI.
+- **Becken**, sobald hier oder am anderen Gerät ein Mikrofon zuhört (`micOpen` in `src/app.js`): kurzes Rauschen über 6 kHz, unter
+  5 kHz mindestens 100 dB leiser. Der höchste Klavierton liegt bei 4186 Hz. Der Wechsel gilt ab dem nächsten Schlag.
+
+Dazu nimmt ein Tiefpass bei 5 kHz (rund 12 ms lang) den Klick aus dem Mikrofonsignal, solange ein Metronom läuft.
+
+Präzision / Trefferquote der Tonerkennung, künstlicher Klavierklang, Klick halb so laut wie die lauteste Stelle, mit Raumhall:
+
+| | ohne Metronom | Holz | Holz und Filter | Becken und Filter |
+|---|---|---|---|---|
+| Melodie und Akkorde | 91 / 73 % | 37 / 75 % | 39 / 75 % | 86 / 78 % |
+| Dreiklänge | 90 / 98 % | 41 / 94 % | 40 / 94 % | 87 / 98 % |
+| schnelle Tonleiter | 98 / 98 % | 64 / 90 % | 62 / 85 % | 98 / 98 % |
+| verrauschter Raum | 79 / 75 % | 46 / 75 % | 46 / 75 % | 78 / 78 % |
+
+Mit dem Klick viermal so laut fällt die Präzision auf 79, 85, 98 und 65 %. Die Szenen sind kurz (rund 40 bis 100 Töne), ein Ton mehr
+oder weniger macht 1 bis 3 Punkte. Nicht messbar ohne echtes Gerät: wie sehr ein kleiner Lautsprecher den Klick verzerrt. Dann läge
+doch etwas unter 5 kHz.
+
 ## Mit echtem Klavierklang
 
     node tools/eval-klang.mjs --toene <datei.json> --korpus <ordner> [--detektor <datei.js>]

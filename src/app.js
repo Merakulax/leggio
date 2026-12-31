@@ -14,7 +14,7 @@ import { PdfView, snapZoom } from './view/pdfview.js';
 import { XmlView } from './view/xmlview.js';
 import { validLayout, validSpots, pickLayout, hitMeasure, pageMapFromLayout, layoutCoverage, beatX, nearestBeat, describeLayout, measureRect } from './score/layout.js';
 import {
-  BEAT_UNITS, quarterBpm, convertTempo, unitKey, unitGlyph, unitName, unitQuarters, defaultTempo, roundBpm,
+  BEAT_UNITS, quarterBpm, convertTempo, naturalUnit, unitKey, unitGlyph, unitName, unitQuarters, defaultTempo, roundBpm,
 } from './score/tempo.js';
 import { SWING_RATIO, canSwingEighths, printedSwing, swingInUse } from './score/swing.js';
 import { dynamicsOf, loudnessOf } from './score/dynamics.js';
@@ -53,6 +53,8 @@ import { snippetOf } from './input/snippet.js';
 import { SoundFeed } from './remote/sound.js';
 import { keepAwake } from './remote/awake.js';
 import { createFaceCam } from './ui/facecam.js';
+import { createMetronom } from './ui/metronom.js';
+import { pieceBeat } from './input/metronome.js';
 import { createScreenUi } from './ui/wach.js';
 import { offBars, pastedScore } from './score/incoming.js';
 import { clipTexts, findSong, handPaste, loadSongs, saveSong } from './chords/store.js';
@@ -137,7 +139,7 @@ const WRITING = new Set(['finger', 'text', 'ink', 'erase', 'select']); // Werkze
 // Tablet im Heimnetz (src/remote/): Auf dem Laptop meldet `host` Stück und Position, auf dem Tablet kommt
 // beides von dort. Je Gerät gibt es nur eines von beiden.
 const TABLET = isTablet();
-let host = null, tablet = null, tabShelf = null, kamera = null;
+let host = null, tablet = null, tabShelf = null, kamera = null, metro = null;
 window.leggio = S; // für Fehlersuche in der Konsole
 
 const inkLayer = new InkLayer(stage);
@@ -1118,6 +1120,7 @@ function updateSwingUi() {
 
 function updateTempoUi() {
   updateSwingUi();
+  metro?.render();
   $('#tempoChanges').hidden = !(S.score && tempoWarp(S.score));
   $('#chkTempoChanges').checked = !S.doc?.steadyTempo;
   if (!S.tempo) return;
@@ -1418,6 +1421,7 @@ function fromText() {
   } catch (e) { console.warn('Fallende Tasten:', e?.message); return {}; }
 }
 function openFalling() {
+  metro.stop();
   if (!S.score) { toast(tr(NO_SCORE), { error: true }); return; }
   if (!remote()) stopListening();
   pult.close();
@@ -1697,6 +1701,7 @@ function showRemoteListening(on) {
   if (on) armAutoHide(); else showChrome();
 }
 function updateListenLabel() {
+  metro?.render(); // solange zugehört wird, klingt es anders
   const r = S.remote;
   $('#btnListen .label').textContent = S.listening ? tr('Stopp') : r?.starting === 'hear' ? tr('Startet …') : tr('Zuhören');
   const plays = TABLET ? r?.play : S.input?.aloud, tries = !!S.input?.sim && !S.input.aloud;
@@ -1715,6 +1720,7 @@ function updateListenLabel() {
 /** Vorspielen oder Zuhören am Laptop starten (nur Tablet), oder stoppen, was dort läuft. */
 let askTimer = 0;
 function askLaptop(on, play = false) {
+  if (on && play) metro.stop();
   if (!tablet.listen(on, play)) { toast(tr('Keine Verbindung zum Laptop.'), { error: true }); return; }
   clearTimeout(askTimer);
   if (!on) return;
@@ -1731,6 +1737,8 @@ function askLaptop(on, play = false) {
 function onRemoteState(m, jumped, late) {
   const now = { play: !!m.play, starting: m.starting || '', input: m.input, trouble: m.trouble || '' };
   if (now.starting || now.trouble || m.listening) clearTimeout(askTimer); // der Laptop hat sich gemeldet
+  if (now.play && !S.remote?.play) metro.stop();
+  if (S.remoteClicks !== !!m.metro) { S.remoteClicks = !!m.metro; tellMic(); }
   if (JSON.stringify(now) !== JSON.stringify(S.remote)) { S.remote = now; updateListenLabel(); renderInputPanel(); }
   if (S.ear) {
     const started = m.listening && !laptopListens;
@@ -1789,14 +1797,15 @@ function setEar(on) {
   setupFollower();
 }
 
-let starting = null; // { aloud, slow }: Eingabe geht gerade an; verhindert zwei bei schnellem Doppelklick
+let starting = null; // { aloud, kind, slow }: Eingabe geht gerade an; verhindert zwei bei schnellem Doppelklick
 async function startListening(kind = settings.input, aloud = false) {
   if (S.listening || starting || !S.follower) return;
   hidePassMenu();
   S.heardNote = false;
   S.expectedFor = -1;
   S.trouble = '';
-  const mine = (starting = { aloud, slow: false });
+  if (kind === 'sim') metro.stop(); // zwei Takte nebeneinander helfen niemandem
+  const mine = (starting = { aloud, kind, slow: false });
   // Dauert das Mikrofon länger, wartet meist die Frage des Browsers auf jemanden am Laptop
   const slow = kind === 'audio' ? setTimeout(() => { mine.slow = true; host?.stateChanged(); }, 2500) : 0;
   host?.stateChanged();
@@ -2126,7 +2135,7 @@ async function openMicrophone(bus, extra = {}) {
     toast(tr`Mikrofon „${settings.audioDeviceLabel || tr('gespeichert')}“ nicht gefunden, es gilt das Standard-Mikrofon.`, { ms: 4500 });
     id = '';
   }
-  const opts = { sensitivity: settings.sensitivity, ...extra };
+  const opts = { sensitivity: settings.sensitivity, clicks: clicksAround(), ...extra };
   try {
     return await start(bus, { ...opts, deviceId: id || undefined });
   } catch (e) {
@@ -2875,6 +2884,7 @@ const pult = createPult({
     if (before === 'jump' && body.dataset.annotMode === 'position') endPosition();
     if (before === 'range' && body.dataset.annotMode === 'range') setTool('none');
     terms.show(name === 'terms');
+    if (name === 'metro') metro.render(); // die Taktart kann sich geändert haben
   },
   onDrawer(tab) {
     showChrome();
@@ -2907,7 +2917,7 @@ const where = createWhere({ list: $('#whereList'), search: $('#whereSearch') }, 
     pult.close(); // die Noten zeigen
     ({
       listen: toggleListening, play: togglePlay, start: fromStart, pieces: () => tabShelf.toggle(), range: () => setTool('range'), falling: openFalling, hard: () => pult.show('hard'), tool: () => { if (b) showStamps(b); setTool(a); },
-      jump: () => pult.show('jump'), tempo: () => pult.show('tempo'), view: () => pult.show('view'), turning: () => pult.show('turning'), drawer: () => pult.openDrawer(a),
+      metro: () => pult.show('metro'), jump: () => pult.show('jump'), tempo: () => pult.show('tempo'), view: () => pult.show('view'), turning: () => pult.show('turning'), drawer: () => pult.openDrawer(a),
       open: () => openDialog(), close: showEmpty, read: openStudio, chords: () => { location.href = 'akkorde.html'; }, harmony: () => pult.show('chords'), terms: () => pult.show('terms'), song: () => pult.show('song'), search: () => { if (TABLET) { tabShelf.focusSearch(); return; } if (S.kind !== 'empty') showEmpty(); shelf?.focusSearch(); },
       photo: () => kamera.open(), barscan: () => $('#btnBarScan').click(),
       course: () => { if (TABLET) { tabShelf.page('learn'); return; } if (S.kind !== 'empty') showEmpty(); shelf?.showCourse(); }, hardall: () => tabShelf.page('hard'), free: () => { if (TABLET) { tabShelf.page('free'); return; } if (S.kind !== 'empty') showEmpty(); shelf?.showFree(); },
@@ -3084,6 +3094,28 @@ for (const b of $$('#earSetup [data-copy]')) b.onclick = () => {
   inp.blur();
   toast(ok ? tr('Kopiert.') : tr('Kopieren ging nicht. Halte den Finger auf das Feld und wähle „Kopieren“.'), { ms: 2500 });
 };
+// ---- Freies Metronom (src/ui/metronom.js); es klingt auf dem Gerät, auf dem man es einschaltet ----
+
+/** Klickt hier oder am anderen Gerät ein Metronom? Dann darf das Mikrofon den Klick nicht für einen Ton halten. */
+const clicksAround = () => !!metro?.running || !!S.remoteClicks;
+/** Hört hier oder am anderen Gerät ein Mikrofon zu, oder geht es gerade an? */
+function micOpen() {
+  if (S.input?.kind === 'audio' || micTest || S.away) return true;
+  if (TABLET && !S.ear) { const r = S.remote; return !!r && r.input === 'audio' && !r.play && (laptopListens || r.starting === 'hear' || r.starting === 'ask'); }
+  return !!starting && !starting.aloud && starting.kind === 'audio';
+}
+function tellMic() { for (const h of [S.input?.obj, micTest?.h]) h?.setClicks?.(clicksAround()); }
+function tellMetro(on = metro.running) { host?.stateChanged(); tablet?.metro(on); }
+metro = createMetronom({
+  settings, persist: persistSettings, synth: synthMod, toast,
+  piece() {
+    const m = S.score?.measures?.[S.state?.measureIndex ?? 0], unit = m && naturalUnit(m.timeSig);
+    return m && S.tempo ? pieceBeat({ quarterBpm: quarterBpm(S.tempo), unitQuarters: unitQuarters(S.tempo.beatUnit, S.tempo.dots), measure: m, pulse: unitQuarters(unit.beatUnit, unit.dots) }) : null;
+  },
+  micOpen,
+  before() { if (S.input?.sim) stopListening(); else if (remote() && S.remote?.play) askLaptop(false); },
+  changed(on) { keepAwake(on, 'metronome'); tellMic(); tellMetro(on); },
+});
 let faceCam = null;
 faceCam = createFaceCam({
   settings, persist: persistSettings, tablet: TABLET, toast,
@@ -3229,6 +3261,7 @@ window.addEventListener('keydown', (e) => {
   const lower = k.toLowerCase();
   if (lower === 'o') { if (!TABLET) openDialog(); return; }
   if (lower === 'v') { toggleFullscreen(); return; }
+  if (lower === 'm') { if (!e.repeat) metro.toggle(); return; }
   if (lower === 'e') { if (pult.more === 'app') pult.close(); else pult.openMore('app'); return; }
   if (!has) return;
   if (lower === 't') { pult.show(pult.deck === 'jump' ? null : 'jump'); return; }
@@ -3492,7 +3525,7 @@ function startHost() {
         listening: S.listening, play: !!S.input && S.input.kind === 'sim', input: settings.input, trouble: S.trouble,
         starting: !starting ? '' : starting.slow ? 'ask' : starting.aloud ? 'play' : 'hear',
         heard: S.heardNote, skip: !!S.score?.skipRepeats, layout: S.layoutStatus,
-        mode: settings.followMode, range: S.range, drill: hard.drill, lesson: lessons.state, sound: settings.tabletSound,
+        mode: settings.followMode, range: S.range, drill: hard.drill, lesson: lessons.state, sound: settings.tabletSound, metro: metro.running,
         ask: S.listening ? S.follower?.suggestion ?? -1 : -1, // S.ask zieht erst mit dem nächsten Bild nach
         st: st ? { perfIndex: st.perfIndex, eventId: st.eventId, measureIndex: st.measureIndex, perfBeat: st.perfBeat, confidence: st.confidence, tempoBpm: st.tempoBpm, lost: st.lost, waiting: st.waiting } : null,
       };
@@ -3509,6 +3542,7 @@ function startHost() {
     onTabletView,
     onEar: onTabletEar,
     onSound: setTabletSound,
+    onMetro: (on) => { S.remoteClicks = on; tellMic(); },
     onTablets: (n) => { body.classList.toggle('tablet-there', n > 0); moveSound(); updateSoundUi(); },
     toast,
   });
@@ -3555,7 +3589,7 @@ function startTablet() {
     onDocChanged,
     onState: onRemoteState,
     synth: synthMod,
-    onConnection: (on) => { body.classList.toggle('offline', !on); tabShelf.online(on); updateStatus(); if (on) { viewKey = ''; reportView(false); tellEar(true); } },
+    onConnection: (on) => { body.classList.toggle('offline', !on); tabShelf.online(on); updateStatus(); if (on) { viewKey = ''; reportView(false); tellEar(true); if (metro.running) tellMetro(); } },
     toast,
   });
 }
