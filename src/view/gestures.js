@@ -112,7 +112,7 @@ export class Gestures {
     const view = this.o.getView();
     const a = view?.anchorFromPoint(s.x0, s.y0);
     const loc = a && view.locateAnchor(a);
-    if (!loc) { this.stroke = null; return; } // neben dem Blatt
+    if (!loc) { this.stroke = null; view?.noPlace?.(); return; } // neben dem Blatt
     s.live = true;
     this.o.ink.begin(this.o.getStyle(), loc.unit);
     this.o.ink.add(s.x0, s.y0, pressure(e));

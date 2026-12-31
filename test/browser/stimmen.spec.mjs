@@ -41,7 +41,7 @@ test('Hervorheben: blass in jeder Ansicht, gemerkt nach dem Neuladen', async ({ 
   await expect(page.locator('[data-mute="0/1"]')).toHaveAttribute('aria-pressed', 'true');
   expect(await veils(page)).toBeGreaterThan(3);
   await page.locator('#btnView').click();
-  for (const fit of ['rows', 'height']) { await page.locator(`[data-fit="${fit}"]`).click(); await expect.poll(() => veils(page), { message: fit }).toBeGreaterThan(3); }
+  for (const sheet of ['rows', 'set', 'page']) { await page.locator(`[data-sheet="${sheet}"]`).click(); await expect.poll(() => veils(page), { message: sheet }).toBeGreaterThan(3); }
   await open(page, leggio);
   await expect.poll(() => veils(page)).toBeGreaterThan(3);
   await voices(page);

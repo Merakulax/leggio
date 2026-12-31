@@ -48,6 +48,7 @@ import { createHost } from './remote/host.js';
 import { createTablet, isTablet } from './remote/tablet.js';
 import { createTabletShelf } from './ui/tabletregal.js';
 import { createKamera } from './ui/kamera.js';
+import { createZuschnitt } from './ui/zuschnitt.js';
 import { applyPatch } from './remote/docsync.js';
 import { snippetOf } from './input/snippet.js';
 import { SoundFeed } from './remote/sound.js';
@@ -105,8 +106,9 @@ const press = (el, on) => el.setAttribute('aria-pressed', String(!!on));
 
 const settings = loadSettings();
 const S = {
-  view: null,            // PdfView | XmlView
-  kind: 'empty',         // 'empty' | 'pdf' | 'xml'
+  view: null,            // PdfView | XmlView: was zu sehen ist
+  pdf: null,             // PdfView des Stücks, auch wenn es gerade „gesetzt“ zu sehen ist
+  kind: 'empty',         // 'empty' | 'pdf' | 'xml', gehört zu view
   score: null,           // Score-Modell (für Follower), falls MusicXML vorhanden
   xmlText: null,
   files: { pdf: null, xml: null },  // { name, hash }
@@ -264,7 +266,7 @@ async function openFiles(fileList, { attachXml = false, libPath = null, fresh = 
     return loadScore({ pdf });
   }
   if (xml) {
-    if (!fresh && S.kind === 'pdf' && (attachXml || !S.score)) return attachScoreToPdf(xml);
+    if (!fresh && S.pdf && (attachXml || !S.score)) return attachScoreToPdf(xml);
     return loadScore({ xml });
   }
 }
@@ -336,12 +338,14 @@ async function loadScore({ pdf, xml, xmlKeep = false, pageMapDefault = null, dem
 
     let savedEntry = null;
     if (pdf) {
-      const view = new PdfView(stage, { findCut: (lay) => findRowCut(view, lay), onRendered: onViewRendered, onDrawn: (page) => { chords.pageDrawn(page); fingers.pageDrawn(page); }, onPageChange: onPageChanged, onUserTurn });
+      const shown = (f) => (...a) => { if (S.view === view) f(...a); }; // schläft sie hinter „Gesetzt“, meldet sie nichts
+      const view = new PdfView(stage, { findCut: (lay) => findRowCut(view, lay), onRendered: shown(onViewRendered), onDrawn: shown((page) => { chords.pageDrawn(page); fingers.pageDrawn(page); }), onPageChange: shown(onPageChanged), onUserTurn: shown(onUserTurn) });
       view.labelFor = (mi) => measureLabel(mi);
       view.heading = () => ({ title: S.score?.title, by: S.score?.composer });
       view.setLayout({ fit: settings.fit, spread: settings.spread, zoom: settings.fit === 'rows' ? settings.rowZoom || 1 : settings[pageZoom()] || 1 });
-      S.view = view; S.kind = 'pdf';
+      S.view = S.pdf = view; S.kind = 'pdf';
       body.dataset.view = 'pdf';
+      body.classList.add('has-pdf');
       pult.sync(); // Platz und Tasten stehen, bevor die Seiten gezeichnet werden
       await view.load(pdf.bytes);
       if (token !== S.pending) return;
@@ -373,6 +377,10 @@ async function loadScore({ pdf, xml, xmlKeep = false, pageMapDefault = null, dem
         S.doc.pageMap = validPageMap(pageMapDefault, view.pageCount) ? pageMapDefault : evenPageMap(view.pageCount);
         S.doc.pageMapAuto = !validPageMap(pageMapDefault, view.pageCount);
       }
+      view.setCrop(S.doc.crop);
+      // Fürs Setzen wird die Seite kurz blockiert: Die Fotos stehen da schon. Scheitert es, bleiben sie eben stehen
+      if (S.score && setPieces().includes(pdfFile.hash)) await openSet().catch((e) => console.warn('Gesetzt:', e));
+      if (token !== S.pending) return;
     } else {
       const view = new XmlView(stage, { onRendered: onViewRendered, onPageChange: onPageChanged, onUserTurn, onLayout: onXmlLayout });
       view.labelFor = (mi) => measureLabel(mi);
@@ -396,7 +404,8 @@ async function loadScore({ pdf, xml, xmlKeep = false, pageMapDefault = null, dem
     updatePageIndicator();
     updateViewUi();
     renderPageMap();
-    if (S.kind === 'pdf') resolveLayout(token, savedEntry);
+    if (S.pdf && S.view !== S.pdf) sheetChanged();
+    if (S.pdf) resolveLayout(token, savedEntry);
     host?.publish();
     return true;
   } catch (e) {
@@ -453,11 +462,12 @@ async function attachScoreToPdf(xml) {
     const text = await scoreTextFrom(xml);
     const score = parseScore(text, xml.name);
     if (!score) return;
+    if (S.view !== S.pdf) closeSet(); // gesetzt wären noch die alten Noten
     S.score = score; S.xmlText = text; S.range = null; tabletView = null;
     hard.clear();
     S.files.xml = { name: xml.name, hash: await hashBytes(xml.bytes) };
-    if (S.doc?.pageMapAuto || !validPageMap(S.doc.pageMap, S.view.pageCount)) {
-      S.doc.pageMap = evenPageMap(S.view.pageCount);
+    if (S.doc?.pageMapAuto || !validPageMap(S.doc.pageMap, S.pdf.pageCount)) {
+      S.doc.pageMap = evenPageMap(S.pdf.pageCount);
       S.doc.pageMapAuto = true;
     }
     setupFollower();
@@ -499,6 +509,9 @@ async function loadDemo(withPdf = false) {
 function destroyView() {
   falling.close();
   flushSave(); // solange S.doc noch zu dieser Ansicht gehört
+  zuschnitt.close();
+  if (S.pdf && S.pdf !== S.view) S.pdf.destroy();
+  S.pdf = null; body.classList.remove('has-pdf');
   if (S.view) { S.view.destroy(); S.view = null; chords.refresh(); fingers.refresh(); terms.reload(); }
   stage.textContent = '';
 }
@@ -648,7 +661,7 @@ async function takeIn(fileList) {
   let items;
   try { items = await Promise.all(files.map(readFileItem)); } catch (e) { toast(tr`Datei konnte nicht gelesen werden: ${said(e)}`, { error: true }); return; }
   const good = items.filter((i) => i.kind);
-  if (!lib || !good.length || (S.kind === 'pdf' && !good.some((i) => i.kind === 'pdf'))) { openFiles(files); return; }
+  if (!lib || !good.length || (S.pdf && !good.some((i) => i.kind === 'pdf'))) { openFiles(files); return; }
   if (good.length < items.length) sayUnknown(items.filter((i) => !i.kind));
   if (localStorage.getItem('leggio.ablage') !== '1') {
     const answer = await askStore(lib.dir);
@@ -687,7 +700,7 @@ const canEdit = () => S.kind === 'xml' && !!S.source && !!S.score && !TABLET;
 /** Noten zu dieser PDF einlesen oder prüfen: auf der Seite „Noten einlesen“, mit dem, was hier schon da ist. */
 async function openStudio() {
   if (canEdit()) return openEdit();
-  if (S.kind !== 'pdf' || TABLET) return;
+  if (!S.pdf || TABLET) return;
   flushSave();
   const { hash, name } = S.files.pdf;
   // Im Noten-Ordner? Dann von dort, damit das Ergebnis wieder neben der PDF landet
@@ -695,7 +708,7 @@ async function openStudio() {
   if (path && (await libMod.fetchLibrary())?.files.some((f) => f.path === path)) { location.href = studioUrl({ path }); return; }
   try {
     const saved = await omrStore.getEntry(hash);
-    if (!saved?.pdf) await omrStore.putEntry({ hash, name, pdf: new Blob([await S.view.doc.getData()], { type: 'application/pdf' }) });
+    if (!saved?.pdf) await omrStore.putEntry({ hash, name, pdf: new Blob([await S.pdf.doc.getData()], { type: 'application/pdf' }) });
     if (!saved?.xml && S.xmlText) sessionStorage.setItem('leggio.stueck.xml', JSON.stringify({ hash, name: S.files.xml.name, xml: S.xmlText }));
     location.href = studioUrl({ stored: hash });
   } catch (e) { toast(tr`„Noten einlesen“ konnte nicht geöffnet werden: ${said(e)}`, { error: true }); }
@@ -709,14 +722,14 @@ function updateTitle() {
   $('#pieceTitle').textContent = $('#pieceName').textContent = t;
   document.title = `${t} – Leggio`;
   body.classList.toggle('has-score', !!S.score);
-  $('#btnCheck').hidden = S.kind !== 'pdf' && !canEdit();
-  $('#btnCheck').title = S.kind === 'pdf' ? tr('Erkannte Noten mit der PDF vergleichen und korrigieren') : tr('Noten Takt für Takt ansehen und ändern');
+  $('#btnCheck').hidden = !S.pdf && !canEdit();
+  $('#btnCheck').title = S.pdf ? tr('Erkannte Noten mit der PDF vergleichen und korrigieren') : tr('Noten Takt für Takt ansehen und ändern');
   updateAutoTurnUi();
   updateSongUi();
   renderOffBars();
   const n = S.score?.measures.length;
   $('#pieceInfo').textContent = [
-    S.kind === 'pdf' ? `PDF, ${pagesText(S.view.pageCount)}` : S.song ? tr('Lied') : tr('Notensatz'),
+    S.pdf ? `PDF, ${pagesText(S.pdf.pageCount)}` : S.song ? tr('Lied') : tr('Notensatz'),
     S.score ? barsText(n) : tr('noch nicht eingelesen'),
   ].join(', ');
   $('#btnListen').disabled = !S.follower;
@@ -858,10 +871,10 @@ async function resolveLayout(token, saved) {
   const job = (S.layoutJob = {});
   const stale = () => token !== S.pending || job !== S.layoutJob;
   S.layout = null; S.layoutStatus = 'none'; S.layoutError = ''; S.layoutProgress = 0;
-  S.view?.setMeasureLayout?.(null);
+  S.pdf?.setMeasureLayout(null);
   updateLayoutUi();
-  if (S.kind !== 'pdf' || !S.score || !S.xmlText || !S.view?.doc) return;
-  const want = { measureCount: S.score.measures.length, pageCount: S.view.pageCount };
+  if (!S.pdf?.doc || !S.score || !S.xmlText) return;
+  const want = { measureCount: S.score.measures.length, pageCount: S.pdf.pageCount };
   if (TABLET) {
     // Der Laptop hat die Takte schon gesucht oder ist dabei; das Ergebnis kommt als Teil des Dokuments.
     // Ohne await davor: sonst käme eine Meldung „nicht gefunden“ vom Laptop zu früh und ginge verloren.
@@ -879,7 +892,7 @@ async function resolveLayout(token, saved) {
     applyLayout(lay); // damit geht es sofort los, ersetzt wird es nur durch ein sicheres
     const mod = await import('./view/pageanalysis.js');
     if (stale()) return;
-    const next = await mod.analyzePdfLayout(S.view.doc, xmlText, { scoreKey: key, isCancelled: stale, beforePage: () => S.view?.whenIdle?.() }).catch((e) => { if (!stale()) console.warn('Takt-Layout erneuern:', e?.message, e); return null; });
+    const next = await mod.analyzePdfLayout(S.pdf.doc, xmlText, { scoreKey: key, isCancelled: stale, beforePage: () => S.pdf?.whenIdle() }).catch((e) => { if (!stale()) console.warn('Takt-Layout erneuern:', e?.message, e); return null; });
     if (stale() || !next) return;
     const better = next.exact && validLayout(next, want);
     S.doc.layout = better ? next : { ...lay, bars: next.bars }; // sonst gilt das alte als geprüft
@@ -891,10 +904,10 @@ async function resolveLayout(token, saved) {
     S.layoutStatus = 'searching'; S.layoutProgress = 0; updateLayoutUi();
     try {
       const mod = await import('./view/pageanalysis.js');
-      lay = await mod.analyzePdfLayout(S.view.doc, xmlText, {
+      lay = await mod.analyzePdfLayout(S.pdf.doc, xmlText, {
         scoreKey: key,
         isCancelled: stale,
-        beforePage: () => S.view?.whenIdle?.(), // erst die sichtbaren Seiten zeichnen
+        beforePage: () => S.pdf?.whenIdle(), // erst die sichtbaren Seiten zeichnen
         onProgress: (d, n) => { S.layoutProgress = d / n; updateLayoutUi(); },
       });
     } catch (e) {
@@ -922,7 +935,7 @@ async function resolveLayout(token, saved) {
 async function findRowCut(view, lay) {
   if (view.cutFor === lay || !S.xmlText) return;
   view.cutFor = lay;
-  const stale = () => S.view !== view || S.layout !== lay;
+  const stale = () => S.pdf !== view || S.layout !== lay;
   try {
     const mod = await import('./view/pageanalysis.js');
     const cut = await mod.analyzeRowCut(view.doc, S.xmlText, lay, { isCancelled: stale, beforePage: () => view.whenIdle() });
@@ -936,7 +949,7 @@ async function findRowCut(view, lay) {
 /** Wo die Schläge im Druck stehen, für die Markierung beim Spielen. Einmal je Stück, danach steht es im Layout. */
 async function findBeatSpots(lay) {
   if (TABLET || lay.spots || !S.xmlText) return; // das Tablet bekommt sie vom Laptop
-  const view = S.view, stale = () => S.view !== view || S.layout !== lay;
+  const view = S.pdf, stale = () => S.pdf !== view || S.layout !== lay;
   try {
     const mod = await import('./view/pageanalysis.js');
     const spots = await mod.analyzeBeatSpots(view.doc, S.xmlText, lay, { isCancelled: stale, beforePage: () => view.whenIdle() });
@@ -951,11 +964,11 @@ async function findBeatSpots(lay) {
 function applyLayout(lay) {
   if (lay.spots && !validSpots(lay)) delete lay.spots;
   S.layout = lay; S.layoutStatus = 'ready'; S.layoutError = '';
-  S.view.labelFor = (mi) => measureLabel(mi);
-  S.view.setMeasureLayout(lay);
+  S.pdf.labelFor = (mi) => measureLabel(mi);
+  S.pdf.setMeasureLayout(lay);
   updateVoices();
   if (S.view.continuous) { annots.render(); updatePageIndicator(); }
-  const P = S.view.pageCount;
+  const P = S.pdf.pageCount;
   if (S.doc.pageMapAuto || !validPageMap(S.doc.pageMap, P)) {
     S.doc.pageMap = pageMapFromLayout(lay, P);
     S.doc.pageMapAuto = true; // weiterhin automatisch: ein besseres Layout darf es ersetzen
@@ -974,11 +987,11 @@ function applyLayout(lay) {
 let pmDone = null; // alles gefunden: die Seiten stehen zugeklappt da, bis sie jemand sehen will
 function updateLayoutUi() {
   let html = '', done = false;
-  if (S.kind !== 'pdf') html = '';
+  if (!S.pdf) html = '';
   else if (!S.score) html = tr('Welcher Takt auf welcher Seite beginnt, steht hier, sobald die Noten eingelesen sind.');
   else if (S.layoutStatus === 'searching') html = tr`Die Takte werden im Notenbild gesucht … ${Math.round((S.layoutProgress || 0) * 100)} %`;
   else if (S.layoutStatus === 'ready') {
-    const auto = JSON.stringify(S.doc.pageMap) === JSON.stringify(pageMapFromLayout(S.layout, S.view.pageCount));
+    const auto = JSON.stringify(S.doc.pageMap) === JSON.stringify(pageMapFromLayout(S.layout, S.pdf.pageCount));
     const n = S.layout.measures.filter(Boolean).length;
     done = auto;
     html = tr`<b>${n} von ${S.layout.measures.length} Takten</b> im Notenbild gefunden${S.layout.source === 'einlesen' ? tr(' und beim Einlesen geprüft') : ''}. ${auto ? tr('Die Seitenanfänge kommen von dort, zu tun ist nichts.') : tr('Die Seitenanfänge sind von Hand geändert.')}`;
@@ -1019,7 +1032,7 @@ function* measuresFrom(st) {
 function setDebug(on) {
   S.debug = !!on;
   body.classList.toggle('debug', S.debug);
-  S.view?.setDebug?.(S.debug);
+  S.pdf?.setDebug(S.debug);
   $('#debugPanel').hidden = !S.debug;
   $('#chkDebug').checked = S.debug;
   updateLayoutUi();
@@ -2799,6 +2812,8 @@ document.addEventListener('click', (e) => {
 const PER_LINE = [0, 1, 2, 3, 4, 5, 6, 8]; // Takte pro Zeile im Notensatz, 0 = automatisch
 function updateViewUi() {
   body.classList.toggle('as-rows', settings.fit === 'rows');
+  const sheet = S.kind === 'xml' ? 'set' : settings.fit === 'rows' ? 'rows' : 'page';
+  $$('[data-sheet]').forEach((b) => press(b, b.dataset.sheet === sheet));
   $$('[data-spread]').forEach((b) => press(b, b.dataset.spread === settings.spread));
   $$('[data-fit]').forEach((b) => press(b, b.dataset.fit === settings.fit));
   const m = settings.xmlMeasuresPerSystem, xml = S.kind === 'xml';
@@ -2830,7 +2845,123 @@ function setPdfLayout(p) {
   updateViewUi();
 }
 $$('[data-spread]').forEach((b) => b.addEventListener('click', () => setPdfLayout({ spread: b.dataset.spread, ...(settings.fit === 'rows' ? { fit: 'height' } : {}) })));
-$$('[data-fit]').forEach((b) => b.addEventListener('click', () => setPdfLayout({ fit: b.dataset.fit })));
+$$('[data-fit]').forEach((b) => b.addEventListener('click', () => setPdfLayout({ fit: b.dataset.fit, pageFit: b.dataset.fit })));
+$$('[data-sheet]').forEach((b) => b.addEventListener('click', () => showSheet(b.dataset.sheet)));
+
+// ---- „Blatt“: Seite, Zeilen oder Gesetzt, bei Stücken mit PDF ----
+// Gesetzt zeigt die gelesenen Noten als eigenen Notensatz. Die Seiten schlafen dann hinter ihm, S.view und S.kind meinen immer,
+// was zu sehen ist, S.pdf die Seiten. Eintragungen bleiben im Druck verankert (src/score/printanchor.js).
+
+const SET_KEY = 'leggio.gesetzt', EMPTY_KEY = 'leggio.leerzeile', SET_MAX = 300;
+const storedList = (key) => { try { const l = JSON.parse(localStorage.getItem(key)); return Array.isArray(l) ? l : []; } catch { return []; } };
+const seenEmpty = () => storedList(EMPTY_KEY);
+/** Stücke (Hash der PDF), die auf diesem Gerät gesetzt zu sehen sein sollen */
+const setPieces = () => storedList(SET_KEY);
+function rememberSet(on) {
+  const { hash } = S.files.pdf, rest = setPieces().filter((h) => h !== hash);
+  try { localStorage.setItem(SET_KEY, JSON.stringify((on ? [...rest, hash] : rest).slice(-SET_MAX))); } catch { /* voll: gilt dann nur jetzt */ }
+}
+/** Der Takt, bei dem man gerade ist: der gespielte, wenn er zu sehen ist, sonst der erste auf dem Blatt */
+function barInSight() {
+  if (S.view.continuous) return S.view._firstVisibleMeasure() ?? 0;
+  const [from, to] = visibleMeasures() || [0, 0], now = S.heardNote ? S.state?.measureIndex : null;
+  return now >= from && now <= to ? now : from;
+}
+/** Eigener Notensatz über die Seiten legen. Gibt false zurück, wenn inzwischen ein anderes Stück offen ist. */
+async function openSet() {
+  const { pdf, xmlText, score } = S, shown = (f) => (...a) => { if (S.view === view) f(...a); };
+  const view = new XmlView(stage, { onRendered: shown(onViewRendered), onPageChange: shown(onPageChanged), onUserTurn: shown(onUserTurn), onLayout: shown(onXmlLayout),
+    onNoPlace: () => toast(S.layout ? tr('Diesen Takt findet Leggio im Druck nicht. Trag es in „Seite“ ein.') : tr('Eintragen geht hier, sobald die Takte im Druck gefunden sind.'), { ms: 4000 }) });
+  view.viewport.style.visibility = 'hidden'; // liegt noch über den Seiten
+  view.labelFor = (mi) => measureLabel(mi);
+  view.print = () => ({ layout: S.layout, beats: (mi) => score.measures[mi]?.beats || 4, ratio: (p) => { const s = pdf.pageSizes[p - 1]; return s.h / s.w; } });
+  view.setTaktZoom({ zoom: settings.xmlZoom, measuresPerSystem: settings.xmlMeasuresPerSystem });
+  try {
+    view.hidden = hiddenLines(voicesOf(score), S.doc?.voices ? fitVoices(voicesOf(score), S.doc.voices) : null);
+    await view.load(xmlText, S.score.title);
+  } catch (e) { view.destroy(); throw e; }
+  if (S.pdf !== pdf || S.xmlText !== xmlText) { view.destroy(); return false; }
+  view.viewport.style.visibility = '';
+  pdf.setAsleep(true);
+  S.view = view; S.kind = 'xml'; body.dataset.view = 'xml';
+  return true;
+}
+function closeSet() {
+  const old = S.view;
+  S.view = S.pdf; S.kind = 'pdf'; body.dataset.view = 'pdf';
+  old.destroy();
+  S.pdf.setAsleep(false);
+}
+let sheetJob = null;
+async function showSheet(to) {
+  if (!S.pdf || sheetJob) return;
+  if (to === 'set' && !S.score) { toast(tr('Dafür müssen die Noten eingelesen sein.')); return; }
+  const set = S.kind === 'xml', mi = S.score ? barInSight() : null;
+  if (to === 'set') {
+    if (set) return;
+    setLearn(false);
+    sheetJob = {};
+    body.classList.add('loading');
+    hideEmptyLine();
+    try { if (!await openSet()) return; } catch (e) { console.warn('Gesetzt:', e); toast(tr`Die Noten ließen sich nicht setzen: ${said(e)}`, { error: true }); return; } finally { sheetJob = null; body.classList.remove('loading'); }
+    rememberSet(true);
+  } else if (set) { closeSet(); rememberSet(false); }
+  if (to !== 'set') setPdfLayout({ fit: to === 'rows' ? 'rows' : settings.pageFit === 'width' ? 'width' : 'height' });
+  sheetChanged();
+  if (mi && S.score) {
+    if (S.kind === 'xml') S.view.showPage(S.view.pageOfMeasure(mi), { animate: false });
+    else if (S.view.continuous) S.view._scrollToMeasure(mi, { smooth: false });
+    else S.view.showPage(pdfPageOfMeasure(mi), { animate: false });
+  }
+}
+/** Leseprogramme erfinden manchmal eine Stimme mit ein paar Tönen: Ihre leere Zeile stünde dann im ganzen Stück. Einmal je Stück ausblenden, danach gilt, was unter „Stimmen“ gewählt ist. */
+function hideEmptyLine() {
+  const all = voicesOf(S.score), staves = [...new Set(all.map((v) => v.staff))], bars = new Map(staves.map((l) => [l, new Set()]));
+  if (S.doc.voices || staves.length < 2 || staves.length > MOST_VOICES || seenEmpty().includes(S.files.pdf.hash)) return;
+  for (const ev of S.score.events) for (const l of ev.lines || []) bars.get(l.replace(/\.[12]$/, ''))?.add(ev.measureIndex);
+  const thin = staves.filter((l) => bars.get(l).size < 0.1 * S.score.measures.length);
+  if (!thin.length || thin.length === staves.length) return;
+  try { localStorage.setItem(EMPTY_KEY, JSON.stringify([...seenEmpty(), S.files.pdf.hash].slice(-SET_MAX))); } catch { /* voll: fragt dann wieder */ }
+  S.doc.voices = { mute: [], front: [], hide: thin, level: {} };
+  saveNow();
+  const at = [...new Set(thin.flatMap((l) => [...bars.get(l)]))].sort((a, b) => a - b);
+  toast(at.length ? tr`Eine fast leere Notenzeile ist ausgeblendet. Sie hat nur in Takt ${measureLabel(at[0])} bis ${measureLabel(at.at(-1))} Töne. Unter „Klang“, „Stimmen“ holst du sie zurück.`
+    : tr('Eine leere Notenzeile ist ausgeblendet. Unter „Klang“, „Stimmen“ holst du sie zurück.'), { ms: 9000 });
+}
+/** Alles, was an der Ansicht hängt, auf die eben gewechselte bringen. */
+function sheetChanged() {
+  pult.sync();
+  annots.render();
+  updateVoices();
+  hard.refresh();
+  updateFollowUi(true); // Übebereich
+  rebuildTurner(true);
+  renderPageMap();
+  updatePageIndicator();
+  updateViewUi();
+  chords.refresh(); fingers.refresh(); terms.reload();
+  updateStatus();
+}
+
+// ---- Seiten zuschneiden (src/ui/zuschnitt.js) ----
+
+const zuschnitt = createZuschnitt({
+  piece: () => (S.pdf && S.doc ? { doc: S.pdf.doc, sizes: S.pdf.pageSizes, crop: S.doc.crop, layout: S.layout, page: S.view === S.pdf ? S.pdf.visiblePages()[0] : 1 } : null),
+  save(crop) {
+    if (crop) S.doc.crop = crop; else delete S.doc.crop;
+    saveNow();
+    cropChanged();
+  },
+});
+function cropChanged() {
+  S.pdf?.setCrop(S.doc.crop);
+  if (S.kind !== 'pdf') return;
+  annots.render();
+  rebuildTurner(true);
+  updatePageIndicator();
+  updateViewUi();
+}
+$('#btnCrop').onclick = () => { pult.close(); zuschnitt.open(); };
 function stepPerLine(d) {
   const i = Math.max(0, PER_LINE.indexOf(settings.xmlMeasuresPerSystem));
   settings.xmlMeasuresPerSystem = PER_LINE[Math.max(0, Math.min(PER_LINE.length - 1, i + d))];
@@ -2899,7 +3030,7 @@ const pult = createPult({
 const stopFound = () => $$('#more .found').forEach((e) => e.classList.remove('found'));
 
 const where = createWhere({ list: $('#whereList'), search: $('#whereSearch') }, {
-  is: (x) => ({ piece: !!S.view, pdf: S.kind === 'pdf', score: !!S.score, host: !TABLET, tablet: TABLET, mayopen: body.classList.contains('may-open'), mayadd: body.classList.contains('may-add'), server: body.classList.contains('has-tablet'), song: !!S.song, voices: body.classList.contains('has-voices') })[x],
+  is: (x) => ({ piece: !!S.view, pdf: S.kind === 'pdf', paper: !!S.pdf, score: !!S.score, host: !TABLET, tablet: TABLET, mayopen: body.classList.contains('may-open'), mayadd: body.classList.contains('may-add'), server: body.classList.contains('has-tablet'), song: !!S.song, voices: body.classList.contains('has-voices') })[x],
   go(action) {
     const [what, a, b] = action.split(':');
     if (what === 'topic') { pult.topic(a, b); return; }
@@ -3024,9 +3155,10 @@ $('#importInput').addEventListener('change', async (e) => {
     if (json.file?.hash && json.file.hash !== S.doc.file.hash &&
       !confirm(tr('Das gehört zu einer anderen Notendatei. Trotzdem übernehmen?'))) return;
     const doc = normalizeDoc(json, S.doc.file);
-    if (!validPageMap(doc.pageMap, S.kind === 'pdf' ? S.view.pageCount : -1)) doc.pageMap = S.doc.pageMap;
+    if (!validPageMap(doc.pageMap, S.pdf ? S.pdf.pageCount : -1)) doc.pageMap = S.doc.pageMap;
     S.doc = doc;
     annots.setDoc(doc);
+    cropChanged();
     saveNow();
     playOrderChanged();
     rebuildTurner(true);
@@ -3252,7 +3384,7 @@ window.addEventListener('keydown', (e) => {
 // ---------------------------------------------------------------------------
 // Ruhe: beim Spielen bleibt vom Pult nur die Stelle stehen. Sein Platz bleibt frei, die Noten rücken nicht.
 
-const busyAtPult = () => !!tabShelf?.shown || !!kamera?.shown || askingBar || WRITING.has(body.dataset.annotMode) || !!pult.deck || !!pult.drawer || !!pult.more || !$('#passMenu').hidden;
+const busyAtPult = () => !!tabShelf?.shown || !!kamera?.shown || zuschnitt.shown || askingBar || WRITING.has(body.dataset.annotMode) || !!pult.deck || !!pult.drawer || !!pult.more || !$('#passMenu').hidden;
 const canHover = matchMedia('(hover: hover)');
 const ruhe = createRuhe({
   body, touch: TABLET || !canHover.matches,
@@ -3381,6 +3513,7 @@ function onDocChanged({ items, fields }) {
   if (fields.includes('voices')) updateVoices();
   if (fields.includes('chords')) chords.refresh();
   if (fields.includes('practice')) hard.refresh();
+  if (fields.includes('crop')) cropChanged();
   if (TABLET && fields.includes('layout')) resolveLayout(S.pending, null);
   if (TABLET && (fields.includes('pageMap') || fields.includes('pageMapAuto'))) { rebuildTurner(true); updateStatus(); }
   // Auf dem Laptop sofort speichern: das Tablet hält die Änderung schon für angekommen
@@ -3451,15 +3584,15 @@ async function storeScan(name, bytes) {
 }
 /** Gespeicherter Stand aus „Noten einlesen“, wenn er das ist, was gerade offen ist */
 async function ownEntry() {
-  const e = S.kind === 'pdf' && await omrStore?.getEntry(S.files.pdf.hash);
+  const e = S.pdf && await omrStore?.getEntry(S.files.pdf.hash);
   if (!e?.xml) return null;
   let text = e.xml;
   try { text = dropHiddenRows(text); } catch { /* wie beim Laden */ }
   return S.xmlText === e.xml || S.xmlText === text ? e : null;
 }
 function notesForScan() {
-  if (S.kind !== 'pdf' || !S.score || !S.xmlText) return null;
-  const { doc } = S.view;
+  if (!S.pdf || !S.score || !S.xmlText) return null;
+  const { doc } = S.pdf;
   return {
     layout: S.layout, xmlText: S.xmlText, hash: S.files.pdf.hash, path: S.libPath, own: async () => !!await ownEntry(),
     page: async (num) => grayOf(await doc.render(num, 1800 / doc.sizes[num - 1].w)), // Breite wie beim Einlesen
@@ -3473,9 +3606,9 @@ async function putScannedBar(mi, reading, xmlText) {
   const { spots, ...layout } = S.layout, next = await putBar({ ...entry, layout }, mi, reading, (text) => hashBytes(new TextEncoder().encode(text)));
   await omrStore.putEntry(next);
   if (libPath) await libMod.saveScoreBeside(libPath, next.xml);
-  const page = S.view.page, bytes = await S.view.doc.getData(), label = measureLabel(mi);
+  const { page } = S.pdf, bytes = await S.pdf.doc.getData(), label = measureLabel(mi);
   await loadScore({ pdf: { ...S.files.pdf, kind: 'pdf', bytes, libPath } });
-  S.view.showPage(page, { animate: false });
+  if (S.pdf === S.view) S.pdf.showPage(page, { animate: false }); else showPosition(mi);
   toast(tr`Takt ${label} ist vom Tablet neu gescannt.`);
 }
 
@@ -3484,7 +3617,7 @@ function startHost() {
     settings, saveSettings: persistSettings,
     scans: { store: storeScan, open: (p, name) => openForTablet({ ...p, score: undefined }, name), notes: notesForScan, putBar: putScannedBar, entry: (hash) => omrStore?.getEntry(hash) },
     getPiece: () => (shownDoc() ? {
-      kind: S.kind, title: S.score?.title || '', files: S.files, doc: S.doc, xmlText: S.xmlText, pdf: () => S.view.doc.getData(),
+      kind: S.pdf ? 'pdf' : S.kind, title: S.score?.title || '', files: S.files, doc: S.doc, xmlText: S.xmlText, pdf: () => S.pdf.doc.getData(),
     } : null),
     getState: () => {
       const st = S.state;
@@ -3533,7 +3666,7 @@ function startTablet() {
   tablet = createTablet({
     openPiece: async (p, load) => {
       const has = { pdf: p.kind === 'pdf', xml: !!p.files.xml };
-      const page = has.pdf && S.files.pdf?.hash === p.files.pdf.hash ? S.view?.page : 0; // nach einem neu gescannten Takt wieder dorthin
+      const page = has.pdf && S.files.pdf?.hash === p.files.pdf.hash ? S.pdf?.page : 0; // nach einem neu gescannten Takt wieder dorthin
       askBar(false);
       const [pdf, xml] = await Promise.all([has.pdf ? load('pdf') : null, has.xml ? load('xml') : null]);
       await loadScore({
@@ -3541,7 +3674,7 @@ function startTablet() {
         xml: xml && { kind: 'xml', bytes: xml, ...p.files.xml },
         remote: p.doc,
       });
-      if (page > 1) S.view.showPage(page, { animate: false });
+      if (page > 1 && S.pdf === S.view) S.view.showPage(page, { animate: false });
       tabShelf.opened(); kamera.opened();
     },
     closePiece: () => { askBar(false); showEmpty(); tabShelf.closed(); },

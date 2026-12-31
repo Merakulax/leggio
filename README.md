@@ -160,7 +160,7 @@ Fehler gefunden oder eine Idee? [Schreib ein Issue](https://github.com/Merakulax
 
 | Funktion | Stand |
 |---|---|
-| PDF per Drag & Drop oder Öffnen-Dialog, eine bis drei Seiten nebeneinander, ganze Höhe/Breite oder neu umbrochene Zeilen | ✅ |
+| PDF per Drag & Drop oder Öffnen-Dialog, eine bis drei Seiten nebeneinander, ganze Höhe/Breite, neu umbrochene Zeilen oder die gelesenen Noten sauber gesetzt; Seiten lassen sich nachträglich zuschneiden | ✅ |
 | MusicXML / .mxl, neu gesetzt mit OpenSheetMusicDisplay, **Takt-Zoom** (1–8 Takte pro Zeile + Zoom) | ✅ |
 | **capella-Dateien (.capx)** hineinziehen, öffnen oder in den Noten-Ordner legen; Leggio wandelt sie beim Öffnen um, die Datei selbst bleibt unverändert (das alte `.cap` geht nicht) | ✅ |
 | Touch: wischen, mit zwei Fingern zoomen, mit Stift oder Finger schreiben, radieren, rückgängig | ✅ am Tablet benutzt, mit Stift ungetestet |

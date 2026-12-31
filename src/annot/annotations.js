@@ -93,7 +93,7 @@ export class AnnotationManager {
     if (performance.now() - this._editEnd < 400) return true;
     const view = this.getView();
     const anchor = view?.anchorFromPoint(ev.clientX, ev.clientY);
-    if (!anchor) return true;
+    if (!anchor) { view?.noPlace?.(); return true; }
     this.select(null);
     const under = this.mode === 'finger' && this._digitAt(ev.clientX, ev.clientY);
     if (under) { // Ziffer genau auf Ziffer: ersetzen, übereinander wären beide unlesbar

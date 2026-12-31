@@ -443,6 +443,10 @@ Gespeichert getrennt von den Noten, als JSON (Export/Import) und automatisch in 
 `points` sind ganze Zahlen relativ zum Anker, in Zehnteln einer Einheit; eine Einheit ist 1/1000 der Seitenbreite
 (PDF) bzw. 1/10 Linienabstand (MusicXML), Druck 0..100. `locateAnchor().unit` sagt, wie viele Pixel das gerade sind.
 
+Bei Stücken mit PDF sind Eintragungen immer im Druck verankert, auch wenn sie in „Gesetzt“ entstehen. `src/score/printanchor.js`
+rechnet hin und zurück: waagerecht über den Schlag im Takt, senkrecht über den Abstand zu den Notenzeilen. Was über oder unter allen
+Noten steht (etwa am Titel), ist in „Gesetzt“ nicht zu sehen. Takte ohne Kasten im Druck nehmen dort nichts an.
+
 Alle Änderungen gehen durch `AnnotationManager._add/_change/_drop`. Daran hängen Speichern, Rückgängig
 (`src/annot/history.js`, nach `id`, nicht nach Position) und der Abgleich mit dem Tablet.
 
@@ -505,6 +509,14 @@ Ziel: Der Hauptthread bleibt frei, solange jemand wischt, schreibt oder spielt.
 - **Seiten zeichnen:** `pdfhost.js` öffnet die PDF in einem eigenen Worker, in dem pdf.js komplett läuft. Heraus kommen
   fertige `ImageBitmap`s. Der eingebaute Weg von pdf.js reicht nicht: Dekodierte Scans laufen dort über den
   Hauptthread. Ohne `OffscreenCanvas` im Worker zeichnet dieselbe Klasse (`pdfpages.js`) im Hauptthread.
+- **Seite, Zeilen, Gesetzt:** Bei Stücken mit PDF ist `S.pdf` immer die `PdfView`, `S.view` und `S.kind` meinen, was gerade zu sehen
+  ist. In „Gesetzt“ liegt eine `XmlView` darüber, die `PdfView` schläft (`setAsleep`): Sie behält ihre Bilder und baut erst beim
+  Aufwachen neu. Was das Stück betrifft (Takte suchen, Tablet, Einlesen), fragt `S.pdf`, was die Anzeige betrifft, `S.view`. Gemerkt je Stück
+  und Gerät. Erfindet das Leseprogramm eine Notenzeile mit Tönen in weniger als einem Zehntel der Takte, wird sie beim ersten Mal ausgeblendet
+  (`doc.voices.hide`) und das gesagt.
+- **Zuschnitt:** `doc.crop` hält je Seite einen Rahmen in Seitenanteilen (`src/score/crop.js`, Oberfläche `src/ui/zuschnitt.js`), abgeglichen
+  mit dem Tablet und gesichert. Die Seite behält ihre volle Größe und liegt verschoben in `.pdf-crop`, darum bleiben alle Koordinaten gültig.
+  Für „Zeilen“ begrenzt `cropLayout` die Bänder; `S.layout` bleibt unverändert.
 - **Zeilen umbrechen:** `breakRows` (layout.js) verteilt die Takte über das ganze Stück, statt jede Zeile vollzustopfen: möglichst
   gleich viele je Zeile, volle Zeilen enden an derselben Kante. Dafür weicht die Notengröße je Zeile etwas vom Zoom ab (`scale`),
   dazu kommen höchstens 8 % in der Breite (`stretch`). Größen in einer Zeile deshalb immer über `_rowPageSize(seite, row)` rechnen.

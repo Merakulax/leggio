@@ -1,6 +1,7 @@
 // Speicherung: Einstellungen und Annotationen (localStorage), Datei-Hash, Export/Import.
 
 import { sha256Hex } from '../core/sha256.js';
+import { normalizeCrop } from '../score/crop.js';
 import { normalizeSwing } from '../score/swing.js';
 import { normalizeVoices } from '../score/voices.js';
 
@@ -31,6 +32,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   theme: 'light',          // 'light' | 'dark' | 'sepia'
   paper: false,            // Papierkorn auf dem Blatt, Holz darunter
   fit: 'height',           // 'height' | 'width' | 'rows' (Takte in Zeilen neu umbrochen)
+  pageFit: 'height',       // 'height' | 'width': worauf „Seite“ zurückkommt
   spread: 'auto',          // 'auto' | 'single' | 'double' | 'triple'
   leadBeats: 2,
   sensitivity: 0.5,
@@ -186,6 +188,9 @@ export function normalizeDoc(doc, file) {
   if (swing) out.swing = swing;
   const voices = normalizeVoices(doc.voices);
   if (voices) out.voices = voices;
+  // Welcher Teil der Seiten zu sehen ist (src/ui/zuschnitt.js)
+  const crop = normalizeCrop(doc.crop);
+  if (crop) out.crop = crop;
   // Takt-Layout (wo die Takte auf den Seiten stehen) – Inhalt prüft src/score/layout.js beim Benutzen
   if (doc.layout && typeof doc.layout === 'object' && Array.isArray(doc.layout.measures)) out.layout = doc.layout;
   return out;
