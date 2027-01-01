@@ -301,14 +301,15 @@ Scans oft falsch macht und im Bild eindeutig ist. Alles zusammen ist einmal Strg
 - **Haltebögen am Taktstrich und am Zeilenende**, die homr verliert (`tieArc`, für lange flache Bögen `longArc`). Innerhalb eines
   Takts bleibt es bei der Lesung, dort sind Bögen zwischen gleichen Tönen meist Bindebögen (20 falsch, 8 richtig).
 - **8va ohne Strichlinie**: homr erfindet sie oder lässt sie zu spät enden, dann steht der Rest der Zeile eine Oktave zu hoch.
-  `dashChains` verbindet die Striche auch auf schiefen Scans.
+  `dashChains` verbindet die Striche auch auf schiefen Scans. Steht nur am Ende etwas Gestricheltes, war es die Wellenlinie eines Trillers.
 - **Vorzeichen**: Nur wenn das Netz ein anderes Zeichen über 99 % sicher sieht (12 von 12 richtig). Darunter hatte homr fast immer
   recht, und wo das Netz gar kein Zeichen sieht, ebenfalls. **Doppelkreuze** liest homr meist als Auflöser; gesucht wird das kleine
   Kreuz nur vor Tönen, die in der Tonart ein Kreuz haben und als aufgelöst gelesen sind.
 - **Oktaven**: mehrere Anschläge, die um dieselbe Oktave neben den gedruckten Köpfen liegen.
 
 Schon beim Lesen (`joinStaves` in `tools/reread.mjs`): Übersieht homr die Klammer, stehen rechte und linke Hand als eigene Zeilen
-hintereinander. Stimmt die Zahl der Notenzeilen mit dem Bild überein, kommen sie wieder untereinander.
+hintereinander. Stimmt die Zahl der Notenzeilen mit dem Bild überein, kommen sie wieder untereinander. Davor nimmt `dropGhosts` Zeilen weg, die
+homr aus der durchscheinenden Rückseite erfunden hat.
 
 **Scanprobe** (`npm run scanprobe`, `tools/scanprobe.mjs`): liest echte Scans auf demselben Weg wie die App und zählt Takte ohne jede
 Abweichung. Ohne Angabe nimmt sie die Trainings-Scans des Korpus (docs/KORPUS.md), mit `-- --ordner <Ordner>` eigene Paare aus PDF und

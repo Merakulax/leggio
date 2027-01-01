@@ -5,7 +5,7 @@ import { deflateSync } from 'node:zlib';
 import { mkdtemp, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { betterLine, doubtfulLines, joinStaves, replaceLine, rereadLines } from '../tools/reread.mjs';
+import { betterLine, doubtfulLines, dropGhosts, joinStaves, replaceLine, rereadLines } from '../tools/reread.mjs';
 import { readGray, strip, writeGray } from '../tools/graypng.mjs';
 import { readLines } from '../tools/api.mjs';
 import { extractNotes } from '../src/omr/notes.js';
@@ -59,6 +59,24 @@ test('Klavierzeilen ohne erkannte Klammer kommen wieder untereinander, jede mit 
   assert.equal(joinStaves(page, [{ staves: 1 }, { staves: 1 }, { staves: 1 }, { staves: 1 }]), null, 'wirklich einzelne Zeilen');
   assert.equal(joinStaves(PAGE, two), null, 'andere Zahl von Zeilen');
   assert.equal(joinStaves(page.replace(note('D'), note('D') + '</measure><measure number="9">' + note('D')), two), null, 'ungleich viele Takte');
+});
+
+test('Erfundene Zeilen aus der durchscheinenden Rückseite fallen weg, was davor galt, gilt weiter', () => {
+  const both = (a, b) => note(a) + '<backup><duration>4</duration></backup>' + note(b).replace('<staff>1', '<staff>2');
+  const start = att('<divisions>1</divisions>', key(2), time(4), '<staves>2</staves>', clef('G', 2)), two = [{ staves: 2 }, { staves: 2 }];
+  const bars = (xml) => extractNotes(xml).measures.map((m) => m.notes.map((n) => n.step).join(''));
+  const page = score(start + both('C', 'D'), NEW + att(time(3), key(-3)) + note('A'), note('B'), NEW + both('E', 'F'));
+  const x = dropGhosts(page, two);
+  assert.deepEqual(bars(x), ['CD', 'EF']);
+  assert.ok(extractNotes(x).measures.every((m) => m.timeSig.join() === '4,4' && m.keyFifths === 2));
+  assert.deepEqual(bars(dropGhosts(score(att('<divisions>1</divisions>', key(2), time(4), '<staves>2</staves>') + note('A'), NEW + both('C', 'D'), NEW + both('E', 'F')), two)), ['CD', 'EF'], 'auch als erste Zeile');
+  assert.equal(dropGhosts(page, [...two, { staves: 2 }]), null, 'im Bild sind es wirklich drei Zeilen');
+  assert.equal(dropGhosts(PAGE, two), null);
+  // als eigene Stimme neben dem Klavier
+  const real = score(start + both('C', 'D'), NEW + both('E', 'F'));
+  const more = real.replace('<score-part id="P1">', '<score-part id="P0"><part-name/></score-part><score-part id="P1">').replace('<part id="P1">', `<part id="P0"><measure number="1">${note('G')}</measure></part><part id="P1">`);
+  assert.equal(extractNotes(dropGhosts(more, two)).staffCount, 2);
+  assert.deepEqual(bars(dropGhosts(more, two)), ['CD', 'EF']);
 });
 
 test('Nachlesen: erst 100 %, dann 90 %; ohne bessere Lesart bleibt die Seite, wie sie war', async () => {

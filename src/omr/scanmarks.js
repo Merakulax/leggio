@@ -46,7 +46,9 @@ export function falseOctaves({ extracted, placed, pages, images }, factsOf) {
       while (to + 1 < count && under(to + 1).length) to++;
       const chains = [];
       for (let mi = from; mi <= to; mi++) chains.push(chainsAt({ pm: placed[mi], pages, images }, staff, dir));
-      const last = chains.findLastIndex((c) => c.length);
+      let last = chains.findLastIndex((c) => c.length);
+      // Steht nur am Ende etwas Gestricheltes, war es die Wellenlinie eines Trillers
+      if (chains.slice(0, last + 1).filter((c) => c.length).length < (last + 1) / 2) last = -1;
       for (let mi = from; mi <= to; mi++) {
         const f = factsOf(mi), i = mi - from, x1 = i === last ? Math.max(...chains[i].map((c) => c.x1)) + 0.9 * f.s : i < last ? Infinity : -Infinity;
         // Ein kurzer Rest einer Linie sagt nichts darüber, wo sie endet

@@ -153,10 +153,12 @@ annots.onDigit = (d) => setDigit(d);
 // ---------------------------------------------------------------------------
 // Hilfen
 
-function toast(msg, { error = false, ms = 3200 } = {}) {
+/** @param {{error?:boolean, ms?:number, go?:{text:string, fn:() => void}}} [o]  go: Taste in der Meldung */
+function toast(msg, { error = false, ms = 3200, go } = {}) {
   const el = document.createElement('div');
   el.className = 'toast' + (error ? ' error' : '');
   el.textContent = msg;
+  if (go) el.append(Object.assign(document.createElement('button'), { type: 'button', className: 'key lit', textContent: go.text, onclick: () => { el.remove(); go.fn(); } }));
   $('#toasts').appendChild(el);
   setTimeout(() => el.remove(), ms);
 }
@@ -3352,7 +3354,12 @@ if (!TABLET) navigator.mediaDevices?.addEventListener?.('devicechange', () => re
 // Stücke nebenbei einlesen: nie, während Leggio zuhört oder vorspielt. Was das Fenster länger anhält, wartet, bis kein
 // Stück mehr zu sehen ist: Auch wer ohne Mithören spielt, will umblättern können. Außer jemand steht mit dem Tablet da und wartet
 // auf die Noten, die er eben fotografiert hat
-if (shelf) runQueue({ idle: (long) => !S.listening && !falling.shown && (!long || S.kind === 'empty' || document.hidden || !!host?.awaited), onChange: shelf.queueChanged, onDone: (item) => toast(doneText(item), { error: item.state !== 'done', ms: 6000 }) });
+if (shelf) runQueue({ idle: (long) => !S.listening && !falling.shown && (!long || S.kind === 'empty' || document.hidden || !!host?.awaited), onChange: shelf.queueChanged, onDone: queueDone });
+/** Ein Stück ist gelesen oder gescheitert. Was vom Tablet kam, hat hier niemand gesucht: länger zeigen, mit dem Weg dorthin. */
+function queueDone(item) {
+  const scanned = item.path && libMod.loadScanned()[item.key];
+  toast(doneText(item), { error: item.state !== 'done', ms: scanned ? 20e3 : 6000, ...(scanned ? { go: { text: tr('Öffnen'), fn: async () => { const p = (await shelf.list()).find((x) => x.hash === item.key); if (p) openPiece(p); } } } : {}) });
+}
 
 refreshLibrary();
 backup?.syncAll();
@@ -3404,11 +3411,11 @@ function listenForTablet(on, play) {
 
 /** Was das Tablet von einem Stück erfährt, siehe host.js. */
 async function piecesForTablet() {
-  const pieces = await shelf?.list() || [], recent = libMod?.loadRecent() || [], done = lessons.progress();
+  const pieces = await shelf?.list() || [], recent = libMod?.loadRecent() || [], done = lessons.progress(), scanned = libMod?.loadScanned() || {}; // eben Fotografiertes steht unter den letzten
   const free = FREE.map((f) => ({ ...(pieces.find((p) => p.demo === freePiece(f).demo) || { ...freePiece(f), at: 0 }), ref: f.id }));
   return [
     ...[...pieces.filter((p) => !p.notesFile), ...free].map((p) => ({
-      key: p.key, piece: p, name: p.name, folder: p.folder, kind: p.notesFile ? 'free' : p.demo ? `demo-${p.demo}` : p.notes ? 'score' : 'image', at: p.at, ref: p.ref,
+      key: p.key, piece: p, name: p.name, folder: p.folder, kind: p.notesFile ? 'free' : p.demo ? `demo-${p.demo}` : p.notes ? 'score' : 'image', at: Math.max(p.at || 0, scanned[p.hash] || 0), ref: p.ref,
       hard: p.at && p.notes ? hardOf(recent.find((r) => (p.path ? r.libPath === p.path : p.demo && r.demo === p.demo))?.doc || p.hash || recent.find((r) => p.demo && r.demo === p.demo)?.hash) : [],
     })),
     ...LESSONS.map((l) => ({ key: `kurs:${l.id}`, piece: { lesson: l.id }, name: tr(l.title), folder: '', kind: 'lesson', at: 0, ref: l.id, done: done[l.id] })),
@@ -3439,15 +3446,25 @@ async function openForTablet(p, name, { act, place } = {}) {
 // ---- Fotos vom Tablet, siehe src/remote/scans.js ----
 
 /** Fotografierte Seiten als neues Stück ins Regal, gelesen werden sie nebenbei. */
-async function storeScan(name, bytes) {
+async function storeScan(name, bytes, single) {
   const lib = await libMod.fetchLibrary();
   if (!lib || !shelf) throw new Error(marked('Der Noten-Ordner ist nicht erreichbar.'));
   const clean = name.replace(/\.pdf$/i, '').trim() || tr('Fotografierte Noten');
   const [piece] = await shelf.store(() => libMod.storeFiles([{ kind: 'pdf', name: `${clean}.pdf`, bytes }], lib.files, hashBytes));
-  enqueue([{ key: piece.hash, name: piece.path.split('/').pop(), path: piece.path }]);
+  libMod.markScanned(piece.hash);
+  shelf.setComing('');
+  enqueue([{ key: piece.hash, name: piece.path.split('/').pop(), path: piece.path, single }]);
   shelf.queueChanged();
-  toast(tr`Vom Tablet fotografiert: „${piece.name}“ steht im Regal und wird eingelesen.`, { ms: 6000 });
+  await shelf.list();
+  toast(tr`Vom Tablet: „${piece.name}“ steht oben im Regal und wird eingelesen.`, { ms: 8000 });
   return piece;
+}
+let comingTimer = 0;
+/** Seiten kommen gerade an. Bricht das Tablet ab, verschwindet die Zeile von selbst. */
+function scanComing({ n, of }) {
+  clearTimeout(comingTimer);
+  shelf?.setComing(n ? tr`Seite ${n} von ${of} ist angekommen …` : '');
+  if (n) comingTimer = setTimeout(() => shelf?.setComing(''), 60e3);
 }
 /** Gespeicherter Stand aus „Noten einlesen“, wenn er das ist, was gerade offen ist */
 async function ownEntry() {
@@ -3482,7 +3499,7 @@ async function putScannedBar(mi, reading, xmlText) {
 function startHost() {
   host = createHost({
     settings, saveSettings: persistSettings,
-    scans: { store: storeScan, open: (p, name) => openForTablet({ ...p, score: undefined }, name), notes: notesForScan, putBar: putScannedBar, entry: (hash) => omrStore?.getEntry(hash) },
+    scans: { store: storeScan, coming: scanComing, open: (p, name) => openForTablet({ ...p, score: undefined }, name), notes: notesForScan, putBar: putScannedBar, entry: (hash) => omrStore?.getEntry(hash) },
     getPiece: () => (shownDoc() ? {
       kind: S.kind, title: S.score?.title || '', files: S.files, doc: S.doc, xmlText: S.xmlText, pdf: () => S.view.doc.getData(),
     } : null),

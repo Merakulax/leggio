@@ -8,6 +8,7 @@
  */
 import { randomId } from '../remote/link.js';
 import { onLang, said, tr } from '../i18n.js';
+import { forgetPhotos, keepPhotos, keptPhotos } from './fotospeicher.js';
 
 const FAR = 9, BLURRED = 0.3; // Linienabstand im Foto in Pixeln, Schärfe der Notenlinien (flatten.js): darunter ein Hinweis
 const WORK_MS = 90e3, WAIT_MS = 5 * 60e3;
@@ -34,7 +35,10 @@ export function createKamera(app) {
   const $ = (s) => document.querySelector(s);
   const box = $('#camSheet'), stage = $('#scanStage'), say = $('#scanSay'), strip = $('#scanStrip'), keys = $('#scanKeys'), nameIn = $('#scanName'), shot = $('#scanShot'), pick = $('#scanPick');
   let pages = [], at = 0, mode = 'start', bar = null, sent = null, worker = null, jobs = new Map(), jobNr = 0, timer = 0, replace = false, run = 0;
-  let keep = false, seen = []; // zum Auswerten: alle Fotos seit der letzten Sendung, auch verworfene: { photo, p, tries, fate }
+  let keep = false, seen = []; // zum Auswerten: alle Fotos seit der letzten Sendung, auch verworfene: { photo, p, tries }
+  let looked = false;          // nach einem Neuladen schon nach angefangenen Fotos gesehen?
+  /** Bis die Seiten am Laptop sind, überstehen sie auch ein Neuladen. */
+  const hold = () => { if (!bar) { if (pages.length) keepPhotos(pages, nameIn.value); else forgetPhotos(); } };
 
 
   // ---- Rechnen ----
@@ -48,7 +52,7 @@ export function createKamera(app) {
     }
     return new Promise((resolve, reject) => {
       const id = ++jobNr;
-      jobs.set(id, { resolve, reject, timer: setTimeout(() => stopWorker(tr('Das Foto ließ sich nicht bearbeiten.')), WORK_MS) });
+      jobs.set(id, { resolve, reject, timer: setTimeout(() => stopWorker(tr('Das Foto ließ sich nicht bearbeiten.')), WORK_MS * (jobs.size + 1)) }); // die davor sind zuerst dran
       worker.postMessage({ id, job });
     });
   }
@@ -57,7 +61,8 @@ export function createKamera(app) {
   /** Eine Seite (neu) geraderücken. */
   async function flat(p, quad) {
     const nr = (p.nr = (p.nr || 0) + 1);
-    p.busy = true; p.error = '';
+    p.busy = true; p.error = ''; p.hand = quad;
+    hold();
     draw();
     try {
       const out = await compute({ blob: p.photo, turn: p.turn, ...(quad === undefined ? {} : { quad }) });
@@ -80,12 +85,13 @@ export function createKamera(app) {
     if (!files.length) return;
     const pdf = files.find((f) => f.type === 'application/pdf' || /\.pdf$/i.test(f.name));
     if (pdf && !bar) { sendPdf(pdf); return; }
-    const fresh = files.filter((f) => !/\.pdf$/i.test(f.name)).map((photo) => ({ photo, turn: 0 }));
+    const fresh = files.filter((f) => !/\.pdf$/i.test(f.name)).map((photo) => ({ key: randomId(), photo, turn: 0 }));
     if (!fresh.length) return;
     if (keep) seen.push(...fresh.map((p) => ({ p, photo: p.photo, at: Date.now(), tries: [] })));
     if (bar) { pages.forEach(drop); pages = fresh.slice(0, 1); at = 0; } else if (replace && pages[at]) { drop(pages[at]); pages.splice(at, 1, ...fresh); } else { at = pages.length; pages.push(...fresh); }
     replace = false;
     mode = 'look';
+    for (const p of fresh) p.busy = true; // sonst zeichnet die erste schon die übrigen, noch ohne Bild
     for (const p of fresh) if (pages.includes(p)) flat(p);
   }
   shot.onchange = pick.onchange = (e) => { take(e.target.files); e.target.value = ''; };
@@ -126,7 +132,7 @@ export function createKamera(app) {
     draw();
     try {
       for (const [n, b] of blobs.entries()) {
-        await post(`/tablet/photo?id=${sent.id}&n=${n}`, b);
+        await post(`/tablet/photo?id=${sent.id}&n=${n}${bar ? '' : `&of=${blobs.length}`}`, b);
         if (mine !== run) return;
         sent.n = n + 1; draw();
       }
@@ -165,7 +171,7 @@ export function createKamera(app) {
       const mine = sent;
       app.pictures({ mi: m.mi, reading: m.reading }).then((p) => { mine.pics = p; if (sent === mine) draw(); }).catch((e) => console.warn('Vergleich:', e));
     }
-    if (m.state === 'stored') { pages.forEach(drop); pages = []; }
+    if (['stored', 'done'].includes(m.state) && m.t === 'scanned') { pages.forEach(drop); pages = []; forgetPhotos(); }
     draw();
   }
 
@@ -217,7 +223,7 @@ export function createKamera(app) {
       key(tr('Drehen'), '', () => { p.turn = (p.turn + 1) % 4; flat(p); }, p.busy || !!p.error),
       key(tr('Neu aufnehmen'), '', () => { replace = true; shot.click(); }),
       ...(bar ? [] : [
-        ...(pages.length > 1 ? [key(tr('Seite weglassen'), '', () => { drop(p); pages.splice(at, 1); at = Math.min(at, pages.length - 1); draw(); })] : []),
+        ...(pages.length > 1 ? [key(tr('Seite weglassen'), '', () => { drop(p); pages.splice(at, 1); hold(); at = Math.min(at, pages.length - 1); draw(); })] : []),
         key(tr('Nächste Seite'), 'lift', () => { replace = false; shot.click(); }),
       ]),
       key(bar ? tr('Takt lesen lassen') : tr('An den Laptop schicken'), 'lit', () => { if (bar) send([p.jpeg]); else sendPages(); }, busy || bad),
@@ -296,7 +302,19 @@ export function createKamera(app) {
   // ---- Auf und zu ----
 
   function reset() { trace(randomId(), { sent: false }); run++; clearTimeout(timer); pages.forEach(drop); pages = []; at = 0; sent = null; replace = false; nameIn.value = ''; seen = []; }
-  function close() { reset(); stopWorker(''); bar = null; box.hidden = true; }
+  /** Die Seite hat neu geladen, während fotografiert wurde: dort weitermachen. */
+  async function resume() {
+    const old = await keptPhotos();
+    if (!old || !box.hidden) return;
+    bar = null; nameIn.value = old.name;
+    pages = old.pages; at = pages.length - 1; mode = 'look';
+    if (keep) seen = pages.map((p) => ({ p, photo: p.photo, at: Date.now(), tries: [] }));
+    box.hidden = false;
+    for (const p of pages) p.busy = true;
+    for (const p of [...pages]) flat(p, p.hand);
+    app.toast(tr('Deine Fotos sind noch da. Fehlt das letzte, nimm es noch einmal auf.'), { ms: 8000 });
+  }
+  function close() { if (!bar) forgetPhotos(); reset(); stopWorker(''); bar = null; box.hidden = true; }
   function open(mi = null) {
     if (!box.hidden) return;
     reset();
@@ -320,7 +338,15 @@ export function createKamera(app) {
     get shown() { return !box.hidden; },
     /** Ein Stück ist am Tablet aufgegangen. */
     opened() { if (!box.hidden && (sent?.opening || bar)) close(); },
-    /** Darf dieses Tablet noch? (Schalter am Laptop) */
-    allow(on, keeping = false) { keep = on && keeping; document.body.classList.toggle('may-add', on); if (!on && !box.hidden) close(); },
+    /**
+     * Darf dieses Tablet noch? Nein heißt es auch kurz, wenn am Laptop die Seite wechselt oder Leggio neu startet. Fotos und das
+     * Warten auf eine Antwort bleiben deshalb stehen; ist wirklich ausgeschaltet, sagt es der Laptop beim Schicken.
+     */
+    allow(on, keeping = false) {
+      if (on) keep = keeping;
+      document.body.classList.toggle('may-add', on);
+      if (!on && !box.hidden && !pages.length && !sent) close();
+      if (on && !looked) { looked = true; resume(); }
+    },
   };
 }

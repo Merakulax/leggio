@@ -71,7 +71,11 @@ export const test = base.extend({
       if (!['error', 'warning'].includes(m.type()) || /^Failed to load resource/.test(m.text())) return;
       if (ABORTED.test(m.text())) cut.push({ at: Date.now(), text: m.text() }); else list.push(`${m.type()}: ${m.text()}`);
     });
-    context.on('weberror', (e) => list.push(`Absturz: ${e.error().stack || e.error()}`));
+    context.on('weberror', (e) => {
+      const text = `Absturz: ${e.error().stack || e.error()}`;
+      // 2152398850 ist NS_BINDING_ABORTED: Der Seitenwechsel hat das Laden der Schrift abgebrochen
+      if (/downloadable font: download failed.*status=2152398850/.test(text)) cut.push({ at: Date.now(), text }); else list.push(text);
+    });
     context.on('response', (r) => { if (r.status() >= 400 && !MAY_MISS.test(r.url())) list.push(`${r.status()} ${r.url()}`); });
     list.aborted = () => cut.filter((c) => !left.some((t) => Math.abs(t - c.at) < 1500)).map((c) => c.text);
     await use(list);
