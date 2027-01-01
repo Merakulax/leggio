@@ -11,6 +11,7 @@ import { hardMark } from './hardmark.js';
 import { pale, veils } from './voiceveil.js';
 import { tr } from '../i18n.js';
 import { readChord } from '../score/chords.js';
+import { fromPrint, staffY, toPrint } from '../score/printanchor.js';
 
 const OSMD_URL = new URL('../../vendor/osmd/opensheetmusicdisplay.min.js', import.meta.url).href;
 const UNIT = 10;     // OSMD: 1 Einheit = 10 px bei Zoom 1
@@ -63,6 +64,8 @@ export class XmlView {
     this.hidden = [];            // weggelassene Notenzeilen („Stimme/Zeile“, siehe score/voices.js)
     this.range = null;           // Übebereich [von, bis] (Taktindizes): der Rest tritt zurück
     this.labelFor = (mi) => String(mi + 1);
+    /** Stück mit PDF: Eintragungen bleiben im Druck verankert. () => { layout, beats(mi), ratio(page) = Höhe / Breite } oder null */
+    this.print = null;
 
     this.viewport = document.createElement('div');
     this.viewport.className = 'xml-viewport';
@@ -254,7 +257,8 @@ export class XmlView {
       const staffBottom = sl.length ? (sl[sl.length - 1].PositionAndShape.AbsolutePosition.y + 4) * z : bottom;
       const lower = sl[sl.length > 2 ? sl.length >> 1 : 1];
       const gap = lower ? [(sl[0].PositionAndShape.AbsolutePosition.y + 4) * z, lower.PositionAndShape.AbsolutePosition.y * z] : null;
-      const staves = sl.map((l) => { const y0 = l.PositionAndShape.AbsolutePosition.y * z; return { top: y0, bottom: y0 + 4 * z, spacing: z }; });
+      const all = this.osmd.Sheet.Staves;
+      const staves = sl.map((l) => { const y0 = l.PositionAndShape.AbsolutePosition.y * z; return { top: y0, bottom: y0 + 4 * z, spacing: z, i: all.indexOf(l.ParentStaff) }; });
       this.systems.push({ top, bottom, staffTop, staffBottom, staves, gap, measures: [] });
       sysIndex.set(sys, i);
     });
@@ -421,6 +425,7 @@ export class XmlView {
   anchorFromPoint(clientX, clientY) {
     const hit = this.measureAt(clientX, clientY);
     if (!hit) return null;
+    if (this.print) return this._toPrint(hit.m, hit.x, hit.y);
     const u = this.effectiveZoom * UNIT;
     const beat = Math.round(hit.beat * 100) / 100;
     const bx = this.beatX(hit.m, beat);
@@ -436,7 +441,30 @@ export class XmlView {
     return a;
   }
 
+  /** Punkt im Satz → Stelle im Druck, oder null, wenn der Takt dort nicht gefunden ist. */
+  _toPrint(m, x, y) {
+    const { layout, beats } = this.print() || {};
+    if (!layout) return null;
+    return toPrint(layout, { mi: m.index, beat: Math.min(1, this.xToBeat(m, x) / (m.totalBeats || 4)) * beats(m.index), left: Math.max(0, (this.beatX(m, 0) - x) / (UNIT * this.effectiveZoom)), staves: this.systems[m.sys].staves, y }, beats);
+  }
+
+  /** Stelle im Druck → { m, x, y, unit } im Satz, oder null (Titel, Rand, Takt ohne Kasten). */
+  _fromPrint(anchor) {
+    const { layout, beats, ratio } = this.print?.() || {}, at = layout && fromPrint(layout, anchor, beats), m = at && this.measures[at.mi];
+    if (!m) return null;
+    const u = UNIT * this.effectiveZoom, x = this.beatX(m, (at.beat / beats(at.mi)) * (m.totalBeats || 4)) - at.left * u;
+    return { m, x, y: staffY(at, this.systems[m.sys].staves), unit: u / (at.sp * ratio(anchor.page) * 1000) };
+  }
+
+  /** Stelle im Satz zu einem Anker im Druck, und zurück: für Anker, deren Umrechnung sich gleich ändert. */
+  placeOf(anchor) { return anchor?.mode === 'pdf' ? this._fromPrint(anchor) : null; }
+  anchorAt({ m, x, y }) { return this._toPrint(m, x, y); }
+
   locateAnchor(anchor) {
+    if (anchor?.mode === 'pdf' && this.print) {
+      const at = this._fromPrint(anchor), sheet = at && this.sheets[this.pageOfMeasure(at.m.index) - 1];
+      return sheet ? { layer: sheet.annot, x: at.x, y: at.y, scale: this.effectiveZoom * UNIT / 8, unit: at.unit } : null;
+    }
     if (anchor?.mode !== 'xml') return null;
     const m = this.measures[anchor.measureIndex];
     if (!m) return null;
@@ -446,6 +474,9 @@ export class XmlView {
     const y0 = anchor.ref === 'bottom' ? m.bottom : m.top;
     return { layer: sheet.annot, x: this.beatX(m, anchor.beat || 0) + (anchor.dx || 0) * u, y: y0 + (anchor.dy || 0) * u, scale: this.effectiveZoom, unit: this.effectiveZoom };
   }
+
+  /** Hier ließ sich nichts eintragen. */
+  noPlace() { if (this.print) this.opts.onNoPlace?.(); }
 
   annotationLayers() { return this.sheets.map((s) => s.annot); }
 
@@ -633,13 +664,16 @@ export class XmlView {
     const m = this.measures[mi], s = m && this.systems[m.sys], sheet = m && this.sheets[this.pageOfMeasure(mi) - 1];
     if (!sheet) return null;
     const u = UNIT * this.effectiveZoom, reach = 2 * u, near = this._boxes(sheet).filter((b) => b.x < m.x + m.w + reach && b.x + b.w > m.x - reach && b.y < s.bottom + 60 * u && b.y + b.h > s.top - 60 * u);
-    const r2 = (v) => Math.round((v / u) * 100) / 100;
+    const r2 = (v) => Math.round((v / u) * 100) / 100, printed = this.print && this.print()?.layout?.measures[mi];
+    if (this.print && !printed) return null; // ohne Platz im Druck ließe sich nichts verankern
     return {
       page: this.pageOfMeasure(mi), ready: true, sp: u, x0: m.x, x1: m.x + m.w, start: m.x, staves: s.staves,
       x: (beat) => this.beatX(m, beat),
       hit: (x0, y0, x1, y1) => near.some((b) => b.x < x1 && b.x + b.w > x0 && b.y < y1 && b.y + b.h > y0),
+      ...(printed ? { anchor: (x, y) => this._toPrint(m, x, y), point: (a) => this._fromPrint(a) || { x: -1e6, y: 0 } } : {
       anchor: (x, y, beat) => ({ mode: 'xml', measureIndex: mi, beat, dx: r2(x - this.beatX(m, beat)), dy: r2(y - (y > m.bottom ? m.bottom : m.top)), ...(y > m.bottom ? { ref: 'bottom' } : {}) }),
       point: (a) => ({ x: this.beatX(m, a.beat || 0) + (a.dx || 0) * u, y: (a.ref === 'bottom' ? m.bottom : m.top) + (a.dy || 0) * u }),
+      }),
     };
   }
 

@@ -87,10 +87,10 @@ test('Blättern und Ansichten: Die Noten sind immer zu sehen', async ({ page, le
   await page.keyboard.press('PageUp');
   await expect(page.locator('#pageInd')).toHaveText(first);
   await page.locator('#btnView').click();
-  for (const fit of ['width', 'rows', 'height']) {
-    await page.locator(`[data-fit="${fit}"]`).click();
-    await expect(page.locator(`[data-fit="${fit}"]`)).toHaveAttribute('aria-pressed', 'true');
-    await expect.poll(() => ink(page), fit).toBeGreaterThan(0.005);
+  for (const key of ['fit="width"', 'sheet="rows"', 'sheet="page"', 'fit="height"']) {
+    await page.locator(`[data-${key}]`).click();
+    await expect(page.locator(`[data-${key}]`)).toHaveAttribute('aria-pressed', 'true');
+    await expect.poll(() => ink(page), key).toBeGreaterThan(0.005);
   }
   for (let i = 0; i < 4; i++) await page.keyboard.press('+');
   await expect(page.locator('#zoomText')).not.toHaveText('100 %');

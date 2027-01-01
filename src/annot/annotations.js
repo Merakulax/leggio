@@ -93,7 +93,7 @@ export class AnnotationManager {
     if (performance.now() - this._editEnd < 400) return true;
     const view = this.getView();
     const anchor = view?.anchorFromPoint(ev.clientX, ev.clientY);
-    if (!anchor) return true;
+    if (!anchor) { view?.noPlace?.(); return true; }
     this.select(null);
     const under = this.mode === 'finger' && this._digitAt(ev.clientX, ev.clientY);
     if (under) { // Ziffer genau auf Ziffer: ersetzen, übereinander wären beide unlesbar
@@ -166,6 +166,13 @@ export class AnnotationManager {
     const before = { ...item };
     Object.assign(item, patch);
     this.history.record(before, item);
+    this._changed();
+  }
+
+  /** Genauere Stellen im Druck für Eintragungen, die für das Auge bleiben, wo sie sind: kein Schritt im Verlauf. */
+  reanchor(moves) {
+    if (!moves.length) return;
+    for (const [item, anchor] of moves) item.anchor = anchor;
     this._changed();
   }
 

@@ -70,6 +70,15 @@ Damit der Laptop auch in einem anderen Raum stehen kann:
 
 Leggio muss am Laptop auf der Seite mit den Noten oder dem Regal stehen. Auf „Noten einlesen“ und im Liedblatt ist das Tablet getrennt.
 
+## Seite, Zeilen oder gesetzt
+
+Unter **„Einstellen“, „Ansicht“** wählst du, was auf dem Pult liegt: **Seite** (Druck oder Foto), **Zeilen** (derselbe Druck, neu umbrochen) oder
+**Gesetzt** (die gelesenen Noten, von Leggio gesetzt). Tablet und Laptop wählen getrennt. Eintragungen stehen in allen dreien an ihrer Note.
+Gedruckte Fingersätze gibt es in „Gesetzt“ nicht, und Lesefehler sieht man dort als falsche Noten.
+
+**Seiten zuschneiden** steht hinter dem Stücktitel, auch am Laptop: Rand, Tisch und Hände verschwinden, die Noten werden größer. Der Rahmen
+ist aus den Notenzeilen vorgeschlagen und gilt auf beiden Geräten. Die PDF bleibt, wie sie ist. Drehen lässt sich eine fertige Seite nicht.
+
 ## Noten fotografieren
 
 Am Tablet oben links **„Noten fotografieren“**. Es öffnet sich die Kamera-App, jedes Foto wird eine Seite.

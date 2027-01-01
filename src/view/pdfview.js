@@ -18,6 +18,7 @@ import { followStop, nextStop } from './stops.js';
 import { beatX, cellV, cellY, flowRows, measureRect, measuresBySystem } from '../score/layout.js';
 import { arcPath, pageBows, rowBows, scaleMarks } from '../score/rowbows.js';
 import { validCut } from '../score/rowcut.js';
+import { WHOLE, cropLayout, normalizeCrop } from '../score/crop.js';
 import { openPdf } from './pdfhost.js';
 import { Pager } from './pager.js';
 import { hardMark } from './hardmark.js';
@@ -63,7 +64,10 @@ export class PdfView {
     this.spreads = [];         // Seitenmodus: je Blatt { pages, pane, el, slots }
     this.slots = [];           // Seitenmodus: alle Seiten { page, el, layer, hl, dbg, w, h, shown }
     this.rows = [];            // Zeilenmodus: { el, layer, hl, dbg, cells, width, height, firstMeasureIndex, drawn }
-    this.layoutData = null;    // Takt-Layout (Seitenanteile), siehe src/score/layout.js
+    this.layoutData = null;    // Takt-Layout (Seitenanteile), siehe src/score/layout.js; auf den Zuschnitt begrenzt
+    this.fullLayout = null;    // dasselbe, wie es gesetzt wurde
+    this.crop = null;          // Zuschnitt je Seite, siehe src/score/crop.js
+    this.asleep = false;       // „Gesetzt“ ist zu sehen: alles bleibt geladen, gebaut wird erst wieder beim Aufwachen
     this.debug = false;
     this.labelFor = (mi) => String(mi + 1);
     this.highlight = null;
@@ -124,7 +128,7 @@ export class PdfView {
     const { w, h } = this._avail();
     const ps = this.pageSizes[0] || { w: 595, h: 842 };
     // so viele auf Höhe eingepasste Seiten, wie in die Breite passen (breite Bildschirme: drei)
-    const pageW = (ps.w / ps.h) * h;
+    const [x0, y0, x1, y1] = this._box(1), pageW = ((ps.w * (x1 - x0)) / (ps.h * (y1 - y0))) * h;
     let k = 1;
     while (k < Math.min(MAX_SPREAD, n) && w >= (k + 1) * pageW * 0.92 + k * GAP) k++;
     return k;
@@ -200,7 +204,7 @@ export class PdfView {
     let near = null;
     for (const s of sp?.slots || []) {
       const r = s.el.getBoundingClientRect();
-      const d = Math.max(r.left - x, x - r.right, 0) + Math.max(r.top - y, y - r.bottom, 0);
+      const f = (s.frame || s.el).getBoundingClientRect(), d = Math.max(f.left - x, x - f.right, 0) + Math.max(f.top - y, y - f.bottom, 0);
       if (!near || d < near.d) near = { d, s, fx: (x - r.left) / r.width, fy: (y - r.top) / r.height };
     }
     this.zoom = zoom;
@@ -214,10 +218,35 @@ export class PdfView {
 
   /** Takt-Layout setzen (oder entfernen). Baut den Zeilenmodus neu und zeichnet Markierung/Rahmen. */
   setMeasureLayout(layout) {
-    this.layoutData = layout || null;
+    this.fullLayout = layout || null;
+    this.layoutData = cropLayout(this.fullLayout, this.crop);
     if (!this.doc) return;
+    if (this.asleep) { this._dirty = true; return; }
     if (this.fit === 'rows') { this.layout(); this.opts.onPageChange?.(this.page); return; }
     this._drawOverlays();
+  }
+
+  /** Zuschnitt der Seiten setzen; null = alles ganz. Bilder und Koordinaten bleiben die der ganzen Seite. */
+  setCrop(crop) {
+    const next = normalizeCrop(crop);
+    if (JSON.stringify(next) === JSON.stringify(this.crop)) return;
+    this.crop = next;
+    this.layoutData = cropLayout(this.fullLayout, next);
+    if (!this.doc) return;
+    const keep = this.continuous && this.rowsBox ? this._firstVisibleMeasure() : null;
+    this.layout();
+    if (keep !== null) this._scrollToMeasure(keep, { smooth: false });
+  }
+  _box(page) { return this.crop?.[page] || WHOLE; }
+
+  /** Schlafen legen, solange eine andere Ansicht desselben Stücks zu sehen ist. */
+  setAsleep(on) {
+    if (on === this.asleep) return;
+    this.asleep = on;
+    this.stage.hidden = on;
+    if (on) return;
+    const w = this.host.clientWidth, h = this.host.clientHeight;
+    if (this._dirty || w !== this._lastSize.w || h !== this._lastSize.h) { this._lastSize = { w, h }; this.layout(); }
   }
 
   setDebug(on) {
@@ -281,6 +310,8 @@ export class PdfView {
   /** Neu aufbauen (nach Laden, Größenänderung, Layoutwechsel). */
   layout() {
     if (!this.doc) return;
+    if (this.asleep) { this._dirty = true; return; }
+    this._dirty = false;
     if (this.continuous) { this._buildRows(); return; }
     this._buildPages();
   }
@@ -290,14 +321,17 @@ export class PdfView {
     return { w: Math.max(100, this.host.clientWidth - 2 * PAD), h: Math.max(100, this.host.clientHeight - 2 * PAD) };
   }
 
-  /** CSS-Größe einer Seite im aktuellen Layout. */
+  /** CSS-Größe einer ganzen Seite im aktuellen Layout (w, h) und, wo sie zugeschnitten ist, des sichtbaren Teils (box). */
   _cssSize(page, count) {
     const ps = this.pageSizes[page - 1];
     const { w, h } = this._avail();
     const colW = (w - (count - 1) * GAP) / count;
-    let scale = this.fit === 'width' ? colW / ps.w : Math.min(h / ps.h, colW / ps.w);
+    const [x0, y0, x1, y1] = this._box(page), pw = ps.w * (x1 - x0), ph = ps.h * (y1 - y0);
+    let scale = this.fit === 'width' ? colW / pw : Math.min(h / ph, colW / pw);
     scale *= this.zoom || 1;
-    return { w: Math.floor(ps.w * scale), h: Math.floor(ps.h * scale) };
+    const size = { w: Math.floor(ps.w * scale), h: Math.floor(ps.h * scale) };
+    if (this.crop?.[page]) size.box = { x: Math.round(x0 * size.w), y: Math.round(y0 * size.h), w: Math.floor(pw * scale), h: Math.floor(ph * scale) };
+    return size;
   }
 
   // ---- Seitenmodus ------------------------------------------------------
@@ -320,7 +354,7 @@ export class PdfView {
         const el = document.createElement('div');
         el.className = 'pdf-spread';
         const slots = pages.map((p) => old.get(p) || this._makeSlot(p));
-        el.append(...slots.map((s) => s.el));
+        el.append(...slots.map((s) => s.frame || s.el));
         pane.appendChild(el);
         return { pages, pane, el, slots };
       });
@@ -333,6 +367,7 @@ export class PdfView {
         const size = this._cssSize(s.page, sp.pages.length);
         s.el.style.width = `${size.w}px`; s.el.style.height = `${size.h}px`;
         s.w = size.w; s.h = size.h;
+        this._frame(s, size.box);
       }
     }
     if (!same) for (const sp of this.spreads) sp.pane.scrollTop = 0;
@@ -359,6 +394,26 @@ export class PdfView {
     const layer = document.createElement('div'); layer.className = 'annot-layer';
     el.append(hl, dbg, layer);
     return { page, el, layer, hl, dbg, w: 0, h: 0, shown: null };
+  }
+
+  /**
+   * Zugeschnittene Seite: Das Blatt behält seine volle Größe und liegt verschoben in einem kleineren Rahmen, der den Rest
+   * abschneidet. So bleiben Bild, Markierungen und Eintragungen unberührt.
+   */
+  _frame(slot, box) {
+    const { el } = slot;
+    if (!box) {
+      if (slot.frame) { slot.frame.replaceWith(el); slot.frame = null; el.style.transform = ''; }
+      return;
+    }
+    if (!slot.frame) {
+      slot.frame = document.createElement('div');
+      slot.frame.className = 'pdf-crop';
+      el.replaceWith(slot.frame);
+      slot.frame.append(el);
+    }
+    slot.frame.style.width = `${box.w}px`; slot.frame.style.height = `${box.h}px`;
+    el.style.transform = `translate(${-box.x}px, ${-box.y}px)`;
   }
 
   /** Ein anderes Blatt ist sichtbar (gewischt oder geblättert). */
@@ -536,7 +591,7 @@ export class PdfView {
 
   _onResize() {
     const w = this.host.clientWidth, h = this.host.clientHeight;
-    if (w === this._lastSize.w && h === this._lastSize.h) return;
+    if (this.asleep || (w === this._lastSize.w && h === this._lastSize.h)) return;
     // Bildschirmtastatur beim Notizschreiben: Noten nicht neu aufbauen, sonst verliert das Textfeld den Fokus
     if (w === this._lastSize.w && document.activeElement?.isContentEditable) return;
     this._lastSize = { w, h };
@@ -544,6 +599,7 @@ export class PdfView {
     if (!this.continuous) this.pager.realign();
     clearTimeout(this._resizeTimer);
     this._resizeTimer = setTimeout(() => {
+      if (this.asleep) { this._dirty = true; return; }
       const keep = this.continuous ? this._firstVisibleMeasure() : null;
       this.layout();
       if (keep != null) this._scrollToMeasure(keep, { smooth: false });
@@ -572,7 +628,7 @@ export class PdfView {
     const ps = this.pageSizes[page - 1] || this.pageSizes[0];
     const ps1 = this.pageSizes[0];
     const { h } = this._avail();
-    const scale = (h / ps1.h) * (this.zoom || 1) * (row?.scale || 1);
+    const [, y0, , y1] = this._box(1), scale = (h / (ps1.h * (y1 - y0))) * (this.zoom || 1) * (row?.scale || 1);
     return { w: ps.w * scale, h: ps.h * scale };
   }
 
@@ -597,7 +653,7 @@ export class PdfView {
     this.stage.appendChild(box);
     const width = Math.max(100, box.clientWidth - 2 * PAD);
     const cut = this._cut = validCut(this.layoutData) ? this.layoutData.cut : null;
-    if (!cut) this.opts.findCut?.(this.layoutData);
+    if (!cut) this.opts.findCut?.(this.fullLayout);
     const rows = flowRows(this.layoutData, (p) => this._rowPageSize(p), width, cut);
     if (this._chordRoom === 'over' || this._chordRoom === 'under') {
       for (const r of rows) {
@@ -822,7 +878,9 @@ export class PdfView {
 
   /** Schnittstellen sind da: Zeilen neu umbrechen, die Stelle bleibt. */
   refreshCut() {
+    this.layoutData = cropLayout(this.fullLayout, this.crop);
     if (!this.continuous || this._dead) return;
+    if (this.asleep) { this._dirty = true; return; }
     const mi = this._firstVisibleMeasure(), moved = this.scroller.scrollTop > 4;
     this.layout();
     if (moved && mi !== null) this._scrollToMeasure(mi, { smooth: false });
@@ -927,7 +985,7 @@ export class PdfView {
       return;
     }
     for (const s of this.slots) {
-      s.el.classList.toggle('is-current', !!info && !r && info.page === s.page);
+      (s.frame || s.el).classList.toggle('is-current', !!info && !r && info.page === s.page);
       this._placeHl(s.hl, r && r.page === s.page ? { left: r.x0 * s.w, top: r.top * s.h, width: (r.x1 - r.x0) * s.w, height: (r.bottom - r.top) * s.h, line: line(r.x0, r.x1, (r.x1 - r.x0) * s.w), pad: r.spacing * s.h } : null, info);
     }
   }
@@ -1159,7 +1217,7 @@ export class PdfView {
       const slot = slots.get(s.page);
       if (!slot || !bySystem[k].length) return null;
       const { w, h } = slot, gap = staffs(s);
-      const above = L.systems[k - 1]?.page === s.page ? L.systems[k - 1].bottom : 0, below = L.systems[k + 1]?.page === s.page ? L.systems[k + 1].top : 1;
+      const [, top, , low] = this._box(s.page), above = L.systems[k - 1]?.page === s.page ? L.systems[k - 1].bottom : top, below = L.systems[k + 1]?.page === s.page ? L.systems[k + 1].top : low;
       const bars = bySystem[k].map((mi) => ({ mi, x0: L.measures[mi].x0 * w, x1: L.measures[mi].x1 * w }));
       return {
         el: slot.el, before: slot.hl, page: s.page, sp: s.spacing * h, top: s.top * h, bottom: s.bottom * h, gap: gap && gap.map((v) => v * h),
@@ -1199,7 +1257,7 @@ export class PdfView {
   setChordRoom(place) {
     if ((place || null) === (this._chordRoom || null)) return false;
     this._chordRoom = place || null;
-    if (!this.continuous || this._dead) return false;
+    if (!this.continuous || this._dead || this.asleep) return false;
     const mi = this._firstVisibleMeasure();
     this.layout();
     if (mi !== null) this._scrollToMeasure(mi, { smooth: false });
@@ -1265,8 +1323,8 @@ export class PdfView {
       return null;
     }
     for (const s of this.spreads[this.pager.index]?.slots || []) {
-      const r = s.el.getBoundingClientRect();
-      if (clientX >= r.left && clientX <= r.right && clientY >= r.top && clientY <= r.bottom) {
+      const r = s.el.getBoundingClientRect(), f = s.frame?.getBoundingClientRect() || r;
+      if (clientX >= f.left && clientX <= f.right && clientY >= f.top && clientY <= f.bottom) {
         return { mode: 'pdf', page: s.page, x: round4((clientX - r.left) / r.width), y: round4((clientY - r.top) / r.height) };
       }
     }

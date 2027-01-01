@@ -241,6 +241,9 @@
     <!-- Ansicht -->
     <div class="deck" data-for="view">
       <button class="key quiet back" data-back><svg class="i s" aria-hidden="true"><use href="#i-back"/></svg>Ansicht</button>
+      <div class="paper-only score-only stack" id="sheetRow">
+        <div class="g3" role="group" aria-label="Blatt"><button class="key mid" data-sheet="page" title="Die Seite, wie sie gedruckt oder fotografiert ist">Seite</button><button class="key mid" data-sheet="rows" title="Neu umbrochen: so viele Takte je Zeile, wie passen">Zeilen</button><button class="key mid" data-sheet="set" title="Die gelesenen Noten, von Leggio sauber gesetzt">Gesetzt</button></div>
+      </div>
       <div class="pdf-only stack" id="spreadRow">
         <p class="lab">Seiten nebeneinander</p>
         <div class="g4"><button class="key mid" data-spread="auto" title="So viele Seiten, wie gut lesbar nebeneinander passen">Auto</button><button class="key mid" data-spread="single">1</button><button class="key mid" data-spread="double">2</button><button class="key mid" data-spread="triple">3</button></div>
@@ -249,9 +252,8 @@
         <p class="lab">Takte pro Zeile</p>
         <div class="step"><button class="key mid" id="btnFewer" aria-label="Weniger Takte pro Zeile"><svg class="i" aria-hidden="true"><use href="#i-minus"/></svg></button><span class="cell" id="perLine">automatisch</span><button class="key mid" id="btnMore" aria-label="Mehr Takte pro Zeile"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg></button></div>
       </div>
-      <div class="stack">
-        <p class="lab">Größe</p>
-        <div class="g3 pdf-only" id="fitRow"><button class="key mid" data-fit="height" title="Die ganze Seite ist zu sehen">Höhe</button><button class="key mid" data-fit="width" title="Die Seite ist so breit wie der Bildschirm">Breite</button><button class="key mid" data-fit="rows" title="Neu umbrochen: so viele Takte je Zeile, wie passen">Zeilen</button></div>
+      <div class="stack" role="group" aria-label="Größe">
+        <div class="g2 pdf-only" id="fitRow"><button class="key mid" data-fit="height" title="Die ganze Seite ist zu sehen">Höhe</button><button class="key mid" data-fit="width" title="Die Seite ist so breit wie der Bildschirm">Breite</button></div>
         <div class="step"><button class="key mid" id="btnZoomOut" title="Verkleinern (−)" aria-label="Verkleinern"><svg class="i" aria-hidden="true"><use href="#i-minus"/></svg></button><span class="cell" id="zoomText">100 %</span><button class="key mid" id="btnZoomIn" title="Vergrößern (+, Strg + Mausrad)" aria-label="Vergrößern"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg></button></div>
       </div>
       <div class="stack">
@@ -410,6 +412,15 @@
     <div id="scanKeys" class="scan-keys"></div>
     <input type="file" id="scanShot" accept="image/*" capture="environment" hidden>
     <input type="file" id="scanPick" accept="image/*" hidden>
+  </section>
+
+  <!-- Seiten zuschneiden (src/ui/zuschnitt.js) -->
+  <section id="cropSheet" class="cam-sheet" role="dialog" aria-modal="true" aria-labelledby="cropTitle" hidden>
+    <header><h1 id="cropTitle"></h1><button class="key quiet icon" id="cropClose" aria-label="Schließen"><svg class="i" aria-hidden="true"><use href="#i-close"/></svg></button></header>
+    <div id="cropStage" class="scan-stage"></div>
+    <p class="say" id="cropSay"></p>
+    <div id="cropStrip" class="scan-strip crop-strip" hidden></div>
+    <div id="cropKeys" class="scan-keys"></div>
   </section>
 
   <!-- Drag-&-Drop-Overlay -->
@@ -594,7 +605,11 @@
           <p class="say" id="pmLearnHint" hidden>Starte das Zuhören und spiel. Blättere im <b>letzten Takt</b> jeder Seite um (→, Leertaste, Pedal). Der nächste Takt wird als Anfang der neuen Seite gespeichert.</p>
           </details>
         </section>
-        <section class="pdf-only laptop-only" data-topic="score">
+        <section class="paper-only" data-topic="crop">
+          <h3>Seiten</h3>
+          <button class="key two" id="btnCrop"><span>Seiten zuschneiden …</span><small>Rand, Tisch oder Hände auf Fotos ausblenden</small></button>
+        </section>
+        <section class="paper-only laptop-only" data-topic="score">
           <h3>Noten zur PDF</h3>
           <button class="key two" id="btnAttach"><span>MusicXML, capella oder MIDI dazulegen …</span><small>falls du die Noten schon als Datei hast</small></button>
           <button class="key score-only only-tall" id="btnImprove">Noten prüfen</button>
@@ -602,7 +617,7 @@
         <section class="tablet-only add-allowed" data-topic="photo">
           <h3>Mit der Kamera</h3>
           <div class="stack">
-            <button class="key two pdf-only score-only" id="btnBarScan"><span>Einen Takt genauer scannen</span><small>wenn er falsch gelesen ist</small></button>
+            <button class="key two paper-only score-only" id="btnBarScan"><span>Einen Takt genauer scannen</span><small>wenn er falsch gelesen ist</small></button>
             <button class="key" data-photo>Neue Noten fotografieren</button>
           </div>
         </section>

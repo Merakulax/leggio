@@ -1,7 +1,7 @@
 /**
  * Leggio – „Aufbau“: jede Funktion mit ihrem Ort und Tastenkürzel, durchsuchbar. Ein Klick führt hin.
  *
- * Neue Funktion? Hier eine Zeile dazu, dann ist sie auffindbar. `is` begrenzt sie: piece (Noten sind offen), pdf,
+ * Neue Funktion? Hier eine Zeile dazu, dann ist sie auffindbar. `is` begrenzt sie: piece (Noten sind offen), pdf (Seiten sind zu sehen), paper (Stück mit PDF),
  * score (mit Noten im Sinn von MusicXML), host (Laptop), tablet, mayopen (Tablet darf Stücke öffnen), mayadd (Tablet darf Noten hinzufügen), server (Leggio läuft über Node), song (eingefügtes Lied),
  * voices (zwei bis sechs Stimmen).
  */
@@ -30,7 +30,9 @@ export const ORTE = [
   ]],
   ['Einstellen', [
     ['Seiten nebeneinander', 'Ansicht', '', 'view', 'pdf', 'doppelseite zwei drei'],
-    ['Ganze Höhe, ganze Breite, Zeilen', 'Ansicht', '', 'view', 'pdf', 'größe einpassen umbrechen'],
+    ['Ganze Höhe, ganze Breite', 'Ansicht', '', 'view', 'pdf', 'größe einpassen'],
+    ['Seite, Zeilen oder gesetzte Noten', 'Ansicht: Blatt', '', 'view', 'paper score', 'modus umschalten foto scan notensatz gesetzt umbrechen druck original'],
+    ['Seiten zuschneiden', 'Stücktitel', '', 'topic:piece:crop', 'paper', 'rand abschneiden foto ränder rahmen crop beschneiden tisch'],
     ['Größer und kleiner', 'Ansicht', '+ −', 'view', 'piece', 'zoom strg mausrad zwei finger'],
     ['Blatt hell, sepia oder dunkel, Papier', 'Ansicht', '', 'view', 'piece', 'farbe nacht thema papier'],
     ['Takt markieren', 'Ansicht', '', 'view', 'score', 'markierung hervorheben'],

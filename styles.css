@@ -87,8 +87,9 @@ kbd { margin-left: auto; font: inherit; font-size: 13px; color: var(--muted); }
 @media (pointer: coarse) { kbd { display: none; } }
 
 /* Was es gerade nicht gibt */
+body.has-score.as-rows :is(#spreadRow, #fitRow),
 body[data-view="empty"] .piece-only, body:not([data-view="empty"]) .home-only,
-body:not([data-view="pdf"]) .pdf-only, body:not([data-view="xml"]) .xml-only,
+body:not([data-view="pdf"]) .pdf-only, body:not(.has-pdf) .paper-only, body:not([data-view="xml"]) .xml-only,
 body:not(.has-score) .score-only, body.has-score .no-score, body:not(.has-song) .song-only, body:not(.has-voices) .voices-only,
 body:not([data-activity="play"]) .play-only, body:not([data-activity="practice"]) .practice-only,
 body:not(.tablet, .tablet-there) .with-tablet, body:not(.tablet) .tablet-only, body:not(.may-open) .shelf-allowed, body:not(.may-add) .add-allowed,
@@ -672,6 +673,10 @@ body[data-activity="write"]:not([data-view="empty"]) .writing-frame { display: b
   align-items: flex-start; justify-content: safe center;
   min-width: 100%; width: max-content;
 }
+/* Zugeschnittene Seite: Rahmen, in dem das ganze Blatt verschoben liegt */
+.pdf-crop { position: relative; flex: none; overflow: hidden; background: var(--paper); box-shadow: var(--sheet-shadow, none); contain: layout paint; }
+.pdf-crop > .pdf-page { box-shadow: none; transform-origin: 0 0; }
+.pdf-stage[hidden] { display: none; }
 :is(.pdf-page, .pdf-row) { position: relative; flex: none; background: var(--paper); box-shadow: var(--sheet-shadow, none); contain: layout paint; }
 /* Papierkorn: halb durchsichtig über dem Bild statt mix-blend-mode, das beim Wischen auf dem Tablet mehr kostet */
 .papered :is(.pdf-page, .pdf-rows, .xml-viewport)::before { content: ""; position: absolute; inset: 0; z-index: 1; background: var(--grain, none) 0 0 / 384px; pointer-events: none; }
@@ -682,7 +687,7 @@ body[data-activity="write"]:not([data-view="empty"]) .writing-frame { display: b
   pointer-events: none;
 }
 /* Ohne Takt-Layout steht nur fest, welche Seite dran ist */
-.pdf-page.is-current::after { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--hl-border); opacity: 0.8; }
+:is(.pdf-page, .pdf-crop).is-current::after { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--hl-border); opacity: 0.8; }
 
 /* Notensatz */
 .xml-viewport { position: absolute; inset: 8px; overflow: hidden; background: var(--paper); box-shadow: var(--sheet-shadow, none); }
@@ -1147,6 +1152,14 @@ body.tablet .deck:has(> #btnLesson:not([hidden])) #btnHard { display: none; }
 .scan-corners polygon { fill: rgba(242, 181, 75, 0.14); stroke: var(--light); stroke-width: 3px; vector-effect: non-scaling-stroke; }
 .scan-dot { position: absolute; width: 56px; height: 56px; margin: -28px 0 0 -28px; padding: 0; border: 0; background: transparent; touch-action: none; cursor: grab; }
 .scan-dot::after { content: ""; position: absolute; inset: 14px; border: 3px solid var(--light); border-radius: 50%; background: rgba(14, 13, 12, 0.35); }
+.crop-page { position: relative; width: min(100cqw, 100cqh * var(--ratio)); touch-action: none; background: #fff; }
+.crop-page canvas { display: block; width: 100%; height: 100%; }
+.crop-frame { position: absolute; border: 2px solid var(--light); box-shadow: 0 0 0 100vmax rgba(14, 13, 12, 0.62); pointer-events: none; }
+#cropStage { overflow: hidden; padding: 26px; container-type: size; }
+.crop-strip { justify-content: safe center; }
+.crop-strip .scan-thumb { width: 60px; height: auto; }
+.crop-strip .scan-thumb canvas { display: block; width: 100%; height: 100%; }
+.crop-strip .scan-thumb i { position: absolute; box-shadow: 0 0 0 100px rgba(14, 13, 12, 0.6); }
 .scan-glass { position: absolute; z-index: 1; left: 8px; top: 8px; width: 148px; height: 148px; border: 3px solid var(--text); border-radius: 50%; background: #000 no-repeat; pointer-events: none; }
 .scan-glass.right { left: auto; right: 8px; }
 .scan-glass::after { content: ""; position: absolute; inset: 0; background: linear-gradient(var(--light), var(--light)) center / 2px 26px no-repeat, linear-gradient(var(--light), var(--light)) center / 26px 2px no-repeat; }
