@@ -3514,7 +3514,7 @@ async function readAside({ item, free }) {
   }
   if (!item.job) {
     if (!S.pages.some((p) => p.analysis.systems.length)) return { state: 'look', say: marked('Keine Notenlinien gefunden.') };
-    if (S.starts.length > 1) return { state: 'look', say: marked('Vermutlich stehen mehrere Stücke darin.') };
+    if (S.starts.length > 1 && !item.single) return { state: 'look', say: marked('Vermutlich stehen mehrere Stücke darin.') };
     let by = reader();
     if (by === 'pdf') {
       await free(true);

@@ -9,7 +9,10 @@ nachgescannt wird und was davon gemessen ist.
    außerhalb), gilt das ganze Foto. Lieber kein Rand als ein falscher; von Hand geht es mit „Ecken anpassen“.
 2. **Entzerren**: aus den vier Ecken Perspektive und Seitenverhältnis (aus der Brennweite, die sich daraus ergibt).
 3. **An den Notenlinien geradeziehen**: Schieflage, Wölbung am Buchfalz und Reste der Perspektive verraten die Notenzeilen selbst.
-4. **Licht ausgleichen** (`whiten`): Schatten weg, Papier weiß. Die Schwelle ist knapp (0,98 des Papiers): Mit 0,93 verschwanden im Schatten
+4. **Beschneiden** (`edgesAround`, `cutOut`): Auf echten Fotos war das Blatt nur bei 2 von 7 als Ganzes zu finden (Kanten ausgefranst, Nachbarseite,
+   Hand). Von den Notenzeilen aus gesucht, zeigt sich je Seite die nächste lange gerade Kante. Was dahinter liegt, fällt weg; ohne klare Kante
+   bleibt diese Seite, wie sie ist. Von Hand gesetzte Ecken und „Ganzes Foto nehmen“ gelten unverändert.
+5. **Licht ausgleichen** (`whiten`): Schatten weg, Papier weiß. Die Schwelle ist knapp (0,98 des Papiers): Mit 0,93 verschwanden im Schatten
    auf verrauschten Fotos die Notenlinien ganzer Zeilen. Vorher weichzeichnen machte es schlechter.
 
 Das läuft auf dem Tablet in einem Worker. Danach macht der Laptop aus den JPEGs eine PDF (`imagepdf.js`), und die geht den gewöhnlichen Weg von
@@ -28,8 +31,8 @@ Geändert wird erst nach dem Vergleich am Tablet.
 
 ## Messstand (27.12.2026)
 
-**Alles an künstlichen Fotos** (`tools/fotosim.mjs`: schräg gehalten, gewölbt, Schatten, Unschärfe, Rauschen) aus freien Einseitern. Echte Fotos und ein
-echtes Tablet sind ungetestet.
+**Alles an künstlichen Fotos** (`tools/fotosim.mjs`: schräg gehalten, gewölbt, Schatten, Unschärfe, Rauschen) aus freien Einseitern. Echte Fotos:
+nächster Abschnitt.
 
 `npm run fotoprobe -- --lage schraeg,buch`, vier Stücke, 115 Takte, 8-Megapixel-Fotos, gelesen von homr:
 
@@ -44,6 +47,22 @@ gelesenen Takt aus der Nähe: **3 von 16** stimmten danach. Bei 6 war der Takt a
 dem Nahfoto nicht und sagte das, bei 2 kam wieder etwas Falsches heraus. Von 15 richtigen Takten wurde keiner schlechter. Mit 1700 Pixeln Breite blieben in vier Stücken
 nur 3 von 88 Takten falsch, und davon half das Nahfoto bei keinem. Das Nachscannen hilft also bei einzelnen unscharfen Stellen (ein übersehenes Vorzeichen, ein Ton
 daneben), eine schlechte Seite rettet es nicht: Dann hilft ein neues Foto der ganzen Seite mehr.
+
+## Erste echte Fotos (31.12.2026)
+
+Fünf Seiten vom Tablet, eine Sonate mit 73 Takten, verglichen mit einer freien Ausgabe derselben Musik. Die Fotos bleiben auf dem Laptop.
+
+| | Takte gelesen | erfundene Takte | Takte mit falschen Tönen |
+| --- | --- | --- | --- |
+| wie am Laptop eingelesen | 75 | 2 | 8 (3 eine Oktave zu hoch, 5 mit Tönen aus einer erfundenen Zeile) |
+| nach den Änderungen | 73 | 0 | 0 |
+
+Vier Takte weichen weiter ab, weil die Vergleichsausgabe Vorschläge ausschreibt, die auf dem Foto klein gedruckt sind. An diesem einen Stück sind die
+Änderungen entwickelt, eine Trefferquote für andere Fotos ist das nicht.
+
+- **Durchscheinende Rückseite:** homr macht daraus Notenzeilen, die es nicht gibt. Zählt das Bild genau so viele Zeilen weniger, fallen sie weg
+  (`dropGhosts` in `tools/reread.mjs`).
+- **Triller mit Wellenlinie:** homr liest sie als 8va und beginnt sie Takte vorher (`falseOctaves` in `src/omr/scanmarks.js`).
 
 ## Test-Scans (`tools/scanlog.mjs`)
 

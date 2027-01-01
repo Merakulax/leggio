@@ -7,7 +7,8 @@
  *  - Leggio hat im Bild mehr Takte gezählt, als homr gelesen hat (staffdetect.js), oder
  *  - nur diese Zeile der Seite steht in einer anderen Tonart.
  * Übernommen wird die neue Lesart nur, wenn sie den Grund beseitigt. Sonst bleibt alles, wie es war.
- * Vorher kommen Klavierzeilen zusammen, deren Klammer homr übersehen hat (joinStaves).
+ * Vorher fallen Zeilen weg, die homr aus der durchscheinenden Rückseite erfunden hat (dropGhosts), und Klavierzeilen kommen zusammen,
+ * deren Klammer homr übersehen hat (joinStaves).
  */
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -122,6 +123,45 @@ export function replaceLine(xml, reading, line) {
 }
 
 /**
+ * Scheint auf einem Foto die Rückseite durch, liest homr dort mitunter eine Zeile, die es nicht gibt: als eigene Stimme neben dem
+ * Klavier oder als Zeile dazwischen, in der nur ein System Noten hat. Stehen im Bild genau so viele weniger, fallen sie weg.
+ * @param {string} xml
+ * @param {Array<{staves:number}>} systems
+ * @returns {string|null}  null: Das ist hier nicht der Fall
+ */
+export function dropGhosts(xml, systems) {
+  const root = rootOf(xml), count = systems[0]?.staves;
+  if (!(count > 1) || systems.some((s) => s.staves !== count)) return null;
+  const parts = kids(root, 'part'), whole = parts.filter((p) => stavesOf(p) === count);
+  if (whole.length !== 1) return null;
+  const [part] = whole, lines = linesOf(part), extra = parts.length > 1;
+  // Auch eine Zeile, in der eine Hand schweigt, hat dort Pausen
+  const ghost = lines.map((line) => new Set(line.flatMap((m) => kids(m, 'note')).map((n) => kid(n, 'staff')?.text.trim() || '1')).size < 2);
+  const some = lines.length > systems.length && ghost.filter(Boolean).length === lines.length - systems.length;
+  if (!extra && !some) return null;
+  if (extra) {
+    const gone = new Set(parts.filter((p) => p !== part).map((p) => p.attrs.id)), list = kid(root, 'part-list');
+    root.children = root.children.filter((c) => c.name !== 'part' || c === part);
+    list.children = list.children.filter((c) => c.name === 'score-part' && !gone.has(c.attrs.id));
+  }
+  if (some) {
+    const all = new Map(), real = new Map(), kept = [];
+    lines.forEach((line, i) => {
+      if (ghost[i]) { follow(all, line); return; }
+      const own = new Set(kids(line[0], 'attributes').flatMap((a) => a.children.map(keyOf)));
+      // Nach einer erfundenen Zeile gilt wieder, was davor galt; nur divisions zählt weiter, und am Anfang alles
+      const held = [...all].filter(([k, c]) => !own.has(k) && textOf(real.get(k) || el('', [])) !== textOf(c)).map(([k, c]) => copy(k === 'divisions#' ? c : real.get(k) || c)).filter((c) => ghost[i - 1]);
+      if (held.length) line[0].children.splice(kids(line[0], 'print').length, 0, el('attributes', held));
+      follow(real, line); follow(all, line);
+      kept.push(...line);
+    });
+    part.children = [...part.children.filter((c) => c.name !== 'measure'), ...kept];
+  }
+  kids(part, 'measure').forEach((m, i) => { m.attrs = { ...m.attrs, number: String(i + 1) }; });
+  return serializeXML(root);
+}
+
+/**
  * Hat homr die Klammer übersehen, stehen rechte und linke Hand als eigene Zeilen hintereinander in einer einzigen Stimme.
  * Stehen im Bild genau so viele Notenzeilen, kommen sie wieder untereinander.
  * @param {string} xml
@@ -166,6 +206,7 @@ export function joinStaves(xml, systems) {
 export async function rereadLines({ xml, png, systems, dir, read, stop = () => false }) {
   const tried = new Set();
   let page = null, fixed = 0;
+  xml = dropGhosts(xml, systems) || xml;
   xml = joinStaves(xml, systems) || xml;
   // Nach jeder Zeile neu fragen: Neben einer berichtigten Zeile fällt die nächste mit falscher Tonart erst auf
   for (;;) {

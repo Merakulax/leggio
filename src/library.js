@@ -35,6 +35,21 @@ export function rememberRecent(entry) {
   try { localStorage.setItem(RECENT_KEY, JSON.stringify(list.slice(0, RECENT_MAX))); } catch { /* voll */ }
 }
 
+/** Vom Tablet gekommene Stücke: Hash → Zeitpunkt. Sie stehen im Regal oben, bis sie einmal offen waren. */
+const SCANNED_KEY = 'leggio.vomTablet';
+export function loadScanned() {
+  try { const v = JSON.parse(localStorage.getItem(SCANNED_KEY)); return v && typeof v === 'object' ? v : {}; } catch { return {}; }
+}
+export function markScanned(hash) {
+  const list = Object.entries({ ...loadScanned(), [hash]: Date.now() }).sort((a, b) => b[1] - a[1]).slice(0, 50);
+  try { localStorage.setItem(SCANNED_KEY, JSON.stringify(Object.fromEntries(list))); } catch { /* voll */ }
+}
+/** Davon noch nicht geöffnet, neueste zuerst. */
+export function freshScans(pieces, scanned = loadScanned(), recent = loadRecent()) {
+  const opened = (p) => recent.find((e) => (p.hash && e.hash === p.hash) || (p.path && e.libPath === p.path))?.at || 0;
+  return pieces.filter((p) => p.hash && scanned[p.hash] > opened(p)).sort((a, b) => scanned[b.hash] - scanned[a.hash]);
+}
+
 /** Aus „zuletzt geöffnet“ nehmen. */
 export function forgetRecent(hash) {
   try { localStorage.setItem(RECENT_KEY, JSON.stringify(loadRecent().filter((e) => e.hash !== hash))); } catch { /* voll */ }

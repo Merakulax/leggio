@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { imagePdf, jpegSize } from '../src/scan/imagepdf.js';
-import { findPage, flatten } from '../src/scan/flatten.js';
+import { edgesAround, findPage, flatten } from '../src/scan/flatten.js';
 import { barFrom, compareBar, prepareBar, putBar } from '../src/scan/refine.js';
 import { currentReading } from '../src/omr/correct.js';
 import { extractNotes } from '../src/omr/notes.js';
@@ -16,6 +16,7 @@ import { LAGEN, photograph } from '../tools/fotosim.mjs';
 import { ANALYSIS_WIDTH, loadRenderLibs, renderAvailable, renderPdf } from '../tools/bench/render.mjs';
 import { createServer } from '../tools/serve.mjs';
 import { createScanLog } from '../tools/scanlog.mjs';
+import { freshScans } from '../src/library.js';
 import { apart, changedBars } from '../tools/testscans.mjs';
 
 const canRender = await renderAvailable(), skip = canRender ? false : 'pdfjs-dist/@napi-rs/canvas nicht installiert';
@@ -70,6 +71,17 @@ function score(bars, { change = -1 } = {}) {
 }
 const tune = Array.from({ length: 6 }, (_, i) => [0, 2, 4, 1].map((k) => `${STEPS[(i * 3 + k) % 7]}${4 + (i % 2)}`));
 const swap = (at, notes) => tune.map((b, i) => (i === at ? notes : b));
+
+test('Blattrand von den Notenzeilen aus: die nächste lange Kante, jede Seite für sich', () => {
+  const width = 1200, height = 1600, data = new Uint8ClampedArray(width * height * 4).fill(255);
+  const box = (x0, y0, x1, y1, c) => { for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) data.set(c, 4 * (y * width + x)); };
+  box(0, 0, width, height, [120, 130, 150]); box(100, 0, 1000, 1500, [235, 230, 220]); // Tisch, Blatt; oben reicht es bis an den Bildrand
+  const staves = [200, 500, 800, 1100].map((top) => ({ x0: 200, x1: 900, top, bottom: top + 60, spacing: 15 }));
+  for (const s of staves) for (let i = 0; i < 5; i++) box(s.x0, s.top + 15 * i, s.x1, s.top + 15 * i + 2, [20, 20, 20]);
+  const [left, top, right, bottom] = edgesAround({ data, width, height }, staves);
+  for (const [e, want] of [[left, 100], [right, 1000], [bottom, 1500]]) assert.ok(Math.abs(e.at + e.slope * 600 - want) < 12, `${e.at} statt ${want}`);
+  assert.equal(top, null);
+});
 
 test('Lesung eines Streifens: der richtige Takt, sonst lieber keiner', () => {
   const wrong = score(swap(2, ['C4', 'C4', 'C4', 'C4'])), strip = { bars: [1, 2, 3] };
@@ -191,9 +203,27 @@ test('Tablet-Server: Fotos nur mit Schalter, nur Fotos und PDFs, nur vollständi
   assert.match(folder, /^\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d_kennung-3$/);
   assert.deepEqual((await readdir(join(kept, folder))).sort(), ['foto-1.jpg', 'gerade-1.jpg', 'laptop.json', 'tablet.json']);
   await tell({ t: 'takebar', id: 'kennung-2', on: true });
-  await local('/msg?host=h', { t: 'adding', on: false });
+
+  // Am Laptop übernimmt ein anderes Fenster (Seite gewechselt, neu geladen): Angefangenes geht dort weiter
+  assert.equal(await photo('kennung-4', '0&of=2'), 202);
+  assert.deepEqual(await got('coming'), { t: 'coming', n: 1, of: 2 });
+  assert.equal(await photo('kennung-4', '1&of=2'), 202);
+  assert.equal(await send({ id: 'kennung-4', n: 2, name: 'Zwei' }), 202);
+  const stored = { name: 'Lied', path: 'Lied.pdf', hash: 'abc' };
+  await local('/msg?host=h', { t: 'scanned', id: 'kennung-3', state: 'stored', name: 'Lied', piece: stored });
+  heard.length = 0;
+  const res2 = await fetch(`http://localhost:${port}/api/tablet/stream?host=neu`, { headers: H, signal: ac.signal }), rd2 = res2.body.getReader(), heard2 = [];
+  (async () => { let buf = ''; for (;;) { const { value, done } = await rd2.read(); if (done) return; buf += new TextDecoder().decode(value); for (let i; (i = buf.indexOf('\n')) >= 0; buf = buf.slice(i + 1)) heard2.push(JSON.parse(buf.slice(0, i))); } })().catch(() => {});
+  assert.equal(await photo('kennung-5', 0), 403, 'bis das neue Fenster seinen Schalter meldet');
+  await local('/msg?host=neu', { t: 'adding', on: true });
+  for (let i = 0; i < 100 && heard2.filter((m) => m.t === 'scan').length < 2; i++) await new Promise((r) => setTimeout(r, 10));
+  const again = Object.fromEntries(heard2.filter((m) => m.t === 'scan').map((m) => [m.id, m]));
+  assert.deepEqual(again['kennung-3'].piece, stored, 'schon im Regal, nur noch mitlesen');
+  assert.deepEqual([again['kennung-4'].n, again['kennung-4'].piece], [2, undefined], 'noch nicht abgeholt');
+  assert.equal((await local('/photo?id=kennung-4&n=1')).status, 200);
+  await local('/msg?host=neu', { t: 'adding', on: false });
+  assert.equal((await local('/photo?id=kennung-4&n=1')).status, 404, 'ausgeschaltet heißt weg');
   assert.equal(await send({ id: 'kennung-2', n: 1, name: 'x' }), 403, 'Schalter wieder aus');
-  assert.equal(await got('takebar'), null);
 });
 
 test('Test-Scans: voll ist voll, gelöscht wird nichts, nach einem Neustart geht es im selben Ordner weiter', async () => {
@@ -213,4 +243,11 @@ test('Auswertung: Abstand der Ecken und seither geänderte Takte', () => {
   const before = score(tune), step = /<step>([A-G])<\/step>/.exec(before)[1];
   assert.deepEqual(changedBars(before, before), []);
   assert.deepEqual(changedBars(before, before.replace(`<step>${step}<`, `<step>${step === 'C' ? 'D' : 'C'}<`)).map((c) => c.mi), [0]);
+});
+
+test('Regal: vom Tablet Gekommenes steht oben, bis es einmal offen war', () => {
+  const pieces = ['a', 'b', 'c', 'd'].map((hash) => ({ hash, path: `${hash}.pdf` }));
+  const names = (recent) => freshScans(pieces, { a: 10, b: 30, c: 20 }, recent).map((p) => p.hash).join('');
+  assert.equal(names([]), 'bca');
+  assert.equal(names([{ hash: 'b', at: 31 }, { libPath: 'c.pdf', at: 25 }, { hash: 'a', at: 5 }]), 'a');
 });

@@ -68,7 +68,7 @@ async function main() {
       if (!o.lage.split(',').includes(lage)) continue;
       const photo = await jpeg(photograph(sharp[0].gray, LAGEN[lage], { seed: name.length * 31 + i }));
       if (ways.includes('roh')) await look('roh', lage, await page(photo));
-      if (ways.includes('flach')) { const f = findPage(photo); await look('flach', lage, await page(flatten(photo, f.sure ? f.quad : null))); }
+      if (ways.includes('flach')) { const f = findPage(photo); await look('flach', lage, await page(flatten(photo, f.sure ? f.quad : null, { cut: true }))); }
     }
   }
   console.log('');

@@ -35,6 +35,7 @@ const PROBLEM = marked({
  * @param {(name:string, bytes:Uint8Array) => Promise<{path:string, hash:string, name:string}>} app.store  neues Stück ins Regal und zum Einlesen anstellen
  * @param {(piece:object, name:string) => Promise<boolean>} app.open
  * @param {() => {page:(num:number) => Promise<object>, layout:object, xmlText:string, own:() => Promise<boolean>}|null} app.notes  das offene Stück mit PDF und Noten; own: Stammen sie aus „Noten einlesen“?
+ * @param {(m:{n:number, of:number}) => void} app.coming  so viele Seiten eines Scans sind da
  * @param {(mi:number, reading:object, xmlText:string) => Promise<void>} app.putBar
  * @param {() => boolean} app.keep  Scans zum Auswerten aufheben?
  * @param {(hash:string) => Promise<object|undefined>} app.entry  gespeicherter Stand eines Stücks aus „Noten einlesen“
@@ -61,18 +62,21 @@ export function createScans(app) {
     return new Uint8Array(await (await call(`/api/tablet/photo?id=${encodeURIComponent(id)}&n=${n}`)).arrayBuffer());
   }
 
-  async function take({ id, n, kind, name }) {
+  /** @param {object} m  piece: Ein anderes Fenster hat es schon abgelegt (Seite gewechselt, neu geladen); over: und fertig gelesen */
+  async function take({ id, n, kind, name, piece: old, over }) {
     if (pieces.has(id)) return;
+    if (over) { pieces.set(id, old); return; }
     const log = journal(id, 'piece');
     const tell = (state, more) => { log.note(state, more); app.send({ t: 'scanned', id, state, ...more }); };
     pieces.set(id, null);
     try {
       const pages = [];
-      for (let i = 0; i < n; i++) pages.push(await photo(id, i));
-      const piece = await app.store(name, kind === 'pdf' ? pages[0] : imagePdf(pages));
+      for (let i = 0; i < n && !old; i++) pages.push(await photo(id, i));
+      const piece = old || await app.store(name, kind === 'pdf' ? pages[0] : imagePdf(pages), kind !== 'pdf');
       pieces.set(id, piece);
       Object.assign(log.about, { name: piece.name, path: piece.path, hash: piece.hash, pages: n });
-      tell('stored', { name: piece.name });
+      log.note('stored');
+      app.send({ t: 'scanned', id, state: 'stored', name: piece.name, piece: { name: piece.name, path: piece.path, hash: piece.hash } });
       waiting++;
       try { await follow(piece, tell); } finally { waiting--; }
       const entry = app.keep() && await app.entry(piece.hash);
@@ -181,6 +185,7 @@ export function createScans(app) {
     /** @returns {boolean} gehörte die Nachricht hierher? */
     on(m) {
       if (m.t === 'scan') take(m);
+      else if (m.t === 'coming') app.coming(m);
       else if (m.t === 'barscan') takeBar(m);
       else if (m.t === 'takebar') settle(m);
       else if (m.t === 'openscan') { const p = pieces.get(m.id); if (p) app.open(p, p.name).then((ok) => { if (!ok) app.send({ t: 'openfail', id: m.id }); }); }

@@ -41,7 +41,7 @@ async function again(file, tries) {
   const k = Math.min(1, MOST / Math.max(img.width, img.height)), w = Math.round(img.width * k), h = Math.round(img.height * k), side = turn % 2;
   const cv = canvas.createCanvas(side ? h : w, side ? w : h), ctx = cv.getContext('2d');
   ctx.translate(cv.width / 2, cv.height / 2); ctx.rotate((turn * Math.PI) / 2); ctx.drawImage(img, -w / 2, -h / 2, w, h);
-  const photo = { data: ctx.getImageData(0, 0, cv.width, cv.height).data, width: cv.width, height: cv.height }, f = findPage(photo), page = flatten(photo, f.sure ? f.quad : null);
+  const photo = { data: ctx.getImageData(0, 0, cv.width, cv.height).data, width: cv.width, height: cv.height }, f = findPage(photo), page = flatten(photo, f.sure ? f.quad : null, { cut: true });
   return { size: [cv.width, cv.height], quad: f.sure ? f.quad.map(([x, y]) => [x / cv.width, y / cv.height]) : null, why: f.why, page };
 }
 
@@ -58,7 +58,7 @@ export async function report(dir, { noten = '', neu = false, say = console.log }
     if (!file) say('    Original fehlt');
     else if (neu) {
       const now = await again(join(dir, file), p.tries).catch((e) => { say(`    neu: ${e.message}`); return null; });
-      if (now) say(`    neu: Blatt ${now.quad ? 'gefunden' : `nicht gefunden (${now.why})`}${hand ? `, ${num(apart(now.quad, hand.quad, now.size))} % neben der Hand` : ''}, ${now.page.staves} Notenzeilen`);
+      if (now) say(`    neu: Blatt ${now.quad ? 'gefunden' : `nicht gefunden (${now.why})`}${hand ? `, ${num(apart(now.quad, hand.quad, now.size))} % neben der Hand` : ''}, ${now.page.staves} Notenzeilen, beschnitten: ${['links', 'oben', 'rechts', 'unten'].filter((_, i) => now.page.cuts?.[i]).join(', ') || 'nichts'}`);
     }
   }
   for (const e of laptop?.events || []) say(`  ${num((e.at - laptop.start) / 1000).padStart(6)} s ${e.event}${e.problem ? ` (${e.problem})` : ''}${e.say ? `: ${e.say}` : ''}${e.lines?.length ? `: ${e.lines.join('; ')}` : ''}`);
