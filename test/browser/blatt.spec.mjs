@@ -35,6 +35,8 @@ test('Fingersatz bleibt in jeder Ansicht an seiner Note, auch einer, der in „G
   const at = await page.evaluate(() => { const v = leggio.view, m = v.measures[2], r = v.sheets[0].el.getBoundingClientRect(); return { x: r.left + v.beatX(m, 1), y: r.top + m.top - 2 * v.systems[m.sys].staves[0].spacing }; });
   await page.mouse.click(at.x, at.y);
   await expect.poll(() => page.evaluate(() => leggio.doc.items.map((i) => [i.kind, i.anchor.mode]))).toEqual([['finger', 'pdf']]);
+  // Leggio sucht die Schläge im Druck im Hintergrund, manchmal erst nach dem Eintragen. Die Zahl bleibt trotzdem an ihrer Note
+  await expect.poll(() => page.evaluate(() => !!leggio.layout.spots), { timeout: 20_000 }).toBe(true);
   const [first] = await spots(page);
   expect(first.bar).toBe(2);
   const box = await page.locator('.annot').boundingBox();

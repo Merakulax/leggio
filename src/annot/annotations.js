@@ -169,6 +169,13 @@ export class AnnotationManager {
     this._changed();
   }
 
+  /** Genauere Stellen im Druck für Eintragungen, die für das Auge bleiben, wo sie sind: kein Schritt im Verlauf. */
+  reanchor(moves) {
+    if (!moves.length) return;
+    for (const [item, anchor] of moves) item.anchor = anchor;
+    this._changed();
+  }
+
   _drop(item) {
     const i = this.doc.items.indexOf(item);
     if (i < 0) return;

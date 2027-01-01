@@ -456,6 +456,10 @@ export class XmlView {
     return { m, x, y: staffY(at, this.systems[m.sys].staves), unit: u / (at.sp * ratio(anchor.page) * 1000) };
   }
 
+  /** Stelle im Satz zu einem Anker im Druck, und zurück: für Anker, deren Umrechnung sich gleich ändert. */
+  placeOf(anchor) { return anchor?.mode === 'pdf' ? this._fromPrint(anchor) : null; }
+  anchorAt({ m, x, y }) { return this._toPrint(m, x, y); }
+
   locateAnchor(anchor) {
     if (anchor?.mode === 'pdf' && this.print) {
       const at = this._fromPrint(anchor), sheet = at && this.sheets[this.pageOfMeasure(at.m.index) - 1];

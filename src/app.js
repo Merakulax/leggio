@@ -956,8 +956,12 @@ async function findBeatSpots(lay) {
     const mod = await import('./view/pageanalysis.js');
     const spots = await mod.analyzeBeatSpots(view.doc, S.xmlText, lay, { isCancelled: stale, beforePage: () => view.whenIdle() });
     if (!spots || stale()) return;
+    // „Gesetzt“ rechnet mit den Schlägen im Druck: Was dort schon eingetragen ist, bleibt an seiner Note und zieht im Druck nach
+    const set = S.kind === 'xml' && S.view.print ? S.view : null;
+    const fresh = set ? annots.items.filter((it) => !set.before.has(it.id)).map((it) => [it, set.placeOf(it.anchor)]) : [];
     lay.spots = spots;
     if (S.doc.layout === lay) scheduleSave();
+    if (set) { annots.reanchor(fresh.flatMap(([it, at]) => { const anchor = at && set.anchorAt(at); return anchor ? [[it, anchor]] : []; })); annots.render(); }
     fingers.refresh();
     updateStatus();
   } catch (e) { if (!stale()) console.warn('Schläge im Druck suchen:', e?.message, e); } // dann läuft die Markierung gleichmäßig durch den Takt
@@ -2876,6 +2880,7 @@ async function openSet() {
     onNoPlace: () => toast(S.layout ? tr('Diesen Takt findet Leggio im Druck nicht. Trag es in „Seite“ ein.') : tr('Eintragen geht hier, sobald die Takte im Druck gefunden sind.'), { ms: 4000 }) });
   view.viewport.style.visibility = 'hidden'; // liegt noch über den Seiten
   view.labelFor = (mi) => measureLabel(mi);
+  view.before = new Set(S.doc?.items.map((it) => it.id)); // was schon da war, siehe findBeatSpots
   view.print = () => ({ layout: S.layout, beats: (mi) => score.measures[mi]?.beats || 4, ratio: (p) => { const s = pdf.pageSizes[p - 1]; return s.h / s.w; } });
   view.setTaktZoom({ zoom: settings.xmlZoom, measuresPerSystem: settings.xmlMeasuresPerSystem });
   try {
